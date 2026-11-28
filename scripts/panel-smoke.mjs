@@ -356,7 +356,7 @@ try {
       await air.locator('[role="slider"]').first().focus()
       await page.keyboard.press('ArrowUp'); await page.waitForTimeout(400)
       knob = await status()
-      await dnWin.getByRole('radio', { name: 'Adaptive' }).click(); await page.waitForTimeout(300)
+      await dnWin.getByRole('radio', { name: 'Adaptive' }).dispatchEvent('click'); await page.waitForTimeout(300)
       await lamp.dispatchEvent('click'); await page.waitForTimeout(400)
       adaptive = await status()
       await lamp.dispatchEvent('click'); await page.waitForTimeout(300)
