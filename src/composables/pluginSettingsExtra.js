@@ -274,7 +274,8 @@ export function voiceRxSettings() {
 // ── Spectral Denoise ────────────────────────────────────────────────────────
 
 /**
- * Stored: Reduction, Threshold and Smoothing, in the panel's travel.
+ * Stored: NOISE (LEARNED / ADAPTIVE), Reduction, Threshold and Smoothing, in
+ * the panel's travel.
  *
  * ⚠ THE NOISE PROFILE IS NOT STORED. It is a measurement of one recording —
  * and, in the chain, of what the slots ahead produced from it. A restored slot
@@ -286,9 +287,11 @@ export function denoiserSettings(api) {
       reduction: api.reduction.value,
       threshold: api.threshold.value,
       smoothing: api.smoothing.value,
+      noiseMode: api.noiseMode.value,
     }),
     write: (raw) => {
       writeFields(asObject(raw), [
+        ['noiseMode', ['learned', 'adaptive'], api.setNoiseMode],
         ['reduction', [0, 40], api.setReduction],
         ['threshold', [-6, 12], api.setThreshold],
         ['smoothing', [0, 100], api.setSmoothing],

@@ -2,9 +2,10 @@
 /**
  * Spectral Denoise (prototype) — a browser-only noise-profile denoiser.
  *
- * The display shows the learned noise (dashed), the live input and the live
- * output; under it the profile's source and a Learn-from-selection button,
- * then the three knobs. Everything it measures or renders is the composable's
+ * The display shows the noise the kernel decides against (dashed — the learned
+ * profile, or ADAPTIVE's live estimate), the live input and the live output;
+ * under it the status and, in LEARNED, the Learn / Auto buttons; then the NOISE
+ * switch and the three knobs. Everything it measures or renders is the composable's
  * (useDenoiser.js); this file draws.
  */
 import { computed } from 'vue'
@@ -13,6 +14,7 @@ import { DENOISER_DEFAULTS } from '../../audio/effects/denoiser.js'
 import { useEditorState } from '../../composables/useEditorState.js'
 import ModulaKnob from '../modula/ModulaKnob.vue'
 import ModulaButton from '../modula/ModulaButton.vue'
+import ModulaSegmented from '../modula/ModulaSegmented.vue'
 import LevelMeter from '../meters/LevelMeter.vue'
 import FloatingWindow from './FloatingWindow.vue'
 import DenoiseSpectrum from './denoiser/DenoiseSpectrum.vue'
@@ -21,10 +23,10 @@ import { usePluginWindow } from '../../composables/usePluginWindow.js'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, engaged, delta, learning,
-  profile, profileStatus, profileBandsDb,
+  reduction, threshold, smoothing, noiseMode, engaged, delta, learning,
+  profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb, hasSelection,
-  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing,
+  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseMode,
   learn, apply, teardown, closeModal,
 } = useDenoiser()
 const { state } = useEditorState()
@@ -41,6 +43,11 @@ const ACCENT = '#e8a33d'
 const METER_H = 214
 const D = DENOISER_DEFAULTS
 
+const NOISE_OPTIONS = [
+  { value: 'learned', label: 'Learned', title: 'Learn the noise once, then keep it: best on steady noise' },
+  { value: 'adaptive', label: 'Adaptive', title: 'Follow the noise as it changes: for noise that rises and falls' },
+]
+
 const sampleRate = computed(() => state.currentFile?.sampleRate ?? 44100)
 
 const statusLine = computed(() => {
@@ -50,6 +57,11 @@ const statusLine = computed(() => {
   const through = labels => (labels?.length ? `, after ${labels.join(' → ')}` : '')
   switch (st.kind) {
     case 'learning': return st.step ? `Learning the noise — rendering ${st.step}…` : 'Learning the noise…'
+    case 'tracking':
+      if (st.noiseDb != null) return `Tracking the noise as it plays: currently ${db(st.noiseDb)}.`
+      return st.seeded
+        ? 'Tracks the noise as it plays, starting from the learned profile.'
+        : 'Tracks the noise as it plays. Nothing to learn.'
     case 'none': return 'Turn the plugin on to learn the noise from the file’s pauses, or select room tone and press Learn.'
     case 'stale':
       return 'The plugins before this one have changed since the noise was learned. Press Auto or Learn to learn it again.'
@@ -122,6 +134,7 @@ const fmtPct = v => `${Math.round(v)}`
 
         <div class="dn-profile">
           <p class="dn-status" data-help="status" :class="{ 'is-warn': profileStatus.kind === 'weak' || profileStatus.kind === 'stale' }">{{ statusLine }}</p>
+          <template v-if="noiseMode === 'learned'">
           <ModulaButton
             data-help="learn"
             variant="accent"
@@ -135,6 +148,7 @@ const fmtPct = v => `${Math.round(v)}`
             title="Learn the noise again from the quietest moments of the whole file"
             @click="learn('auto')"
           >Auto</ModulaButton>
+          </template>
         </div>
       </div>
 
@@ -144,10 +158,19 @@ const fmtPct = v => `${Math.round(v)}`
     </div>
 
     <div class="dn-knobs-panel">
-      <p class="dn-hint">
-        Removes steady noise — hiss, fans, room tone. Noise that changes from moment to
-        moment passes through. {{ profile ? '' : 'No profile yet.' }}
-      </p>
+      <div class="dn-mode" data-help="noise-mode">
+        <span class="m-caption">Noise</span>
+        <ModulaSegmented
+          :model-value="noiseMode" :options="NOISE_OPTIONS"
+          aria-label="How the noise is found"
+          @update:model-value="setNoiseMode"
+        />
+        <p class="dn-hint">
+          {{ noiseMode === 'adaptive'
+            ? 'Follows noise that rises and falls. Steady noise sounds cleaner on Learned.'
+            : 'Removes steady noise: hiss, fans, room tone.' }}
+        </p>
+      </div>
       <div class="dn-knobs">
         <ModulaKnob
           data-help="reduction"
@@ -235,6 +258,7 @@ const fmtPct = v => `${Math.round(v)}`
   background: var(--m-panel);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .5);
 }
+.dn-mode { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .dn-hint { margin: 0; max-width: 280px; font: 500 10px/1.5 var(--m-font-ui); color: var(--m-ink-4); }
 .dn-knobs { display: flex; gap: 26px; }
 </style>

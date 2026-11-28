@@ -109,7 +109,7 @@ import {
 } from './effects/manualEq.js'
 import { MAX_ANALYSIS_SECONDS as HUM_MAX_ANALYSIS_SECONDS } from './dsp/humDetect.js'
 import { ensureDenoiserWorklet } from './denoiserWorkletLoader.js'
-import { DENOISER_LATENCY_SAMPLES, DENOISER_PREROLL_S } from './denoiserProcessor.js'
+import { DENOISER_LATENCY_SAMPLES, denoiserPreRollS } from './denoiserProcessor.js'
 import { DENOISER_DEFAULTS, toKernelParams as toDenoiserKernelParams } from './effects/denoiser.js'
 
 /**
@@ -1626,16 +1626,19 @@ export async function learnNoiseProfileRegion(
 
 /**
  * Apply Spectral Denoise to a region. The STFT delays the output by one frame,
- * rendered long and trimmed; a second of pre-roll lets the decision-directed
- * estimate settle as it has in the preview. Not chunked (prototype).
+ * rendered long and trimmed; the pre-roll (1 s LEARNED, 4 s ADAPTIVE) lets the
+ * estimates settle as they have in the preview. Not chunked (prototype).
  */
 export function applyDenoiserRegion(segments, start, end, params, sampleRate, channels) {
+  const kernelParams = toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...params })
   return applyWorkletRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureDenoiserWorklet,
     processorName: 'denoiser-processor',
-    kernelParams: toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...params }),
+    kernelParams,
     latencySamples: DENOISER_LATENCY_SAMPLES,
-    preRollSamples: DENOISER_PREROLL_S * sampleRate,
+    // ADAPTIVE's tracker needs ~2 s to settle on what the region opens with;
+    // LEARNED only the decision-directed estimate's 0.6 s.
+    preRollSamples: denoiserPreRollS(kernelParams.noiseMode) * sampleRate,
   })
 }
 

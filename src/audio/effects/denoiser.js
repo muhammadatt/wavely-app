@@ -17,6 +17,7 @@ import { DENOISE_DISPLAY_BANDS } from '../dsp/spectralDenoise.js'
 
 export const DENOISER_DEFAULTS = {
   profile: null, // Float32Array |X|² per bin, from learnNoiseProfile
+  noiseMode: 'learned', // 'learned' (the profile, frozen) | 'adaptive' (tracked, seeded from it)
   reduction: 12, // dB
   threshold: 3, // dB above the learned profile
   smoothing: 50, // 0–100
@@ -26,6 +27,7 @@ export const DENOISER_DEFAULTS = {
 export function toKernelParams(params) {
   return {
     profile: params.profile ?? null,
+    noiseMode: params.noiseMode === 'adaptive' ? 'adaptive' : 'learned',
     reductionDb: params.reduction,
     thresholdDb: params.threshold,
     smoothing: params.smoothing,
@@ -50,6 +52,10 @@ export function createDenoiser(audioContext) {
   const inBands = new Float32Array(DENOISE_DISPLAY_BANDS).fill(1e-12)
   const outBands = new Float32Array(DENOISE_DISPLAY_BANDS).fill(1e-12)
   let meterSeq = 0
+  // ADAPTIVE only: the tracked noise level (dBFS) and, × Threshold, per band; null in LEARNED.
+  let noiseDb = null
+  const noiseBands = new Float32Array(DENOISE_DISPLAY_BANDS)
+  let hasNoiseBands = false
 
   input.connect(preOutput)
   preOutput.connect(output)
@@ -65,6 +71,9 @@ export function createDenoiser(audioContext) {
         reductionDb = e.data.reductionDb
         inBands.set(e.data.inBands)
         outBands.set(e.data.outBands)
+        noiseDb = e.data.noiseDb ?? null
+        hasNoiseBands = !!e.data.noiseBands
+        if (hasNoiseBands) noiseBands.set(e.data.noiseBands)
         meterSeq++
       }
       worklet.port.postMessage({ type: 'delta', on: delta })
@@ -104,9 +113,16 @@ export function createDenoiser(audioContext) {
       worklet?.port.postMessage({ type: 'delta', on: delta })
     },
 
-    /** { seq, reductionDb, inBands, outBands } — bands are mean power per bin (live views). */
+    /**
+     * { seq, reductionDb, inBands, outBands, noiseDb, noiseBands } — bands are
+     * mean power per bin (live views); the noise pair is ADAPTIVE's tracked
+     * estimate, null in LEARNED.
+     */
     getMeter() {
-      return { seq: meterSeq, reductionDb, inBands, outBands }
+      return {
+        seq: meterSeq, reductionDb, inBands, outBands,
+        noiseDb, noiseBands: hasNoiseBands ? noiseBands : null,
+      }
     },
 
     getInputLevels(channelCount) {

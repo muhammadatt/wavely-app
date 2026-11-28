@@ -1,8 +1,10 @@
 /**
  * Spectral Denoise — worklet kernel (prototype, browser-only, no server).
  *
- * Per STFT frame (2048 / 512, dsp/stft.js), against a noise profile learned
- * from room tone (dsp/spectralDenoise.js):
+ * Per STFT frame (2048 / 512, dsp/stft.js), against a noise estimate N —
+ * LEARNED (a profile from room tone, frozen) or ADAPTIVE (NoiseTracker, MCRA-2,
+ * updated every frame and seeded from the profile when there is one); both in
+ * dsp/spectralDenoise.js:
  *
  *   γ  = |X|² / (N · threshold)                     a posteriori SNR
  *   ξ  = α·Â²_prev/N' + (1−α)·max(γ−1, 0), ≥ ξmin   decision-directed a priori
@@ -14,7 +16,9 @@
  * G' multiplies every channel's spectrum. On more than one channel the gain is
  * DECIDED on the channel mean, the same signal the profile is learned from, so
  * the image never moves (the Reso Tame kernel's linked-detection pattern).
- * Without a profile the kernel is a pure delay of `latencySamples`.
+ * LEARNED without a profile is a pure delay of `latencySamples`; ADAPTIVE
+ * needs none. Everything after N is shared, so the two modes differ only in
+ * where N comes from — and LEARNED is bit-identical to before ADAPTIVE existed.
  *
  * This file is BOTH a normal ES module and an AudioWorklet module (registers
  * 'denoiser-processor'); it imports ./dsp/, so its loader goes through
@@ -25,7 +29,7 @@ import { StftProcessor } from './dsp/stft.js'
 import { rfftBinCount } from './dsp/fft.js'
 import {
   DENOISE_FFT_SIZE, DENOISE_HOP_SIZE, DD_ALPHA, XI_MIN, lsaGain,
-  DENOISE_DISPLAY_BANDS, displayBandMap,
+  DENOISE_DISPLAY_BANDS, displayBandMap, NoiseTracker, powerToRmsDb, SILENCE_FLOOR_DB,
 } from './dsp/spectralDenoise.js'
 
 export const DENOISER_LATENCY_SAMPLES = DENOISE_FFT_SIZE
@@ -40,8 +44,22 @@ const LOCAL_BINS = 16
  */
 export const DENOISER_PREROLL_S = 1
 
+/**
+ * ADAPTIVE mode's pre-roll: the tracker needs ~2 s to follow a 10 dB rise to
+ * within 1 dB (see TRACKER), so the render starts 4 s ahead of the region —
+ * clamped, as every pre-roll is, to the audio the timeline has.
+ */
+export const DENOISER_ADAPTIVE_PREROLL_S = 4
+
+export const NOISE_MODES = ['learned', 'adaptive']
+
+export function denoiserPreRollS(noiseMode) {
+  return noiseMode === 'adaptive' ? DENOISER_ADAPTIVE_PREROLL_S : DENOISER_PREROLL_S
+}
+
 export const DENOISER_KERNEL_DEFAULTS = {
-  profile: null, // Float32Array of |X|² per bin, or null = pass through
+  profile: null, // Float32Array of |X|² per bin — the noise (LEARNED) or the tracker's seed (ADAPTIVE)
+  noiseMode: 'learned', // 'learned' | 'adaptive'
   reductionDb: 12, // depth of the gain floor
   thresholdDb: 3, // the profile is scaled by this before the gain rule
   smoothing: 50, // 0–100
@@ -60,7 +78,11 @@ export class DenoiserKernel {
     const bins = this.binCount
 
     this.params = { ...DENOISER_KERNEL_DEFAULTS }
-    this.noise = null // Float64Array, profile × threshold
+    this.noise = null // Float64Array, N × threshold, or null (LEARNED with no profile)
+    this.adaptive = false
+    this.thresholdLin = 1
+    this.tracker = new NoiseTracker(bins, sampleRate, this.fftSize)
+    this.seededWith = null // the profile the tracker was last seeded from
     this.floor = 1
     this.timeCoef = 0
     this.smoothAmount = 0
@@ -87,6 +109,9 @@ export class DenoiserKernel {
     this.meterP = 0
     this.meterGP = 0
     this.meterFrames = 0
+    this.meterNoise = 0 // Σ tracked noise level, dBFS (ADAPTIVE only)
+    this.meterNoiseFrames = 0
+    this.meterNoiseBands = new Float64Array(DENOISE_DISPLAY_BANDS)
 
     this._decideAndApply = (re, im, n) => { this._decide(re, im, n); this._apply(re, im, n) }
     this._decideOnly = (re, im, n) => this._decide(re, im, n)
@@ -103,9 +128,32 @@ export class DenoiserKernel {
     const p = { ...this.params, ...partial }
     this.params = p
 
-    const prof = p.profile
-    if (prof && prof.length === this.binCount) {
-      const t = 10 ** (clamp(p.thresholdDb, -12, 24) / 10)
+    const prof = p.profile && p.profile.length === this.binCount ? p.profile : null
+    const t = 10 ** (clamp(p.thresholdDb, -12, 24) / 10)
+    this.thresholdLin = t
+    const wasAdaptive = this.adaptive
+    this.adaptive = p.noiseMode === 'adaptive'
+    if (this.adaptive) {
+      // Seed from a profile when one arrives or the mode is entered; otherwise
+      // keep tracking — a knob move must not throw away what was tracked.
+      if (prof && (prof !== this.seededWith || !wasAdaptive)) {
+        this.tracker.seed(prof)
+        this.seededWith = prof
+      } else if (!wasAdaptive) {
+        this.tracker.reset()
+        this.seededWith = null
+      }
+      if (!this.noise) this.noise = new Float64Array(this.binCount)
+      if (!this.tracker.started) {
+        // Nothing to go on until the first frame: pass through, as LEARNED
+        // without a profile does.
+        this.noise = null
+        this.gain.fill(1)
+      } else {
+        const base = this.tracker.noise
+        for (let k = 0; k < this.binCount; k++) this.noise[k] = Math.max(base[k] * t, 1e-20)
+      }
+    } else if (prof) {
       if (!this.noise) this.noise = new Float64Array(this.binCount)
       for (let k = 0; k < this.binCount; k++) this.noise[k] = Math.max(prof[k] * t, 1e-20)
     } else {
@@ -129,12 +177,14 @@ export class DenoiserKernel {
       const hz = k * hzPerBin
       this.halfWidth[k] = hz < 1000 ? 2 : hz < 4000 ? 4 : 8
     }
-    if (this.noise) {
-      const np = this.noisePrefix && this.noisePrefix.length === this.binCount + 1
-        ? this.noisePrefix : (this.noisePrefix = new Float64Array(this.binCount + 1))
-      np[0] = 0
-      for (let k = 0; k < this.binCount; k++) np[k + 1] = np[k] + this.noise[k]
-    }
+    if (this.noise) this._noisePrefix()
+  }
+
+  _noisePrefix() {
+    const np = this.noisePrefix && this.noisePrefix.length === this.binCount + 1
+      ? this.noisePrefix : (this.noisePrefix = new Float64Array(this.binCount + 1))
+    np[0] = 0
+    for (let k = 0; k < this.binCount; k++) np[k + 1] = np[k] + this.noise[k]
   }
 
   /** DELTA monitor: hear only what is removed. Never a param (see effects/denoiser.js). */
@@ -148,14 +198,42 @@ export class DenoiserKernel {
     this.prevClean.fill(0)
     this.smoothGain.fill(0)
     this.gain.fill(1)
+    if (this.adaptive) {
+      if (this.seededWith) this.tracker.seed(this.seededWith)
+      else { this.tracker.reset(); this.noise = null }
+    }
   }
 
   /** Compute this frame's gain from the detection spectrum. */
   _decide(re, im, bins) {
-    const noise = this.noise
     // Display/meter input spectrum, gain or no gain.
     const P = this.rawGain // reused as scratch for |X|² before the gain pass
     for (let k = 0; k < bins; k++) P[k] = re[k] * re[k] + im[k] * im[k]
+
+    let noise = this.noise
+    if (this.adaptive) {
+      // Track on THIS frame's power, then decide against the updated estimate.
+      // ⚠ NOT ON DIGITAL SILENCE: a stopped transport feeds the worklet zeros,
+      // and tracked through them the estimate fell to the floor (−61 dBFS read
+      // idle in the browser), so every Play started under-reducing for the
+      // seconds the minimum takes to climb back. Silence segments in the file
+      // are skipped for the same reason — the learned profile skips them too.
+      if (powerToRmsDb(P, this.fftSize) > SILENCE_FLOOR_DB) this.tracker.update(P)
+      if (!this.tracker.started) {
+        this._meter(P)
+        return
+      }
+      const base = this.tracker.noise
+      if (!noise) noise = this.noise = new Float64Array(bins)
+      const t = this.thresholdLin
+      for (let k = 0; k < bins; k++) noise[k] = Math.max(base[k] * t, 1e-20)
+      this._noisePrefix()
+      this.meterNoise += powerToRmsDb(base, this.fftSize) // averaged in readMeter
+      this.meterNoiseFrames++
+      const nb = this.meterNoiseBands
+      const map = this.bandMap
+      for (let k = 0; k < bins; k++) if (map[k] >= 0) nb[map[k]] += noise[k]
+    }
 
     if (!noise) {
       this._meter(P)
@@ -303,8 +381,23 @@ export class DenoiserKernel {
    * the input / output spectra on the display grid (mean power per band per
    * frame, unconverted). Null when no frame completed.
    */
-  readMeter(inOut, outOut) {
+  readMeter(inOut, outOut, noiseOut = null) {
     if (this.meterFrames === 0) return null
+    // ADAPTIVE: the tracked noise's level (dBFS, the frame RMS a learned
+    // profile reports) and, × Threshold, on the display grid. NaN in LEARNED.
+    this.lastNoiseDb = this.meterNoiseFrames > 0 ? this.meterNoise / this.meterNoiseFrames : NaN
+    if (noiseOut) {
+      const nf = this.meterNoiseFrames
+      let last = 0
+      for (let b = 0; b < noiseOut.length; b++) {
+        const count = this.meterBandCount[b]
+        if (nf > 0 && count > 0) last = this.meterNoiseBands[b] / (count * nf)
+        noiseOut[b] = nf > 0 ? last : 0
+      }
+    }
+    this.meterNoise = 0
+    this.meterNoiseFrames = 0
+    this.meterNoiseBands.fill(0)
     const reductionDb = this.meterP > 0 ? -10 * Math.log10(Math.max(this.meterGP, 1e-30) / this.meterP) : 0
     const frames = this.meterFrames
     for (let b = 0; b < this.meterIn.length; b++) {
@@ -369,6 +462,7 @@ if (typeof registerProcessor === 'function') {
       this.sinceMeter = 0
       this.inBands = new Float32Array(DENOISE_DISPLAY_BANDS)
       this.outBands = new Float32Array(DENOISE_DISPLAY_BANDS)
+      this.noiseBands = new Float32Array(DENOISE_DISPLAY_BANDS)
       this.port.onmessage = (e) => {
         const d = e.data
         if (d?.type === 'params') this.kernel.setParams(d.params)
@@ -391,9 +485,15 @@ if (typeof registerProcessor === 'function') {
       this.sinceMeter += n
       if (this.sinceMeter >= METER_INTERVAL_SAMPLES) {
         this.sinceMeter = 0
-        const reductionDb = this.kernel.readMeter(this.inBands, this.outBands)
+        const reductionDb = this.kernel.readMeter(this.inBands, this.outBands, this.noiseBands)
         if (reductionDb !== null) {
-          this.port.postMessage({ type: 'meter', reductionDb, inBands: this.inBands, outBands: this.outBands })
+          const noiseDb = this.kernel.lastNoiseDb
+          this.port.postMessage({
+            type: 'meter', reductionDb, inBands: this.inBands, outBands: this.outBands,
+            // Tracked noise (ADAPTIVE only): its level and, × Threshold, per band.
+            noiseDb: Number.isFinite(noiseDb) ? noiseDb : null,
+            noiseBands: Number.isFinite(noiseDb) ? this.noiseBands : null,
+          })
         }
       }
       return true

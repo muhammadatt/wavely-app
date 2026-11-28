@@ -83,6 +83,17 @@
         "h": 281
       }
     },
+    "noise-mode": {
+      "src": "/help/shots/spectral-denoise/noise-mode.png",
+      "w": 228,
+      "h": 80,
+      "at": {
+        "x": 30,
+        "y": 416,
+        "w": 216,
+        "h": 68
+      }
+    },
     "reduction": {
       "src": "/help/shots/spectral-denoise/reduction.png",
       "w": 84,

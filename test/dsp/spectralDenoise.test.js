@@ -112,3 +112,151 @@ test('stereo: one shared gain, so identical channels stay identical', () => {
   const { channelData } = processDenoiserBuffer([x, x], SR, { profile })
   for (let i = 0; i < n; i += 97) assert.equal(channelData[0][i], channelData[1][i])
 })
+
+// ── ADAPTIVE mode ───────────────────────────────────────────────────────────
+
+import {
+  NoiseTracker, powerToRmsDb, DENOISE_FFT_SIZE, DENOISE_HOP_SIZE,
+} from '../../src/audio/dsp/spectralDenoise.js'
+import { DENOISER_ADAPTIVE_PREROLL_S, DenoiserKernel } from '../../src/audio/denoiserProcessor.js'
+import { getFFT, rfftBinCount } from '../../src/audio/dsp/fft.js'
+import { hannPeriodic } from '../../src/audio/dsp/stft.js'
+
+/** Run a tracker over `x`; [time, tracked noise dBFS, live noise view] per frame. */
+function track(x, seed = null) {
+  const N = DENOISE_FFT_SIZE, H = DENOISE_HOP_SIZE
+  const bins = rfftBinCount(N), fft = getFFT(N), w = hannPeriodic(N)
+  const tr = new NoiseTracker(bins, SR)
+  if (seed) tr.seed(seed)
+  const fr = new Float64Array(N), re = new Float64Array(bins), im = new Float64Array(bins), P = new Float64Array(bins)
+  const out = []
+  for (let o = 0; o + N <= x.length; o += H) {
+    for (let i = 0; i < N; i++) fr[i] = x[o + i] * w[i]
+    fft.rfft(fr, re, im)
+    for (let k = 0; k < bins; k++) P[k] = re[k] * re[k] + im[k] * im[k]
+    const nz = tr.update(P)
+    out.push({ t: (o + N / 2) / SR, db: powerToRmsDb(nz), nz: Float64Array.from(nz) })
+  }
+  return out
+}
+const at = (rows, t) => rows.find(r => r.t >= t)
+
+/** White noise whose amplitude is `amp(t)`. */
+function noiseOf(n, amp, seed = 11) {
+  const z = noise(n, 1, seed)
+  for (let i = 0; i < n; i++) z[i] *= amp(i / SR)
+  return z
+}
+const uniformDb = a => 20 * Math.log10(a / Math.sqrt(3))
+
+test('tracker: on steady noise it lands on the level a learned profile measures', () => {
+  const x = noiseOf(SR * 6, () => 0.01)
+  const learned = learnNoiseProfile(x, { mode: 'all' })
+  const rows = track(x)
+  assert.ok(Math.abs(at(rows, 5).db - learned.noiseDb) < 0.6, `${at(rows, 5).db} vs ${learned.noiseDb}`)
+})
+
+test('tracker: follows a 10 dB rise within 1 dB in 2 s, and a fall within 1 dB in 1 s', () => {
+  const up = track(noiseOf(SR * 12, t => (t < 6 ? 0.01 : 0.0316)))
+  assert.ok(Math.abs(at(up, 8).db - uniformDb(0.0316)) < 1, `rise: ${at(up, 8).db}`)
+  const down = track(noiseOf(SR * 12, t => (t < 6 ? 0.0316 : 0.01)))
+  assert.ok(Math.abs(at(down, 7).db - uniformDb(0.01)) < 1, `fall: ${at(down, 7).db}`)
+})
+
+test('tracker: a voiced onset does not leak into the noise, and 2 s of a held note is not taken for noise', () => {
+  const n = SR * 8
+  const x = noiseOf(n, () => 0.01)
+  for (let i = 0; i < n; i++) {
+    const t = i / SR
+    if (t > 4 && t < 6) for (let h = 1; h <= 10; h++) x[i] += (0.1 / h) * Math.sin(2 * Math.PI * 150 * h * t)
+  }
+  const ref = learnNoiseProfile(x.subarray(0, 3 * SR), { mode: 'all' }).profile
+  const rows = track(x)
+  const before = at(rows, 3.9).nz
+  const during = at(rows, 5.9).nz
+  for (const h of [1, 2, 3, 5]) {
+    const k = Math.round((150 * h * DENOISE_FFT_SIZE) / SR)
+    const rise = 10 * Math.log10(during[k] / before[k])
+    assert.ok(rise < 1, `harmonic ${h}: noise estimate rose ${rise.toFixed(1)} dB under the note`)
+    assert.ok(10 * Math.log10(during[k] / ref[k]) < 3, `harmonic ${h} sits near the true noise`)
+  }
+})
+
+test('tracker: seeded from a profile, it starts where the profile is', () => {
+  const x = noiseOf(SR * 3, () => 0.01)
+  const learned = learnNoiseProfile(x, { mode: 'all' })
+  const rows = track(x, learned.profile)
+  assert.ok(Math.abs(rows[1].db - learned.noiseDb) < 0.3, `${rows[1].db} vs ${learned.noiseDb}`)
+})
+
+test('adaptive kernel: keeps reducing after the noise rises, where a learned profile from before cannot', () => {
+  const n = SR * 14
+  const v = phrases(n)
+  const nz = noiseOf(n, t => (t < 6 ? 0.01 : 0.0316), 5)
+  const x = new Float32Array(n)
+  for (let i = 0; i < n; i++) x[i] = v[i] + nz[i]
+  const L = DENOISER_LATENCY_SAMPLES
+  const { profile } = learnNoiseProfile(x.subarray(0, 6 * SR))
+  const learned = processDenoiserBuffer([x], SR, { profile, reductionDb: 12 }).channelData[0].subarray(L)
+  const adaptive = processDenoiserBuffer([x], SR, { profile, reductionDb: 12, noiseMode: 'adaptive' }).channelData[0].subarray(L)
+  // A pause: the voice is off for the last 0.6 s of each 1.6 s cycle, so 12.2–12.8 s.
+  const a = Math.round(12.3 * SR), b = Math.round(12.7 * SR)
+  const dropLearned = rmsDb(x, a, b) - rmsDb(learned, a, b)
+  const dropAdaptive = rmsDb(x, a, b) - rmsDb(adaptive, a, b)
+  assert.ok(dropLearned < 4, `learned profile from before the rise: ${dropLearned.toFixed(2)} dB`)
+  assert.ok(dropAdaptive > 9, `adaptive: ${dropAdaptive.toFixed(2)} dB`)
+  // And the voice still comes through in a phrase.
+  const c = Math.round(9.7 * SR), d = Math.round(10.3 * SR)
+  assert.ok(Math.abs(rmsDb(x, c, d) - rmsDb(adaptive, c, d)) < 1.5)
+})
+
+test('adaptive kernel: a render with the pre-roll converges on the continuous one', () => {
+  const n = SR * 12
+  const v = phrases(n)
+  const nz = noiseOf(n, () => 0.01, 9)
+  const x = new Float32Array(n)
+  for (let i = 0; i < n; i++) x[i] = v[i] + nz[i]
+  const L = DENOISER_LATENCY_SAMPLES
+  const params = { reductionDb: 12, noiseMode: 'adaptive' }
+  const whole = processDenoiserBuffer([x], SR, params).channelData[0]
+  // A region at ~7 s, rendered from its pre-roll: the start sits on the
+  // continuous render's hop grid so the only difference is the tracker's state.
+  const pre = Math.round((DENOISER_ADAPTIVE_PREROLL_S * SR) / DENOISE_HOP_SIZE) * DENOISE_HOP_SIZE
+  const start = Math.round((7 * SR) / DENOISE_HOP_SIZE) * DENOISE_HOP_SIZE
+  const part = processDenoiserBuffer([x.subarray(start - pre)], SR, params).channelData[0]
+  // From the region's start (whole: start + L; part: pre + L), one second.
+  let err = 0, sig = 0
+  for (let i = 0; i < SR; i++) {
+    const w0 = whole[start + L + i], p0 = part[pre + L + i]
+    err += (w0 - p0) ** 2
+    sig += w0 * w0
+  }
+  const db = 10 * Math.log10(err / sig)
+  assert.ok(db < -30, `region vs continuous: ${db.toFixed(1)} dB`)
+})
+
+test('learned mode ignores the tracker: adaptive params off are bit-identical to no noiseMode', () => {
+  const x = noise(SR * 2, 0.05, 4)
+  const { profile } = learnNoiseProfile(x, { mode: 'all' })
+  const a = processDenoiserBuffer([x], SR, { profile }).channelData[0]
+  const b = processDenoiserBuffer([x], SR, { profile, noiseMode: 'learned' }).channelData[0]
+  for (let i = 0; i < a.length; i += 31) assert.equal(a[i], b[i])
+})
+
+test('adaptive kernel: digital silence (a stopped transport, an edit) does not drag the estimate down', () => {
+  const n = SR * 9
+  const x = noiseOf(n, t => (t >= 3 && t < 6 ? 0 : 0.01), 13)
+  const k = new DenoiserKernel(SR)
+  k.setParams({ noiseMode: 'adaptive' })
+  const out = new Float32Array(n)
+  let before = null, after = null
+  for (let o = 0; o < n; o += 128) {
+    k.process([x.subarray(o, o + 128)], [out.subarray(o, o + 128)], 128)
+    if (before === null && o >= 2.9 * SR) before = powerToRmsDb(k.tracker.noise)
+    if (after === null && o >= 5.9 * SR) after = powerToRmsDb(k.tracker.noise)
+  }
+  // Without the skip it falls to the floor. What is left (≈ −0.4 dB) is the
+  // four frames straddling the edge: partly silent, above the floor, so they
+  // count — gating those harder would also stop a real fall being followed.
+  assert.ok(Math.abs(after - before) < 0.6, `estimate moved ${(after - before).toFixed(2)} dB through 3 s of silence`)
+})

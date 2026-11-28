@@ -58,8 +58,8 @@ export function lsaGain(xi, gamma) {
 
 // ── Noise profile ───────────────────────────────────────────────────────────
 
-/** Frames under this RMS are digital silence (edits, padding), never room tone. */
-const SILENCE_FLOOR_DB = -100
+/** Frames under this RMS are digital silence (edits, padding, a stopped transport), never room tone. */
+export const SILENCE_FLOOR_DB = -100
 
 /**
  * Learn a noise profile from mono samples.
@@ -190,4 +190,130 @@ export function powerToBandsDb(power, map, out, fftSize = DENOISE_FFT_SIZE) {
     out[b] = last
   }
   return out
+}
+
+// ── Adaptive noise tracking ─────────────────────────────────────────────────
+
+/**
+ * Per-bin noise power tracker for ADAPTIVE mode — MCRA-2 (Rangachari &
+ * Loizou, 2006), with Doblinger's continuous minimum tracking:
+ *
+ *   S   = |Y|² smoothed over ±1 bin, then in time (η)
+ *   Smin follows S down at once and up slowly (γ, β)
+ *   I   = S / Smin > δ(f)            speech present in this bin, this frame
+ *   p   = αp·p + (1 − αp)·I          smoothed speech-presence probability
+ *   N   = αs·N + (1 − αs)·|Y|²,  αs = αd + (1 − αd)·p
+ *
+ * N is a recursive AVERAGE of |Y|² over frames judged noise-only, so on steady
+ * noise it converges on the same mean power a learned profile measures — the
+ * minimum only gates the update, it is never the estimate. The constants are
+ * the paper's (8 kHz, 10 ms frames) but for αd; at a 512-sample hop the frame
+ * is 11.6 ms at 44.1 kHz, close enough that they carry over (pinned by the
+ * tests rather than assumed).
+ *
+ * ⚠ A SOUND HELD LONGER THAN ~4 s IN ONE BIN BECOMES NOISE: the minimum rises
+ * under it (γ) until it no longer reads as present. Speech never holds a pitch
+ * that long; singing and music can.
+ *
+ * `seed(profile)` starts N (and the minimum) from a learned profile, so a
+ * render does not spend its first seconds under-reducing.
+ */
+export const TRACKER = {
+  eta: 0.7, // power smoothing in time
+  gamma: 0.998, // minimum: rise rate
+  beta: 0.96, // minimum: look-back
+  alphaP: 0.2, // speech-presence smoothing
+  // Noise update when speech is absent. The paper's 0.85 leaves each bin's
+  // estimate wobbling 1.8 dB (std across bins, steady white noise) — the
+  // twinkle adaptive mode pays for; 0.95 takes it to 1.3 and still follows a
+  // 10 dB rise to within 1 dB in 2 s (0.85: 0.8 dB). Measured, synthetic.
+  alphaD: 0.95,
+  deltaLowHz: 1000, // δ = 2 (3 dB) below, 2 to 3 kHz, 5 (7 dB) above
+  deltaHighHz: 3000,
+}
+
+export class NoiseTracker {
+  constructor(bins, sampleRate, fftSize = DENOISE_FFT_SIZE, constants = TRACKER) {
+    this.bins = bins
+    this.c = constants
+    this.S = new Float64Array(bins)
+    this.Sprev = new Float64Array(bins)
+    this.Smin = new Float64Array(bins)
+    this.p = new Float64Array(bins)
+    this.noise = new Float64Array(bins)
+    this.delta = new Float64Array(bins)
+    this.smoothed = new Float64Array(bins)
+    const hzPerBin = sampleRate / fftSize
+    for (let k = 0; k < bins; k++) {
+      const hz = k * hzPerBin
+      this.delta[k] = hz < constants.deltaLowHz ? 2 : hz < constants.deltaHighHz ? 2 : 5
+    }
+    this.started = false
+  }
+
+  reset() {
+    this.started = false
+    this.p.fill(0)
+  }
+
+  /** Start from a learned profile (|X|² per bin) instead of from the first frame. */
+  seed(profile) {
+    if (!profile || profile.length !== this.bins) return
+    for (let k = 0; k < this.bins; k++) {
+      const v = Math.max(profile[k], 1e-20)
+      this.noise[k] = v
+      this.S[k] = v
+      this.Sprev[k] = v
+      this.Smin[k] = v
+    }
+    this.p.fill(0)
+    this.started = true
+  }
+
+  /** One frame of |Y|² per bin. Returns the updated noise estimate (a live view). */
+  update(power) {
+    const { bins, c, S, Sprev, Smin, p, noise, delta, smoothed } = this
+    for (let k = 0; k < bins; k++) {
+      const a = power[k > 0 ? k - 1 : k]
+      const b = power[k < bins - 1 ? k + 1 : k]
+      smoothed[k] = 0.25 * a + 0.5 * power[k] + 0.25 * b
+    }
+    if (!this.started) {
+      for (let k = 0; k < bins; k++) {
+        const v = Math.max(smoothed[k], 1e-20)
+        S[k] = v; Sprev[k] = v; Smin[k] = v; noise[k] = v
+      }
+      this.started = true
+      return noise
+    }
+    const { eta, gamma, beta, alphaP, alphaD } = c
+    const riseK = (1 - gamma) / (1 - beta)
+    for (let k = 0; k < bins; k++) {
+      Sprev[k] = S[k]
+      const s = eta * S[k] + (1 - eta) * smoothed[k]
+      S[k] = s
+      Smin[k] = Smin[k] < s
+        ? gamma * Smin[k] + riseK * (s - beta * Sprev[k])
+        : s
+      if (Smin[k] < 1e-20) Smin[k] = 1e-20
+      const present = s / Smin[k] > delta[k] ? 1 : 0
+      p[k] = alphaP * p[k] + (1 - alphaP) * present
+      // ⚠ GATED ON THIS FRAME'S DETECTION TOO, not on p alone: p lags a frame,
+      // so with the paper's update the FIRST frame of a voiced onset leaked
+      // 3 % of a sound 40 dB over the noise into N — measured +14 to +24 dB in
+      // a held tone's harmonic bins, which then stayed (p ≈ 1 freezes N).
+      const as = alphaD + (1 - alphaD) * (present ? 1 : p[k])
+      noise[k] = Math.max(as * noise[k] + (1 - as) * power[k], 1e-20)
+    }
+    return noise
+  }
+}
+
+/** Frame RMS (dBFS) equivalent of a per-bin power spectrum (Hann, rfft unscaled) — Parseval. */
+export function powerToRmsDb(power, fftSize = DENOISE_FFT_SIZE) {
+  let sum = 0
+  const n = power.length
+  for (let k = 0; k < n; k++) sum += (k === 0 || k === n - 1 ? 1 : 2) * power[k]
+  // Σ|X|² over the full spectrum = N·Σ(x·w)², and Σw² = 3N/8 for a periodic Hann.
+  return 10 * Math.log10(sum / (fftSize * (3 * fftSize) / 8) + 1e-30)
 }

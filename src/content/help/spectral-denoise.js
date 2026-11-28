@@ -3,7 +3,8 @@ export default {
 
   intro: [
     'Spectral Denoise learns what the background noise of a recording sounds like and turns that noise down wherever it is louder than the voice, all in the browser with no upload.',
-    'It works on steady noise: hiss, a computer fan, air conditioning, preamp noise. Noise that changes from moment to moment, such as traffic, keyboards or other voices, is not in the profile and passes through. For that, use Noise Reduction.',
+    'It works on steady noise: hiss, a computer fan, air conditioning, preamp noise. Noise that changes from moment to moment, such as traffic, keyboards or other voices, passes through. For that, use Noise Reduction.',
+    'NOISE chooses how it finds the noise: LEARNED measures it once and keeps it, which sounds cleanest on steady noise; ADAPTIVE follows it as it plays, for noise that rises and falls or a place in the Effect Chain after a compressor.',
   ],
 
   quickStart: [
@@ -36,7 +37,7 @@ export default {
     {
       label: 'Status line',
       shot: 'status',
-      text: 'Says where the noise profile came from, how loud the noise is, and how far it sits under the speech. In the Effect Chain it also names the effects the noise was heard through.',
+      text: 'Says where the noise profile came from, how loud the noise is, and how far it sits under the speech. In the Effect Chain it also names the effects the noise was heard through. In ADAPTIVE it shows the noise level it is tracking while the file plays.',
       details: [
         'If the noise sits less than 12 dB under the speech, the file may have few clean pauses, and the line suggests learning from a selection of room tone.',
         'In the Effect Chain, it turns amber when the effects before this one have changed since the noise was learned.',
@@ -46,6 +47,9 @@ export default {
       label: 'Learn',
       shot: 'learn',
       text: 'Learns the noise from the selection. Select a stretch of room tone with no voice in it first.',
+      details: [
+        'Shown in LEARNED only. A profile learned before switching to ADAPTIVE is where the tracking starts.',
+      ],
     },
     {
       label: 'Auto',
@@ -56,6 +60,18 @@ export default {
       label: 'OUT',
       shot: 'out-meter',
       text: 'The level coming out of the denoiser.',
+    },
+    {
+      label: 'NOISE',
+      shot: 'noise-mode',
+      text: 'How the noise is found: LEARNED measures it once and keeps it; ADAPTIVE follows it while the audio plays.',
+      details: [
+        'LEARNED is the cleanest on steady noise, and what you hear in preview is exactly what Apply writes.',
+        'ADAPTIVE follows noise that rises or falls, within a second or two. It needs nothing learned and never goes out of date in the Effect Chain, so it suits a place after a compressor or leveller. On steady noise it leaves a little more twinkle in the pauses.',
+        'In ADAPTIVE, a sound held for about four seconds or longer, such as a sung note, starts to be treated as noise.',
+      ],
+      range: 'LEARNED, ADAPTIVE',
+      default: 'LEARNED',
     },
     {
       label: 'REDUCTION',

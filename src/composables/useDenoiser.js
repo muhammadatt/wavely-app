@@ -45,6 +45,12 @@ export const PROFILE_GAP_WARN_DB = 12
  * the user's back, and Apply still uses the stored profile (a DAW renders with
  * the profile it holds). The solo copy has nothing ahead of it and learns from
  * the file.
+ *
+ * NOISE: LEARNED (the above) or ADAPTIVE — the kernel tracks the noise every
+ * frame (NoiseTracker, MCRA-2), seeded from the profile when there is one, so
+ * nothing has to be learned and nothing goes out of date: the mode for a slot
+ * after a compressor or leveller, or noise that changes level. It costs a
+ * little twinkle on steady noise, which is why LEARNED is the default.
  */
 const copies = pluginCopies((copy, life) => {
   const effect = effectForCopy(soloDenoiserEffect, copy)
@@ -53,6 +59,7 @@ const copies = pluginCopies((copy, life) => {
   const reduction = ref(DENOISER_DEFAULTS.reduction)
   const threshold = ref(DENOISER_DEFAULTS.threshold)
   const smoothing = ref(DENOISER_DEFAULTS.smoothing)
+  const noiseMode = ref(DENOISER_DEFAULTS.noiseMode)
 
   const engaged = ref(false)
   const delta = ref(false)
@@ -74,6 +81,9 @@ const copies = pluginCopies((copy, life) => {
   /** Live spectra on the display grid, dB (sine-equivalent per bin). */
   const inBandsDb = shallowRef(new Float32Array(DENOISE_DISPLAY_BANDS).fill(-120))
   const outBandsDb = shallowRef(new Float32Array(DENOISE_DISPLAY_BANDS).fill(-120))
+  /** ADAPTIVE, while playing: the tracked noise level (dBFS) and, × Threshold, per band (dB). */
+  const trackedNoiseDb = ref(null)
+  const trackedBandsDb = shallowRef(null)
   let meterId = null
   let lastSeq = -1
   let following = false
@@ -91,11 +101,17 @@ const copies = pluginCopies((copy, life) => {
         reduction: reduction.value,
         threshold: threshold.value,
         smoothing: smoothing.value,
+        noiseMode: noiseMode.value,
       }
     }
 
-    /** The learned profile drawn on the display grid, dB — with Threshold added, as the kernel uses it. */
+    /**
+     * The noise the kernel decides against, on the display grid, dB, with
+     * Threshold added: ADAPTIVE's live estimate while it plays, else the
+     * learned profile (ADAPTIVE's seed).
+     */
     const profileBandsDb = computed(() => {
+      if (noiseMode.value === 'adaptive' && trackedBandsDb.value) return trackedBandsDb.value
       const p = profile.value
       const sr = profileInfo.value?.sampleRate
       if (!p || !sr) return null
@@ -112,6 +128,9 @@ const copies = pluginCopies((copy, life) => {
      */
     const profileStatus = computed(() => {
       if (learning.value) return { kind: 'learning', step: learningStep.value }
+      if (noiseMode.value === 'adaptive') {
+        return { kind: 'tracking', noiseDb: trackedNoiseDb.value, seeded: !!profile.value }
+      }
       const info = profileInfo.value
       if (!info) return { kind: 'none' }
       if ((info.upstream ?? '') !== upstreamSignature(effect.id)) return { kind: 'stale', ...info }
@@ -156,6 +175,12 @@ const copies = pluginCopies((copy, life) => {
             }
             inBandsDb.value = a
             outBandsDb.value = b
+            trackedNoiseDb.value = m.noiseDb
+            if (m.noiseBands) {
+              const c = new Float32Array(DENOISE_DISPLAY_BANDS)
+              for (let i = 0; i < c.length; i++) c[i] = binPowerToDb(m.noiseBands[i])
+              trackedBandsDb.value = c
+            } else trackedBandsDb.value = null
           }
         }
         meterId = requestAnimationFrame(tick)
@@ -171,6 +196,8 @@ const copies = pluginCopies((copy, life) => {
       inputLevels.value = []
       outputLevels.value = []
       reductionDb.value = 0
+      trackedNoiseDb.value = null
+      trackedBandsDb.value = null
     }
 
     function pushParam(name, value) {
@@ -194,8 +221,9 @@ const copies = pluginCopies((copy, life) => {
         // A tick later: the chain switches a new slot ON before it puts it in
         // the rack (usePluginChain's addDef), and learning now would hear none
         // of the slots ahead of it.
+        // ADAPTIVE needs no profile: it tracks from the first frame.
         setTimeout(() => {
-          if (engaged.value && !profile.value && !learning.value) learn('auto')
+          if (engaged.value && noiseMode.value === 'learned' && !profile.value && !learning.value) learn('auto')
         }, 0)
       } else {
         if (delta.value) toggleDelta()
@@ -213,6 +241,17 @@ const copies = pluginCopies((copy, life) => {
     function setReduction(v) { reduction.value = v; pushParam('reduction', v) }
     function setThreshold(v) { threshold.value = v; pushParam('threshold', v) }
     function setSmoothing(v) { smoothing.value = v; pushParam('smoothing', v) }
+
+    /** LEARNED ↔ ADAPTIVE. Into LEARNED with nothing learned for this file, learn. */
+    function setNoiseMode(v) {
+      const mode = v === 'adaptive' ? 'adaptive' : 'learned'
+      if (noiseMode.value === mode) return
+      noiseMode.value = mode
+      trackedNoiseDb.value = null
+      trackedBandsDb.value = null
+      pushParam('noiseMode', mode)
+      if (mode === 'learned' && engaged.value && !profile.value && !learning.value) learn('auto')
+    }
 
     /**
      * Learn the noise profile. 'auto': the whole file's quietest frames.
@@ -292,7 +331,7 @@ const copies = pluginCopies((copy, life) => {
 
     async function apply() {
       if (!state.selection) return false
-      if (!profile.value) {
+      if (noiseMode.value === 'learned' && !profile.value) {
         await learn('auto')
         if (!profile.value) return false
       }
@@ -330,7 +369,7 @@ const copies = pluginCopies((copy, life) => {
       life.scope.run(() => {
         watch(() => appState.activeDocumentId, () => {
           syncActiveProfile()
-          if (engaged.value && !profile.value) learn('auto')
+          if (engaged.value && noiseMode.value === 'learned' && !profile.value) learn('auto')
         })
       })
       life.onDispose(() => profiles.clear())
@@ -348,17 +387,18 @@ const copies = pluginCopies((copy, life) => {
       suspend: teardown,
       // The chain's Apply renders with the stored profile; it cannot learn one
       // mid-render, since learning hears the slots ahead, which are rendering.
+      // ADAPTIVE needs neither, and is never out of date.
       unavailable: () => (learning.value ? 'still learning the noise'
-        : profile.value ? '' : 'learn the noise first'),
+        : noiseMode.value === 'adaptive' || profile.value ? '' : 'learn the noise first'),
     })
 
     return {
-      reduction, threshold, smoothing,
+      reduction, threshold, smoothing, noiseMode,
       engaged, delta, learning, learningStep,
       profile, profileInfo, profileStatus, profileBandsDb,
       inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb,
       hasSelection,
-      toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing,
+      toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseMode,
       learn, apply, teardown,
       openModal: () => openWindow(windowId),
       closeModal: () => closeWindow(windowId),

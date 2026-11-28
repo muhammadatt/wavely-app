@@ -313,7 +313,8 @@ try {
    * Spectral Denoise in the chain learns its noise from what the slots ahead of
    * it produce (usePluginChain's renderUpstream), keeps that profile frozen,
    * and says so when the slots ahead change (upstreamSignature) — through a
-   * slot's ON / BYPASS and through its settings alike. Needs live chain nodes.
+   * slot's ON / BYPASS and through its settings alike; in ADAPTIVE it tracks
+   * and is never out of date. Needs live chain nodes.
    */
   {
     const before = errors.length
@@ -338,7 +339,7 @@ try {
       }
       return await status()
     }
-    let heard = '', stale = '', back = '', knob = ''
+    let heard = '', stale = '', back = '', knob = '', adaptive = ''
     try {
       await openOp('Effect Chain')
       await addFromPicker('Air Boost')
@@ -355,6 +356,10 @@ try {
       await air.locator('[role="slider"]').first().focus()
       await page.keyboard.press('ArrowUp'); await page.waitForTimeout(400)
       knob = await status()
+      await dnWin.getByRole('radio', { name: 'Adaptive' }).click(); await page.waitForTimeout(300)
+      await lamp.dispatchEvent('click'); await page.waitForTimeout(400)
+      adaptive = await status()
+      await lamp.dispatchEvent('click'); await page.waitForTimeout(300)
       await openOp('Effect Chain')
       await chainWin.getByRole('button', { name: 'Clear' }).dispatchEvent('click'); await page.waitForTimeout(300)
       await page.keyboard.press('Escape'); await page.waitForTimeout(400)
@@ -363,13 +368,14 @@ try {
     }
     const fresh = errors.slice(before)
     const ok = /after AirBoost/.test(heard) && /changed/.test(stale) && /after AirBoost/.test(back)
-      && /changed/.test(knob) && fresh.length === 0
+      && /changed/.test(knob) && /Track/.test(adaptive) && fresh.length === 0
     if (!ok) failures++
     const why = [
       /after AirBoost/.test(heard) ? '' : `did not learn through the slot ahead ("${heard}"); `,
       /changed/.test(stale) ? '' : `bypassing the slot ahead did not mark the profile out of date ("${stale}"); `,
       /after AirBoost/.test(back) ? '' : `turning it back on did not clear that ("${back}"); `,
       /changed/.test(knob) ? '' : `a knob ahead did not mark it out of date ("${knob}"); `,
+      /Track/.test(adaptive) ? '' : `ADAPTIVE should track, not go out of date ("${adaptive}"); `,
     ].join('')
     console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Denoise in chain'.padEnd(16)} ${why}${fresh.join(' | ')}`)
   }
