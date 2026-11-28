@@ -20,6 +20,10 @@
  * Back over entries a page pushed before the user interacted with it, so a
  * guard pushed on load would do nothing.
  *
+ *   - `absorb()` says this Back was a gesture the OS stole from a drag (a
+ *     waveform drag started at the screen's side): nothing closes, and the
+ *     guard goes back on top. Checked before `closeTop`.
+ *
  * Entries pushed ON TOP of the guard (the account dashboard's `#/account`
  * hash) copy its state, so popping them lands on a guard-marked entry and is
  * left to their own handler.
@@ -33,7 +37,7 @@ export const EXIT_WINDOW_MS = 2500
 
 const isGuard = state => !!state && typeof state === 'object' && state[GUARD_STATE_KEY] === true
 
-export function createBackGuard({ win = globalThis.window, closeTop, onArmed, enabled = () => true }) {
+export function createBackGuard({ win = globalThis.window, closeTop, onArmed, absorb, enabled = () => true }) {
   let installed = false
   /** The guard entry is in history, on top of (or under) the current entry. */
   let guarded = false
@@ -67,6 +71,12 @@ export function createBackGuard({ win = globalThis.window, closeTop, onArmed, en
     if (!guarded) return
     guarded = false
     if (!enabled()) return
+    // A Back the user did not mean (the OS took a drag near the screen's side
+    // as one, platform/edgeSwipe.js): it does nothing, and the guard goes back.
+    if (absorb?.()) {
+      push()
+      return
+    }
     if (closeTop?.()) {
       push()
       return

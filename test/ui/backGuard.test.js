@@ -132,3 +132,24 @@ test('Back then Forward in the exit window: the guard is in charge again, no sec
   assert.equal(open, 0, 'the next Back closes the sheet')
   assert.equal(win.depth, 1)
 })
+
+test('an absorbed Back (a drag the OS took as Back) closes nothing and keeps the guard', () => {
+  const win = fakeWindow()
+  let open = 1
+  let armed = 0
+  let stolen = true
+  createBackGuard({
+    win,
+    closeTop: () => (open > 0 ? (open--, true) : false),
+    onArmed: () => { armed++ },
+    absorb: () => { const s = stolen; stolen = false; return s },
+  }).install()
+  win.fire('pointerdown')
+  win.history.back()
+  assert.equal(open, 1, 'the sheet stays open')
+  assert.equal(armed, 0, 'no "go back again"')
+  assert.equal(win.depth, 1, 'the guard is back on top')
+  // The next Back is the user's own.
+  win.history.back()
+  assert.equal(open, 0)
+})
