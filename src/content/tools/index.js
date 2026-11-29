@@ -42,6 +42,11 @@
  *                        2026: the phrase again, in the words people search with)
  *   demo       string    The illustrations' waveform kind (`DEMO_KINDS` in
  *                        `src/tools/illustration.js`): what the drawn before / after shows
+ *   mini       { name: [lead, tail], knobs?: [[label, 0–100], …], meter?: 'VU' | 'GR' | 'LUFS' | 'PEAK', accent? }
+ *                        The hero's small floating plugin window (the template's: a two-tone
+ *                        name over one or two knobs and/or a VU-style meter). MADE UP on
+ *                        purpose (owner, November 2026) — an illustration, not the shipping
+ *                        panel, so it need not match the effect's real controls
  *   result     string    What the effect did, a few words ("Sibilance smoothed"): the
  *                        hero's toast and step 3's chip. Never a count or a figure — the
  *                        illustrations are drawn, not measured

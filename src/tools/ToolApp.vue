@@ -23,10 +23,6 @@ import { toolSlugFromPath } from './route.js'
 import LanesPlayer from './LanesPlayer.vue'
 import { wavePath } from './illustration.js'
 
-const SHOTS = Object.fromEntries(
-  Object.entries(import.meta.glob('../content/help/shots/*.json', { eager: true, import: 'default' }))
-    .map(([path, m]) => [path.replace(/^.*\/(.+)\.json$/, '$1'), m]),
-)
 const AUDIO = Object.fromEntries(
   Object.entries(import.meta.glob('../content/marketing/audio/*.json', { eager: true, import: 'default' }))
     .map(([path, m]) => [path.replace(/^.*\/(.+)\.json$/, '$1'), m]),
@@ -57,13 +53,58 @@ const tryHref = sample ? tryOutUrl(page.effect, sample.id) : null
 /**
  * Illustrations (the owner's template canvas, November 2026): the hero is a
  * drawn editor — tabs, the waveform with a selection, the transport — with the
- * effect's REAL faceplate (`help:shots`' face.jpg) floating over its corner and
+ * small MADE-UP plugin window (`mini`: a two-tone name over knobs and / or a
+ * VU-style meter — owner, November 2026: not the real faceplate) floating over its corner and
  * a toast of what it did (`result`); the steps are drawn too (a file dropped on
  * the zone, before / after tracks, the saved toast). Waveforms come from
  * `illustration.js`, by the page's `demo` kind — decoration, never data.
  */
-const shots = page ? SHOTS[page.effect] ?? null : null
-const heroShot = shots?.face ?? null
+/** A point on a circle, angle in degrees clockwise from 12 o'clock. */
+function polar(cx, cy, r, deg) {
+  const a = (deg - 90) * Math.PI / 180
+  return [+(cx + r * Math.cos(a)).toFixed(2), +(cy + r * Math.sin(a)).toFixed(2)]
+}
+function arc(cx, cy, r, from, to) {
+  const [x0, y0] = polar(cx, cy, r, from)
+  const [x1, y1] = polar(cx, cy, r, to)
+  return `M${x0},${y0}A${r},${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x1},${y1}`
+}
+/** Where each made-up meter's needle rests (0–100 of its scale) and what its scale reads. */
+const METERS = {
+  VU: { at: 64, ticks: ['-20', '-7', '0', '+3'] },
+  GR: { at: 38, ticks: ['20', '10', '5', '0'] },
+  LUFS: { at: 70, ticks: ['-30', '-23', '-16', '-9'] },
+  PEAK: { at: 82, ticks: ['-24', '-12', '-6', '0'] },
+}
+const KNOB_SWEEP = 270
+const mini = page?.mini ? {
+  lead: page.mini.name[0],
+  tail: page.mini.name[1],
+  accent: page.mini.accent ?? '#7ec8ff',
+  knobs: (page.mini.knobs ?? []).map(([label, v]) => {
+    const to = -KNOB_SWEEP / 2 + KNOB_SWEEP * v / 100
+    const [px, py] = polar(40, 40, 22, to)
+    return { label, track: arc(40, 40, 32, -KNOB_SWEEP / 2, KNOB_SWEEP / 2), value: arc(40, 40, 32, -KNOB_SWEEP / 2, Math.max(to, -KNOB_SWEEP / 2 + 1)), px, py }
+  }),
+  meter: page.mini.meter ? (() => {
+    const m = METERS[page.mini.meter]
+    const deg = -48 + 96 * m.at / 100
+    const [nx, ny] = polar(70, 78, 58, deg)
+    return {
+      label: page.mini.meter,
+      scale: arc(70, 78, 52, -48, 48),
+      red: arc(70, 78, 52, 24, 48),
+      ticks: m.ticks.map((t, i) => {
+        const d = -48 + 96 * i / (m.ticks.length - 1)
+        const [x0, y0] = polar(70, 78, 52, d)
+        const [x1, y1] = polar(70, 78, 46, d)
+        const [tx, ty] = polar(70, 78, 62, d)
+        return { t, x0, y0, x1, y1, tx, ty }
+      }),
+      nx, ny,
+    }
+  })() : null,
+} : null
 const art = page ? {
   hero: wavePath(page.demo, true, 360),
   before: wavePath(page.demo, false, 200),
@@ -166,7 +207,42 @@ onMounted(() => {
               <span class="mock-meta">44.1 KHZ · 2:14.62</span>
             </div>
           </div>
-          <img v-if="heroShot" :src="heroShot.src" :width="heroShot.w" :height="heroShot.h" alt="" class="hero-face" draggable="false" />
+          <div v-if="mini" class="mini" :style="{ '--mini-accent': mini.accent }" aria-hidden="true">
+            <div class="mini-bar">
+              <span class="mini-lamp"></span>
+              <span class="mini-name">{{ mini.lead }}<b>{{ mini.tail }}</b></span>
+              <span class="mini-dots"><i></i><i></i></span>
+            </div>
+            <div class="mini-body">
+              <div v-if="mini.meter" class="mini-meter">
+                <svg viewBox="0 0 140 92" width="140" height="92">
+                  <path :d="mini.meter.scale" fill="none" stroke="#3b342a" stroke-width="2" />
+                  <path :d="mini.meter.red" fill="none" stroke="#c8553d" stroke-width="3" />
+                  <g v-for="k in mini.meter.ticks" :key="k.t">
+                    <line :x1="k.x0" :y1="k.y0" :x2="k.x1" :y2="k.y1" stroke="#3b342a" stroke-width="1.5" />
+                    <text :x="k.tx" :y="k.ty + 3" text-anchor="middle">{{ k.t }}</text>
+                  </g>
+                  <text x="8" y="86" class="mini-meter-label">{{ mini.meter.label }}</text>
+                  <line x1="70" y1="78" :x2="mini.meter.nx" :y2="mini.meter.ny" stroke="#1d1a16" stroke-width="1.6" stroke-linecap="round" />
+                  <circle cx="70" cy="78" r="5" fill="#1d1a16" />
+                </svg>
+              </div>
+              <div v-for="k in mini.knobs" :key="k.label" class="mini-knob">
+                <svg viewBox="0 0 80 80" width="80" height="80">
+                  <path :d="k.track" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="4" stroke-linecap="round" />
+                  <path :d="k.value" fill="none" stroke="var(--mini-accent)" stroke-width="4" stroke-linecap="round" />
+                  <circle cx="40" cy="40" r="25" fill="url(#mini-cap)" stroke="rgba(255,255,255,.08)" />
+                  <line x1="40" y1="40" :x2="k.px" :y2="k.py" stroke="#eaf6f8" stroke-width="2.6" stroke-linecap="round" />
+                  <defs>
+                    <radialGradient id="mini-cap" cx="40%" cy="32%" r="75%">
+                      <stop offset="0" stop-color="#3a4250" /><stop offset="1" stop-color="#171b22" />
+                    </radialGradient>
+                  </defs>
+                </svg>
+                <span>{{ k.label }}</span>
+              </div>
+            </div>
+          </div>
           <span class="toast hero-toast" aria-hidden="true">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" v-html="checkIcon"></svg>
             {{ page.result }}
@@ -362,11 +438,27 @@ html, body { margin: 0; background: #0b0e12; }
 .mock-play { width: 26px; height: 26px; border-radius: 999px; background: #86e8ff; color: #08161a; display: flex; align-items: center; justify-content: center; }
 .mock-clock { font: 700 15px 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .mock-meta { margin-left: auto; font: 600 10.5px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .08em; color: rgba(255, 255, 255, .5); }
-/* The effect's real faceplate, floating over the editor's corner like its window. */
-.hero-face {
-  position: absolute; right: 0; bottom: 0; width: min(62%, 340px); height: auto; border-radius: 12px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, .65), 0 0 0 1px rgba(255, 255, 255, .08);
+/* A small made-up plugin window floating over the editor's corner (the design's). */
+.mini {
+  position: absolute; right: 0; bottom: 0; min-width: min(78%, 300px); max-width: 100%; border-radius: 14px; overflow: hidden;
+  background: linear-gradient(180deg, #232a35, #181d25);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .65), 0 0 0 1px rgba(255, 255, 255, .09);
 }
+.mini-bar { display: flex; align-items: center; gap: 9px; padding: 10px 14px; border-bottom: 1px solid rgba(255, 255, 255, .06); background: rgba(0, 0, 0, .18); }
+.mini-lamp { width: 8px; height: 8px; border-radius: 999px; background: var(--mini-accent); box-shadow: 0 0 8px var(--mini-accent); }
+.mini-name { font: 800 12px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .14em; color: #eaf6f8; }
+.mini-name b { color: var(--mini-accent); margin-left: .45em; }
+.mini-dots { margin-left: auto; display: flex; gap: 5px; }
+.mini-dots i { width: 7px; height: 7px; border-radius: 999px; background: rgba(255, 255, 255, .14); }
+.mini-body { display: flex; align-items: flex-end; justify-content: space-evenly; gap: 12px; padding: 16px 16px 14px; }
+.mini-body:has(.mini-meter) .mini-knob svg { width: 68px; height: 68px; }
+.mini-knob { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.mini-knob span { font: 700 9.5px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; color: rgba(255, 255, 255, .55); white-space: nowrap; }
+.mini-meter { padding: 6px 6px 2px; border-radius: 8px; background: radial-gradient(120% 90% at 50% 100%, #f3e6c4, #e2d1a6); box-shadow: inset 0 0 0 2px #0d1015, inset 0 4px 10px rgba(0, 0, 0, .25); }
+.mini-meter svg { display: block; }
+.mini-meter text { font: 700 8px 'JetBrains Mono', ui-monospace, monospace; fill: #3b342a; }
+.mini-meter .mini-meter-label { font-size: 10px; letter-spacing: .14em; fill: #6b5f4d; }
+@media (max-width: 480px) { .mini-knob svg { width: 64px; height: 64px; } .mini-meter svg { width: 112px; height: 74px; } }
 .toast {
   display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 10px;
   background: linear-gradient(180deg, #1a2029, #12161d); box-shadow: 0 12px 30px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .08);

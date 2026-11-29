@@ -12,6 +12,7 @@ export default {
   description: 'Make a dull or muffled voice recording clearer online. Add smooth air and presence without harshness. Free, in your browser, no download.',
   howTo: 'How to make your voice clearer',
   demo: 'clarity',
+  mini: { name: ['AIR', 'BOOST'], knobs: [['Air', 66], ['Output', 50]] },
   result: 'Air added',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with Air Boost, a smooth high-frequency lift, ready.' },

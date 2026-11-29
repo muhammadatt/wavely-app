@@ -12,6 +12,7 @@ export default {
   description: 'Remove harsh S sounds from voice recordings online. A free de-esser in your browser: smooth sibilance without dulling the voice. No download, no sign-up.',
   howTo: 'How to de-ess audio',
   demo: 'sibilance',
+  mini: { name: ['DE', 'ESSER'], knobs: [['Amount', 60], ['Guard', 90]] },
   result: 'Sibilance smoothed',
   steps: [
     { title: 'Drop in your recording', text: 'WAV, MP3, FLAC, M4A or AIFF, mono or stereo. It opens in the editor with the De-Esser ready.' },

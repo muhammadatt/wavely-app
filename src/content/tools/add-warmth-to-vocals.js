@@ -12,6 +12,7 @@ export default {
   description: 'Make a voice sound warmer online with free tape saturation: add analog weight and gentle peak rounding to thin recordings. Runs in your browser.',
   howTo: 'How to add warmth to vocals',
   demo: 'clarity',
+  mini: { name: ['TAPE', 'WARMTH'], knobs: [['Tape', 50], ['Warmth', 62]], accent: '#f2b25c' },
   result: 'Tape warmth added',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with PHATaSS, a tape saturation effect, ready.' },

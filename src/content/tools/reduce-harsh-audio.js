@@ -12,6 +12,7 @@ export default {
   description: 'Fix harsh, tinny audio online: tame piercing high frequencies only when they get too loud, without dulling the whole recording. Free, no download.',
   howTo: 'How to reduce harshness in audio',
   demo: 'harsh',
+  mini: { name: ['HI-FREQ', 'LIMIT'], knobs: [['Threshold', 40], ['Range', 60]] },
   result: 'Harshness tamed',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with the Hi-Freq Limiter ready.' },

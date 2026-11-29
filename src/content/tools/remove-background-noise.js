@@ -22,6 +22,7 @@ export default {
   description: 'Remove background noise from audio online free: AI noise reduction takes away hiss, fans and room noise and keeps the voice natural. No download.',
   howTo: 'How to remove background noise from audio',
   demo: 'noise',
+  mini: { name: ['NOISE', 'CLEAN'], knobs: [['Reduction', 72], ['Mix', 88]] },
   result: 'Background noise removed',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with Noise Reduction ready.' },
