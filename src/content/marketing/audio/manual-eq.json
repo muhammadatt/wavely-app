@@ -3,16 +3,15 @@
     "voice": {
       "off": "/effects/eq/audio/voice-off.mp3",
       "on": "/effects/eq/audio/voice-on.mp3",
-      "placeholder": true,
-      "seconds": 25.75,
+      "seconds": 23.76,
       "channels": 1,
       "levelDb": {
-        "off": -22,
-        "on": -24.87
+        "off": -21.09,
+        "on": -24.24
       },
       "peakDb": {
-        "off": -2,
-        "on": -4.48
+        "off": -2.37,
+        "on": -3.58
       }
     }
   }

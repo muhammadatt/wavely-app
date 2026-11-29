@@ -26,3 +26,16 @@ A file named `PLACEHOLDER` in a folder marks its clips as stand-ins, and the
 page labels them so. The clips shipped first were synthetic text-to-speech
 placeholders, rendered that way; replacing them with real recordings clears the
 label.
+
+## Current clips: ElevenLabs voices (November 2026)
+
+The clips on every page with audio are ElevenLabs `eleven_v4` takes. They sound
+human but are still synthetic, and ElevenLabs output is clean and evenly
+levelled, so each page's problem was put back afterwards by
+`condition-tts.sh` (60 Hz hum with harmonics for Hum Remover, a dull top for
+Air Boost, a boxy low-mid for EQ, hot S sounds for the De-Esser, a top-end lift
+for the Hi-Freq Limiter, a 2.6 kHz ring for Reso Tame, a thin bottom for
+Cambridge Inflator and PHATaSS, and the brief's level for the normalizers).
+The takes are on the ElevenLabs flow "UrU3f1dkWxkIWydzNvaa"; re-download them
+from there to regenerate the dry sources. Real recordings still beat them:
+drop one in and re-render.

@@ -3,31 +3,29 @@
     "vocal": {
       "off": "/effects/la-classic-76/audio/vocal-off.mp3",
       "on": "/effects/la-classic-76/audio/vocal-on.mp3",
-      "placeholder": true,
-      "seconds": 20.07,
+      "seconds": 18.4,
       "channels": 1,
       "levelDb": {
-        "off": -18.45,
-        "on": -14.67
+        "off": -18.48,
+        "on": -15.97
       },
       "peakDb": {
-        "off": -1,
-        "on": -1
+        "off": -2.96,
+        "on": -2.96
       }
     },
     "parallel": {
       "off": "/effects/la-classic-76/audio/parallel-off.mp3",
       "on": "/effects/la-classic-76/audio/parallel-on.mp3",
-      "placeholder": true,
-      "seconds": 25.75,
+      "seconds": 19.12,
       "channels": 1,
       "levelDb": {
-        "off": -23.39,
-        "on": -19.83
+        "off": -23.84,
+        "on": -21.19
       },
       "peakDb": {
-        "off": -3,
-        "on": -3
+        "off": -3.01,
+        "on": -3.01
       }
     }
   }

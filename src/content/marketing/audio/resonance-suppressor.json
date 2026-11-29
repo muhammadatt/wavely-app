@@ -3,16 +3,15 @@
     "voice": {
       "off": "/effects/reso-tame/audio/voice-off.mp3",
       "on": "/effects/reso-tame/audio/voice-on.mp3",
-      "placeholder": true,
-      "seconds": 26.91,
+      "seconds": 21.36,
       "channels": 1,
       "levelDb": {
-        "off": -20.83,
-        "on": -21.46
+        "off": -23.2,
+        "on": -24.74
       },
       "peakDb": {
-        "off": -1,
-        "on": -0.96
+        "off": -1.59,
+        "on": -3.84
       }
     }
   }
