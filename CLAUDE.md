@@ -463,9 +463,11 @@ ACX MP3 must be strict CBR. Use LAME via FFmpeg with `-b:a 192k -abr 0`.
 
 ---
 
-## SEO Priority
+## SEO and Promotion Priority
 
-**Highest-priority SEO asset:** Free Audio Loudness Checker tool page (upload → report: RMS, peak, noise floor, ACX pass/fail). Drives qualified traffic, earns organic links, funnels directly into the core product.
+**Promote the product, not side tools** (owner, November 2026). The headline free offer is the core loop itself: whole-file mastering is free with any account (`mastering` in `src/auth/plans.js`), with a 30 s preview for signed-out visitors — "upload your raw recording, hear it fixed, download it, free." Every channel should land the visitor on that before/after moment, ideally with the audience's preset preselected. The effect marketing pages (`/effects/<slug>/`) are a secondary hook (plugin-minded and music audiences), not the main message.
+
+**The ACX / loudness checker is NOT a priority.** It was once listed here as the highest-priority SEO asset; that is withdrawn. Free ACX checkers are a crowded, undifferentiated category (several pages of them in search results), and promoting a separate free tool splits the message from the main free product. If one is ever built, it is a low-effort SEO page that funnels into mastering — never a separate promotion effort. ACX measurements belong in the mastering report, as proof of the result.
 
 **Tier 1 keywords (immediate fix intent):** "remove background noise from audio online," "normalize audio online free," "clean up audio online."
 
