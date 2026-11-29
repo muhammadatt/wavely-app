@@ -1,6 +1,9 @@
 export default {
   effect: 'opto-smooth',
   sample: 'narration',
+  name: 'Compress vocals',
+  blurb: 'Even out a voice that jumps in level',
+  icon: 'opto',
   keyword: 'compress vocals online',
   also: ['vocal compressor online free', 'even out voice volume', 'audio compressor online', 'la-2a style compressor free'],
   title: 'Compress Vocals Online — Free Vocal Compressor',
@@ -11,11 +14,6 @@ export default {
     { title: 'Drop in your recording', text: 'It opens in the editor with LA Vintage 2A, a classic-style opto compressor, ready.' },
     { title: 'Turn up Peak Reduction', text: 'Listen while it plays: the loud words come down, the quiet ones sit forward. Makeup gain is automatic.' },
     { title: 'Apply and save', text: 'Treat the whole file or one passage, then save.' },
-  ],
-  uses: [
-    { title: 'Narration', text: 'Smooth level for long-form listening without squashing the performance.' },
-    { title: 'Podcasts', text: 'Keep a host who leans in and out of the mic at an even level.' },
-    { title: 'Singing and voice-over', text: 'The warm, forward vocal sound opto compressors are known for.' },
   ],
   faq: [
     { q: 'What does a vocal compressor do?', a: 'It turns the loudest moments down so the difference between quiet and loud is smaller. With the level made back up, the voice sounds more even and more present.' },

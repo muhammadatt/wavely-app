@@ -2,23 +2,25 @@
 /**
  * The task landing pages — `/tools/` (the index) and `/tools/<slug>/`.
  *
- * One page per search phrase (`src/content/tools/`), laid out for the visitor
- * who typed it: the phrase as the heading, the visitor's OWN FILE in the hero
- * (drop it and the editor opens on it with the effect ready — `fileHandoff.js`,
- * `openUrl`), the effect page's before / after (`ABPlayer`, the same rendered
- * takes) with a "try it on a sample" link, three steps, who it is for, the
- * questions people ask (also emitted as FAQPage JSON-LD at build) and related
- * tasks. Imports nothing from the editor.
+ * Laid out after the owner's design (November 2026, the "Crisp.fm tool landing
+ * page template" canvas: desktop + 390 mobile, before / after variant C,
+ * "stacked tracks"): the phrase as the heading and the visitor's OWN FILE in
+ * the hero (drop it and the editor opens on it with the effect ready —
+ * `fileHandoff.js`, `openUrl`), "Hear the difference" (`LanesPlayer`, the
+ * effect page's rendered takes), three steps, the questions people ask (also
+ * FAQPage JSON-LD at build; the first open), and six related tools as rows
+ * with an icon tile. The design dropped the "Made for" list and the "effect
+ * behind this page" card. Imports nothing from the editor.
  */
 import { onMounted, ref } from 'vue'
-import { TOOLS, publishedToolSlugs, toolFeature, toolPageTitle, toolUrl } from '../content/tools/index.js'
-import { MARKETING, marketingTitle, marketingUrl, openUrl, tryOutUrl } from '../content/marketing/index.js'
-import { helpUrl } from '../content/help/index.js'
+import { TOOLS, publishedToolSlugs, relatedTools, toolFeature, toolPageTitle, toolUrl } from '../content/tools/index.js'
+import { MARKETING, marketingTitle, openUrl, tryOutUrl } from '../content/marketing/index.js'
 import { isOffline, requiredPlan } from '../auth/plans.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
 import { putHandoffFile } from '../platform/fileHandoff.js'
+import { getIcon } from '../ui/icons.js'
 import { toolSlugFromPath } from './route.js'
-import ABPlayer from '../marketing/ABPlayer.vue'
+import LanesPlayer from './LanesPlayer.vue'
 
 const AUDIO = Object.fromEntries(
   Object.entries(import.meta.glob('../content/marketing/audio/*.json', { eager: true, import: 'default' }))
@@ -43,22 +45,24 @@ const sample = (() => {
   const audio = AUDIO[page.effect]?.samples?.[page.sample]
   if (!audio) return null
   const meta = MARKETING[page.effect].samples?.find(s => s.id === page.sample) ?? {}
-  return { id: page.sample, title: meta.title ?? 'Before and after', text: meta.text ?? '', setting: meta.setting ?? '', audio }
+  return { id: page.sample, title: meta.title ?? 'Before and after', text: meta.text ?? '', audio }
 })()
-const tryHref = sample ? () => tryOutUrl(page.effect, sample.id) : null
+const tryHref = sample ? tryOutUrl(page.effect, sample.id) : null
 
-const related = (page?.related ?? []).filter(s => published.includes(s)).map(s => ({ slug: s, ...TOOLS[s] }))
-const index = published.map(s => ({ slug: s, ...TOOLS[s] }))
+const toRow = s => ({ slug: s, ...TOOLS[s], glyph: getIcon(TOOLS[s].icon) })
+const related = page ? relatedTools(slug, published).map(toRow) : []
+const index = published.map(toRow)
+const chevron = getIcon('chevronRight')
+const plus = '<path d="M12 5v14M5 12h14"/>'
 
 // ── The upload ──────────────────────────────────────────────────────────────
 const dragging = ref(false)
-const sending = ref(false)
-const input = ref(null)
+const fileName = ref('')
 
 /** Park the file and go to the editor; without storage, go without it (the editor asks). */
 async function handOff(file) {
-  if (!file || sending.value) return
-  sending.value = true
+  if (!file || fileName.value) return
+  fileName.value = file.name
   let key = null
   try { key = await putHandoffFile(file) } catch (err) { console.warn('Could not hand the file over:', err) }
   window.location.href = openUrl(page.effect, key)
@@ -80,120 +84,117 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="tl">
-    <header class="tl-top">
-      <a href="/tools/" class="tl-brand" aria-label="All tools">
-        <img src="/crisp-fm-logo.png" alt="crisp.fm" class="tl-logo" draggable="false" />
-        <span class="tl-rule" aria-hidden="true"></span>
-        <span class="tl-brand-word">Tools</span>
-      </a>
-      <nav class="tl-topnav">
-        <a href="/effects/" class="tl-toplink">Effects</a>
-        <a href="/" class="tl-cta tl-cta--small">Open the editor</a>
-      </nav>
+  <div class="lp">
+    <header class="lp-top">
+      <div class="lp-top-in">
+        <a href="/tools/" class="lp-brand" aria-label="All tools">
+          <img src="/crisp-fm-logo.png" alt="crisp.fm" class="lp-logo" draggable="false" />
+        </a>
+        <span class="lp-rule" aria-hidden="true"></span>
+        <a href="/tools/" class="lp-toplink">Tools</a>
+        <nav aria-label="Main" class="lp-nav">
+          <a href="/effects/" class="lp-toplink hide-sm">Effects</a>
+          <a href="/" class="lp-btn lp-btn--sm">Open the editor</a>
+        </nav>
+      </div>
     </header>
 
     <!-- ── One task ─────────────────────────────────────────────────────── -->
-    <main v-if="page" class="tl-main">
-      <section class="tl-hero">
-        <h1 class="tl-h1">{{ page.h1 }}</h1>
-        <p class="tl-sub">{{ page.subhead }}</p>
+    <main v-if="page">
+      <section class="lp-hero">
+        <h1 class="lp-h1">{{ page.h1 }}</h1>
+        <p class="lp-sub">{{ page.subhead }}</p>
 
         <label
-          class="tl-drop" :class="{ 'tl-drop--over': dragging, 'tl-drop--busy': sending }"
+          class="drop" :class="{ 'drop--over': dragging, 'drop--busy': !!fileName }"
           data-testid="tool-drop"
           @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="onDrop"
         >
-          <input ref="input" type="file" accept="audio/*" class="tl-file" :disabled="sending" @change="onChosen" />
-          <svg viewBox="0 0 24 24" class="tl-drop-icon" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" fill="none" stroke="currentColor" stroke-width="1.8" />
-          </svg>
-          <span class="tl-drop-title">{{ sending ? 'Opening the editor…' : 'Drop your audio here' }}</span>
-          <span class="tl-drop-text">or <span class="tl-drop-link">choose a file</span> — WAV, MP3, FLAC, M4A, AIFF</span>
+          <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#35d3e6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg>
+          <span class="drop-title">Drop your audio here</span>
+          <span class="drop-text">or <span class="drop-link">choose a file</span> — WAV, MP3, FLAC, M4A, AIFF</span>
+          <span v-if="fileName" class="drop-file">{{ fileName }} · opening the editor…</span>
+          <input type="file" accept="audio/*" aria-label="Choose an audio file" class="drop-input" :disabled="!!fileName" @change="onChosen" />
         </label>
-
-        <p class="tl-plan" :class="{ 'tl-plan--pro': plan !== 'free' }">{{ planNote }}</p>
-        <p v-if="tryHref" class="tl-alt">No file to hand? <a :href="tryHref()">Try it on a sample</a></p>
+        <p class="lp-plan" :class="{ 'lp-plan--pro': plan !== 'free' }">{{ planNote }}</p>
+        <p v-if="sample" class="lp-alt">No file to hand? <a href="#hear">Try it on a sample</a></p>
       </section>
 
-      <section v-if="sample" id="hear" class="tl-section">
-        <h2 class="tl-h2">Hear the difference</h2>
-        <p class="tl-lede">A real render with {{ effectName }}, the effect this page opens. Switch it on and off while it plays.</p>
-        <ABPlayer :samples="[sample]" :name="effectName" :try-href="tryHref" />
+      <section v-if="sample" id="hear" aria-labelledby="hear-title" class="lp-section">
+        <h2 id="hear-title" class="lp-h2 lp-h2--tight">Hear the difference</h2>
+        <p class="lp-lede">A real render with the effect this page uses. Click a track to switch while it plays.</p>
+        <LanesPlayer :sample="sample" :effect-name="effectName" :try-href="tryHref" />
       </section>
 
-      <section class="tl-section">
-        <h2 class="tl-h2">How it works</h2>
-        <ol class="tl-steps">
-          <li v-for="(s, i) in page.steps" :key="s.title" class="tl-step">
-            <span class="tl-step-n">{{ i + 1 }}</span>
-            <span class="tl-step-title">{{ s.title }}</span>
-            <span class="tl-step-text">{{ s.text }}</span>
+      <section aria-labelledby="how" class="lp-section">
+        <h2 id="how" class="lp-h2">How it works</h2>
+        <ol class="steps">
+          <li v-for="(s, i) in page.steps" :key="s.title" class="step">
+            <span class="step-n">{{ i + 1 }}</span>
+            <h3>{{ s.title }}</h3>
+            <p>{{ s.text }}</p>
           </li>
         </ol>
       </section>
 
-      <section class="tl-section">
-        <h2 class="tl-h2">Made for</h2>
-        <div class="tl-uses">
-          <div v-for="u in page.uses" :key="u.title" class="tl-use">
-            <span class="tl-use-title">{{ u.title }}</span>
-            <span class="tl-use-text">{{ u.text }}</span>
-          </div>
+      <section aria-labelledby="faq" class="lp-section">
+        <h2 id="faq" class="lp-h2 lp-h2--faq">Questions</h2>
+        <div class="faq">
+          <details v-for="(f, i) in page.faq" :key="f.q" :open="i === 0">
+            <summary>
+              <span class="faq-q">{{ f.q }}</span>
+              <span class="chev" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" v-html="plus"></svg></span>
+            </summary>
+            <p>{{ f.a }}</p>
+          </details>
         </div>
       </section>
 
-      <section class="tl-section tl-split">
-        <div>
-          <h2 class="tl-h2">Questions</h2>
-          <div class="tl-faq">
-            <details v-for="f in page.faq" :key="f.q" class="tl-q">
-              <summary>{{ f.q }}</summary>
-              <p>{{ f.a }}</p>
-            </details>
-          </div>
-        </div>
-        <aside class="tl-band">
-          <p class="tl-band-eyebrow">The effect behind this page</p>
-          <h2 class="tl-band-title">{{ effectName }}</h2>
-          <p class="tl-band-text">Every control, the full before / after and how it works.</p>
-          <a :href="marketingUrl(page.effect)" class="tl-cta">See {{ effectName }}</a>
-          <a :href="helpUrl(page.effect)" class="tl-band-link">Read the manual</a>
-        </aside>
-      </section>
-
-      <section v-if="related.length" class="tl-section">
-        <h2 class="tl-h2">Related tools</h2>
-        <div class="tl-tiles">
-          <a v-for="r in related" :key="r.slug" :href="toolUrl(r.slug)" class="tl-tile">
-            <span class="tl-tile-title">{{ r.h1 }}</span>
-            <span class="tl-tile-text">{{ r.subhead }}</span>
-          </a>
-        </div>
+      <section v-if="related.length" aria-labelledby="related" class="lp-section lp-section--last">
+        <h2 id="related" class="lp-h2">Related tools</h2>
+        <ul class="tools">
+          <li v-for="r in related" :key="r.slug">
+            <a class="tool" :href="toolUrl(r.slug)">
+              <span class="tile"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="r.glyph"></svg></span>
+              <span class="tool-body"><span class="tool-name">{{ r.name }}</span><span class="tool-desc">{{ r.blurb }}</span></span>
+              <span class="tool-chev"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="chevron"></svg></span>
+            </a>
+          </li>
+        </ul>
       </section>
     </main>
 
-    <main v-else-if="notFound" class="tl-main tl-empty">
-      <h1 class="tl-h1">There is no page for that tool.</h1>
-      <p class="tl-sub"><a href="/tools/">See every tool</a>.</p>
+    <main v-else-if="notFound" class="lp-hero lp-empty">
+      <h1 class="lp-h1">There is no page for that tool.</h1>
+      <p class="lp-sub"><a href="/tools/">See every tool</a>.</p>
     </main>
 
     <!-- ── Index ────────────────────────────────────────────────────────── -->
-    <main v-else class="tl-main">
-      <section class="tl-hero tl-hero--index">
-        <h1 class="tl-h1">Audio tools</h1>
-        <p class="tl-sub">Fix your recording in your browser — pick the job, drop in the file.</p>
+    <main v-else>
+      <section class="lp-hero">
+        <h1 class="lp-h1">Audio tools</h1>
+        <p class="lp-sub">Fix your recording in your browser — pick the job, drop in the file.</p>
       </section>
-      <div class="tl-tiles">
-        <a v-for="r in index" :key="r.slug" :href="toolUrl(r.slug)" class="tl-tile">
-          <span class="tl-tile-title">{{ r.h1 }}</span>
-          <span class="tl-tile-text">{{ r.subhead }}</span>
-        </a>
-      </div>
+      <section class="lp-section lp-section--last">
+        <ul class="tools">
+          <li v-for="r in index" :key="r.slug">
+            <a class="tool" :href="toolUrl(r.slug)">
+              <span class="tile"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="r.glyph"></svg></span>
+              <span class="tool-body"><span class="tool-name">{{ r.name }}</span><span class="tool-desc">{{ r.blurb }}</span></span>
+              <span class="tool-chev"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="chevron"></svg></span>
+            </a>
+          </li>
+        </ul>
+      </section>
     </main>
 
-    <footer class="tl-footer">
-      <p class="tl-legal"><a href="/effects/">All effects</a> · <a href="/terms/">Terms of Service</a> · <a href="/privacy/">Privacy Policy</a></p>
+    <footer class="lp-foot">
+      <div class="lp-foot-in">
+        <img src="/crisp-fm-logo.png" alt="crisp.fm" class="lp-logo lp-logo--foot" draggable="false" />
+        <a href="/effects/">All effects</a>
+        <a href="/terms/">Terms of Service</a>
+        <a href="/privacy/">Privacy Policy</a>
+      </div>
     </footer>
   </div>
 </template>
@@ -203,123 +204,127 @@ html, body { margin: 0; background: #0b0e12; }
 </style>
 
 <style scoped>
-/* The effect pages' palette and type (src/marketing/MarketingApp.vue). */
-.tl {
-  --tl-bg: #0b0e12;
-  --tl-surface: #141920;
-  --tl-hairline: rgba(255, 255, 255, 0.08);
-  --tl-text: #eaf6f8;
-  --tl-soft: rgba(234, 246, 248, 0.7);
-  --tl-muted: rgba(234, 246, 248, 0.45);
-  --tl-accent: #35d3e6;
+/* The design's values (landing.css + the artboard's inline styles). */
+.lp {
+  container: lp / inline-size;
   min-height: 100vh;
-  background: radial-gradient(1200px 600px at 50% -10%, rgba(53, 211, 230, 0.10), transparent 60%), var(--tl-bg);
-  color: var(--tl-text);
+  background: linear-gradient(180deg, #0f1318, #0b0e12 40%);
+  color: #eaf6f8;
   font-family: Inter, system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
-a { color: inherit; }
+.lp a { color: #35d3e6; text-decoration: none; transition: color 150ms ease; }
+.lp a:hover { color: #7fe9f6; }
+.lp :focus-visible { outline: 2px solid #7fe9f6; outline-offset: 2px; }
 
-.tl-top { display: flex; align-items: center; justify-content: space-between; padding: 16px 32px; border-bottom: 1px solid var(--tl-hairline); }
-.tl-brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; }
-.tl-logo { height: 22px; }
-.tl-rule { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.18); }
-.tl-brand-word { font-weight: 600; font-size: 14px; color: var(--tl-soft); }
-.tl-topnav { display: flex; align-items: center; gap: 18px; }
-.tl-toplink { font-size: 14px; color: var(--tl-soft); text-decoration: none; }
-.tl-toplink:hover { color: var(--tl-text); }
-
-.tl-cta {
+.lp-top { border-bottom: 1px solid rgba(255, 255, 255, .06); }
+.lp-top-in { max-width: 1240px; margin: 0 auto; padding: 14px 24px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; }
+.lp-brand { display: inline-flex; }
+.lp-logo { height: 22px; display: block; }
+.lp-logo--foot { height: 18px; }
+.lp-rule { width: 1px; height: 18px; background: rgba(255, 255, 255, .18); }
+.lp .lp-toplink { font-size: 14px; font-weight: 500; color: rgba(255, 255, 255, .75); }
+.lp .lp-toplink:hover { color: #eaf6f8; }
+.lp-nav { margin-left: auto; display: flex; align-items: center; gap: 20px; }
+.lp .lp-btn {
   display: inline-flex; align-items: center; justify-content: center;
-  padding: 12px 22px; border-radius: 12px; background: var(--tl-accent); color: #06181b;
-  font-weight: 700; font-size: 15px; text-decoration: none;
+  min-height: 34px; padding: 7px 14px; border-radius: 10px; box-sizing: border-box;
+  background: #35d3e6; color: #06181b; font-weight: 700; font-size: 13px;
 }
-.tl-cta:hover { filter: brightness(1.1); }
-.tl-cta--small { padding: 8px 14px; font-size: 13px; border-radius: 10px; }
+.lp .lp-btn:hover { color: #06181b; filter: brightness(1.1); }
 
-.tl-main { max-width: 1000px; margin: 0 auto; padding: 0 32px 64px; }
-
-.tl-hero { padding: 64px 0 24px; text-align: center; display: flex; flex-direction: column; align-items: center; }
-.tl-hero--index { padding-bottom: 32px; }
-.tl-h1 { margin: 0; font-size: 50px; line-height: 1.06; font-weight: 800; letter-spacing: -0.02em; }
-.tl-sub { margin: 16px 0 0; max-width: 680px; font-size: 18px; line-height: 1.55; color: var(--tl-soft); text-wrap: pretty; }
-
-.tl-drop {
-  position: relative; margin-top: 32px; width: 100%; max-width: 620px; box-sizing: border-box;
-  padding: 36px 24px; border-radius: 18px; border: 2px dashed rgba(53, 211, 230, 0.45);
-  background: linear-gradient(160deg, rgba(53, 211, 230, 0.10), rgba(53, 211, 230, 0.02));
-  display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+.lp-hero {
+  max-width: 880px; margin: 0 auto; padding: 64px 20px 32px; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px;
 }
-.tl-drop:hover, .tl-drop--over { border-color: var(--tl-accent); background: rgba(53, 211, 230, 0.14); }
-.tl-drop:focus-within { outline: 2px solid var(--tl-accent); outline-offset: 3px; }
-.tl-drop--busy { cursor: progress; opacity: 0.8; }
-.tl-file { position: absolute; inset: 0; opacity: 0; cursor: inherit; }
-.tl-drop-icon { width: 30px; height: 30px; color: #7fe9f6; }
-.tl-drop-title { font-size: 19px; font-weight: 700; }
-.tl-drop-text { font-size: 14px; color: var(--tl-soft); }
-.tl-drop-link { color: var(--tl-accent); font-weight: 600; text-decoration: underline; }
-.tl-plan { margin: 14px 0 0; font-size: 13px; color: var(--tl-muted); }
-.tl-plan--pro { color: #f2c66d; }
-.tl-alt { margin: 6px 0 0; font-size: 14px; color: var(--tl-soft); }
-.tl-alt a { color: var(--tl-accent); }
+.lp-h1 { margin: 0; max-width: 760px; font-size: clamp(32px, 5.4cqi, 52px); line-height: 1.1; font-weight: 800; letter-spacing: -.02em; }
+.lp-sub { margin: 0; max-width: 640px; font-size: 18px; color: rgba(255, 255, 255, .65); text-wrap: pretty; }
 
-.tl-section { padding: 48px 0 8px; scroll-margin-top: 24px; }
-.tl-h2 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.01em; }
-.tl-lede { margin: 8px 0 24px; font-size: 15px; color: var(--tl-soft); }
-
-.tl-steps { list-style: none; margin: 24px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.tl-step { display: flex; flex-direction: column; gap: 6px; padding: 20px; border-radius: 16px; background: var(--tl-surface); border: 1px solid var(--tl-hairline); }
-.tl-step-n { font: 700 13px 'JetBrains Mono', ui-monospace, monospace; color: var(--tl-accent); }
-.tl-step-title { font-size: 16px; font-weight: 700; }
-.tl-step-text { font-size: 14px; line-height: 1.55; color: var(--tl-soft); }
-
-.tl-uses { margin-top: 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); border-top: 1px solid var(--tl-hairline); column-gap: 32px; }
-.tl-use { display: flex; flex-direction: column; gap: 4px; padding: 16px 0; border-bottom: 1px solid var(--tl-hairline); }
-.tl-use-title { font-size: 15px; font-weight: 600; }
-.tl-use-text { font-size: 14px; line-height: 1.5; color: var(--tl-soft); }
-
-.tl-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 40px; align-items: start; }
-.tl-faq { margin-top: 20px; border-top: 1px solid var(--tl-hairline); }
-.tl-q { border-bottom: 1px solid var(--tl-hairline); }
-.tl-q summary { cursor: pointer; padding: 16px 0; font-size: 15.5px; font-weight: 600; list-style: none; }
-.tl-q summary::-webkit-details-marker { display: none; }
-.tl-q summary::after { content: '+'; float: right; color: var(--tl-accent); font-weight: 700; }
-.tl-q[open] summary::after { content: '−'; }
-.tl-q p { margin: 0 0 16px; font-size: 14.5px; line-height: 1.6; color: var(--tl-soft); }
-
-.tl-band {
-  margin-top: 20px; padding: 26px; border-radius: 18px;
-  background: linear-gradient(160deg, rgba(53, 211, 230, 0.14), rgba(53, 211, 230, 0.03));
-  border: 1px solid rgba(53, 211, 230, 0.3);
-  display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+.drop {
+  position: relative; width: 100%; max-width: 620px; margin-top: 22px; box-sizing: border-box;
+  padding: 36px 24px; border-radius: 16px; border: 1.5px dashed rgba(53, 211, 230, .45);
+  background: linear-gradient(180deg, rgba(53, 211, 230, .08), rgba(53, 211, 230, .03));
+  display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease;
 }
-.tl-band-eyebrow { margin: 0; font: 600 11px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: var(--tl-accent); }
-.tl-band-title { margin: 0; font-size: 22px; font-weight: 800; }
-.tl-band-text { margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--tl-soft); }
-.tl-band-link { font-size: 14px; color: var(--tl-soft); }
+.drop:hover { border-color: rgba(53, 211, 230, .75); }
+.drop--over { border-color: rgba(53, 211, 230, .95); background: rgba(53, 211, 230, .12); }
+.drop--busy { cursor: progress; }
+.drop:focus-within { outline: 2px solid #7fe9f6; outline-offset: 2px; }
+.drop-title { margin-top: 8px; font-size: 19px; font-weight: 700; }
+.drop-text { font-size: 14px; color: rgba(255, 255, 255, .65); }
+.drop-link { color: #35d3e6; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.drop-file { margin-top: 6px; font: 11.5px 'JetBrains Mono', ui-monospace, monospace; color: #5fd39a; }
+/* The input covers the zone, invisible, so a click anywhere picks a file. */
+.drop-input { position: absolute; inset: 0; opacity: 0; cursor: inherit; }
+.lp-plan { margin: 6px 0 0; font-size: 13px; color: rgba(255, 255, 255, .5); }
+.lp-plan--pro { color: #f2c66d; }
+.lp-alt { margin: 0; font-size: 14px; color: rgba(255, 255, 255, .85); }
+.lp .lp-alt a { text-decoration: underline; text-underline-offset: 3px; }
 
-.tl-tiles { margin-top: 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
-.tl-tile { display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: 16px; background: var(--tl-surface); border: 1px solid var(--tl-hairline); text-decoration: none; }
-.tl-tile:hover { border-color: rgba(53, 211, 230, 0.45); }
-.tl-tile-title { font-size: 17px; font-weight: 700; }
-.tl-tile-text { font-size: 14px; line-height: 1.5; color: var(--tl-soft); }
+.lp-section { max-width: 1040px; margin: 0 auto; padding: 40px 20px; box-sizing: border-box; scroll-margin-top: 16px; }
+#hear { padding-top: 48px; }
+.lp-section--last { padding-bottom: 72px; }
+.lp-h2 { margin: 0 0 24px; font-size: 30px; line-height: 1.2; font-weight: 800; letter-spacing: -.01em; }
+.lp-h2--tight { margin-bottom: 6px; }
+.lp-h2--faq { margin-bottom: 20px; }
+.lp-lede { margin: 0 0 24px; color: rgba(255, 255, 255, .65); }
 
-.tl-empty { padding-top: 80px; }
-.tl-footer { max-width: 1000px; margin: 0 auto; padding: 24px 32px 40px; border-top: 1px solid var(--tl-hairline); font-size: 12px; color: var(--tl-muted); }
-.tl-legal a { color: var(--tl-soft); }
-
-@media (max-width: 900px) {
-  .tl-split { grid-template-columns: 1fr; }
-  .tl-steps { grid-template-columns: 1fr; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 16px; }
+.step {
+  flex: 1 1 260px; box-sizing: border-box; padding: 22px 20px; border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, .07); background: rgba(255, 255, 255, .03);
+  display: flex; flex-direction: column; gap: 6px;
 }
-@media (max-width: 640px) {
-  .tl-top { padding: 12px 16px; }
-  .tl-main { padding: 0 16px 48px; }
-  .tl-footer { padding: 20px 16px 32px; }
-  .tl-toplink { display: none; }
-  .tl-h1 { font-size: 36px; }
-  .tl-sub { font-size: 16px; }
-  .tl-hero { padding-top: 40px; }
+.step-n { font: 700 12px 'JetBrains Mono', ui-monospace, monospace; color: #35d3e6; }
+.step h3 { margin: 0; font-size: 17px; font-weight: 700; }
+.step p { margin: 0; font-size: 14px; color: rgba(255, 255, 255, .65); }
+
+.faq { max-width: 720px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.faq details { border-bottom: 1px solid rgba(255, 255, 255, .08); }
+.faq summary {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; box-sizing: border-box;
+  padding: 12px 0; font-size: 15px; font-weight: 600; list-style: none; cursor: pointer;
+}
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary:hover { color: #7fe9f6; }
+.faq-q { flex: 1; }
+.chev { display: flex; color: #35d3e6; transition: transform 150ms ease; }
+.faq details[open] .chev { transform: rotate(45deg); }
+.faq p { margin: 0; padding: 0 32px 18px 0; font-size: 14px; color: rgba(255, 255, 255, .65); }
+
+.tools { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.lp .tool {
+  display: flex; align-items: center; gap: 14px; min-height: 44px; box-sizing: border-box;
+  padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .07);
+  background: rgba(255, 255, 255, .03); color: #eaf6f8;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+.lp .tool:hover { border-color: rgba(53, 211, 230, .4); background: rgba(255, 255, 255, .06); color: #eaf6f8; }
+.tile {
+  width: 38px; height: 38px; flex: none; border-radius: 10px; background: rgba(255, 255, 255, .06);
+  color: rgba(255, 255, 255, .85); display: flex; align-items: center; justify-content: center;
+  transition: background 150ms ease, color 150ms ease;
+}
+.tool:hover .tile { background: rgba(53, 211, 230, .14); color: #7fe9f6; }
+.tool-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tool-name { font-size: 14px; font-weight: 700; }
+.tool-desc { font-size: 12.5px; color: rgba(255, 255, 255, .5); }
+.tool-chev { display: flex; color: rgba(255, 255, 255, .42); }
+
+.lp-empty { padding-top: 80px; }
+
+.lp-foot { border-top: 1px solid rgba(255, 255, 255, .06); }
+.lp-foot-in {
+  max-width: 1040px; margin: 0 auto; padding: 28px 20px; box-sizing: border-box;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; font-size: 13px; color: rgba(255, 255, 255, .5);
+}
+.lp .lp-foot-in a { color: rgba(255, 255, 255, .65); text-decoration: underline; text-underline-offset: 3px; }
+.lp .lp-foot-in a:hover { color: #eaf6f8; }
+
+@container lp (max-width: 640px) {
+  .hide-sm { display: none; }
 }
 </style>

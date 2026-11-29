@@ -28,6 +28,9 @@
  *                        the pricing line (null = free). Absent = the effect's
  *   release    'dev'     Optional: dev builds only (a page promising something
  *                        production does not have yet)
+ *   name       string    Short task name for the related-tools rows ("De-ess audio")
+ *   blurb      string    One line under it in those rows, no full stop
+ *   icon       string    A glyph from `src/ui/icons.js` for the rows' tile
  *   keyword    string    The search phrase the page is for. NOT shown — the
  *                        record of what the page targets; one page per phrase
  *   also       string[]  Close variants the same page should rank for. NOT shown
@@ -36,10 +39,10 @@
  *   subhead    string    One or two sentences under it: the outcome, then "Free, in your browser."
  *   description string   ≤ 160 characters, for <meta name="description">
  *   steps      [{ title, text }]   Exactly 3: drop the file → adjust → apply and save
- *   uses       [{ title, text }]   2–4: who has this problem and when
  *   faq        [{ q, a }]          3–6, written as people ask them. Emitted as
  *                        FAQPage JSON-LD too, so answers must stand alone
- *   related    string[]  2–4 other tool slugs
+ *   related    string[]  2–4 other tool slugs, listed first; the row of related
+ *                        tools is topped up to 6 from the rest (design, November 2026)
  *
  * ── RULES ───────────────────────────────────────────────────────────────────
  * One page per INTENT, not per spelling: "remove hiss" and "remove background
@@ -100,6 +103,13 @@ export function toolFeature(slug) {
 /** The page's <title>. */
 export function toolPageTitle(slug) {
   return `${TOOLS[slug].title} | crisp.fm`
+}
+
+/** The related-tools rows: the page's own picks first, then others, up to `count`. */
+export function relatedTools(slug, published, count = 6) {
+  const own = (TOOLS[slug]?.related ?? []).filter(s => s !== slug && published.includes(s))
+  const rest = published.filter(s => s !== slug && !own.includes(s))
+  return [...own, ...rest].slice(0, count)
 }
 
 /** schema.org FAQPage for the page's questions. */

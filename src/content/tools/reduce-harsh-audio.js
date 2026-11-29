@@ -1,6 +1,9 @@
 export default {
   effect: 'hf-limiter',
   sample: 'bright',
+  name: 'Reduce harshness',
+  blurb: 'Tame piercing highs only when they bite',
+  icon: 'hflimiter',
   keyword: 'reduce harshness in audio',
   also: ['fix harsh audio', 'tame harsh high frequencies', 'reduce brightness in vocals', 'audio sounds tinny fix'],
   title: 'Reduce Harshness in Audio Online — Tame Harsh Highs Free',
@@ -11,11 +14,6 @@ export default {
     { title: 'Drop in your recording', text: 'It opens in the editor with the Hi-Freq Limiter ready.' },
     { title: 'Set Threshold and Freq', text: 'Choose where the harshness lives and how loud it may get before it is turned down.' },
     { title: 'Apply and save', text: 'Apply to the file or a passage, then save.' },
-  ],
-  uses: [
-    { title: 'Bright condenser mics', text: 'Take the edge off a mic that sounds sharp up close.' },
-    { title: 'Shouted or excited passages', text: 'Loud moments get harsh; quiet ones do not need touching.' },
-    { title: 'Music and mixes', text: 'A warm, Fatso-style top-end limiter for cymbals and bright mixes.' },
   ],
   faq: [
     { q: 'How is this different from turning the treble down?', a: 'A treble cut dulls the whole recording. The Hi-Freq Limiter only turns the top end down while it is too loud, so quiet passages keep their brightness.' },

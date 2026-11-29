@@ -1,6 +1,9 @@
 export default {
   effect: 'air-band',
   sample: 'voice',
+  name: 'Make your voice clearer',
+  blurb: 'Open up a dull or muffled voice',
+  icon: 'air',
   keyword: 'make voice clearer',
   also: ['make audio clearer online', 'improve voice clarity', 'add air to vocals', 'fix muffled audio'],
   title: 'Make Your Voice Clearer Online — Add Air & Clarity Free',
@@ -11,11 +14,6 @@ export default {
     { title: 'Drop in your recording', text: 'It opens in the editor with Air Boost, a smooth high-frequency lift, ready.' },
     { title: 'Add air', text: 'Raise it while the recording plays until the voice opens up.' },
     { title: 'Apply and save', text: 'Apply to the file or a passage, then save.' },
-  ],
-  uses: [
-    { title: 'Muffled mics', text: 'Dynamic and headset mics that sound dark or boxy.' },
-    { title: 'Over-processed noise reduction', text: 'Put back some of the brightness heavy cleanup takes away.' },
-    { title: 'Voice-over', text: 'A crisper, more expensive-sounding voice.' },
   ],
   faq: [
     { q: 'Why does my recording sound muffled?', a: 'Usually the mic, its placement or a soft room has lost the top end. A gentle high-frequency lift brings back the clarity and air.' },

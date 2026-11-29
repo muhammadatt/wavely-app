@@ -4,13 +4,13 @@ One page per search phrase, each a door into one effect. Code: `src/content/tool
 
 ## The template
 
-1. **Hero:** the phrase as the H1, a one- or two-sentence outcome, and a **drop zone for the visitor's own file**. Dropping a file parks it in IndexedDB (`src/platform/fileHandoff.js`, single use, 30 min expiry) and goes to `/?open=<effect>&handoff=<key>`. The editor's empty state then shows "Open with <effect> · <file name>", and one click imports the file, selects all of it, opens the effect and plays. If storage is refused, the editor asks for the file instead. Under the drop zone: the pricing line (read from `plans.js`, never the copy) and "No file to hand? Try it on a sample" (the effect page's existing `?try=` link).
-2. **Hear the difference:** the effect page's rendered before / after (`ABPlayer`, the same takes). It is hidden if the effect has no rendered sample.
-3. **How it works:** three steps (drop → adjust → apply and save).
-4. **Made for:** two to four use cases.
-5. **Questions:** three to six, written as people ask them. They are also emitted as FAQPage JSON-LD.
-6. **The effect behind this page:** links to `/effects/<slug>/` and the manual.
-7. **Related tools:** two to four other task pages.
+Laid out after the owner's design canvas, "Crisp.fm tool landing page template" (November 2026). The canvas has desktop, 390 px mobile, and four before/after variants; the variant used is C, "stacked tracks".
+
+1. **Hero:** the phrase as the H1, the outcome, and a **drop zone for the visitor's own file**. Dropping a file shows its name, parks it in IndexedDB (`src/platform/fileHandoff.js`, single use, 30 min expiry) and goes to `/?open=<effect>&handoff=<key>`. The editor's empty state then shows "Open with <effect> · <file name>", and one click imports it, selects all of it, opens the effect and plays. Under the zone: the pricing line (read from `plans.js`) and "No file to hand? Try it on a sample", which jumps to the player.
+2. **Hear the difference:** `src/tools/LanesPlayer.vue` plays the effect page's rendered takes as two stacked tracks, Original and With <effect>, each drawing its own waveform under one playhead. Clicking a track switches to it; playback carries on. "Open this clip in the editor" is the existing `?try=` link. The section is hidden if the effect has no rendered sample.
+3. **How it works:** three step cards.
+4. **Questions:** three to six, the first open. They are also emitted as FAQPage JSON-LD.
+5. **Related tools:** six rows with an icon tile, name and one-line blurb. The page's own `related` picks come first, topped up from the rest (`relatedTools`).
 
 ## First batch
 

@@ -11,6 +11,9 @@ export default {
   release: 'dev',
   effect: 'noise-reduction',
   feature: null,
+  name: 'Remove background noise',
+  blurb: 'Lift hiss and room noise out of a voice',
+  icon: 'noise',
   keyword: 'remove background noise from audio',
   also: ['remove background noise from audio online free', 'noise reduction online', 'remove fan noise from audio', 'remove hiss from audio', 'clean up audio online'],
   title: 'Remove Background Noise From Audio Online — Free AI Noise Removal',
@@ -21,11 +24,6 @@ export default {
     { title: 'Drop in your recording', text: 'It opens in the editor with Noise Reduction ready.' },
     { title: 'Process', text: 'AI noise reduction separates your voice from the noise around it and removes the noise.' },
     { title: 'Listen and save', text: 'Blend a little of the original back with Mix if you like, then save. Undo if you change your mind.' },
-  ],
-  uses: [
-    { title: 'Home studios', text: 'Fans, computers, air conditioning and fridge hum under every phrase.' },
-    { title: 'Podcasts and interviews', text: 'Room noise and hiss from guests recording wherever they are.' },
-    { title: 'Audiobooks', text: 'Bring the room tone down toward the quiet floor reviewers listen for.' },
   ],
   faq: [
     { q: 'How do I remove background noise from a recording?', a: 'Open it here and press Process: a neural network trained on speech separates your voice from the noise and removes the noise.' },

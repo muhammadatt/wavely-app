@@ -209,7 +209,7 @@ function marketingPages(devPanels, siteUrl) {
  * published page at `tools/<slug>/index.html`, the same rewrite in dev and
  * preview. These pages exist for search, so each copy also gets its <title>,
  * description, Open Graph, a FAQPage JSON-LD and the page's TEXT pre-rendered
- * inside the mount point (heading, steps, uses, questions) — readable with
+ * inside the mount point (heading, steps, questions, related tools) — readable with
  * scripts off; the app replaces it on mount.
  */
 function toolPages(devPanels, siteUrl) {
@@ -230,7 +230,7 @@ function toolPages(devPanels, siteUrl) {
     generateBundle: { order: 'post', async handler(_options, bundle) {
       const entry = bundle['tools/index.html']
       if (!entry) return
-      const { TOOLS, publishedToolSlugs, toolUrl, toolPageTitle, toolFaqLd } = await import('./src/content/tools/index.js')
+      const { TOOLS, publishedToolSlugs, relatedTools, toolUrl, toolPageTitle, toolFaqLd } = await import('./src/content/tools/index.js')
       const html = String(entry.source)
       const origin = siteUrl ? siteUrl.replace(/\/$/, '') : ''
       const slugs = publishedToolSlugs(devPanels)
@@ -250,9 +250,8 @@ function toolPages(devPanels, siteUrl) {
         const body = [
           `<h1>${esc(t.h1)}</h1>`, `<p>${esc(t.subhead)}</p>`,
           `<h2>How it works</h2><ol>${t.steps.map(s => `<li><strong>${esc(s.title)}</strong> ${esc(s.text)}</li>`).join('')}</ol>`,
-          `<h2>Made for</h2><ul>${t.uses.map(u => `<li><strong>${esc(u.title)}</strong> ${esc(u.text)}</li>`).join('')}</ul>`,
           `<h2>Questions</h2>${t.faq.map(f => `<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`).join('')}`,
-          `<h2>Related tools</h2><ul>${t.related.filter(r => slugs.includes(r)).map(r => `<li><a href="${toolUrl(r)}">${esc(TOOLS[r].h1)}</a></li>`).join('')}</ul>`,
+          `<h2>Related tools</h2><ul>${relatedTools(slug, slugs).map(r => `<li><a href="${toolUrl(r)}">${esc(TOOLS[r].name)}</a> ${esc(TOOLS[r].blurb)}</li>`).join('')}</ul>`,
         ].join('')
         this.emitFile({
           type: 'asset',

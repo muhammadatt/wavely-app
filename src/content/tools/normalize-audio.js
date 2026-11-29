@@ -1,6 +1,9 @@
 export default {
   effect: 'loudness',
   sample: 'audiobook',
+  name: 'Normalize audio',
+  blurb: 'Hit podcast, broadcast or ACX loudness',
+  icon: 'loudness',
   keyword: 'normalize audio online',
   also: ['normalize audio to -16 lufs', 'audio loudness normalizer', 'normalize audio for podcast', 'acx rms normalize'],
   title: 'Normalize Audio Online — LUFS, Podcast & ACX Levels Free',
@@ -11,11 +14,6 @@ export default {
     { title: 'Drop in your recording', text: 'It opens in the editor with Loudness Normalize ready and your file already measured.' },
     { title: 'Pick a target', text: 'Podcast (−16 LUFS), broadcast (−23 LUFS) or ACX (−20 dB RMS), each with its own peak ceiling.' },
     { title: 'Apply and check', text: 'The figures shown after Apply are measured on the result, not predicted — then save.' },
-  ],
-  uses: [
-    { title: 'Podcast episodes', text: 'Hit the −16 LUFS most podcast apps expect, so listeners do not reach for the volume.' },
-    { title: 'Audiobook chapters', text: 'ACX measures RMS, not LUFS — the ACX target uses the same unweighted measurement it does.' },
-    { title: 'Video and broadcast', text: 'Deliver to −23 LUFS (EBU R128) for broadcast-style loudness.' },
   ],
   faq: [
     { q: 'What does it mean to normalize audio?', a: 'Normalizing moves a whole recording to a target level. Loudness normalization targets how loud it sounds (LUFS or RMS) rather than just its highest peak.' },

@@ -1,6 +1,9 @@
 export default {
   effect: 'de-esser',
   sample: 'narration',
+  name: 'De-ess audio',
+  blurb: 'Smooth harsh S, SH and CH sounds',
+  icon: 'deesser',
   keyword: 'de-ess audio online',
   also: ['remove sibilance from audio', 'reduce harsh s sounds', 'fix sibilance in vocals', 'de-esser online free'],
   title: 'De-ess Audio Online — Remove Harsh S Sounds Free',
@@ -11,11 +14,6 @@ export default {
     { title: 'Drop in your recording', text: 'WAV, MP3, FLAC, M4A or AIFF, mono or stereo. It opens in the editor with the De-Esser ready.' },
     { title: 'Play and adjust', text: 'Raise Amount until the S sounds stop jumping out. The scope shades every place it acts.' },
     { title: 'Apply and save', text: 'Apply it to the whole file or just a passage, then save in the format you started with.' },
-  ],
-  uses: [
-    { title: 'Audiobook narration', text: 'Sibilance is tiring over hours of listening — and close, bright mics exaggerate it.' },
-    { title: 'Podcasts and interviews', text: 'Tame a host whose S sounds cut through on earbuds.' },
-    { title: 'Voice-over and YouTube', text: 'Keep a bright, present voice without the hiss on every S.' },
   ],
   faq: [
     { q: 'What is a de-esser?', a: 'A de-esser turns down harsh S, SH and CH sounds only while they sound. Unlike cutting the treble with an EQ, the rest of the voice keeps its clarity.' },

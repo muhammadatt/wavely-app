@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 
-import { TOOLS, publishedToolSlugs, toolFeature, toolFaqLd, toolUrl } from '../../src/content/tools/index.js'
+import { TOOLS, publishedToolSlugs, relatedTools, toolFeature, toolFaqLd, toolUrl } from '../../src/content/tools/index.js'
+import { getIcon } from '../../src/ui/icons.js'
 import { MARKETING, marketingSlug, openFromSearch, openUrl } from '../../src/content/marketing/index.js'
 import { toolSlugFromPath } from '../../src/tools/route.js'
 import { isHandoffKey, newHandoffKey } from '../../src/platform/fileHandoff.js'
@@ -27,11 +28,11 @@ test('every tool page has the fields the template draws', () => {
   const keywords = new Set()
   for (const [slug, t] of Object.entries(TOOLS)) {
     assert.match(slug, /^[a-z0-9]+(-[a-z0-9]+)*$/, `${slug}: lower-case slug`)
-    for (const k of ['keyword', 'title', 'h1', 'subhead', 'description']) assert.ok(t[k], `${slug}: ${k}`)
+    for (const k of ['name', 'blurb', 'icon', 'keyword', 'title', 'h1', 'subhead', 'description']) assert.ok(t[k], `${slug}: ${k}`)
+    assert.ok(getIcon(t.icon), `${slug}: icon ${t.icon} is in icons.js`)
     assert.ok(t.description.length <= 160, `${slug}: description ≤ 160 characters (${t.description.length})`)
     assert.ok(t.title.length <= 70, `${slug}: title ≤ 70 characters (${t.title.length})`)
     assert.equal(t.steps.length, 3, `${slug}: three steps`)
-    assert.ok(t.uses.length >= 2 && t.uses.length <= 4, `${slug}: 2–4 uses`)
     assert.ok(t.faq.length >= 3 && t.faq.length <= 6, `${slug}: 3–6 questions`)
     assert.ok(!keywords.has(t.keyword), `${slug}: one page per keyword`)
     keywords.add(t.keyword)
@@ -58,6 +59,14 @@ test('dev-only pages stay out of production builds', () => {
     if (t.release === 'dev') assert.ok(!prod.includes(slug), `${slug}: dev-only`)
     assert.ok(publishedToolSlugs(true).includes(slug), `${slug}: in a dev build`)
   }
+})
+
+test('related tools: own picks first, topped up to six, never itself', () => {
+  const pub = publishedToolSlugs(true)
+  const rel = relatedTools('de-ess-audio', pub)
+  assert.equal(rel.length, Math.min(6, pub.length - 1))
+  assert.deepEqual(rel.slice(0, TOOLS['de-ess-audio'].related.length), TOOLS['de-ess-audio'].related)
+  assert.ok(!rel.includes('de-ess-audio'))
 })
 
 test('the FAQ becomes FAQPage JSON-LD', () => {
