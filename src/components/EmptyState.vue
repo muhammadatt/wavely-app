@@ -13,7 +13,15 @@ import { useEditorState } from '../composables/useEditorState.js'
 const { promptForFiles, importFiles, isImporting, importProgress } = useFileImport()
 const { showToast } = useEditorState()
 // Arrived from a marketing page's "Try it on this clip" (see useTryOut).
-const { tryOut, start: startTryOut, dismiss: dismissTryOut } = useTryOut()
+const { tryOut, start: startTryOut, startOpen, dismiss: dismissTryOut } = useTryOut()
+// Arrived from a task page with no file in hand (see useTryOut's open-with):
+// pick one here, and the effect opens on it.
+const openInput = ref(null)
+function onOpenChosen(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (file) startOpen(file)
+}
 // Work a closed or crashed tab left behind (see useSessionAutosave).
 const { autosave, restore, discard } = useSessionAutosave()
 // Discarding deletes the only copy, so it takes a second, explicit click.
@@ -109,6 +117,27 @@ function savedAgo(ms) {
           <button type="button" class="try-own danger" :disabled="autosave.restoring" @click="discard(); confirmingDiscard = false">Discard for good</button>
           <button type="button" class="try-own" @click="confirmingDiscard = false">Keep</button>
         </div>
+      </div>
+
+      <!-- An open-with link from a task page: the visitor's own file and an effect. -->
+      <div v-else-if="tryOut.open" class="try" data-testid="open-with" @click.stop>
+        <div class="try-eyebrow">Open with {{ tryOut.open.title }}</div>
+        <template v-if="tryOut.open.fileName">
+          <div class="try-title">{{ tryOut.open.fileName }}</div>
+          <BaseButton size="md" class="w-full mt-4" :disabled="tryOut.status === 'loading'" @click="startOpen()">
+            <svg viewBox="0 0 24 24" class="w-[13px] h-[13px]" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>
+            {{ tryOut.status === 'loading' ? 'Opening…' : tryOut.open.firstStep ? 'Open it' : 'Open it and play' }}
+          </BaseButton>
+        </template>
+        <template v-else>
+          <div class="try-title">Choose the recording to work on</div>
+          <BaseButton size="md" class="w-full mt-4" :disabled="tryOut.status === 'loading'" @click="openInput?.click()">
+            Choose audio file
+          </BaseButton>
+          <input ref="openInput" type="file" accept="audio/*" class="hidden" @change="onOpenChosen" />
+        </template>
+        <p class="try-note">Opens the whole file with {{ tryOut.open.title }} ready. Undo brings the original back.</p>
+        <button type="button" class="try-own" @click="dismissTryOut()">Just open the editor</button>
       </div>
 
       <!-- A try-out link: one click loads the clip, opens the effect and plays. -->

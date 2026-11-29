@@ -4,7 +4,8 @@ import { useFileImport } from './useFileImport.js'
 import { useWindows } from './useWindows.js'
 import { pluginSettingsIO, writePluginSettings } from './pluginSettings.js'
 import { handOffWindowSettings } from './windowHandoff.js'
-import { tryOutFromSearch } from '../content/marketing/index.js'
+import { openFromSearch, tryOutFromSearch } from '../content/marketing/index.js'
+import { takeHandoffFile } from '../platform/fileHandoff.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
 import { requestTogglePlayback } from '../ui/transportBus.js'
 
@@ -26,6 +27,13 @@ import { requestTogglePlayback } from '../ui/transportBus.js'
  *
  * The query is removed from the address bar once read, so a reload lands on an
  * ordinary editor rather than offering the same clip again.
+ *
+ * ── OPEN WITH (the task pages' upload) ──────────────────────────────────────
+ * `/?open=<effect>&handoff=<key>` (`openUrl`) is the same flow on the
+ * visitor's OWN file: the task page parked it in IndexedDB, it is TAKEN here at
+ * load (single use — `fileHandoff.js`), and the card's one click imports it,
+ * selects all, opens the effect and plays. With no key, or one that expired,
+ * the card asks for the file instead. The same click rule applies.
  */
 
 const state = reactive({
@@ -33,9 +41,12 @@ const state = reactive({
   offer: null,
   /** 'ready' | 'loading' | 'failed' */
   status: 'ready',
+  /** An open-with link (`openFromSearch`) plus `fileName` once its file is in hand, or null. */
+  open: null,
 })
 
 let fetched = null // Promise<Blob>
+let handedOff = null // Promise<File | null>
 let started = false
 
 /** Read the address bar once, at start-up. */
@@ -43,12 +54,26 @@ function init() {
   if (started || typeof window === 'undefined') return
   started = true
   const offer = tryOutFromSearch(window.location.search, DEV_TUNING_PANELS)
+  const open = offer ? null : openFromSearch(window.location.search, DEV_TUNING_PANELS)
   const params = new URLSearchParams(window.location.search)
-  if (params.has('try') || params.has('clip')) {
-    params.delete('try')
-    params.delete('clip')
+  if (['try', 'clip', 'open', 'handoff'].some(k => params.has(k))) {
+    for (const k of ['try', 'clip', 'open', 'handoff']) params.delete(k)
     const rest = params.toString()
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`)
+  }
+  if (open) {
+    state.open = { ...open, fileName: null }
+    if (open.handoff) {
+      handedOff = takeHandoffFile(open.handoff).catch((err) => {
+        console.warn('Hand-off file unavailable:', err)
+        return null
+      })
+      handedOff.then((file) => {
+        if (state.open && file) state.open.fileName = file.name
+        if (!file) handedOff = null
+      })
+    }
+    return
   }
   if (!offer) return
   state.offer = offer
@@ -97,20 +122,8 @@ export function useTryOut() {
       else if (Object.keys(offer.sample.settings ?? {}).length) {
         handOffWindowSettings(offer.windowId, offer.sample.settings)
       }
-      openWindow(offer.windowId)
       state.offer = null
-      // Playing now would play the dry take: say what to press instead.
-      if (offer.firstStep === 'apply') {
-        showToast(`Press Apply to process the clip, then play it — Undo brings the original back`)
-        return
-      }
-      if (offer.firstStep === 'analyse') {
-        showToast('Press Analyse to find the hum, then play the clip')
-        return
-      }
-      // Let the window mount and engage its preview before the transport starts.
-      await nextTick()
-      setTimeout(requestTogglePlayback, 350)
+      await openEffect(offer.windowId, offer.firstStep, 'the clip')
     } catch (err) {
       console.error('Try-out clip failed:', err)
       fetched = null
@@ -121,9 +134,58 @@ export function useTryOut() {
     }
   }
 
-  function dismiss() {
-    state.offer = null
+  /** Open the effect on what was just imported and, where it can be heard live, play. */
+  async function openEffect(windowId, firstStep, what) {
+    openWindow(windowId)
+    // Playing now would play the unprocessed audio: say what to press instead.
+    if (firstStep === 'apply') {
+      showToast(`Press Apply to process ${what}, then play it — Undo brings the original back`)
+      return
+    }
+    if (firstStep === 'analyse') {
+      showToast(`Press Analyse to find the hum, then play ${what}`)
+      return
+    }
+    // Let the window mount and engage its preview before the transport starts.
+    await nextTick()
+    setTimeout(requestTogglePlayback, 350)
   }
 
-  return { tryOut: state, start, dismiss }
+  /**
+   * Open-with: import the handed-off file (or `file`, chosen on the card) and
+   * open the effect on all of it. Call from a click.
+   */
+  async function startOpen(file = null) {
+    const open = state.open
+    if (!open || state.status === 'loading') return
+    state.status = 'loading'
+    getAudioContext()
+    try {
+      const chosen = file ?? (handedOff ? await handedOff : null)
+      if (!chosen) {
+        // Nothing in hand (no key, expired, storage refused): the card asks for a file.
+        if (state.open) state.open.fileName = null
+        return
+      }
+      handedOff = null
+      const [docId] = await importFiles([chosen])
+      if (!docId) throw new Error('the file did not decode')
+      selectAll()
+      state.open = null
+      await openEffect(open.windowId, open.firstStep, 'your audio')
+    } catch (err) {
+      console.error('Open-with failed:', err)
+      showToast('That file could not be opened')
+    } finally {
+      if (state.status === 'loading') state.status = 'ready'
+    }
+  }
+
+  function dismiss() {
+    state.offer = null
+    state.open = null
+    handedOff = null
+  }
+
+  return { tryOut: state, start, startOpen, dismiss }
 }

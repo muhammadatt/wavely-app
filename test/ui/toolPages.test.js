@@ -1,0 +1,97 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+
+import { TOOLS, publishedToolSlugs, toolFeature, toolFaqLd, toolUrl } from '../../src/content/tools/index.js'
+import { MARKETING, marketingSlug, openFromSearch, openUrl } from '../../src/content/marketing/index.js'
+import { toolSlugFromPath } from '../../src/tools/route.js'
+import { isHandoffKey, newHandoffKey } from '../../src/platform/fileHandoff.js'
+
+/**
+ * The task landing pages (`src/content/tools/`): each is a door into one
+ * effect, borrows that effect page's rendered sample, and hands the visitor's
+ * file to the editor through `openUrl`. These pin the links between them.
+ */
+
+test('every tool page points at an effect page and one of its samples', () => {
+  for (const [slug, t] of Object.entries(TOOLS)) {
+    assert.ok(MARKETING[t.effect], `${slug}: effect ${t.effect} has an effect page`)
+    if (t.sample) {
+      assert.ok(MARKETING[t.effect].samples?.some(s => s.id === t.sample), `${slug}: sample ${t.sample} is one of ${t.effect}'s`)
+      assert.ok(existsSync(new URL(`../../src/content/marketing/audio/${t.effect}.json`, import.meta.url)), `${slug}: ${t.effect} has rendered audio`)
+    }
+  }
+})
+
+test('every tool page has the fields the template draws', () => {
+  const keywords = new Set()
+  for (const [slug, t] of Object.entries(TOOLS)) {
+    assert.match(slug, /^[a-z0-9]+(-[a-z0-9]+)*$/, `${slug}: lower-case slug`)
+    for (const k of ['keyword', 'title', 'h1', 'subhead', 'description']) assert.ok(t[k], `${slug}: ${k}`)
+    assert.ok(t.description.length <= 160, `${slug}: description ≤ 160 characters (${t.description.length})`)
+    assert.ok(t.title.length <= 70, `${slug}: title ≤ 70 characters (${t.title.length})`)
+    assert.equal(t.steps.length, 3, `${slug}: three steps`)
+    assert.ok(t.uses.length >= 2 && t.uses.length <= 4, `${slug}: 2–4 uses`)
+    assert.ok(t.faq.length >= 3 && t.faq.length <= 6, `${slug}: 3–6 questions`)
+    assert.ok(!keywords.has(t.keyword), `${slug}: one page per keyword`)
+    keywords.add(t.keyword)
+    for (const r of t.related) {
+      assert.ok(TOOLS[r], `${slug}: related ${r} exists`)
+      assert.notEqual(r, slug, `${slug}: not related to itself`)
+    }
+  }
+})
+
+test('a page whose copy says free is free, or dev-only', () => {
+  for (const [slug, t] of Object.entries(TOOLS)) {
+    const saysFree = /\bFree\b/.test(t.subhead)
+    if (saysFree && toolFeature(slug)) assert.fail(`${slug}: says free but its effect is ${toolFeature(slug)}`)
+    if (t.feature === null && MARKETING[t.effect].feature) {
+      assert.equal(t.release, 'dev', `${slug}: overrides a paid effect to free, so it must wait in dev for the free version`)
+    }
+  }
+})
+
+test('dev-only pages stay out of production builds', () => {
+  const prod = publishedToolSlugs(false)
+  for (const [slug, t] of Object.entries(TOOLS)) {
+    if (t.release === 'dev') assert.ok(!prod.includes(slug), `${slug}: dev-only`)
+    assert.ok(publishedToolSlugs(true).includes(slug), `${slug}: in a dev build`)
+  }
+})
+
+test('the FAQ becomes FAQPage JSON-LD', () => {
+  const ld = toolFaqLd('de-ess-audio')
+  assert.equal(ld['@type'], 'FAQPage')
+  assert.equal(ld.mainEntity.length, TOOLS['de-ess-audio'].faq.length)
+  assert.equal(ld.mainEntity[0].acceptedAnswer.text, TOOLS['de-ess-audio'].faq[0].a)
+})
+
+test('paths map to tool pages', () => {
+  assert.equal(toolSlugFromPath('/tools/'), null)
+  assert.equal(toolSlugFromPath('/tools'), null)
+  assert.equal(toolSlugFromPath('/tools/de-ess-audio/'), 'de-ess-audio')
+  assert.equal(toolSlugFromPath('/tools/de-ess-audio'), 'de-ess-audio')
+  assert.equal(toolSlugFromPath('/effects/de-esser/'), null)
+  assert.equal(toolUrl('de-ess-audio'), '/tools/de-ess-audio/')
+})
+
+test('the open-with link round-trips and only accepts real keys', () => {
+  const key = newHandoffKey()
+  assert.ok(isHandoffKey(key))
+  const url = openUrl('de-esser', key)
+  assert.equal(url, `/?open=${marketingSlug('de-esser')}&handoff=${key}`)
+  const got = openFromSearch(url.slice(1))
+  assert.equal(got.windowId, 'de-esser')
+  assert.equal(got.handoff, key)
+  assert.equal(openFromSearch(`?open=${marketingSlug('de-esser')}&handoff=../../etc`).handoff, null)
+  assert.equal(openFromSearch(`?open=${marketingSlug('de-esser')}`).handoff, null)
+  assert.equal(openFromSearch('?open=not-an-effect'), null)
+  assert.equal(openFromSearch(`?open=${marketingSlug('loudness')}`).firstStep, 'apply')
+})
+
+test('the dev rewrite and the build input cover /tools/', () => {
+  const config = readFileSync(new URL('../../vite.config.js', import.meta.url), 'utf8')
+  assert.ok(config.includes("req.url = '/tools/index.html'"))
+  assert.ok(config.includes("tools: fileURLToPath(new URL('./tools/index.html'"))
+})
