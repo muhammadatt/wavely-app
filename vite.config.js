@@ -238,18 +238,24 @@ function toolPages(devPanels, siteUrl) {
         const t = TOOLS[slug]
         const url = toolUrl(slug)
         const title = toolPageTitle(slug)
+        let image = null
+        try {
+          const { readFile } = await import('node:fs/promises')
+          image = JSON.parse(await readFile(new URL(`./src/content/help/shots/${t.effect}.json`, import.meta.url), 'utf8')).face?.src ?? null
+        } catch { /* no screenshot yet */ }
         const head = [
           `<meta property="og:type" content="website" />`,
           `<meta property="og:site_name" content="crisp.fm" />`,
           `<meta property="og:title" content="${esc(title)}" />`,
           `<meta property="og:description" content="${esc(t.description)}" />`,
           ...(origin ? [`<link rel="canonical" href="${esc(origin + url)}" />`, `<meta property="og:url" content="${esc(origin + url)}" />`] : []),
-          `<meta name="twitter:card" content="summary" />`,
+          ...(image ? [`<meta property="og:image" content="${esc(origin + image)}" />`] : []),
+          `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}" />`,
           `<script type="application/ld+json">${JSON.stringify(toolFaqLd(slug)).replace(/</g, '\\u003c')}</script>`,
         ].join('\n    ')
         const body = [
           `<h1>${esc(t.h1)}</h1>`, `<p>${esc(t.subhead)}</p>`,
-          `<h2>How it works</h2><ol>${t.steps.map(s => `<li><strong>${esc(s.title)}</strong> ${esc(s.text)}</li>`).join('')}</ol>`,
+          `<h2>${esc(t.howTo)}</h2><ol>${t.steps.map(s => `<li><strong>${esc(s.title)}</strong> ${esc(s.text)}</li>`).join('')}</ol>`,
           `<h2>Questions</h2>${t.faq.map(f => `<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`).join('')}`,
           `<h2>Related tools</h2><ul>${relatedTools(slug, slugs).map(r => `<li><a href="${toolUrl(r)}">${esc(TOOLS[r].name)}</a> ${esc(TOOLS[r].blurb)}</li>`).join('')}</ul>`,
         ].join('')

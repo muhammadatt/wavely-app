@@ -61,6 +61,18 @@ test('dev-only pages stay out of production builds', () => {
   }
 })
 
+test('every page has a How to heading and a step-2 picture that exists', () => {
+  for (const [slug, t] of Object.entries(TOOLS)) {
+    assert.match(t.howTo, /^How to /, `${slug}: howTo starts "How to"`)
+    const shots = JSON.parse(readFileSync(new URL(`../../src/content/help/shots/${t.effect}.json`, import.meta.url), 'utf8'))
+    assert.ok(shots.face, `${slug}: ${t.effect} has a faceplate picture for the hero`)
+    assert.ok(shots.controls?.[t.stepShot], `${slug}: ${t.effect} has a ${t.stepShot} picture`)
+  }
+  for (const f of ['open.jpg', 'save.jpg']) {
+    assert.ok(existsSync(new URL(`../../public/tools/how/${f}`, import.meta.url)), `public/tools/how/${f} (npm run tools:shots)`)
+  }
+})
+
 test('related tools: own picks first, topped up to six, never itself', () => {
   const pub = publishedToolSlugs(true)
   const rel = relatedTools('de-ess-audio', pub)

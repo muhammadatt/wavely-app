@@ -10,6 +10,8 @@ export default {
   h1: 'De-ess audio online',
   subhead: 'Smooth harsh S, SH and CH sounds in a voice recording, without dulling the voice or giving it a lisp. Free, in your browser.',
   description: 'Remove harsh S sounds from voice recordings online. A free de-esser in your browser: smooth sibilance without dulling the voice. No download, no sign-up.',
+  howTo: 'How to de-ess audio',
+  stepShot: 'amount',
   steps: [
     { title: 'Drop in your recording', text: 'WAV, MP3, FLAC, M4A or AIFF, mono or stereo. It opens in the editor with the De-Esser ready.' },
     { title: 'Play and adjust', text: 'Raise Amount until the S sounds stop jumping out. The scope shades every place it acts.' },

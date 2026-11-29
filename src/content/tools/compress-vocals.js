@@ -10,6 +10,8 @@ export default {
   h1: 'Compress vocals online',
   subhead: 'Even out a voice that jumps between quiet and loud, with the smooth, musical character of a classic studio leveling amplifier. Free, in your browser.',
   description: 'A free online vocal compressor: even out a voice that jumps between quiet and loud, with smooth, classic opto character. Runs in your browser.',
+  howTo: 'How to compress vocals',
+  stepShot: 'peak-reduction',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with LA Vintage 2A, a classic-style opto compressor, ready.' },
     { title: 'Turn up Peak Reduction', text: 'Listen while it plays: the loud words come down, the quiet ones sit forward. Makeup gain is automatic.' },

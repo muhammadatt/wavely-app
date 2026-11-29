@@ -39,6 +39,7 @@
     "autosave:check": "node scripts/autosave-check.mjs",
     "help:shots": "node scripts/help-shots.mjs",
     "marketing:render": "node scripts/marketing-render.mjs",
+    "tools:shots": "node scripts/tool-page-shots.mjs",
     "la2a:align": "node scripts/la2a-input-align.mjs",
     "fet:stimulus": "node scripts/fet-ballistics.mjs --stimulus",
     "fet:selftest": "node scripts/fet-ballistics.mjs --selftest",

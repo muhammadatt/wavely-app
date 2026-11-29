@@ -22,6 +22,10 @@ import { getIcon } from '../ui/icons.js'
 import { toolSlugFromPath } from './route.js'
 import LanesPlayer from './LanesPlayer.vue'
 
+const SHOTS = Object.fromEntries(
+  Object.entries(import.meta.glob('../content/help/shots/*.json', { eager: true, import: 'default' }))
+    .map(([path, m]) => [path.replace(/^.*\/(.+)\.json$/, '$1'), m]),
+)
 const AUDIO = Object.fromEntries(
   Object.entries(import.meta.glob('../content/marketing/audio/*.json', { eager: true, import: 'default' }))
     .map(([path, m]) => [path.replace(/^.*\/(.+)\.json$/, '$1'), m]),
@@ -48,6 +52,21 @@ const sample = (() => {
   return { id: page.sample, title: meta.title ?? 'Before and after', text: meta.text ?? '', audio }
 })()
 const tryHref = sample ? tryOutUrl(page.effect, sample.id) : null
+
+/**
+ * Pictures (owner, November 2026: the first template had almost none). The hero
+ * shows the effect's faceplate (`help:shots`' face.jpg); each step its own
+ * picture — the editor with a recording open, the control step 2 names, the
+ * Save dialog (`public/tools/how/`, `npm run tools:shots`).
+ */
+const shots = page ? SHOTS[page.effect] ?? null : null
+const heroShot = shots?.face ?? null
+const stepControl = shots?.controls?.[page?.stepShot] ?? null
+const stepPics = page ? [
+  { src: '/tools/how/open.jpg', alt: 'A recording open in the crisp.fm editor', fit: 'cover' },
+  stepControl ? { src: stepControl.src, alt: `The ${effectName} control to adjust`, fit: 'contain' } : null,
+  { src: '/tools/how/save.jpg', alt: 'The Save dialog: name, format and sample rate', fit: 'top' },
+] : []
 
 const toRow = s => ({ slug: s, ...TOOLS[s], glyph: getIcon(TOOLS[s].icon) })
 const related = page ? relatedTools(slug, published).map(toRow) : []
@@ -101,7 +120,8 @@ onMounted(() => {
 
     <!-- ── One task ─────────────────────────────────────────────────────── -->
     <main v-if="page">
-      <section class="lp-hero">
+      <section class="lp-hero" :class="{ 'lp-hero--media': heroShot }">
+        <div class="lp-hero-copy">
         <h1 class="lp-h1">{{ page.h1 }}</h1>
         <p class="lp-sub">{{ page.subhead }}</p>
 
@@ -118,6 +138,10 @@ onMounted(() => {
         </label>
         <p class="lp-plan" :class="{ 'lp-plan--pro': plan !== 'free' }">{{ planNote }}</p>
         <p v-if="sample" class="lp-alt">No file to hand? <a href="#hear">Try it on a sample</a></p>
+        </div>
+        <div v-if="heroShot" class="lp-hero-shot">
+          <img :src="heroShot.src" :width="heroShot.w" :height="heroShot.h" :alt="`The ${effectName} panel`" draggable="false" />
+        </div>
       </section>
 
       <section v-if="sample" id="hear" aria-labelledby="hear-title" class="lp-section">
@@ -127,10 +151,13 @@ onMounted(() => {
       </section>
 
       <section aria-labelledby="how" class="lp-section">
-        <h2 id="how" class="lp-h2">How it works</h2>
+        <h2 id="how" class="lp-h2">{{ page.howTo }}</h2>
         <ol class="steps">
           <li v-for="(s, i) in page.steps" :key="s.title" class="step">
-            <span class="step-n">{{ i + 1 }}</span>
+            <span v-if="stepPics[i]" class="step-pic" :class="`step-pic--${stepPics[i].fit}`">
+              <img :src="stepPics[i].src" :alt="stepPics[i].alt" loading="lazy" draggable="false" />
+            </span>
+            <span class="step-n">Step {{ i + 1 }}</span>
             <h3>{{ s.title }}</h3>
             <p>{{ s.text }}</p>
           </li>
@@ -239,6 +266,23 @@ html, body { margin: 0; background: #0b0e12; }
   max-width: 880px; margin: 0 auto; padding: 64px 20px 32px; box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px;
 }
+.lp-hero-copy { display: contents; }
+/* With a faceplate: copy left, the panel right; stacked and centred when narrow. */
+.lp-hero-shot { width: 100%; max-width: 560px; margin-top: 18px; }
+.lp-hero-shot img {
+  display: block; width: 100%; height: auto; border-radius: 14px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .08), 0 0 80px rgba(53, 211, 230, .08);
+}
+@container lp (min-width: 980px) {
+  .lp-hero--media {
+    max-width: 1240px; padding: 56px 24px 32px;
+    display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 10fr); gap: 48px; align-items: center; text-align: left;
+  }
+  .lp-hero--media .lp-hero-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+  .lp-hero--media .drop { margin-top: 12px; }
+  .lp-hero--media .lp-hero-shot { margin-top: 0; max-width: none; perspective: 1600px; }
+  .lp-hero--media .lp-hero-shot img { transform: rotateY(-6deg) rotateX(2deg); }
+}
 .lp-h1 { margin: 0; max-width: 760px; font-size: clamp(32px, 5.4cqi, 52px); line-height: 1.1; font-weight: 800; letter-spacing: -.02em; }
 .lp-sub { margin: 0; max-width: 640px; font-size: 18px; color: rgba(255, 255, 255, .65); text-wrap: pretty; }
 
@@ -278,7 +322,18 @@ html, body { margin: 0; background: #0b0e12; }
   border: 1px solid rgba(255, 255, 255, .07); background: rgba(255, 255, 255, .03);
   display: flex; flex-direction: column; gap: 6px;
 }
-.step-n { font: 700 12px 'JetBrains Mono', ui-monospace, monospace; color: #35d3e6; }
+.step { padding-top: 14px; }
+.step-pic {
+  display: block; aspect-ratio: 16 / 10; margin-bottom: 10px; border-radius: 9px; overflow: hidden;
+  background: #080a0d; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06);
+}
+.step-pic img { display: block; width: 100%; height: 100%; }
+.step-pic--cover img { object-fit: cover; object-position: 50% 30%; }
+.step-pic--top { padding: 12px 12px 0; box-sizing: border-box; }
+.step-pic--top img { object-fit: cover; object-position: 50% 0; border-radius: 6px 6px 0 0; }
+.step-pic--contain { padding: 12px; box-sizing: border-box; }
+.step-pic--contain img { object-fit: contain; }
+.step-n { text-transform: uppercase; letter-spacing: .08em; font: 700 12px 'JetBrains Mono', ui-monospace, monospace; color: #35d3e6; }
 .step h3 { margin: 0; font-size: 17px; font-weight: 700; }
 .step p { margin: 0; font-size: 14px; color: rgba(255, 255, 255, .65); }
 

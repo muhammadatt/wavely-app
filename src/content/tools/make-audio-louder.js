@@ -10,6 +10,8 @@ export default {
   h1: 'Make audio louder online',
   subhead: 'Turn a quiet recording up as far as it can go without clipping, in one step. Free, in your browser.',
   description: 'Make a quiet recording louder online without clipping. Peak normalize MP3, WAV and more in your browser — free, no download, no sign-up.',
+  howTo: 'How to make audio louder',
+  stepShot: 'target-peak',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with Peak Normalize ready.' },
     { title: 'Choose the ceiling', text: 'Pick how close to full scale the loudest peak should land — −1 dB is a safe default.' },

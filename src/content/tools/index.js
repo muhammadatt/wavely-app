@@ -38,7 +38,13 @@
  *   h1         string    The phrase as a heading
  *   subhead    string    One or two sentences under it: the outcome, then "Free, in your browser."
  *   description string   ≤ 160 characters, for <meta name="description">
- *   steps      [{ title, text }]   Exactly 3: drop the file → adjust → apply and save
+ *   howTo      string    The steps' heading, "How to <the task>" (owner, November
+ *                        2026: the phrase again, in the words people search with)
+ *   stepShot   string    The help screenshot control (`src/content/help/shots/<effect>.json`)
+ *                        step 2 shows: the control the step tells you to turn
+ *   steps      [{ title, text }]   Exactly 3: drop the file → adjust → apply and save.
+ *                        Pictured: the editor with a file open and the Save dialog
+ *                        (`public/tools/how/`, `npm run tools:shots`) around step 2's control
  *   faq        [{ q, a }]          3–6, written as people ask them. Emitted as
  *                        FAQPage JSON-LD too, so answers must stand alone
  *   related    string[]  2–4 other tool slugs, listed first; the row of related
