@@ -11,7 +11,8 @@ export default {
   subhead: 'Open up a dull or muffled voice with a smooth top-end lift — brighter and more present, never harsh. Free, in your browser.',
   description: 'Make a dull or muffled voice recording clearer online. Add smooth air and presence without harshness. Free, in your browser, no download.',
   howTo: 'How to make your voice clearer',
-  stepShot: 'air',
+  demo: 'clarity',
+  result: 'Air added',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with Air Boost, a smooth high-frequency lift, ready.' },
     { title: 'Add air', text: 'Raise it while the recording plays until the voice opens up.' },

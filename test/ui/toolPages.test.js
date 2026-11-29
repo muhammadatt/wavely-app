@@ -61,15 +61,19 @@ test('dev-only pages stay out of production builds', () => {
   }
 })
 
-test('every page has a How to heading and a step-2 picture that exists', () => {
+test('every page has a How to heading, an illustration kind and a result', async () => {
+  const { DEMO_KINDS, wavePath } = await import('../../src/tools/illustration.js')
   for (const [slug, t] of Object.entries(TOOLS)) {
     assert.match(t.howTo, /^How to /, `${slug}: howTo starts "How to"`)
+    assert.ok(DEMO_KINDS.includes(t.demo), `${slug}: demo ${t.demo} is a known kind`)
+    assert.ok(t.result && t.result.length <= 28 && !/\d/.test(t.result), `${slug}: result is a few words, no figures`)
     const shots = JSON.parse(readFileSync(new URL(`../../src/content/help/shots/${t.effect}.json`, import.meta.url), 'utf8'))
     assert.ok(shots.face, `${slug}: ${t.effect} has a faceplate picture for the hero`)
-    assert.ok(shots.controls?.[t.stepShot], `${slug}: ${t.effect} has a ${t.stepShot} picture`)
   }
-  for (const f of ['open.jpg', 'save.jpg']) {
-    assert.ok(existsSync(new URL(`../../public/tools/how/${f}`, import.meta.url)), `public/tools/how/${f} (npm run tools:shots)`)
+  for (const k of DEMO_KINDS) {
+    const d = wavePath(k, true, 60)
+    assert.match(d, /^M0,[\d.]+L.*Z$/, `${k}: a closed path`)
+    assert.notEqual(wavePath(k, false, 60), d, `${k}: before and after differ`)
   }
 })
 

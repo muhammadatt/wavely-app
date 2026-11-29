@@ -21,7 +21,8 @@ export default {
   subhead: 'Take away hiss, fans, air conditioning and room noise with AI noise reduction — and keep your voice sounding like you. Free, in your browser.',
   description: 'Remove background noise from audio online free: AI noise reduction takes away hiss, fans and room noise and keeps the voice natural. No download.',
   howTo: 'How to remove background noise from audio',
-  stepShot: 'mode',
+  demo: 'noise',
+  result: 'Background noise removed',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with Noise Reduction ready.' },
     { title: 'Process', text: 'AI noise reduction separates your voice from the noise around it and removes the noise.' },

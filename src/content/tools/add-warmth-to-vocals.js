@@ -11,7 +11,8 @@ export default {
   subhead: 'Give a thin or clinical recording the weight and gentle rounding of analog tape. Free, in your browser.',
   description: 'Make a voice sound warmer online with free tape saturation: add analog weight and gentle peak rounding to thin recordings. Runs in your browser.',
   howTo: 'How to add warmth to vocals',
-  stepShot: 'drive',
+  demo: 'clarity',
+  result: 'Tape warmth added',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with PHATaSS, a tape saturation effect, ready.' },
     { title: 'Dial in Tape and Harmonics', text: 'Tape rounds the peaks like a hot tape machine; Harmonics adds low-end warmth and body.' },

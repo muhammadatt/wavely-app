@@ -21,6 +21,7 @@ import { putHandoffFile } from '../platform/fileHandoff.js'
 import { getIcon } from '../ui/icons.js'
 import { toolSlugFromPath } from './route.js'
 import LanesPlayer from './LanesPlayer.vue'
+import { wavePath } from './illustration.js'
 
 const SHOTS = Object.fromEntries(
   Object.entries(import.meta.glob('../content/help/shots/*.json', { eager: true, import: 'default' }))
@@ -54,19 +55,23 @@ const sample = (() => {
 const tryHref = sample ? tryOutUrl(page.effect, sample.id) : null
 
 /**
- * Pictures (owner, November 2026: the first template had almost none). The hero
- * shows the effect's faceplate (`help:shots`' face.jpg); each step its own
- * picture — the editor with a recording open, the control step 2 names, the
- * Save dialog (`public/tools/how/`, `npm run tools:shots`).
+ * Illustrations (the owner's template canvas, November 2026): the hero is a
+ * drawn editor — tabs, the waveform with a selection, the transport — with the
+ * effect's REAL faceplate (`help:shots`' face.jpg) floating over its corner and
+ * a toast of what it did (`result`); the steps are drawn too (a file dropped on
+ * the zone, before / after tracks, the saved toast). Waveforms come from
+ * `illustration.js`, by the page's `demo` kind — decoration, never data.
  */
 const shots = page ? SHOTS[page.effect] ?? null : null
 const heroShot = shots?.face ?? null
-const stepControl = shots?.controls?.[page?.stepShot] ?? null
-const stepPics = page ? [
-  { src: '/tools/how/open.jpg', alt: 'A recording open in the crisp.fm editor', fit: 'cover' },
-  stepControl ? { src: stepControl.src, alt: `The ${effectName} control to adjust`, fit: 'contain' } : null,
-  { src: '/tools/how/save.jpg', alt: 'The Save dialog: name, format and sample rate', fit: 'top' },
-] : []
+const art = page ? {
+  hero: wavePath(page.demo, true, 360),
+  before: wavePath(page.demo, false, 200),
+  after: wavePath(page.demo, true, 200),
+} : null
+const DEMO_FILE = 'narration_take3.wav'
+const checkIcon = getIcon('check')
+const playIcon = getIcon('play')
 
 const toRow = s => ({ slug: s, ...TOOLS[s], glyph: getIcon(TOOLS[s].icon) })
 const related = page ? relatedTools(slug, published).map(toRow) : []
@@ -120,7 +125,7 @@ onMounted(() => {
 
     <!-- ── One task ─────────────────────────────────────────────────────── -->
     <main v-if="page">
-      <section class="lp-hero" :class="{ 'lp-hero--media': heroShot }">
+      <section class="lp-hero lp-hero--art">
         <div class="lp-hero-copy">
         <h1 class="lp-h1">{{ page.h1 }}</h1>
         <p class="lp-sub">{{ page.subhead }}</p>
@@ -139,8 +144,33 @@ onMounted(() => {
         <p class="lp-plan" :class="{ 'lp-plan--pro': plan !== 'free' }">{{ planNote }}</p>
         <p v-if="sample" class="lp-alt">No file to hand? <a href="#hear">Try it on a sample</a></p>
         </div>
-        <div v-if="heroShot" class="lp-hero-shot">
-          <img :src="heroShot.src" :width="heroShot.w" :height="heroShot.h" :alt="`The ${effectName} panel`" draggable="false" />
+
+        <div class="hero-art" role="img" :aria-label="`The crisp.fm editor with ${effectName} open on a narration file`">
+          <div class="mock" aria-hidden="true">
+            <div class="mock-bar">
+              <img src="/crisp-fm-logo.png" alt="" class="mock-logo" />
+              <span class="mock-pill">Save</span>
+            </div>
+            <div class="mock-tabs">
+              <span class="mock-tab mock-tab--on">{{ DEMO_FILE.replace(/\.wav$/, '') }}</span>
+              <span class="mock-tab">chapter_02</span>
+            </div>
+            <div class="mock-wave">
+              <svg viewBox="0 0 1000 100" preserveAspectRatio="none"><path :d="art.hero" fill="#5df0b0" /></svg>
+              <span class="mock-sel"></span>
+              <span class="mock-head"></span>
+            </div>
+            <div class="mock-transport">
+              <span class="mock-play"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none" v-html="playIcon"></svg></span>
+              <span class="mock-clock">0:09.84</span>
+              <span class="mock-meta">44.1 KHZ · 2:14.62</span>
+            </div>
+          </div>
+          <img v-if="heroShot" :src="heroShot.src" :width="heroShot.w" :height="heroShot.h" alt="" class="hero-face" draggable="false" />
+          <span class="toast hero-toast" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" v-html="checkIcon"></svg>
+            {{ page.result }}
+          </span>
         </div>
       </section>
 
@@ -154,10 +184,28 @@ onMounted(() => {
         <h2 id="how" class="lp-h2">{{ page.howTo }}</h2>
         <ol class="steps">
           <li v-for="(s, i) in page.steps" :key="s.title" class="step">
-            <span v-if="stepPics[i]" class="step-pic" :class="`step-pic--${stepPics[i].fit}`">
-              <img :src="stepPics[i].src" :alt="stepPics[i].alt" loading="lazy" draggable="false" />
-            </span>
-            <span class="step-n">Step {{ i + 1 }}</span>
+            <!-- The design's drawings, one per step. -->
+            <div v-if="i === 0" class="step-art step-art--drop" aria-hidden="true">
+              <div class="art-zone">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg>
+              </div>
+              <div class="art-file">
+                <span class="art-file-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h2M7 8v8M11 4v16M15 7v10M19 10v4" /></svg></span>
+                <span class="art-file-text"><span class="art-file-name">{{ DEMO_FILE }}</span><span class="art-file-meta">44.1 kHz · 2:14</span></span>
+              </div>
+            </div>
+            <div v-else-if="i === 1" class="step-art step-art--ab" aria-hidden="true">
+              <div class="art-lane"><span class="art-lane-label">Before</span><svg viewBox="0 0 1000 100" preserveAspectRatio="none"><path :d="art.before" fill="rgba(234,246,248,.55)" /></svg></div>
+              <div class="art-lane art-lane--on"><span class="art-lane-label">After</span><svg viewBox="0 0 1000 100" preserveAspectRatio="none"><path :d="art.after" fill="#35d3e6" /></svg></div>
+            </div>
+            <div v-else class="step-art step-art--saved" aria-hidden="true">
+              <span class="toast">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" v-html="checkIcon"></svg>
+                Saved {{ DEMO_FILE }}
+              </span>
+              <span class="art-chips"><span class="art-chip">WAV · 44.1 KHZ</span><span class="art-chip art-chip--ok">{{ page.result }}</span></span>
+            </div>
+            <span class="step-n">{{ i + 1 }}</span>
             <h3>{{ s.title }}</h3>
             <p>{{ s.text }}</p>
           </li>
@@ -266,23 +314,67 @@ html, body { margin: 0; background: #0b0e12; }
   max-width: 880px; margin: 0 auto; padding: 64px 20px 32px; box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px;
 }
-.lp-hero-copy { display: contents; }
-/* With a faceplate: copy left, the panel right; stacked and centred when narrow. */
-.lp-hero-shot { width: 100%; max-width: 560px; margin-top: 18px; }
-.lp-hero-shot img {
-  display: block; width: 100%; height: auto; border-radius: 14px;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .08), 0 0 80px rgba(53, 211, 230, .08);
+/* With the art: copy left, the drawn editor right, wrapping under on narrow screens (the design's flex-wrap). */
+.lp-hero--art {
+  max-width: 1200px; padding: 56px 24px 48px;
+  flex-direction: row; flex-wrap: wrap; align-items: center; gap: 48px; text-align: left;
 }
-@container lp (min-width: 980px) {
-  .lp-hero--media {
-    max-width: 1240px; padding: 56px 24px 32px;
-    display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 10fr); gap: 48px; align-items: center; text-align: left;
-  }
-  .lp-hero--media .lp-hero-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
-  .lp-hero--media .drop { margin-top: 12px; }
-  .lp-hero--media .lp-hero-shot { margin-top: 0; max-width: none; perspective: 1600px; }
-  .lp-hero--media .lp-hero-shot img { transform: rotateY(-6deg) rotateX(2deg); }
+.lp-hero-copy { flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.lp-hero--art .drop { margin-top: 18px; max-width: none; }
+
+.hero-art { flex: 1 1 480px; min-width: 0; position: relative; padding-bottom: 132px; }
+.mock {
+  border-radius: 14px; overflow: hidden;
+  background: linear-gradient(160deg, #181c22, #0c0f13 62%);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(255, 255, 255, .07);
 }
+.mock-bar {
+  height: 40px; padding: 0 14px; display: flex; align-items: center; gap: 10px;
+  background: linear-gradient(#141922, #0e1116); border-bottom: 1px solid rgba(255, 255, 255, .06);
+}
+.mock-logo { height: 15px; display: block; }
+.mock-pill { margin-left: auto; font-size: 11px; font-weight: 600; color: #08161a; background: #86e8ff; border-radius: 999px; padding: 4px 12px; }
+.mock-tabs {
+  height: 34px; display: flex; align-items: flex-end; gap: 2px; padding: 0 10px; overflow: hidden;
+  background: linear-gradient(180deg, #12161b, #0f1318); border-bottom: 1px solid rgba(255, 255, 255, .06);
+}
+.mock-tab {
+  width: 150px; height: 26px; box-sizing: border-box; padding: 0 12px; display: flex; align-items: center;
+  border-radius: 8px 8px 0 0; background: rgba(255, 255, 255, .04); font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .55);
+  white-space: nowrap; overflow: hidden;
+}
+.mock-tab--on { background: #0b0e12; color: #eaf6f8; }
+.mock-wave {
+  position: relative; height: 180px; margin: 12px; box-sizing: border-box; padding: 10px 8px; border-radius: 12px; overflow: hidden;
+  background: #080a0d; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05), inset 0 2px 16px rgba(0, 0, 0, .7);
+}
+.mock-wave svg { display: block; width: 100%; height: 100%; }
+.mock { min-width: 0; }
+.mock-sel {
+  position: absolute; top: 0; bottom: 0; left: 38%; width: 22%; background: rgba(53, 211, 230, .10);
+  border-left: 1px solid rgba(126, 240, 255, .9); border-right: 1px solid rgba(126, 240, 255, .9);
+}
+.mock-head { position: absolute; top: 0; bottom: 0; left: 47%; width: 2px; background: #ff5a4d; }
+.mock-transport {
+  height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 12px;
+  border-top: 1px solid rgba(255, 255, 255, .06); background: linear-gradient(180deg, #12161b, #0e1216);
+}
+.mock-play { width: 26px; height: 26px; border-radius: 999px; background: #86e8ff; color: #08161a; display: flex; align-items: center; justify-content: center; }
+.mock-clock { font: 700 15px 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.mock-meta { margin-left: auto; font: 600 10.5px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .08em; color: rgba(255, 255, 255, .5); }
+/* The effect's real faceplate, floating over the editor's corner like its window. */
+.hero-face {
+  position: absolute; right: 0; bottom: 0; width: min(62%, 340px); height: auto; border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .65), 0 0 0 1px rgba(255, 255, 255, .08);
+}
+.toast {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 10px;
+  background: linear-gradient(180deg, #1a2029, #12161d); box-shadow: 0 12px 30px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .08);
+  font-size: 12.5px; font-weight: 600; color: #eaf6f8; white-space: nowrap;
+}
+.toast svg { color: #5fd39a; flex: none; }
+.hero-toast { position: absolute; top: 58px; right: 18px; }
+
 .lp-h1 { margin: 0; max-width: 760px; font-size: clamp(32px, 5.4cqi, 52px); line-height: 1.1; font-weight: 800; letter-spacing: -.02em; }
 .lp-sub { margin: 0; max-width: 640px; font-size: 18px; color: rgba(255, 255, 255, .65); text-wrap: pretty; }
 
@@ -322,18 +414,42 @@ html, body { margin: 0; background: #0b0e12; }
   border: 1px solid rgba(255, 255, 255, .07); background: rgba(255, 255, 255, .03);
   display: flex; flex-direction: column; gap: 6px;
 }
-.step { padding-top: 14px; }
-.step-pic {
-  display: block; aspect-ratio: 16 / 10; margin-bottom: 10px; border-radius: 9px; overflow: hidden;
-  background: #080a0d; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06);
+.step { min-width: 0; }
+.step-art {
+  position: relative; height: 150px; margin-bottom: 10px; border-radius: 10px; box-sizing: border-box; overflow: hidden;
+  background: #080a0d; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05), inset 0 2px 16px rgba(0, 0, 0, .7);
 }
-.step-pic img { display: block; width: 100%; height: 100%; }
-.step-pic--cover img { object-fit: cover; object-position: 50% 30%; }
-.step-pic--top { padding: 12px 12px 0; box-sizing: border-box; }
-.step-pic--top img { object-fit: cover; object-position: 50% 0; border-radius: 6px 6px 0 0; }
-.step-pic--contain { padding: 12px; box-sizing: border-box; }
-.step-pic--contain img { object-fit: contain; }
-.step-n { text-transform: uppercase; letter-spacing: .08em; font: 700 12px 'JetBrains Mono', ui-monospace, monospace; color: #35d3e6; }
+.step-art--drop { display: flex; align-items: center; justify-content: center; }
+.art-zone {
+  width: 78%; height: 96px; box-sizing: border-box; padding-top: 18px; border-radius: 12px;
+  border: 1.5px dashed rgba(53, 211, 230, .45); background: rgba(53, 211, 230, .05); display: flex; justify-content: center; color: #35d3e6;
+}
+.art-file {
+  position: absolute; left: 50%; top: 50%; transform: translate(-46%, -4%) rotate(-5deg);
+  display: flex; align-items: center; gap: 10px; padding: 9px 14px 9px 10px; border-radius: 10px;
+  background: linear-gradient(180deg, #1a2029, #12161d); box-shadow: 0 12px 30px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .08);
+}
+.art-file-ico { width: 28px; height: 28px; flex: none; border-radius: 8px; background: rgba(53, 211, 230, .14); color: #7fe9f6; display: flex; align-items: center; justify-content: center; }
+.art-file-text { display: flex; flex-direction: column; }
+.art-file-name { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.art-file-meta { font: 10px 'JetBrains Mono', ui-monospace, monospace; color: rgba(255, 255, 255, .5); }
+.step-art--ab { padding: 14px; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+.art-lane {
+  height: 46px; box-sizing: border-box; padding: 6px 10px; border-radius: 8px; display: flex; align-items: center; gap: 10px;
+  border: 1px solid rgba(255, 255, 255, .07); background: rgba(255, 255, 255, .03);
+}
+.art-lane svg { flex: 1; width: 0; min-width: 0; height: 100%; }
+.art-lane--on { border-color: rgba(53, 211, 230, .5); background: rgba(53, 211, 230, .07); }
+.art-lane-label {
+  width: 44px; flex: none; font: 700 9px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; color: rgba(255, 255, 255, .55);
+}
+.art-lane--on .art-lane-label { color: #7fe9f6; }
+.step-art--saved { padding: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+.art-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; font: 700 10.5px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .06em; text-transform: uppercase; }
+.art-chip { padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .75); }
+.art-chip--ok { background: none; border: 1px solid rgba(95, 211, 154, .45); color: #5fd39a; }
+
+.step-n { font: 700 12px 'JetBrains Mono', ui-monospace, monospace; color: #35d3e6; }
 .step h3 { margin: 0; font-size: 17px; font-weight: 700; }
 .step p { margin: 0; font-size: 14px; color: rgba(255, 255, 255, .65); }
 

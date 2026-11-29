@@ -11,7 +11,8 @@ export default {
   subhead: 'Find and remove electrical hum and buzz — 50 or 60 Hz and its harmonics — without thinning the voice. Free, in your browser.',
   description: 'Remove 50 Hz and 60 Hz electrical hum and buzz from recordings online. Finds the hum and its harmonics automatically. Free, no download.',
   howTo: 'How to remove hum from audio',
-  stepShot: 'harmonics',
+  demo: 'hum',
+  result: 'Hum removed',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with the Hum Remover ready.' },
     { title: 'Press Analyse', text: 'It finds the hum’s exact frequency and the harmonics that make it buzz.' },

@@ -11,7 +11,8 @@ export default {
   subhead: 'Tame a bright, harsh or tinny recording only when the top end gets too much — the rest of the time it is left alone. Free, in your browser.',
   description: 'Fix harsh, tinny audio online: tame piercing high frequencies only when they get too loud, without dulling the whole recording. Free, no download.',
   howTo: 'How to reduce harshness in audio',
-  stepShot: 'curve',
+  demo: 'harsh',
+  result: 'Harshness tamed',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with the Hi-Freq Limiter ready.' },
     { title: 'Set Threshold and Freq', text: 'Choose where the harshness lives and how loud it may get before it is turned down.' },

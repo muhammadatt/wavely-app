@@ -40,11 +40,14 @@
  *   description string   ≤ 160 characters, for <meta name="description">
  *   howTo      string    The steps' heading, "How to <the task>" (owner, November
  *                        2026: the phrase again, in the words people search with)
- *   stepShot   string    The help screenshot control (`src/content/help/shots/<effect>.json`)
- *                        step 2 shows: the control the step tells you to turn
+ *   demo       string    The illustrations' waveform kind (`DEMO_KINDS` in
+ *                        `src/tools/illustration.js`): what the drawn before / after shows
+ *   result     string    What the effect did, a few words ("Sibilance smoothed"): the
+ *                        hero's toast and step 3's chip. Never a count or a figure — the
+ *                        illustrations are drawn, not measured
  *   steps      [{ title, text }]   Exactly 3: drop the file → adjust → apply and save.
- *                        Pictured: the editor with a file open and the Save dialog
- *                        (`public/tools/how/`, `npm run tools:shots`) around step 2's control
+ *                        Each is illustrated (the design's drawings): a file dropped
+ *                        on the zone, before / after tracks, the saved toast
  *   faq        [{ q, a }]          3–6, written as people ask them. Emitted as
  *                        FAQPage JSON-LD too, so answers must stand alone
  *   related    string[]  2–4 other tool slugs, listed first; the row of related
