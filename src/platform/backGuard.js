@@ -52,8 +52,18 @@ export function createBackGuard({ win = globalThis.window, closeTop, onArmed, ab
 
   // A touch or key: the user is here, so the guard can go (back) on top —
   // unless a "go back again" window is open, which only time closes.
+  //
+  // Only once the page HAS user activation: Chrome skips Back over an entry
+  // pushed without it, and a touch's pointerdown does not activate the page
+  // (only its pointerup / touchend does). A guard pushed on the very first
+  // touch's pointerdown was therefore skippable, and the first edge swipe of a
+  // visit closed the installed app anyway. So pointerup is listened to as well,
+  // and where `navigator.userActivation` is known a pointerdown that has not
+  // activated the page waits for it. Without the API, push as before.
   function onActivity() {
     if (exitTimer !== null) return
+    const activation = win.navigator?.userActivation
+    if (activation && !activation.hasBeenActive) return
     push()
   }
 
@@ -96,6 +106,7 @@ export function createBackGuard({ win = globalThis.window, closeTop, onArmed, ab
     if (isGuard(win.history.state)) guarded = true
     win.addEventListener('popstate', onPopState)
     win.addEventListener('pointerdown', onActivity, true)
+    win.addEventListener('pointerup', onActivity, true)
     win.addEventListener('keydown', onActivity, true)
   }
 
@@ -106,6 +117,7 @@ export function createBackGuard({ win = globalThis.window, closeTop, onArmed, ab
     exitTimer = null
     win.removeEventListener('popstate', onPopState)
     win.removeEventListener('pointerdown', onActivity, true)
+    win.removeEventListener('pointerup', onActivity, true)
     win.removeEventListener('keydown', onActivity, true)
   }
 

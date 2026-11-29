@@ -14,7 +14,7 @@ import {
   TOUCH_EDGE_GUTTER_PX, fitPixelsPerSecond, scrollBounds, clampScroll as clampScrollTo,
   externalScrollMax, toExternalScroll, toInternalScroll,
 } from '../audio/viewGutter.js'
-import { nearScreenEdge, noteEdgeSwipeCancelled } from '../platform/edgeSwipe.js'
+import { nearScreenEdgeOf, noteEdgeSwipeCancelled } from '../platform/edgeSwipe.js'
 
 const {
   state, appState, peakCaches, peakCacheVersion, setSelection, setPlayhead, totalDuration,
@@ -349,12 +349,16 @@ function hideLoupe() {
 // The selection and playhead when the first finger went down, and whether it
 // went down at the screen's side.
 let touchBefore = null
-function restoreTouchBefore() {
+// Puts back what a cancelled drag changed. The playhead only when the drag
+// moved it (a new selection seeks to its start; an edge drag leaves it) and
+// never while playing: playback owns it then, and the value saved at touch
+// down is stale.
+function restoreTouchBefore(movedPlayhead) {
   if (!touchBefore) return
   const sel = touchBefore.selection
   if (sel) setSelection(sel.start, sel.end)
-  else setSelection(touchBefore.playhead, touchBefore.playhead)
-  setPlayhead(touchBefore.playhead)
+  else setSelection(state.playhead, state.playhead)
+  if (movedPlayhead && !state.isPlaying) setPlayhead(touchBefore.playhead)
   drawOverlay()
 }
 let longPressTimer = null
@@ -423,7 +427,7 @@ function touchDown(e) {
     touchBefore = {
       selection: state.selection ? { start: state.selection.start, end: state.selection.end } : null,
       playhead: state.playhead,
-      atScreenEdge: nearScreenEdge(e.clientX, window.innerWidth),
+      atScreenEdge: nearScreenEdgeOf(e.clientX),
     }
     const { clientX, clientY } = e
     longPressTimer = setTimeout(() => {
@@ -489,7 +493,7 @@ function touchMove(e) {
     }
     draggingEdge.value = g.edge
     isSelecting.value = true
-    touchGesture = { kind: 'select', id: g.id, offset: g.edge ? g.offset : 0 }
+    touchGesture = { kind: 'select', id: g.id, offset: g.edge ? g.offset : 0, movedPlayhead: !g.edge }
   }
 
   if (touchGesture.kind === 'select' && e.pointerId === touchGesture.id) {
@@ -518,7 +522,7 @@ function touchUp(e, cancelled) {
       // The browser or the OS took the touch (on Android: an edge swipe read
       // as Back). Put the selection and playhead back as they were; the drag
       // so far was not the user's choice.
-      restoreTouchBefore()
+      restoreTouchBefore(g.movedPlayhead)
       edgeDragStart = null
     } else {
       endEdgeDrag()

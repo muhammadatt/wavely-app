@@ -153,3 +153,16 @@ test('an absorbed Back (a drag the OS took as Back) closes nothing and keeps the
   win.history.back()
   assert.equal(open, 0)
 })
+
+test('a touch that has not activated the page waits for its pointerup to push the guard', () => {
+  const win = fakeWindow()
+  const activation = { hasBeenActive: false }
+  win.navigator = { userActivation: activation }
+  createBackGuard({ win, closeTop: () => false }).install()
+  win.fire('pointerdown')
+  assert.equal(win.history.length, 1, 'a pointerdown without activation pushes nothing')
+  activation.hasBeenActive = true // the browser activates on the touch's pointerup
+  win.fire('pointerup')
+  assert.equal(win.history.length, 2)
+  assert.equal(win.history.state[GUARD_STATE_KEY], true)
+})

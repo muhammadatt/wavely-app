@@ -20,14 +20,35 @@
 /** How near a screen side a touch must start to count, px (Back zones are ~20–40 dp). */
 export const EDGE_SWIPE_ZONE_PX = 48
 
-/** How long a cancelled edge drag waits for its Back, ms. A swipe can be held. */
-export const EDGE_SWIPE_WINDOW_MS = 5000
+/**
+ * How long a cancelled edge drag waits for its Back, ms: about one swipe. The
+ * Back arrives when the finger lifts, so a longer wait only widens the chance
+ * of swallowing a Back the user meant (a touch cancelled for another reason —
+ * the notification shade, a call — and then a real Back). Also cleared when
+ * the page is hidden (editorShell).
+ */
+export const EDGE_SWIPE_WINDOW_MS = 1500
 
 let cancelledAt = null
 
-export function nearScreenEdge(clientX, viewportWidth, zonePx = EDGE_SWIPE_ZONE_PX) {
+/**
+ * Whether `clientX` is within `zonePx` of either side of the SCREEN. On a
+ * pinch-zoomed page the screen shows the visual viewport, which starts
+ * `offsetLeft` into the layout viewport `clientX` is measured in, so pass
+ * `visualViewport.width` / `.offsetLeft` where they exist (`nearScreenEdgeOf`).
+ */
+export function nearScreenEdge(clientX, viewportWidth, zonePx = EDGE_SWIPE_ZONE_PX, offsetLeft = 0) {
   if (!(viewportWidth > 0)) return false
-  return clientX <= zonePx || clientX >= viewportWidth - zonePx
+  const x = clientX - (offsetLeft || 0)
+  return x <= zonePx || x >= viewportWidth - zonePx
+}
+
+/** nearScreenEdge against `win`'s visual viewport, else its innerWidth. */
+export function nearScreenEdgeOf(clientX, win = globalThis.window) {
+  const vv = win?.visualViewport
+  return vv
+    ? nearScreenEdge(clientX, vv.width, EDGE_SWIPE_ZONE_PX, vv.offsetLeft)
+    : nearScreenEdge(clientX, win?.innerWidth)
 }
 
 export function noteEdgeSwipeCancelled(now = Date.now()) {

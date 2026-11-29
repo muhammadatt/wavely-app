@@ -304,6 +304,7 @@ export function installEditorShell() {
     return true
   }
   const onAnyPointerDown = () => clearEdgeSwipe()
+  const onVisibility = () => { if (document.visibilityState === 'hidden') clearEdgeSwipe() }
 
   const backGuard = createBackGuard({
     enabled: () => layout.value === 'mobile' || isPhone || standalone() || coarse(),
@@ -346,6 +347,7 @@ export function installEditorShell() {
     // Capture, so it runs before the waveform's own pointerdown — which, for a
     // touch that the OS then cancels, is what marks the edge swipe again.
     window.addEventListener('pointerdown', onAnyPointerDown, true)
+    document.addEventListener('visibilitychange', onVisibility)
     backGuard.install()
   })
 
@@ -353,6 +355,7 @@ export function installEditorShell() {
     window.removeEventListener('keydown', handleKeydown)
     window.removeEventListener('beforeunload', handleBeforeUnload)
     window.removeEventListener('pointerdown', onAnyPointerDown, true)
+    document.removeEventListener('visibilitychange', onVisibility)
     backGuard.uninstall()
   })
 }

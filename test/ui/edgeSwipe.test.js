@@ -6,7 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  nearScreenEdge, noteEdgeSwipeCancelled, clearEdgeSwipe, takeEdgeSwipe, EDGE_SWIPE_WINDOW_MS,
+  nearScreenEdge, nearScreenEdgeOf, noteEdgeSwipeCancelled, clearEdgeSwipe, takeEdgeSwipe, EDGE_SWIPE_WINDOW_MS,
 } from '../../src/platform/edgeSwipe.js'
 import {
   fitPixelsPerSecond, scrollBounds, clampScroll, externalScrollMax,
@@ -21,6 +21,15 @@ test('a touch near either screen side counts, one in the middle does not', () =>
   assert.equal(nearScreenEdge(10, 400), true)
   assert.equal(nearScreenEdge(395, 400), true)
   assert.equal(nearScreenEdge(200, 400), false)
+})
+
+test('on a pinch-zoomed page the screen\'s sides are the visual viewport\'s', () => {
+  // Zoomed in 2x and panned: the screen shows layout x 300–500.
+  const win = { innerWidth: 200, visualViewport: { width: 200, offsetLeft: 300 } }
+  assert.equal(nearScreenEdgeOf(310, win), true)
+  assert.equal(nearScreenEdgeOf(495, win), true)
+  assert.equal(nearScreenEdgeOf(400, win), false)
+  assert.equal(nearScreenEdgeOf(10, { innerWidth: 400 }), true, 'no visualViewport: innerWidth')
 })
 
 test('a cancelled edge drag absorbs ONE Back, and only within the window', () => {
