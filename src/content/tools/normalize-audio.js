@@ -12,7 +12,7 @@ export default {
   description: 'Normalize audio to -16 LUFS, -23 LUFS or ACX levels online. Measures your file, sets the loudness and holds the peak ceiling. Free, no download.',
   howTo: 'How to normalize audio',
   demo: 'louder',
-  mini: { name: ['LOUD', 'NORM'], meter: 'LUFS' },
+  mini: { name: ['LOUD', 'NORM'], knobs: [['Target', 70, '-16'], ['Ceiling', 88, '-1']] },
   result: 'Loudness on target',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with Loudness Normalize ready and your file already measured.' },

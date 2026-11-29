@@ -69,9 +69,11 @@ test('every page has a How to heading, an illustration kind, a mini window and a
     assert.ok(t.result && t.result.length <= 28 && !/\d/.test(t.result), `${slug}: result is a few words, no figures`)
     const m = t.mini
     assert.ok(m && Array.isArray(m.name) && m.name.length === 2 && m.name.every(Boolean), `${slug}: mini has a two-part name`)
-    assert.ok((m.knobs?.length ?? 0) + (m.meter ? 1 : 0) >= 1 && (m.knobs?.length ?? 0) + (m.meter ? 1 : 0) <= 3, `${slug}: mini shows one to three controls`)
-    for (const [label, v] of m.knobs ?? []) assert.ok(label && v >= 0 && v <= 100, `${slug}: knob ${label} is 0–100`)
-    if (m.meter) assert.ok(['VU', 'GR', 'LUFS', 'PEAK'].includes(m.meter), `${slug}: meter ${m.meter} is a known face`)
+    assert.ok(m.knobs?.length >= 1 && m.knobs.length <= 2, `${slug}: mini shows one or two knobs`)
+    for (const [label, v, shown] of m.knobs) {
+      assert.ok(label && v >= 0 && v <= 100, `${slug}: knob ${label} is 0–100`)
+      assert.ok(shown === undefined || (typeof shown === 'string' && shown.length <= 4), `${slug}: knob ${label} prints a short value`)
+    }
   }
   for (const k of DEMO_KINDS) {
     const d = wavePath(k, true, 60)

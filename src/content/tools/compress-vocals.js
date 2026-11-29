@@ -12,7 +12,7 @@ export default {
   description: 'A free online vocal compressor: even out a voice that jumps between quiet and loud, with smooth, classic opto character. Runs in your browser.',
   howTo: 'How to compress vocals',
   demo: 'level',
-  mini: { name: ['LEVEL', 'AMP'], knobs: [['Reduce', 56], ['Gain', 42]], meter: 'GR' },
+  mini: { name: ['LEVEL', 'AMP'], knobs: [['Peak reduction', 56], ['Gain', 42]] },
   result: 'Level evened out',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with LA Vintage 2A, a classic-style opto compressor, ready.' },

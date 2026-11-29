@@ -12,7 +12,7 @@ export default {
   description: 'Make a quiet recording louder online without clipping. Peak normalize MP3, WAV and more in your browser — free, no download, no sign-up.',
   howTo: 'How to make audio louder',
   demo: 'louder',
-  mini: { name: ['PEAK', 'NORM'], meter: 'PEAK' },
+  mini: { name: ['PEAK', 'NORM'], knobs: [['Gain', 64, '+6'], ['Ceiling', 88, '-1']] },
   result: 'Volume raised',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with Peak Normalize ready.' },
