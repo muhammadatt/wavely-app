@@ -390,15 +390,18 @@ html, body { margin: 0; background: #0b0e12; }
 .mock-logo { height: 15px; display: block; }
 .mock-pill { margin-left: auto; font-size: 11px; font-weight: 600; color: #08161a; background: #86e8ff; border-radius: 999px; padding: 4px 12px; }
 .mock-tabs {
-  height: 34px; display: flex; align-items: flex-end; gap: 2px; padding: 0 10px; overflow: hidden;
+  height: 34px; display: flex; align-items: flex-end; gap: 3px; padding: 0 10px; overflow: hidden;
   background: linear-gradient(180deg, #12161b, #0f1318); border-bottom: 1px solid rgba(255, 255, 255, .06);
 }
 .mock-tab {
   width: 150px; height: 26px; box-sizing: border-box; padding: 0 12px; display: flex; align-items: center;
-  border-radius: 8px 8px 0 0; background: rgba(255, 255, 255, .04); font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .55);
+  border-radius: 8px 8px 0 0; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .5);
   white-space: nowrap; overflow: hidden;
+  /* The editor's own tabs (FileTabs.vue): a faint white wash with a hairline ring… */
+  background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05);
 }
-.mock-tab--on { background: #0b0e12; color: #eaf6f8; }
+/* …and the active one a teal wash with a teal underline and the brightest name. */
+.mock-tab--on { background: rgba(53, 211, 230, .12); box-shadow: inset 0 -2px 0 #35d3e6; color: #eaf6f8; }
 .mock-wave {
   position: relative; height: 180px; margin: 12px; box-sizing: border-box; padding: 10px 8px; border-radius: 12px; overflow: hidden;
   background: #080a0d; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05), inset 0 2px 16px rgba(0, 0, 0, .7);
