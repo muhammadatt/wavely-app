@@ -122,11 +122,16 @@ function savedAgo(ms) {
       <!-- An open-with link from a task page: the visitor's own file and an effect. -->
       <div v-else-if="tryOut.open" class="try" data-testid="open-with" @click.stop>
         <div class="try-eyebrow">Open with {{ tryOut.open.title }}</div>
-        <template v-if="tryOut.open.fileName">
+        <!-- A handed-off file opens by itself (useTryOut); this shows while it does. -->
+        <template v-if="tryOut.status === 'loading'">
+          <div class="try-title">{{ tryOut.open.fileName ?? 'Your recording' }}</div>
+          <BaseButton size="md" class="w-full mt-4" disabled>Opening…</BaseButton>
+        </template>
+        <template v-else-if="tryOut.open.fileName">
           <div class="try-title">{{ tryOut.open.fileName }}</div>
           <BaseButton size="md" class="w-full mt-4" :disabled="tryOut.status === 'loading'" @click="startOpen()">
             <svg viewBox="0 0 24 24" class="w-[13px] h-[13px]" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>
-            {{ tryOut.status === 'loading' ? 'Opening…' : tryOut.open.firstStep ? 'Open it' : 'Open it and play' }}
+            {{ tryOut.status === 'loading' ? 'Opening…' : 'Open it' }}
           </BaseButton>
         </template>
         <template v-else>
@@ -136,7 +141,7 @@ function savedAgo(ms) {
           </BaseButton>
           <input ref="openInput" type="file" accept="audio/*" class="hidden" @change="onOpenChosen" />
         </template>
-        <p class="try-note">Opens the whole file with {{ tryOut.open.title }} ready. Undo brings the original back.</p>
+        <p class="try-note">Opens the whole file with {{ tryOut.open.title }} ready, then waits for Play. Undo brings the original back.</p>
         <button type="button" class="try-own" @click="dismissTryOut()">Just open the editor</button>
       </div>
 

@@ -31,9 +31,19 @@ import { requestTogglePlayback } from '../ui/transportBus.js'
  * ── OPEN WITH (the task pages' upload) ──────────────────────────────────────
  * `/?open=<effect>&handoff=<key>` (`openUrl`) is the same flow on the
  * visitor's OWN file: the task page parked it in IndexedDB, it is TAKEN here at
- * load (single use — `fileHandoff.js`), and the card's one click imports it,
- * selects all, opens the effect and plays. With no key, or one that expired,
- * the card asks for the file instead. The same click rule applies.
+ * load (single use — `fileHandoff.js`) and OPENED AT ONCE, with no click: it is
+ * imported, all of it selected and the effect's window opened, and the editor
+ * then WAITS FOR PLAY (owner, November 2026: a separate "Open it and play" step
+ * on arrival read as a pointless extra screen). With no key, or one that
+ * expired, the card asks for the file instead, and that file opens the same way.
+ *
+ * ⚠ THE ONE PLACE THE EDITOR'S AudioContext IS MADE BEFORE A GESTURE. Importing
+ * decodes through it (`useFileImport`), so it exists from load here — created
+ * SUSPENDED, since the browser lets no page start sound unasked, and it cannot
+ * play until the visitor's Play (or a window's Preview) resumes it inside that
+ * click through `getAudioContext` → `resumeIfStopped`. Decoding through an
+ * OfflineAudioContext instead would need the live context's sample rate, which
+ * is only known by making one: every buffer in the pool is at that rate.
  */
 
 const state = reactive({
@@ -48,6 +58,7 @@ const state = reactive({
 let fetched = null // Promise<Blob>
 let handedOff = null // Promise<File | null>
 let started = false
+let autoOpened = false
 
 /** Read the address bar once, at start-up. */
 function init() {
@@ -134,8 +145,11 @@ export function useTryOut() {
     }
   }
 
-  /** Open the effect on what was just imported and, where it can be heard live, play. */
-  async function openEffect(windowId, firstStep, what) {
+  /**
+   * Open the effect on what was just imported and, where it can be heard live,
+   * play — unless `waitForPlay`, which says what to press instead.
+   */
+  async function openEffect(windowId, firstStep, what, waitForPlay = false) {
     openWindow(windowId)
     // Playing now would play the unprocessed audio: say what to press instead.
     if (firstStep === 'apply') {
@@ -146,6 +160,10 @@ export function useTryOut() {
       showToast(`Press Analyse to find the hum, then play ${what}`)
       return
     }
+    if (waitForPlay) {
+      showToast(`${what[0].toUpperCase()}${what.slice(1)} is open — press Play to hear it`)
+      return
+    }
     // Let the window mount and engage its preview before the transport starts.
     await nextTick()
     setTimeout(requestTogglePlayback, 350)
@@ -153,7 +171,8 @@ export function useTryOut() {
 
   /**
    * Open-with: import the handed-off file (or `file`, chosen on the card) and
-   * open the effect on all of it. Call from a click.
+   * open the effect on all of it, then wait for Play. Runs at load for a
+   * handed-off file (see the header); no gesture needed, none used.
    */
   async function startOpen(file = null) {
     const open = state.open
@@ -172,13 +191,19 @@ export function useTryOut() {
       if (!docId) throw new Error('the file did not decode')
       selectAll()
       state.open = null
-      await openEffect(open.windowId, open.firstStep, 'your audio')
+      await openEffect(open.windowId, open.firstStep, 'your audio', true)
     } catch (err) {
       console.error('Open-with failed:', err)
       showToast('That file could not be opened')
     } finally {
       if (state.status === 'loading') state.status = 'ready'
     }
+  }
+
+  // A handed-off file opens as soon as it is read, without waiting for a click.
+  if (state.open?.handoff && handedOff && !autoOpened) {
+    autoOpened = true
+    startOpen()
   }
 
   function dismiss() {
