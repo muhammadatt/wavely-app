@@ -28,6 +28,20 @@
         "on": -3.05
       }
     },
+    "acapella-male": {
+      "off": "/effects/air-boost/audio/acapella-male-off.mp3",
+      "on": "/effects/air-boost/audio/acapella-male-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -21.25,
+        "on": -21.03
+      },
+      "peakDb": {
+        "off": -6.02,
+        "on": -5.46
+      }
+    },
     "music": {
       "off": "/effects/air-boost/audio/music-off.mp3",
       "on": "/effects/air-boost/audio/music-on.mp3",
