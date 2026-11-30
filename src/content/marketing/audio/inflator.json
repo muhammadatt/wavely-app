@@ -20,12 +20,12 @@
       "seconds": 30,
       "channels": 2,
       "levelDb": {
-        "off": -23.27,
-        "on": -21.41
+        "off": -25.36,
+        "on": -23.47
       },
       "peakDb": {
-        "off": -6,
-        "on": -4.54
+        "off": -7.5,
+        "on": -5.91
       }
     },
     "fullmix": {
