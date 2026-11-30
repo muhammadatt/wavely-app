@@ -25,20 +25,20 @@ export default {
 
   samples: [
     {
-      id: 'narration',
-      title: 'Uneven narration',
-      text: 'Quiet sentence endings come up to meet the loud starts and the voice moves forward — even and warm, and still natural.',
-      settings: {},
-      setting: 'Peak Reduction 50, COMP, Auto makeup',
-      brief: '20–30 s of audiobook narration, mono, read with real level swings: a few phrases pushed, a few trailing off quietly. Unprocessed, no limiter.',
+      id: 'music',
+      title: 'Warmth for a soft passage',
+      text: 'A quieter stretch of a song fills out: fuller, warmer and closer, with nothing squashed.',
+      settings: { peakReduction: 55 },
+      setting: 'Peak Reduction 55, COMP, Auto makeup',
+      brief: '20–30 s of music with a soft or sparse passage — where opto warmth shows best. Untreated.',
     },
     {
-      id: 'podcast',
-      title: 'Animated podcast host',
-      text: 'Laughs and emphasis stop jumping out, and the host sounds closer and more present, like a produced show.',
-      settings: { peakReduction: 62 },
-      setting: 'Peak Reduction 62, COMP, Auto makeup',
-      brief: '20–30 s of conversational speech with laughter or excited emphasis, close-miked. Unprocessed.',
+      id: 'soft',
+      title: 'Soft, close narration',
+      text: 'A quiet, intimate read comes forward and fills out, warm and full without losing its hush.',
+      settings: {},
+      setting: 'Peak Reduction 50, COMP, Auto makeup',
+      brief: '20–30 s of quiet, close narration — a soft podcast, bedtime or ASMR-style read. Untreated, recorded on the quiet side.',
     },
     {
       id: 'parallel',
