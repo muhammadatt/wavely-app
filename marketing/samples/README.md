@@ -38,5 +38,8 @@ for the Hi-Freq Limiter, a 2.6 kHz ring for Reso Tame, a thin bottom for
 Cambridge Inflator and PHATaSS, and the brief's level for the normalizers).
 The takes are on the ElevenLabs flow "UrU3f1dkWxkIWydzNvaa"; re-download them
 from there to regenerate the dry sources. Real recordings still beat them:
-drop one in and re-render. Already replaced by the owner's own files: the
-De-Esser's narration (a lightly compressed take) and PHATaSS's drums and mix.
+drop one in and re-render. The De-Esser's female narration is the clean take with ONLY its S and SH
+sounds lifted (`sib-boost.mjs`, +8 dB above 4.5 kHz while that band
+dominates), so the after plays as a polished read; a static high-frequency
+boost roughened the whole voice. Owner files elsewhere: PHATaSS's drums and
+mix and others named in the commit log.

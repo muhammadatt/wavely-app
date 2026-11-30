@@ -31,7 +31,7 @@ export default {
       // Amount 85 at Split 20 (80 % wide band): splitAmount(85, 20).
       settings: { duck: 68, amount: 17, guard: 80, comp: true },
       setting: 'Amount 85, 80 % wide band, HF Restore AUTO, Lisp Guard 80 %',
-      brief: '20–30 s of narration with noticeably harsh S and SH sounds, lightly compressed.',
+      brief: '20–30 s of clean, polished narration whose only fault is harsh S and SH sounds.',
     },
     {
       id: 'male',
