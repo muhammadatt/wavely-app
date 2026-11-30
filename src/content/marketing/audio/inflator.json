@@ -14,18 +14,18 @@
         "on": -2.01
       }
     },
-    "mix": {
-      "off": "/effects/cambridge-inflator/audio/mix-off.mp3",
-      "on": "/effects/cambridge-inflator/audio/mix-on.mp3",
-      "seconds": 26,
+    "acapella": {
+      "off": "/effects/cambridge-inflator/audio/acapella-off.mp3",
+      "on": "/effects/cambridge-inflator/audio/acapella-on.mp3",
+      "seconds": 30,
       "channels": 2,
       "levelDb": {
-        "off": -18.2,
-        "on": -16.08
+        "off": -23.27,
+        "on": -21.41
       },
       "peakDb": {
-        "off": -4.4,
-        "on": -2.91
+        "off": -6,
+        "on": -4.54
       }
     },
     "fullmix": {

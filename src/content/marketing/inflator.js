@@ -32,12 +32,12 @@ export default {
       brief: '20–30 s of podcast speech that sounds a little thin. Untreated.',
     },
     {
-      id: 'mix',
-      title: 'Soulful music mix',
-      text: 'A finished track gains loudness and excitement without going past full scale.',
-      settings: { effect: 0.6 },
-      setting: 'Effect 60, Curve 0',
-      brief: '20–30 s of a music mix or music bed, mastered or not.',
+      id: 'acapella',
+      title: 'A cappella female vocal',
+      text: 'A sung vocal on its own grows fuller and more present, with more body in every note.',
+      settings: {},
+      setting: 'Factory default',
+      brief: '20–30 s of a solo sung vocal with no instruments. Untreated.',
     },
     {
       id: 'fullmix',
