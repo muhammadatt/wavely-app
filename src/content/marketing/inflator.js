@@ -24,12 +24,12 @@ export default {
   ],
   samples: [
     {
-      id: 'voice',
-      title: 'Thin female voice',
+      id: 'podcast',
+      title: 'Female podcast host',
       text: 'A bigger, denser voice with more detail in every word, and still clear of full scale.',
       settings: {},
       setting: 'Factory default',
-      brief: '20–30 s of narration or podcast speech that sounds a little thin. Untreated.',
+      brief: '20–30 s of podcast speech that sounds a little thin. Untreated.',
     },
     {
       id: 'mix',
@@ -38,6 +38,14 @@ export default {
       settings: { effect: 0.6 },
       setting: 'Effect 60, Curve 0',
       brief: '20–30 s of a music mix or music bed, mastered or not.',
+    },
+    {
+      id: 'fullmix',
+      title: 'Full music mix',
+      text: 'A full-band groove comes up louder and more exciting, with the punch still intact.',
+      settings: { effect: 0.5 },
+      setting: 'Effect 50, Curve 0',
+      brief: '20–30 s of a full, busy music mix.',
     },
     {
       id: 'drums',
