@@ -40,6 +40,14 @@ export default {
       brief: '20–30 s of female narration that sounds a little dull or closed-in. Untreated.',
     },
     {
+      id: 'acapella',
+      title: 'A cappella female vocal',
+      text: 'A sung vocal on its own gains breath and shimmer on top, sitting brighter and more intimate without getting sharp.',
+      settings: {},
+      setting: 'Factory default',
+      brief: '20–30 s of a solo sung vocal with no instruments. Untreated.',
+    },
+    {
       id: 'music',
       title: 'Full music mix',
       text: 'A sheen across the top of a finished track: cymbals and vocals open up without getting harsh.',
