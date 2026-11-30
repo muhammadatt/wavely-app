@@ -127,8 +127,12 @@ test('a region change never re-measures over a hand-set ceiling', () => {
   const body = fn.slice(0, 700)
   assert.match(body, /userSetCeiling/,
     'a hand-set ceiling can be overwritten by a selection change')
-  assert.match(body, /DEFAULT_CEILING_PRESET/,
+  // The preset it places is `startPreset`: the default unless a settings write
+  // (a marketing page's "Try it" clip) chose another via chooseCeilingPreset.
+  assert.match(body, /applyCeilingPreset\(startPreset\)/,
     'the first selection does not place the opening measurement')
+  assert.match(src, /let startPreset = DEFAULT_CEILING_PRESET/,
+    'the opening measurement no longer starts from the default preset')
   assert.match(body, /measureCeilingChoices/,
     'the button labels do not follow the region — they would promise stale numbers')
 })

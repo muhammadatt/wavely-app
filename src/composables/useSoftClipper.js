@@ -140,6 +140,9 @@ const copies = pluginCopies((copy, life) => {
   // panel discarding a deliberate choice, which is exactly what "the Gain knob
   // discarded the drag" already cost this plugin once.
   let userSetCeiling = false
+  // The preset the panel places the ceiling with until the user sets one: the
+  // default, unless a try-out / settings write chose another (chooseCeilingPreset).
+  let startPreset = DEFAULT_CEILING_PRESET
 
   // Debounce + supersede, shared across every useSoftClipper() caller. The
   // measurement depends on the REGION and the chosen percentile only — no other
@@ -355,7 +358,7 @@ const copies = pluginCopies((copy, life) => {
         // material, and the kernel's -10 default is arbitrary for any given
         // recording. Land on the default preset unless the user has already
         // chosen a ceiling this session.
-        if (ceilingPreset.value === null && !userSetCeiling) applyCeilingPreset(DEFAULT_CEILING_PRESET)
+        if (ceilingPreset.value === null && !userSetCeiling) applyCeilingPreset(startPreset)
         measureCeilingChoices()
         // Also when the ceiling is already the user's and no preset runs — the
         // makeup still has to be measured for THIS region before anything sounds.
@@ -515,6 +518,19 @@ const copies = pluginCopies((copy, life) => {
      * label promised if the region moved in between, and a button that writes
      * something other than what it says is the worst of the three states.
      */
+    /**
+     * Make `id` the preset the panel places the ceiling with — as if it were the
+     * default — and place it now when the panel is previewing. A settings write
+     * (a marketing page's "Try it" clip) uses this, so the panel lands where the
+     * page's render did; the ceiling is still measured on this file.
+     */
+    function chooseCeilingPreset(id) {
+      if (!presetById(id)) return
+      startPreset = id
+      userSetCeiling = false
+      if (clipperPreview.value) applyCeilingPreset(id)
+    }
+
     function setCeilingFromPreset(id) {
       const measured = ceilingChoices.value[id]
       if (!Number.isFinite(measured)) return
@@ -549,7 +565,7 @@ const copies = pluginCopies((copy, life) => {
         // The VALUE follows it only while it is still the panel's to place. Once
         // the ceiling has been set — by a preset click or by hand — it is the
         // user's number and a region change must not overwrite it.
-        if (!userSetCeiling && clipperPreview.value) applyCeilingPreset(DEFAULT_CEILING_PRESET)
+        if (!userSetCeiling && clipperPreview.value) applyCeilingPreset(startPreset)
         // ⚠ UNCONDITIONALLY, unlike the ceiling. The ceiling stops following the
         // region once the user has set it by hand, because it is then their
         // number. The makeup is never the user's number while AUTO is on — it is
@@ -709,7 +725,7 @@ const copies = pluginCopies((copy, life) => {
       if (segments === state.segments) return params
       const { sampleRate, channels } = state.currentFile
       if (!userSetCeiling) {
-        const preset = presetById(ceilingPreset.value ?? DEFAULT_CEILING_PRESET)
+        const preset = presetById(ceilingPreset.value ?? startPreset)
         const measured = preset
           ? await computeSoftClipperCeiling(segments, start, end, preset.percentile, sampleRate, channels)
           : null
@@ -817,6 +833,7 @@ const copies = pluginCopies((copy, life) => {
       ceilingBusy,
       ceilingChoices,
       setCeilingFromPreset,
+      chooseCeilingPreset,
       measureCeilingChoices,
       CEILING_PRESETS,
       shape,

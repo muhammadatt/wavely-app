@@ -32,6 +32,22 @@ export default {
       setting: 'Factory default (GENTLE ceiling, LIMIT, AUTO makeup)',
       brief: '20–30 s of narration or podcast speech with a few clear plosives or a laugh that peak well above the rest. Untreated.',
     },
+    {
+      id: 'drums',
+      title: 'Funky drum loop',
+      text: 'The snare and kick spikes are rounded off, so the whole kit comes up louder and punchier without a hard edge.',
+      settings: { ceilingPreset: 'hard', peakControl: 'clip' },
+      setting: 'HARD ceiling, CLIP, AUTO makeup',
+      brief: '15–25 s of a drum loop or kit with sharp transients. Untreated.',
+    },
+    {
+      id: 'mix',
+      title: 'Full music mix',
+      text: 'The loudest peaks of a finished track are shaved off and the whole mix comes up denser and louder.',
+      settings: { ceilingPreset: 'hard', peakControl: 'limit' },
+      setting: 'HARD ceiling, LIMIT, AUTO makeup',
+      brief: '20–30 s of a full music mix, its busiest section.',
+    },
   ],
   hotspots: [
     { shot: 'clip-lamp' },
