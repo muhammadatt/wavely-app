@@ -31,7 +31,7 @@ export default {
   samples: [
     {
       id: 'narration',
-      title: 'Raw narration',
+      title: 'Raw male narration',
       text: 'Peaks caught, phrases evened out and the S sounds kept smooth — a finished read from the factory settings.',
       settings: {},
       setting: 'Factory default',
@@ -39,7 +39,7 @@ export default {
     },
     {
       id: 'podcast',
-      title: 'Podcast, broadcast density',
+      title: 'Male podcast host',
       text: 'A bigger, closer, broadcast-style voice: the 1176 parallel copy pulled up for more density.',
       settings: { parallel: 50, parallelComp: '1176', ceiling: '-1' },
       setting: 'Density Mix 50 %, 1176, Output −1 dB',
@@ -47,7 +47,7 @@ export default {
     },
     {
       id: 'audiobook',
-      title: 'Audiobook, ready for ACX',
+      title: 'British female audiobook read',
       text: 'Gentle, transparent leveling for a natural read, with the peak landing at −3 dB for ACX.',
       settings: { peaks: 2, body: 4, ceiling: '-3' },
       setting: 'Peak reduction 20, Body leveler 40, Output −3 dB',

@@ -25,7 +25,7 @@ export default {
   samples: [
     {
       id: 'voice',
-      title: 'Muddy voice cleared up',
+      title: 'Boxy male narration',
       text: 'A little cut in the low mids and a lift for presence: the words come forward and the voice sounds clearer.',
       settings: {
         bands: [

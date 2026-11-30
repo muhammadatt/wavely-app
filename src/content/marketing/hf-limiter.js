@@ -26,7 +26,7 @@ export default {
   samples: [
     {
       id: 'bright',
-      title: 'Bright, edgy narration',
+      title: 'Bright female voice-over',
       text: 'The piercing moments are gone while the voice stays just as open and detailed.',
       settings: { freq: 6000, shape: 'tight' },
       setting: 'Freq 6 kHz, Shape TIGHT; everything else at default',

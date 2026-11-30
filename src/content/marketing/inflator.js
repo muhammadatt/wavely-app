@@ -25,7 +25,7 @@ export default {
   samples: [
     {
       id: 'voice',
-      title: 'Thin voice, filled out',
+      title: 'Thin female voice',
       text: 'A bigger, denser voice with more detail in every word, and still clear of full scale.',
       settings: {},
       setting: 'Factory default',
@@ -33,7 +33,7 @@ export default {
     },
     {
       id: 'mix',
-      title: 'Whole mix, louder',
+      title: 'Full music mix',
       text: 'A finished track gains loudness and excitement without going past full scale.',
       settings: { effect: 0.6 },
       setting: 'Effect 60, Curve 0',

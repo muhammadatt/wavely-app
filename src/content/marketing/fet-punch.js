@@ -16,7 +16,7 @@ export default {
     { title: 'Four classic ratios', text: '4, 8, 12 and 20 to 1, from firm to brick-wall' },
     { title: 'FET harmonics', text: 'edge and grit that make it sound alive' },
     { title: 'Vocals, drums, bass', text: 'add punch and presence to anything that needs to cut through' },
-    { title: 'Parallel punch', text: 'Mix blends the dry signal back for New York–style weight' },
+    { title: 'Lively female storyteller', text: 'Mix blends the dry signal back for New York–style weight' },
     { title: 'Attack and release', text: 'from tight and controlled to pumping and exciting' },
     { title: 'Side-chain filter', text: 'keeps the low end from driving the compression' },
     { title: 'Never clips', text: 'automatic makeup that holds your original peak' },
@@ -25,7 +25,7 @@ export default {
   samples: [
     {
       id: 'vocal',
-      title: 'Vocal that needs to cut through',
+      title: 'Energetic male announcer',
       text: 'The loud words stop poking out and the whole voice moves forward with more energy and edge.',
       settings: {},
       setting: 'Factory default',
@@ -33,7 +33,7 @@ export default {
     },
     {
       id: 'parallel',
-      title: 'Parallel punch',
+      title: 'Lively female storyteller',
       text: 'Half the dry signal blended back: natural attacks with an aggressive, dense layer underneath.',
       settings: { ratio: 'all', mix: 0.5 },
       setting: 'All buttons in, Mix 50 %',

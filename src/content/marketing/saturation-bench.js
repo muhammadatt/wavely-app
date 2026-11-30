@@ -26,7 +26,7 @@ export default {
   samples: [
     {
       id: 'voice',
-      title: 'Layered warmth and sheen',
+      title: 'Male storyteller',
       text: 'Body in the low mids and a little sheen on the vowels: a richer, more present voice.',
       settings: {},
       setting: 'Factory default',

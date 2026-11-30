@@ -26,7 +26,7 @@ export default {
   samples: [
     {
       id: 'voice',
-      title: 'Thin voice warmed up',
+      title: 'Thin British male voice',
       text: 'The same voice with tape warmth: fuller underneath, softer at the peaks, easier on the ear.',
       settings: { warmth: 5, oddEven: 50, tape: 3, tapeCurve: 'cubic', hf: 'ips30' },
       setting: 'Drive 3, Clean tape, 30 IPS, Warmth 5, Round',
@@ -34,7 +34,7 @@ export default {
     },
     {
       id: 'drums',
-      title: 'Drums to tape',
+      title: 'Raw drum loop',
       text: 'Hits rounded and fattened the way a tape machine does it, with the kick sitting bigger.',
       settings: { warmth: 7.5, oddEven: 50, tape: 3, tapeCurve: 'hysteresis', hf: 'ips15' },
       setting: 'Drive 3, Phat tape, 15 IPS, Warmth 7.5, Round',
@@ -42,7 +42,7 @@ export default {
     },
     {
       id: 'mix',
-      title: 'A full mix through tape',
+      title: 'Full music mix',
       text: 'The whole track rounded and thickened: softer transients, a fuller low end and a smoother top, with the peak where it was.',
       settings: { warmth: 7.5, oddEven: 25, tape: 3, tapeCurve: 'cubic', hf: 'ips30' },
       setting: 'Drive 3, Clean tape, 30 IPS, Warmth 7.5, Tight',

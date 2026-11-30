@@ -26,7 +26,7 @@ export default {
   samples: [
     {
       id: 'narration',
-      title: 'Narration with stray peaks',
+      title: 'Female storyteller, laughing',
       text: 'A few plosives and a laugh were setting the level; rounded off, the whole read comes up and sits closer.',
       settings: {},
       setting: 'Factory default (GENTLE ceiling, LIMIT, AUTO makeup)',

@@ -26,7 +26,7 @@ export default {
   samples: [
     {
       id: 'narration',
-      title: 'Sibilant narration',
+      title: 'Sibilant female narration',
       text: 'The S sounds sit back into the voice, and the voice itself stays just as bright.',
       // Amount 85 at Split 20 (80 % wide band): splitAmount(85, 20).
       settings: { duck: 68, amount: 17, guard: 80, comp: true },

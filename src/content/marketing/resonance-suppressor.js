@@ -26,7 +26,7 @@ export default {
   samples: [
     {
       id: 'voice',
-      title: 'Harsh, ringing voice',
+      title: 'Nasal female narration',
       text: 'The harsh and nasal moments smooth out; the voice keeps its tone everywhere else.',
       settings: {
         focus: {

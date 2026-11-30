@@ -25,7 +25,7 @@ export default {
   samples: [
     {
       id: 'voice',
-      title: 'Dull voice opened up',
+      title: 'Dull male narration',
       text: 'The same voice with the air put back: more open, more present and closer to you.',
       settings: {},
       setting: 'Factory default',
