@@ -37,7 +37,7 @@ export default {
       title: 'Soft, close narration',
       text: 'A quiet, intimate read comes forward and fills out, warm and full without losing its hush.',
       settings: {},
-      setting: 'Peak Reduction 50, COMP, Auto makeup',
+      setting: 'Peak Reduction 50, COMP, Auto makeup, Auto pre-gain',
       brief: '20–30 s of quiet, close narration — a soft podcast, bedtime or ASMR-style read. Untreated, recorded on the quiet side.',
     },
     {

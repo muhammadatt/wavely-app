@@ -20,12 +20,12 @@
       "seconds": 22.4,
       "channels": 1,
       "levelDb": {
-        "off": -28.84,
-        "on": -28.87
+        "off": -19.84,
+        "on": -19.9
       },
       "peakDb": {
-        "off": -12.01,
-        "on": -12.04
+        "off": -3.01,
+        "on": -3.05
       }
     },
     "parallel": {
