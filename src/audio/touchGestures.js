@@ -20,6 +20,25 @@
 /** Edge hit radius for a finger, px either side. The mouse's is 6. */
 export const TOUCH_EDGE_GRAB_PX = 18
 
+/**
+ * How far INSIDE the selection a finger may land and still take an edge, px
+ * (hitSelectionEdge's `innerGrabPx`). Wider than the outer side because a
+ * selection edge often sits at a screen edge, which on Android is the system
+ * Back: grabbing it from inside keeps the finger out of that zone. The drag
+ * keeps the finger's offset from the edge (`edgeGrabOffset`), so the edge does
+ * not jump to the finger.
+ */
+export const TOUCH_EDGE_INNER_GRAB_PX = 44
+
+/**
+ * Seconds from the finger to the edge it grabbed, held for the whole drag so
+ * the edge moves WITH the finger instead of jumping under it.
+ */
+export function edgeGrabOffset(selection, edge, fingerTime) {
+  if (!selection || !edge) return 0
+  return (edge === 'start' ? selection.start : selection.end) - fingerTime
+}
+
 /** How far a finger must travel before a touch is a drag, not a tap. The mouse's is 4. */
 export const TOUCH_DRAG_THRESHOLD_PX = 10
 

@@ -32,6 +32,12 @@ export const SELECTION_EDGE_GRAB_PX = 6
  * @param {number} opts.scrollLeft - horizontal scroll, in seconds
  * @param {number} opts.pixelsPerSecond - zoom
  * @param {number} [opts.grabPx] - hit radius, defaults to SELECTION_EDGE_GRAB_PX
+ * @param {number} [opts.innerGrabPx] - hit reach on the edge's INNER side (into
+ *   the selection), defaults to `grabPx`. A finger can then take an edge from
+ *   well inside the selection — away from a screen edge that is the system Back
+ *   gesture — while the outer side stays `grabPx`. Capped at a third of the
+ *   selection's width (never under `grabPx`), so the middle of a selection
+ *   still starts a fresh one.
  * @returns {'start'|'end'|null}
  */
 export function hitSelectionEdge({
@@ -40,16 +46,21 @@ export function hitSelectionEdge({
   scrollLeft,
   pixelsPerSecond,
   grabPx = SELECTION_EDGE_GRAB_PX,
+  innerGrabPx = grabPx,
 }) {
   if (!selection || !(pixelsPerSecond > 0)) return null
 
   const startPx = (selection.start - scrollLeft) * pixelsPerSecond
   const endPx = (selection.end - scrollLeft) * pixelsPerSecond
+  const inner = Math.max(grabPx, Math.min(innerGrabPx, (endPx - startPx) / 3))
 
   const dStart = Math.abs(xPx - startPx)
   const dEnd = Math.abs(xPx - endPx)
+  const onStart = dStart <= (xPx > startPx ? inner : grabPx)
+  const onEnd = dEnd <= (xPx < endPx ? inner : grabPx)
 
-  if (dStart > grabPx && dEnd > grabPx) return null
+  if (!onStart && !onEnd) return null
+  if (onStart !== onEnd) return onStart ? 'start' : 'end'
   // Zoomed out far enough, or on a short enough selection, both edges are
   // inside the hit radius at once. Take the nearer; on an exact tie take the
   // end, so dragging away from a hairline selection extends it forward rather

@@ -18,6 +18,7 @@ import { useMobileSheets } from './useMobileSheets.js'
 import { useFormFactor } from './useFormFactor.js'
 import { requestTogglePlayback } from '../ui/transportBus.js'
 import { createBackGuard } from '../platform/backGuard.js'
+import { takeEdgeSwipe, clearEdgeSwipe } from '../platform/edgeSwipe.js'
 import { dismissTopOverlay } from '../ui/backDismiss.js'
 import { useAccountScreen } from './useAccountScreen.js'
 import { useSessionAutosave } from './useSessionAutosave.js'
@@ -288,8 +289,26 @@ export function installEditorShell() {
   const coarse = () => !!window.matchMedia?.('(pointer: coarse)').matches
   const accountScreen = useAccountScreen()
   const { autosave, flushNow: flushAutosave } = useSessionAutosave()
+  // A drag the OS took as Back (a waveform drag started at the screen's side,
+  // platform/edgeSwipe.js): the waveform has already put the selection back, so
+  // the Back does nothing, and the first time it says why.
+  const EDGE_SWIPE_TIP_KEY = 'wavely:edge-swipe-tip-shown'
+  function absorbEdgeSwipe() {
+    if (!takeEdgeSwipe()) return false
+    let shown = false
+    try { shown = localStorage.getItem(EDGE_SWIPE_TIP_KEY) === '1' } catch { /* storage unavailable */ }
+    if (!shown) {
+      try { localStorage.setItem(EDGE_SWIPE_TIP_KEY, '1') } catch { /* storage unavailable */ }
+      showToast('That swipe started at the screen’s side, which is your phone’s Back gesture, so nothing was changed. Grab edges from inside the selection, or scroll so the end sits away from the side.', 6000)
+    }
+    return true
+  }
+  const onAnyPointerDown = () => clearEdgeSwipe()
+  const onVisibility = () => { if (document.visibilityState === 'hidden') clearEdgeSwipe() }
+
   const backGuard = createBackGuard({
     enabled: () => layout.value === 'mobile' || isPhone || standalone() || coarse(),
+    absorb: absorbEdgeSwipe,
     closeTop() {
       // Overlays a component owns (the ⋯ menu, the sign-in and upgrade
       // dialogs) sit on top of everything, the dashboard included.
@@ -325,12 +344,18 @@ export function installEditorShell() {
   onMounted(() => {
     window.addEventListener('keydown', handleKeydown)
     window.addEventListener('beforeunload', handleBeforeUnload)
+    // Capture, so it runs before the waveform's own pointerdown — which, for a
+    // touch that the OS then cancels, is what marks the edge swipe again.
+    window.addEventListener('pointerdown', onAnyPointerDown, true)
+    document.addEventListener('visibilitychange', onVisibility)
     backGuard.install()
   })
 
   onUnmounted(() => {
     window.removeEventListener('keydown', handleKeydown)
     window.removeEventListener('beforeunload', handleBeforeUnload)
+    window.removeEventListener('pointerdown', onAnyPointerDown, true)
+    document.removeEventListener('visibilitychange', onVisibility)
     backGuard.uninstall()
   })
 }
