@@ -13,6 +13,20 @@
         "off": -2.91,
         "on": -3.58
       }
+    },
+    "male": {
+      "off": "/effects/de-esser/audio/male-off.mp3",
+      "on": "/effects/de-esser/audio/male-on.mp3",
+      "seconds": 29.36,
+      "channels": 1,
+      "levelDb": {
+        "off": -20.31,
+        "on": -23.25
+      },
+      "peakDb": {
+        "off": -2.97,
+        "on": -3.47
+      }
     }
   }
 }

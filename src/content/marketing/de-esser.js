@@ -33,6 +33,15 @@ export default {
       setting: 'Amount 85, 80 % wide band, HF Restore AUTO, Lisp Guard 80 %',
       brief: '20–30 s of narration with noticeably harsh S and SH sounds, lightly compressed.',
     },
+    {
+      id: 'male',
+      title: 'Sibilant male narration',
+      text: 'A deeper voice with sharp S sounds: the hiss eases back and the voice keeps its weight and clarity.',
+      // Amount 85 at Split 20 (80 % wide band): splitAmount(85, 20).
+      settings: { duck: 68, amount: 17, guard: 80, comp: true },
+      setting: 'Amount 85, 80 % wide band, HF Restore AUTO, Lisp Guard 80 %',
+      brief: '20–30 s of male narration with noticeably harsh S and SH sounds, lightly compressed.',
+    },
   ],
   hotspots: [
     { shot: 'detect-low' },
