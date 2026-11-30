@@ -41,6 +41,14 @@ export default {
       brief: '20–30 s of quiet, close narration — a soft podcast, bedtime or ASMR-style read. Untreated, recorded on the quiet side.',
     },
     {
+      id: 'acapella',
+      title: 'A cappella female vocal',
+      text: 'A sung vocal on its own settles and warms: the louder notes ease back and the whole performance sits fuller and closer.',
+      settings: {},
+      setting: 'Peak Reduction 50, COMP, Auto makeup, Auto pre-gain',
+      brief: '20–30 s of a solo sung vocal with no instruments. Untreated.',
+    },
+    {
       id: 'parallel',
       title: 'Spoken male vocal',
       text: 'Half the dry voice blended back in: natural attacks with a thicker, denser body underneath.',

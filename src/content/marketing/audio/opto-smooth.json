@@ -28,6 +28,20 @@
         "on": -3.05
       }
     },
+    "acapella": {
+      "off": "/effects/la-vintage-2a/audio/acapella-off.mp3",
+      "on": "/effects/la-vintage-2a/audio/acapella-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -23.27,
+        "on": -22
+      },
+      "peakDb": {
+        "off": -6,
+        "on": -6.08
+      }
+    },
     "parallel": {
       "off": "/effects/la-vintage-2a/audio/parallel-off.mp3",
       "on": "/effects/la-vintage-2a/audio/parallel-on.mp3",
