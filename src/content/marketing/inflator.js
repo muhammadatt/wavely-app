@@ -33,11 +33,19 @@ export default {
     },
     {
       id: 'mix',
-      title: 'Full music mix',
+      title: 'Soulful music mix',
       text: 'A finished track gains loudness and excitement without going past full scale.',
       settings: { effect: 0.6 },
       setting: 'Effect 60, Curve 0',
       brief: '20–30 s of a music mix or music bed, mastered or not.',
+    },
+    {
+      id: 'drums',
+      title: 'Raw drum loop',
+      text: 'The kit gets bigger and more forward: hits hit harder and the room around them fills in.',
+      settings: { effect: 0.7 },
+      setting: 'Effect 70, Curve 0',
+      brief: '15–25 s of a drum loop or kit. Untreated.',
     },
   ],
   hotspots: [

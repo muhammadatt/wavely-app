@@ -13,6 +13,34 @@
         "off": -2.97,
         "on": -1.97
       }
+    },
+    "mix": {
+      "off": "/effects/cambridge-inflator/audio/mix-off.mp3",
+      "on": "/effects/cambridge-inflator/audio/mix-on.mp3",
+      "seconds": 26,
+      "channels": 2,
+      "levelDb": {
+        "off": -18.2,
+        "on": -16.08
+      },
+      "peakDb": {
+        "off": -4.4,
+        "on": -2.91
+      }
+    },
+    "drums": {
+      "off": "/effects/cambridge-inflator/audio/drums-off.mp3",
+      "on": "/effects/cambridge-inflator/audio/drums-on.mp3",
+      "seconds": 15.05,
+      "channels": 2,
+      "levelDb": {
+        "off": -12.44,
+        "on": -10.46
+      },
+      "peakDb": {
+        "off": -0.9,
+        "on": -0.35
+      }
     }
   }
 }

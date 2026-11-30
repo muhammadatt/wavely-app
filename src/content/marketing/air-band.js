@@ -31,6 +31,22 @@ export default {
       setting: 'Factory default',
       brief: '20–30 s of narration that sounds a little dull or closed-in (a darker mic, or after noise reduction). Untreated.',
     },
+    {
+      id: 'female',
+      title: 'Dull female narration',
+      text: 'A darker mic opened up: the breath and detail come back and the voice sits closer.',
+      settings: {},
+      setting: 'Factory default',
+      brief: '20–30 s of female narration that sounds a little dull or closed-in. Untreated.',
+    },
+    {
+      id: 'music',
+      title: 'Full music mix',
+      text: 'A sheen across the top of a finished track: cymbals and vocals open up without getting harsh.',
+      settings: { air: 4 },
+      setting: 'Air 4 dB',
+      brief: '20–30 s of a full music mix.',
+    },
   ],
   hotspots: [
     { shot: 'in-meter' },
