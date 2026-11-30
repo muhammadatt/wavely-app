@@ -24,14 +24,6 @@ export default {
   ],
   samples: [
     {
-      id: 'voice',
-      title: 'Dull male narration',
-      text: 'The same voice with the air put back: more open, more present and closer to you.',
-      settings: {},
-      setting: 'Factory default',
-      brief: '20–30 s of narration that sounds a little dull or closed-in (a darker mic, or after noise reduction). Untreated.',
-    },
-    {
       id: 'female',
       title: 'Dull female narration',
       text: 'A darker mic opened up: the breath and detail come back and the voice sits closer.',
@@ -46,6 +38,14 @@ export default {
       settings: {},
       setting: 'Factory default',
       brief: '20–30 s of a solo sung vocal with no instruments. Untreated.',
+    },
+    {
+      id: 'acapella-male',
+      title: 'A cappella male vocal',
+      text: 'A baritone on its own opens up on top: more breath and presence, with the warmth underneath left alone.',
+      settings: {},
+      setting: 'Factory default',
+      brief: '20–30 s of a solo sung male vocal with no instruments. Untreated.',
     },
     {
       id: 'music',

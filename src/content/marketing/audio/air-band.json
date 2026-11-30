@@ -1,19 +1,5 @@
 {
   "samples": {
-    "voice": {
-      "off": "/effects/air-boost/audio/voice-off.mp3",
-      "on": "/effects/air-boost/audio/voice-on.mp3",
-      "seconds": 19.6,
-      "channels": 1,
-      "levelDb": {
-        "off": -20.16,
-        "on": -19.98
-      },
-      "peakDb": {
-        "off": -2.95,
-        "on": -2.12
-      }
-    },
     "female": {
       "off": "/effects/air-boost/audio/female-off.mp3",
       "on": "/effects/air-boost/audio/female-on.mp3",
