@@ -40,6 +40,14 @@ export default {
       setting: 'Drive 8, Phat tape, 15 IPS',
       brief: '15–25 s of a drum loop or a full drum kit. Untreated.',
     },
+    {
+      id: 'mix',
+      title: 'A full mix through tape',
+      text: 'The whole track rounded and thickened: softer transients, a fuller low end and a smoother top, with the peak where it was.',
+      settings: { warmth: 3, oddEven: 50, tape: 4, tapeCurve: 'cubic', hf: 'ips30' },
+      setting: 'Drive 4, Clean tape, 30 IPS, Warmth 3, Round',
+      brief: '20–30 s of a full music mix, mastered or not.',
+    },
   ],
   hotspots: [
     { shot: 'saturation' },

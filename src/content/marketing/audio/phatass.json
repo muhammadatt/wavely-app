@@ -13,6 +13,34 @@
         "off": -3.04,
         "on": -3.04
       }
+    },
+    "drums": {
+      "off": "/effects/phatass/audio/drums-off.mp3",
+      "on": "/effects/phatass/audio/drums-on.mp3",
+      "seconds": 15.05,
+      "channels": 2,
+      "levelDb": {
+        "off": -12.44,
+        "on": -9.75
+      },
+      "peakDb": {
+        "off": -0.9,
+        "on": -0.9
+      }
+    },
+    "mix": {
+      "off": "/effects/phatass/audio/mix-off.mp3",
+      "on": "/effects/phatass/audio/mix-on.mp3",
+      "seconds": 25,
+      "channels": 2,
+      "levelDb": {
+        "off": -12.89,
+        "on": -10.27
+      },
+      "peakDb": {
+        "off": -0.02,
+        "on": -0.02
+      }
     }
   }
 }
