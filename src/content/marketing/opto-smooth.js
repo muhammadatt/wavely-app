@@ -26,7 +26,7 @@ export default {
   samples: [
     {
       id: 'music',
-      title: 'Warmth for a soft passage',
+      title: 'Soft female vocal take',
       text: 'A quieter stretch of a song fills out: fuller, warmer and closer, with nothing squashed.',
       settings: { peakReduction: 55 },
       setting: 'Peak Reduction 55, COMP, Auto makeup',
@@ -34,7 +34,7 @@ export default {
     },
     {
       id: 'soft',
-      title: 'Soft, close narration',
+      title: 'Soft male narration',
       text: 'A quiet, intimate read comes forward and fills out, warm and full without losing its hush.',
       settings: {},
       setting: 'Peak Reduction 50, COMP, Auto makeup, Auto pre-gain',
@@ -42,7 +42,7 @@ export default {
     },
     {
       id: 'parallel',
-      title: 'Parallel thickening',
+      title: 'Spoken male vocal',
       text: 'Half the dry voice blended back in: natural attacks with a thicker, denser body underneath.',
       settings: { peakReduction: 70, mix: 0.5 },
       setting: 'Peak Reduction 70, Mix 50 %',
