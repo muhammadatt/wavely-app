@@ -25,20 +25,12 @@ export default {
 
   samples: [
     {
-      id: 'music',
-      title: 'Soft female vocal take',
-      text: 'A quieter stretch of a song fills out: fuller, warmer and closer, with nothing squashed.',
-      settings: { peakReduction: 55 },
-      setting: 'Peak Reduction 55, COMP, Auto makeup',
-      brief: '20–30 s of music with a soft or sparse passage — where opto warmth shows best. Untreated.',
-    },
-    {
-      id: 'soft',
-      title: 'Soft male narration',
-      text: 'A quiet, intimate read comes forward and fills out, warm and full without losing its hush.',
-      settings: {},
-      setting: 'Peak Reduction 50, COMP, Auto makeup, Auto pre-gain',
-      brief: '20–30 s of quiet, close narration — a soft podcast, bedtime or ASMR-style read. Untreated, recorded on the quiet side.',
+      id: 'parallel',
+      title: 'Spoken male vocal',
+      text: 'Half the dry voice blended back in: natural attacks with a thicker, denser body underneath.',
+      settings: { peakReduction: 70, mix: 0.5 },
+      setting: 'Peak Reduction 70, Mix 50 %',
+      brief: '15–25 s of a sung or spoken vocal with clear consonants and some dynamic range. Unprocessed.',
     },
     {
       id: 'acapella',
@@ -49,12 +41,20 @@ export default {
       brief: '20–30 s of a solo sung vocal with no instruments. Untreated.',
     },
     {
-      id: 'parallel',
-      title: 'Spoken male vocal',
-      text: 'Half the dry voice blended back in: natural attacks with a thicker, denser body underneath.',
-      settings: { peakReduction: 70, mix: 0.5 },
-      setting: 'Peak Reduction 70, Mix 50 %',
-      brief: '15–25 s of a sung or spoken vocal with clear consonants and some dynamic range. Unprocessed.',
+      id: 'soft',
+      title: 'Soft male narration',
+      text: 'A quiet, intimate read comes forward and fills out, warm and full without losing its hush.',
+      settings: {},
+      setting: 'Peak Reduction 50, COMP, Auto makeup, Auto pre-gain',
+      brief: '20–30 s of quiet, close narration — a soft podcast, bedtime or ASMR-style read. Untreated, recorded on the quiet side.',
+    },
+    {
+      id: 'music',
+      title: 'Soft female vocal take',
+      text: 'A quieter stretch of a song fills out: fuller, warmer and closer, with nothing squashed.',
+      settings: { peakReduction: 55 },
+      setting: 'Peak Reduction 55, COMP, Auto makeup',
+      brief: '20–30 s of music with a soft or sparse passage — where opto warmth shows best. Untreated.',
     },
   ],
 
