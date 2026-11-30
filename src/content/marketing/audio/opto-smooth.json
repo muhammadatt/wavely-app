@@ -3,15 +3,15 @@
     "music": {
       "off": "/effects/la-vintage-2a/audio/music-off.mp3",
       "on": "/effects/la-vintage-2a/audio/music-on.mp3",
-      "seconds": 28,
+      "seconds": 26,
       "channels": 2,
       "levelDb": {
-        "off": -18.22,
-        "on": -18.21
+        "off": -16.51,
+        "on": -17.27
       },
       "peakDb": {
-        "off": -4.4,
-        "on": -4.47
+        "off": -3.29,
+        "on": -3.34
       }
     },
     "soft": {
