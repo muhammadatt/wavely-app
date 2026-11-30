@@ -4,6 +4,7 @@ import { renderWaveform } from '../audio/renderer.js'
 import { useCanvasRecovery } from '../composables/useCanvasRecovery.js'
 import { MAX_PIXELS_PER_SECOND } from '../audio/zoom.js'
 import { useEditorState } from '../composables/useEditorState.js'
+import { resizeView } from '../audio/viewGutter.js'
 
 const { state, peakCaches, peakCacheVersion, totalDuration } = useEditorState()
 
@@ -34,11 +35,13 @@ function minVisibleDuration() {
 
 // The window marks the part of the file the waveform shows. On a touch screen
 // the waveform can scroll into an edge margin past either end
-// (audio/viewGutter.js), where scrollLeft / visibleDuration — the scroll range
-// the drags below work in — overstate what is on screen by up to the margin;
-// `shown` (the view update's visibleSpan) is what is. Drags still work in
-// scrollLeft / visibleDuration.
+// (audio/viewGutter.js), where scrollLeft / visibleDuration overstate what is on
+// screen by up to the margin; `shown` (the view update's visibleSpan) is what
+// is, and the handle drags below move ITS edges. scrollLeft is the view's own
+// (negative in the margin before 0 s), within scrollMin / scrollMax.
 const shown = ref(null)
+let scrollMin = 0
+let scrollMax = 0
 const windowLeftPct = computed(() => {
   if (!totalDuration.value) return 0
   const start = shown.value ? shown.value.start : scrollLeft.value
@@ -73,6 +76,10 @@ function handleViewUpdate(e) {
   pixelsPerSecond.value = e.detail.pixelsPerSecond
   visibleDuration.value = e.detail.visibleDuration
   shown.value = e.detail.visibleSpan ?? null
+  scrollMin = Number.isFinite(e.detail.scrollMin) ? e.detail.scrollMin : 0
+  scrollMax = Number.isFinite(e.detail.scrollMax)
+    ? e.detail.scrollMax
+    : Math.max(0, totalDuration.value - visibleDuration.value)
   viewportWidthPx = e.detail.viewportWidthPx
   if (Number.isFinite(e.detail.maxPixelsPerSecond)) maxPps = e.detail.maxPixelsPerSecond
 }
@@ -83,6 +90,16 @@ function emitViewSet(newScrollLeft, newPixelsPerSecond) {
   }))
 }
 
+// A resize: a zoom plus the time that stays at a canvas pixel (resizeView).
+function emitViewAnchor({ pixelsPerSecond: pps, anchorTime, anchorPx }) {
+  if (!(pps > 0) || !Number.isFinite(pps)) return
+  window.dispatchEvent(new CustomEvent('wavely:view-set', {
+    detail: { pixelsPerSecond: pps, anchorTime, anchorPx },
+  }))
+}
+
+const clampScroll = s => Math.max(scrollMin, Math.min(scrollMax, s))
+
 function pxToSec(px) {
   return stripWidth.value ? (px / stripWidth.value) * totalDuration.value : 0
 }
@@ -91,7 +108,10 @@ function pxToSec(px) {
 let dragMode = null // 'pan' | 'left' | 'right' | null
 let dragStartX = 0
 let dragStartScrollLeft = 0
-let dragStartVisibleDuration = 0
+// The window as drawn when the drag began, and the view's zoom then: the
+// handles move its edges (resizeView).
+let dragStartShown = null
+let dragStartPps = 0
 
 // The pointer that started the drag. The listeners are on the window, so
 // without this a second finger moved the view and lifting it ended the first
@@ -105,7 +125,11 @@ function startDrag(e, mode) {
   dragMode = mode
   dragStartX = e.clientX
   dragStartScrollLeft = scrollLeft.value
-  dragStartVisibleDuration = visibleDuration.value
+  dragStartPps = pixelsPerSecond.value
+  dragStartShown = shown.value ?? {
+    start: scrollLeft.value,
+    end: Math.min(totalDuration.value, scrollLeft.value + visibleDuration.value),
+  }
   window.addEventListener('pointermove', onDragMove)
   window.addEventListener('pointerup', onDragUp)
   window.addEventListener('pointercancel', onDragUp)
@@ -122,20 +146,19 @@ function onDragMove(e) {
   const minVisible = minVisibleDuration()
 
   if (dragMode === 'pan') {
-    const maxStart = Math.max(0, totalDuration.value - visibleDuration.value)
-    emitViewSet(Math.max(0, Math.min(maxStart, dragStartScrollLeft + deltaSec)), pixelsPerSecond.value)
-  } else if (dragMode === 'left') {
-    const endTime = dragStartScrollLeft + dragStartVisibleDuration
-    const newScrollLeft = Math.max(0, Math.min(endTime - minVisible, dragStartScrollLeft + deltaSec))
-    const newVisibleDuration = endTime - newScrollLeft
-    emitViewSet(newScrollLeft, viewportWidthPx / newVisibleDuration)
+    emitViewSet(clampScroll(dragStartScrollLeft + deltaSec), pixelsPerSecond.value)
+    return
+  }
+  // A handle moves its edge of the window as drawn and holds the other.
+  const view = { shown: dragStartShown, scrollLeft: dragStartScrollLeft, pps: dragStartPps, widthPx: viewportWidthPx, duration: totalDuration.value }
+  if (dragMode === 'left') {
+    const end = dragStartShown.end
+    const newStart = Math.max(0, Math.min(end - minVisible, dragStartShown.start + deltaSec))
+    emitViewAnchor(resizeView({ ...view, edge: 'left', newTime: newStart }))
   } else if (dragMode === 'right') {
-    const newEnd = Math.max(
-      dragStartScrollLeft + minVisible,
-      Math.min(totalDuration.value, dragStartScrollLeft + dragStartVisibleDuration + deltaSec)
-    )
-    const newVisibleDuration = newEnd - dragStartScrollLeft
-    emitViewSet(dragStartScrollLeft, viewportWidthPx / newVisibleDuration)
+    const start = dragStartShown.start
+    const newEnd = Math.max(start + minVisible, Math.min(totalDuration.value, dragStartShown.end + deltaSec))
+    emitViewAnchor(resizeView({ ...view, edge: 'right', newTime: newEnd }))
   }
 }
 
@@ -154,8 +177,7 @@ function onStripPointerDown(e) {
   if (dragPointerId !== null || !stripWidth.value || !totalDuration.value) return
   const rect = strip.value.getBoundingClientRect()
   const clickTime = pxToSec(e.clientX - rect.left)
-  const maxStart = Math.max(0, totalDuration.value - visibleDuration.value)
-  emitViewSet(Math.max(0, Math.min(maxStart, clickTime - visibleDuration.value / 2)), pixelsPerSecond.value)
+  emitViewSet(clampScroll(clickTime - visibleDuration.value / 2), pixelsPerSecond.value)
 }
 
 function handleResize() {

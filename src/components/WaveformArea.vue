@@ -12,7 +12,7 @@ import {
 } from '../audio/touchGestures.js'
 import {
   TOUCH_EDGE_GUTTER_PX, fitPixelsPerSecond, scrollBounds, clampScroll as clampScrollTo,
-  externalScrollMax, toExternalScroll, toInternalScroll, visibleSpan,
+  visibleSpan,
 } from '../audio/viewGutter.js'
 import { nearScreenEdgeOf, noteEdgeSwipeCancelled } from '../platform/edgeSwipe.js'
 
@@ -107,13 +107,6 @@ function bounds() {
 function clampedScroll(value) {
   return clampScrollTo(value, bounds())
 }
-// The scrollbar and overview speak [0, duration − visible]; map to and from it.
-function extMax() {
-  return externalScrollMax({ duration: totalDuration.value, widthPx: containerWidth.value, pps: pixelsPerSecond.value })
-}
-function fromExternalScroll(external) {
-  return toInternalScroll(external, bounds(), extMax(), scrollLeft.value)
-}
 
 // Both inputs to getMinPps() move on their own: totalDuration changes on every
 // cut/trim/paste, and containerWidth changes when the window resizes or the
@@ -179,9 +172,15 @@ function drawMain() {
   // enforces. viewportWidthPx is sent raw: the overview used to recover it as
   // visibleDuration * pixelsPerSecond, which is the same number by a longer
   // route.
+  const viewBounds = bounds()
   window.dispatchEvent(new CustomEvent('wavely:view-update', {
     detail: {
-      scrollLeft: toExternalScroll(scrollLeft.value, bounds(), extMax()),
+      // In the view's own coordinates, with its range: negative while the
+      // touch edge margin before 0 s is in view (audio/viewGutter.js). The
+      // scrollbar and overview send it back in the same coordinates.
+      scrollLeft: scrollLeft.value,
+      scrollMin: viewBounds.min,
+      scrollMax: viewBounds.max,
       pixelsPerSecond: pixelsPerSecond.value,
       visibleDuration: containerWidth.value / pixelsPerSecond.value,
       // The part of the file actually on screen. With the touch edge margin in
@@ -662,17 +661,22 @@ function handleZoomSet(e) {
 // Pan-only, from the scrollbar beneath the waveform. The scrollbar sends a
 // position rather than a delta, so it can't accumulate drift over a long drag.
 function handleScrollSet(e) {
-  scrollLeft.value = fromExternalScroll(e.detail.scrollLeft)
+  scrollLeft.value = clampedScroll(e.detail.scrollLeft)
   drawAll()
 }
 
 // Sets pan + zoom together (from the overview strip's drag/resize handles) so
 // the two never briefly disagree — e.g. a stale scrollLeft clamped against
 // the old pixelsPerSecond for one frame. setZoom has already run, so
-// the scroll range reflects the new zoom.
+// the scroll range reflects the new zoom. A resize sends an anchor (a time and
+// the pixel it stays at) instead of a scroll, solved here against the zoom
+// setZoom granted, so a zoom bound stops the dragged edge, not the held one.
 function handleViewSet(e) {
   setZoom(e.detail.pixelsPerSecond)
-  scrollLeft.value = fromExternalScroll(e.detail.scrollLeft)
+  const { anchorTime, anchorPx } = e.detail
+  scrollLeft.value = Number.isFinite(anchorTime) && Number.isFinite(anchorPx)
+    ? clampedScroll(anchorTime - anchorPx / pixelsPerSecond.value)
+    : clampedScroll(e.detail.scrollLeft)
   drawAll()
 }
 

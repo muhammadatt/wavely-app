@@ -17,9 +17,13 @@
  * every function here is the old arithmetic exactly.
  *
  * `scrollLeft` (seconds at the canvas's left edge) may therefore be negative.
- * The scrollbar and the overview strip still speak the old range,
- * [0, duration − width / pps]; `toExternalScroll` / `toInternalScroll` map the
- * two linearly, so their thumb at either end is the view at either end.
+ * The scrollbar and the overview strip work in the same coordinates: the view
+ * update carries `scrollLeft` with its range (`scrollMin` / `scrollMax`,
+ * `scrollBounds`), and they send `scrollLeft` back in it. A separate range of
+ * their own ([0, duration − width / pps], mapped onto this one) was tried
+ * first: it is EMPTY just past the fitted zoom while the view can still pan,
+ * which left both controls unable to move it, and the overview's drags drifted
+ * from the window it drew.
  */
 
 /**
@@ -70,41 +74,12 @@ export function clampScroll(value, bounds) {
   return Math.max(bounds.min, Math.min(bounds.max, value))
 }
 
-/** The scrollbar / overview's range: [0, duration − visible]. */
-export function externalScrollMax({ duration, widthPx, pps }) {
-  if (!(pps > 0)) return 0
-  return Math.max(0, (duration || 0) - widthPx / pps)
-}
-
-/** Internal scroll → the scrollbar / overview's scroll. Identity with no margin. */
-export function toExternalScroll(internal, bounds, extMax) {
-  if (bounds.min === 0 && bounds.max === extMax) return Math.max(0, Math.min(extMax, internal))
-  const span = bounds.max - bounds.min
-  if (!(extMax > 0) || !(span > 0)) return Math.max(0, Math.min(extMax, internal))
-  const ratio = (internal - bounds.min) / span
-  return Math.max(0, Math.min(extMax, ratio * extMax))
-}
-
-/**
- * The scrollbar / overview's scroll → internal scroll. With nothing for them to
- * scroll (`extMax` 0) their value says nothing about where the view is, so
- * `current` is kept (clamped).
- */
-export function toInternalScroll(external, bounds, extMax, current = bounds.min) {
-  if (bounds.min === 0 && bounds.max === extMax) return Math.max(0, Math.min(extMax, external))
-  const span = bounds.max - bounds.min
-  if (!(span > 0)) return bounds.min
-  if (!(extMax > 0)) return clampScroll(current, bounds)
-  const ratio = Math.max(0, Math.min(1, external / extMax))
-  return bounds.min + ratio * span
-}
-
 /**
  * The part of the FILE actually on screen, seconds: the view [scroll, scroll +
  * width / pps] clipped to [0, duration]. With a margin in view this is
  * narrower than `width / pps` and starts later (or ends earlier) than the
- * scrollbar's mapped position says, which is why the overview strip draws its
- * window from this rather than from the scroll range. With no margin it is
+ * view's own edges, which is why the overview strip draws its window from
+ * this. With no margin it is
  * exactly [scroll, scroll + width / pps].
  */
 export function visibleSpan({ scrollLeft, widthPx, pps, duration }) {
@@ -112,4 +87,35 @@ export function visibleSpan({ scrollLeft, widthPx, pps, duration }) {
   const start = Math.max(0, Math.min(duration, scrollLeft))
   const end = Math.max(start, Math.min(duration, scrollLeft + widthPx / pps))
   return { start, end }
+}
+
+/**
+ * The view an overview handle drag asks for: the window it draws (`shown`,
+ * from visibleSpan, at the drag's START) with one edge moved to `newTime` and
+ * the other held. Returned as a zoom plus an ANCHOR — a time and the canvas
+ * pixel it stays at — so the caller solves the scroll against the zoom it
+ * actually grants (a zoom bound then stops the moving edge, never the held one).
+ *
+ * The held edge keeps its pixel from the drag's start, margin included. The
+ * moving edge goes to the canvas edge — except at the file's own end, where
+ * the margin it had at the start is kept: a window that stops short of the end
+ * cannot have a margin beside it (the audio past it would show), so leaving
+ * the end costs the margin once, and a drag that stays at the end changes
+ * nothing. With no margin this is the old arithmetic: the held edge at pixel 0
+ * (or the width), the moving one at the other side.
+ *
+ * @param {'left'|'right'} edge  the handle being dragged
+ * @returns {{ pixelsPerSecond: number, anchorTime: number, anchorPx: number }}
+ */
+export function resizeView({ edge, shown, scrollLeft, pps, widthPx, duration, newTime }) {
+  const startPx = (shown.start - scrollLeft) * pps
+  const endPx = (shown.end - scrollLeft) * pps
+  if (edge === 'right') {
+    const target = newTime >= duration ? Math.min(widthPx, endPx) : widthPx
+    const span = newTime - shown.start
+    return { pixelsPerSecond: (target - startPx) / span, anchorTime: shown.start, anchorPx: startPx }
+  }
+  const target = newTime <= 0 ? Math.max(0, startPx) : 0
+  const span = shown.end - newTime
+  return { pixelsPerSecond: (endPx - target) / span, anchorTime: shown.end, anchorPx: endPx }
 }

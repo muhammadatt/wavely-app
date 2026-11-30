@@ -9,8 +9,7 @@ import {
   nearScreenEdge, nearScreenEdgeOf, noteEdgeSwipeCancelled, clearEdgeSwipe, takeEdgeSwipe, EDGE_SWIPE_WINDOW_MS,
 } from '../../src/platform/edgeSwipe.js'
 import {
-  fitPixelsPerSecond, scrollBounds, clampScroll, externalScrollMax,
-  toExternalScroll, toInternalScroll, visibleSpan, TOUCH_EDGE_GUTTER_PX,
+  fitPixelsPerSecond, scrollBounds, clampScroll, visibleSpan, resizeView, TOUCH_EDGE_GUTTER_PX,
 } from '../../src/audio/viewGutter.js'
 import { hitSelectionEdge } from '../../src/audio/selectionDrag.js'
 import { TOUCH_EDGE_GRAB_PX, TOUCH_EDGE_INNER_GRAB_PX, edgeGrabOffset } from '../../src/audio/touchGestures.js'
@@ -56,11 +55,6 @@ test('with no margin (a mouse) the arithmetic is the old one', () => {
   const pps = 200
   const b = scrollBounds({ duration: DUR, widthPx: W, pps })
   assert.deepEqual(b, { min: 0, max: DUR - W / pps })
-  const ext = externalScrollMax({ duration: DUR, widthPx: W, pps })
-  for (const v of [0, 1.234, b.max]) {
-    assert.equal(toExternalScroll(v, b, ext), v)
-    assert.equal(toInternalScroll(v, b, ext), v)
-  }
   // Fitted: nothing to scroll.
   assert.deepEqual(scrollBounds({ duration: DUR, widthPx: W, pps: W / DUR }), { min: 0, max: 0 })
 })
@@ -85,16 +79,13 @@ test('zoomed in, the view scrolls until the end sits the margin in from the righ
   assert.equal(clampScroll(100, b), b.max)
 })
 
-test('the scrollbar\'s range maps end to end onto the margin range', () => {
-  const pps = 200
-  const b = scrollBounds({ duration: DUR, widthPx: W, pps, gutterPx: G })
-  const ext = externalScrollMax({ duration: DUR, widthPx: W, pps })
-  assert.equal(toExternalScroll(b.min, b, ext), 0)
-  assert.ok(Math.abs(toExternalScroll(b.max, b, ext) - ext) < 1e-9)
-  assert.equal(toInternalScroll(0, b, ext), b.min)
-  assert.ok(Math.abs(toInternalScroll(ext, b, ext) - b.max) < 1e-9)
-  const mid = (b.min + b.max) / 2
-  assert.ok(Math.abs(toInternalScroll(toExternalScroll(mid, b, ext), b, ext) - mid) < 1e-9)
+test('just past the fitted zoom the view can still pan, so the scroll range is not empty', () => {
+  // Copilot's case: 10 s in 400 px at 36 px/s (fitted is 31.2). The file alone
+  // is narrower than the canvas, but with the margins there is room to pan.
+  const b = scrollBounds({ duration: DUR, widthPx: W, pps: 36, gutterPx: G })
+  assert.ok(Math.abs(b.min - (-G / 36)) < 1e-9)
+  assert.ok(Math.abs(b.max - (DUR + G / 36 - W / 36)) < 1e-9)
+  assert.ok(b.max - b.min > 1, 'over a second of travel for the scrollbar and overview')
 })
 
 test('the span on screen leaves out the margin, so the overview marks only what is shown', () => {
@@ -110,6 +101,53 @@ test('the span on screen leaves out the margin, so the overview marks only what 
   assert.ok(Math.abs(start.end - (W - G) / pps) < 1e-9)
   // Mid-file, and with no margin anywhere, it is the whole view.
   assert.deepEqual(visibleSpan({ scrollLeft: 3, widthPx: W, pps, duration: DUR }), { start: 3, end: 3 + W / pps })
+})
+
+// ── Overview handle drags ────────────────────────────────────────────────────
+
+function viewAt(pps, scrollLeft, gutterPx = G) {
+  return { scrollLeft, pps, widthPx: W, duration: DUR, shown: visibleSpan({ scrollLeft, widthPx: W, pps, duration: DUR }), gutterPx }
+}
+// The window the overview would draw after the view a resize asks for.
+function shownAfter({ pixelsPerSecond: pps, anchorTime, anchorPx }, gutterPx = G) {
+  const b = scrollBounds({ duration: DUR, widthPx: W, pps, gutterPx })
+  const s = clampScroll(anchorTime - anchorPx / pps, b)
+  return visibleSpan({ scrollLeft: s, widthPx: W, pps, duration: DUR })
+}
+const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps
+
+test('a handle drag with no movement changes nothing, fitted with a margin', () => {
+  const pps = fitPixelsPerSecond({ duration: DUR, widthPx: W, gutterPx: G })
+  const v = viewAt(pps, -G / pps)
+  for (const edge of ['left', 'right']) {
+    const r = resizeView({ ...v, edge, newTime: edge === 'right' ? v.shown.end : v.shown.start })
+    assert.ok(near(r.pixelsPerSecond, pps), `${edge}: zoom unchanged`)
+    const after = shownAfter(r)
+    assert.ok(near(after.start, 0) && near(after.end, DUR), `${edge}: window unchanged`)
+  }
+})
+
+test('a handle moves its own edge to the finger and holds the other', () => {
+  const pps = fitPixelsPerSecond({ duration: DUR, widthPx: W, gutterPx: G })
+  const v = viewAt(pps, -G / pps)
+  const right = shownAfter(resizeView({ ...v, edge: 'right', newTime: 6 }))
+  assert.ok(near(right.start, 0) && near(right.end, 6), `right: ${right.start}–${right.end}`)
+  const left = shownAfter(resizeView({ ...v, edge: 'left', newTime: 4 }))
+  assert.ok(near(left.start, 4) && near(left.end, DUR), `left: ${left.start}–${left.end}`)
+  // Zoomed in mid-file.
+  const m = viewAt(200, 3)
+  const r2 = shownAfter(resizeView({ ...m, edge: 'right', newTime: 4.5 }))
+  assert.ok(near(r2.start, 3) && near(r2.end, 4.5))
+  const l2 = shownAfter(resizeView({ ...m, edge: 'left', newTime: 2 }))
+  assert.ok(near(l2.start, 2) && near(l2.end, 3 + W / 200))
+})
+
+test('with no margin the handles do the old arithmetic', () => {
+  const m = viewAt(200, 3, 0)
+  const r = resizeView({ ...m, edge: 'right', newTime: 4.5 })
+  assert.deepEqual(r, { pixelsPerSecond: W / 1.5, anchorTime: 3, anchorPx: 0 })
+  const l = resizeView({ ...m, edge: 'left', newTime: 2 })
+  assert.ok(near(l.pixelsPerSecond, W / (3 + W / 200 - 2)) && l.anchorPx === W)
 })
 
 test('a canvas too narrow for the margin drops it', () => {
