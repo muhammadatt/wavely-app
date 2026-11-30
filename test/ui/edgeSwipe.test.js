@@ -10,7 +10,7 @@ import {
 } from '../../src/platform/edgeSwipe.js'
 import {
   fitPixelsPerSecond, scrollBounds, clampScroll, externalScrollMax,
-  toExternalScroll, toInternalScroll, TOUCH_EDGE_GUTTER_PX,
+  toExternalScroll, toInternalScroll, visibleSpan, TOUCH_EDGE_GUTTER_PX,
 } from '../../src/audio/viewGutter.js'
 import { hitSelectionEdge } from '../../src/audio/selectionDrag.js'
 import { TOUCH_EDGE_GRAB_PX, TOUCH_EDGE_INNER_GRAB_PX, edgeGrabOffset } from '../../src/audio/touchGestures.js'
@@ -95,6 +95,21 @@ test('the scrollbar\'s range maps end to end onto the margin range', () => {
   assert.ok(Math.abs(toInternalScroll(ext, b, ext) - b.max) < 1e-9)
   const mid = (b.min + b.max) / 2
   assert.ok(Math.abs(toInternalScroll(toExternalScroll(mid, b, ext), b, ext) - mid) < 1e-9)
+})
+
+test('the span on screen leaves out the margin, so the overview marks only what is shown', () => {
+  const pps = 200
+  const b = scrollBounds({ duration: DUR, widthPx: W, pps, gutterPx: G })
+  // Scrolled to the end: the last (W − G) / pps seconds are on screen, not W / pps.
+  const end = visibleSpan({ scrollLeft: b.max, widthPx: W, pps, duration: DUR })
+  assert.equal(end.end, DUR)
+  assert.ok(Math.abs((end.end - end.start) - (W - G) / pps) < 1e-9)
+  // Scrolled to the start: the same at 0.
+  const start = visibleSpan({ scrollLeft: b.min, widthPx: W, pps, duration: DUR })
+  assert.equal(start.start, 0)
+  assert.ok(Math.abs(start.end - (W - G) / pps) < 1e-9)
+  // Mid-file, and with no margin anywhere, it is the whole view.
+  assert.deepEqual(visibleSpan({ scrollLeft: 3, widthPx: W, pps, duration: DUR }), { start: 3, end: 3 + W / pps })
 })
 
 test('a canvas too narrow for the margin drops it', () => {

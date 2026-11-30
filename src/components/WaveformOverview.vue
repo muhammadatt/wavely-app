@@ -32,8 +32,23 @@ function minVisibleDuration() {
   return viewportWidthPx && maxPps ? viewportWidthPx / maxPps : 0
 }
 
-const windowLeftPct = computed(() => (totalDuration.value ? (scrollLeft.value / totalDuration.value) * 100 : 0))
-const windowWidthPct = computed(() => (totalDuration.value ? Math.min(100, (visibleDuration.value / totalDuration.value) * 100) : 100))
+// The window marks the part of the file the waveform shows. On a touch screen
+// the waveform can scroll into an edge margin past either end
+// (audio/viewGutter.js), where scrollLeft / visibleDuration — the scroll range
+// the drags below work in — overstate what is on screen by up to the margin;
+// `shown` (the view update's visibleSpan) is what is. Drags still work in
+// scrollLeft / visibleDuration.
+const shown = ref(null)
+const windowLeftPct = computed(() => {
+  if (!totalDuration.value) return 0
+  const start = shown.value ? shown.value.start : scrollLeft.value
+  return (start / totalDuration.value) * 100
+})
+const windowWidthPct = computed(() => {
+  if (!totalDuration.value) return 100
+  const width = shown.value ? shown.value.end - shown.value.start : visibleDuration.value
+  return Math.min(100, (width / totalDuration.value) * 100)
+})
 const playheadPct = computed(() => (totalDuration.value ? (state.playhead / totalDuration.value) * 100 : 0))
 
 function drawMini() {
@@ -57,6 +72,7 @@ function handleViewUpdate(e) {
   scrollLeft.value = e.detail.scrollLeft
   pixelsPerSecond.value = e.detail.pixelsPerSecond
   visibleDuration.value = e.detail.visibleDuration
+  shown.value = e.detail.visibleSpan ?? null
   viewportWidthPx = e.detail.viewportWidthPx
   if (Number.isFinite(e.detail.maxPixelsPerSecond)) maxPps = e.detail.maxPixelsPerSecond
 }

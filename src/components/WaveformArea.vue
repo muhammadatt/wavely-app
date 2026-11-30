@@ -12,7 +12,7 @@ import {
 } from '../audio/touchGestures.js'
 import {
   TOUCH_EDGE_GUTTER_PX, fitPixelsPerSecond, scrollBounds, clampScroll as clampScrollTo,
-  externalScrollMax, toExternalScroll, toInternalScroll,
+  externalScrollMax, toExternalScroll, toInternalScroll, visibleSpan,
 } from '../audio/viewGutter.js'
 import { nearScreenEdgeOf, noteEdgeSwipeCancelled } from '../platform/edgeSwipe.js'
 
@@ -184,6 +184,13 @@ function drawMain() {
       scrollLeft: toExternalScroll(scrollLeft.value, bounds(), extMax()),
       pixelsPerSecond: pixelsPerSecond.value,
       visibleDuration: containerWidth.value / pixelsPerSecond.value,
+      // The part of the file actually on screen. With the touch edge margin in
+      // view it is less than visibleDuration and offset from the mapped
+      // scrollLeft, so the overview strip draws its window from this.
+      visibleSpan: visibleSpan({
+        scrollLeft: scrollLeft.value, widthPx: containerWidth.value,
+        pps: pixelsPerSecond.value, duration: totalDuration.value,
+      }),
       viewportWidthPx: containerWidth.value,
       minPixelsPerSecond: getMinPps(),
       maxPixelsPerSecond: MAX_PIXELS_PER_SECOND,

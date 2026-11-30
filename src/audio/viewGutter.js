@@ -98,3 +98,18 @@ export function toInternalScroll(external, bounds, extMax, current = bounds.min)
   const ratio = Math.max(0, Math.min(1, external / extMax))
   return bounds.min + ratio * span
 }
+
+/**
+ * The part of the FILE actually on screen, seconds: the view [scroll, scroll +
+ * width / pps] clipped to [0, duration]. With a margin in view this is
+ * narrower than `width / pps` and starts later (or ends earlier) than the
+ * scrollbar's mapped position says, which is why the overview strip draws its
+ * window from this rather than from the scroll range. With no margin it is
+ * exactly [scroll, scroll + width / pps].
+ */
+export function visibleSpan({ scrollLeft, widthPx, pps, duration }) {
+  if (!(pps > 0) || !(duration > 0)) return { start: 0, end: 0 }
+  const start = Math.max(0, Math.min(duration, scrollLeft))
+  const end = Math.max(start, Math.min(duration, scrollLeft + widthPx / pps))
+  return { start, end }
+}
