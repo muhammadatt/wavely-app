@@ -1,6 +1,6 @@
 export default {
   eyebrow: 'Tape and harmonic saturation',
-  headline: 'Warm, fat analog tape tone for any voice.',
+  headline: 'Warm, fat analog tape tone for voices, drums and full mixes.',
   pitch: [
     'Rounded peaks, a fuller low end and a soft glow of harmonics — the reason engineers have printed to tape for decades.',
   ],
