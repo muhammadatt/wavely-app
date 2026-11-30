@@ -28,9 +28,10 @@ export default {
       id: 'narration',
       title: 'Sibilant narration',
       text: 'The S sounds sit back into the voice, and the voice itself stays just as bright.',
-      settings: {},
-      setting: 'Factory default',
-      brief: '20–30 s of narration with noticeably harsh S and SH sounds. Untreated.',
+      // Amount 85 at Split 20 (80 % wide band): splitAmount(85, 20).
+      settings: { duck: 68, amount: 17, guard: 80, comp: true },
+      setting: 'Amount 85, 80 % wide band, HF Restore AUTO, Lisp Guard 80 %',
+      brief: '20–30 s of narration with noticeably harsh S and SH sounds, lightly compressed.',
     },
   ],
   hotspots: [

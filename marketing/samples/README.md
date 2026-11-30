@@ -38,4 +38,5 @@ for the Hi-Freq Limiter, a 2.6 kHz ring for Reso Tame, a thin bottom for
 Cambridge Inflator and PHATaSS, and the brief's level for the normalizers).
 The takes are on the ElevenLabs flow "UrU3f1dkWxkIWydzNvaa"; re-download them
 from there to regenerate the dry sources. Real recordings still beat them:
-drop one in and re-render.
+drop one in and re-render. Already replaced by the owner's own files: the
+De-Esser's narration (a lightly compressed take) and PHATaSS's drums and mix.
