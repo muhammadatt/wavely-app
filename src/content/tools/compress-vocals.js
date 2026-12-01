@@ -1,6 +1,6 @@
 export default {
   effect: 'opto-smooth',
-  sample: 'narration',
+  sample: 'acapella',
   name: 'Compress vocals',
   blurb: 'Even out a voice that jumps in level',
   icon: 'opto',

@@ -1,6 +1,6 @@
 export default {
   effect: 'air-band',
-  sample: 'voice',
+  sample: 'female',
   name: 'Make your voice clearer',
   blurb: 'Open up a dull or muffled voice',
   icon: 'air',
