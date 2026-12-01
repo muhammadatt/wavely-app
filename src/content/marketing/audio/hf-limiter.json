@@ -55,6 +55,20 @@
         "off": -3,
         "on": -4.1
       }
+    },
+    "electric": {
+      "off": "/effects/hi-freq-limiter/audio/electric-off.mp3",
+      "on": "/effects/hi-freq-limiter/audio/electric-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -16.68,
+        "on": -16.93
+      },
+      "peakDb": {
+        "off": -3.02,
+        "on": -3.62
+      }
     }
   }
 }

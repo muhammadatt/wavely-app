@@ -56,6 +56,14 @@ export default {
       setting: 'Freq 7 kHz, TIGHT, Threshold −10 dB, Range −12 dB, Release 60 ms',
       brief: '15–25 s of a drum loop with harsh, splashy cymbals or hi-hats. Untreated.',
     },
+    {
+      id: 'electric',
+      title: 'Fizzy overdriven electric guitar',
+      text: 'The harsh fizz on top of the distortion is shaved back on the loud chords, leaving the crunch and bite without the sting.',
+      settings: { freq: 3500, shape: 'tight', threshold: -16, range: 12, release: 60 },
+      setting: 'Freq 3.5 kHz, TIGHT, Threshold −16 dB, Range −12 dB, Release 60 ms',
+      brief: '20–30 s of a distorted or bright electric guitar with harsh fizz. Untreated.',
+    },
   ],
   hotspots: [
     { shot: 'threshold' },
