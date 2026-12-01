@@ -319,6 +319,42 @@ function legalPages() {
   }
 }
 
+/**
+ * Plausible analytics (src/platform/analytics.js): its script on EVERY page —
+ * editor, help, effects, tools, legal, and the per-page copies the plugins
+ * above write from those entries — at BUILD time only, and only when
+ * `VITE_PLAUSIBLE_SRC` is set. Set it in the production environment alone and
+ * previews, staging and localhost send nothing.
+ *
+ *   VITE_PLAUSIBLE_SRC     the script URL from Plausible's install snippet:
+ *                          https://plausible.io/js/pa-XXXXXXXX.js (current) or
+ *                          https://plausible.io/js/script.js (older snippets)
+ *   VITE_PLAUSIBLE_DOMAIN  only for the older snippet: its data-domain
+ *
+ * The inline stub queues goal calls made before the script has loaded.
+ */
+export function plausibleTag(src, domain) {
+  const escape = (v) => String(v).replace(/[&"<>]/g, (c) => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[c])
+  return {
+    name: 'wavely:plausible',
+    apply: 'build',
+    transformIndexHtml() {
+      if (!src) return []
+      if (!/^https:\/\/[^\s"'<>]+$/.test(src)) throw new Error(`VITE_PLAUSIBLE_SRC must be an https URL, got "${src}"`)
+      if (domain) {
+        return [
+          { tag: 'script', attrs: { defer: true, 'data-domain': escape(domain), src: escape(src) }, injectTo: 'head' },
+          { tag: 'script', children: 'window.plausible=window.plausible||function(){(window.plausible.q=window.plausible.q||[]).push(arguments)}', injectTo: 'head' },
+        ]
+      }
+      return [
+        { tag: 'script', attrs: { async: true, src: escape(src) }, injectTo: 'head' },
+        { tag: 'script', children: 'window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};plausible.init()', injectTo: 'head' },
+      ]
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   // Read the env exactly as Vite will, including .env files. The '' prefix
   // loads every variable, not just VITE_-prefixed ones, so the value is seen
@@ -333,6 +369,7 @@ export default defineConfig(({ mode }) => {
       marketingPages(devPanels, env.SITE_URL),
       toolPages(devPanels, env.SITE_URL),
       legalPages(),
+      plausibleTag(env.VITE_PLAUSIBLE_SRC, env.VITE_PLAUSIBLE_DOMAIN),
       vue(),
       tailwindcss(),
     ],

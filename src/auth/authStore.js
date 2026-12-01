@@ -23,6 +23,7 @@
 import { reactive, computed } from 'vue'
 import { hasFeature, planRank } from './plans.js'
 import { attributionPayload, browserAttribution } from '../platform/attribution.js'
+import { trackEvent, ANALYTICS_EVENTS } from '../platform/analytics.js'
 
 /** How new an account must be for a sign-in to record its signup source. */
 const ATTRIBUTION_WINDOW_MS = 60 * 60 * 1000
@@ -63,10 +64,12 @@ export function createAccountFetcher(apiBase, fetchImpl = globalThis.fetch) {
  * @param {object}      [deps.popup]       { open, isPopup, close } — the OAuth popup window
  * @param {object}      [deps.attribution] { read, clear } — the visit's signup source
  *                                         (src/platform/attribution.js)
+ * @param {Function}    [deps.track]       (event, props) => void — the analytics goal
+ *                                         (src/platform/analytics.js)
  */
 export function createAuthStore({
   client, fetchAccount, redirectUrl = defaultRedirectUrl, cleanUrl = defaultCleanUrl, popup = browserPopup,
-  attribution = browserAttribution,
+  attribution = browserAttribution, track = trackEvent,
 }) {
   const state = reactive({
     status: client ? 'loading' : 'disabled',
@@ -154,7 +157,8 @@ export function createAuthStore({
   }
 
   /**
-   * A NEW account's signup source, for the sign-ins that could not carry it in
+   * A NEW account's first sign-in: counts the Signup goal, and records its
+   * signup source for the sign-ins that could not carry it in
    * their signup call (a provider's OAuth). The database fills it only on a
    * profile under an hour old that has none yet, so an email signup (which
    * sent it as metadata) and an existing account are both left alone; the
@@ -164,6 +168,7 @@ export function createAuthStore({
   async function recordAttribution(session) {
     const created = Date.parse(session?.user?.created_at ?? '')
     const isNew = Number.isFinite(created) && Date.now() - created < ATTRIBUTION_WINDOW_MS
+    if (isNew) track(ANALYTICS_EVENTS.signup)
     try {
       if (isNew && typeof client?.rpc === 'function') {
         const { error } = await client.rpc('record_signup_attribution', {

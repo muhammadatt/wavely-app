@@ -90,6 +90,8 @@ Every existing feature works signed out, with or without accounts configured.
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | the project's publishable key (`sb_publishable_…`). The legacy anon key also works, as `VITE_SUPABASE_ANON_KEY`. Public by design. |
 | `VITE_AUTH_PROVIDERS` | optional, e.g. `google` — only providers enabled in the dashboard |
 | `VITE_API_BASE_URL` | the API server's origin when it is on another domain, e.g. `https://api.crisp.fm`. Vite inlines it at build time, so redeploy after changing it. |
+| `VITE_PLAUSIBLE_SRC` | optional, **Production only**: the script URL from Plausible's install snippet (`https://plausible.io/js/pa-….js`). Added to every page at build time; unset = no analytics. See [Analytics](#analytics-plausible). |
+| `VITE_PLAUSIBLE_DOMAIN` | only with Plausible's OLDER snippet (`…/js/script.js` + `data-domain`): that domain |
 
 ### 3. API server env (`server/.env`)
 
@@ -292,6 +294,29 @@ from public.profiles
 where signup_attributed_at is not null
 group by 1 order by 2 desc;
 ```
+
+### Analytics (Plausible)
+
+Aggregate traffic — pageviews, referrers, UTM campaigns, countries, devices —
+on every page (editor, `/effects/`, `/tools/`, `/help/`, legal), cookieless.
+The `plausibleTag` plugin in `vite.config.js` writes the script into every
+built HTML page when `VITE_PLAUSIBLE_SRC` is set; it never runs in `vite dev`.
+Set the variable for the **Production** environment only (Vercel → Settings →
+Environment Variables), so previews and staging are not counted, and redeploy.
+
+Two goals are sent from the code (`src/platform/analytics.js`). Create each in
+Plausible (Site settings → Goals → Add goal → Custom event, exact name):
+
+| Goal | Fired | Props |
+|---|---|---|
+| `Signup` | a new account's first sign-in (`authStore.js`) | — |
+| `Upgrade` | a confirmed Stripe checkout (`billing.js`) | `plan` — add it under the goal's custom properties to break upgrades down by plan |
+
+Plausible then reports conversion rate per source, page and campaign. It never
+ties a visit to an account; per-account sources are the
+[signup attribution](#signup-attribution) columns above. Under Site settings →
+General you can also exclude the checkout return (`checkout.stripe.com`) from
+referrers if it shows up.
 
 ### Investigating and blocking an account
 

@@ -53,7 +53,9 @@ We do not knowingly collect special categories of data. Please do not include se
 
 ## 3. Cookies and local storage
 
-We do not use advertising or cross-site tracking cookies, and we do not currently use analytics tools.
+We do not use advertising or cross-site tracking cookies.
+
+**Website analytics.** We use Plausible Analytics to count visits to our pages in aggregate: the page visited, the referring website, campaign labels in the link, browser and operating system type, device type, and country (derived from your IP address, which Plausible does not store). Plausible sets no cookies and stores nothing on your device; it counts visitors with a code that changes every day and cannot be used to follow you across days or websites. We also count two events this way — creating an account and starting a subscription — without attaching your email, account or any other identifier. We see only totals, never an individual visitor. *Legal basis: our legitimate interest in understanding how the Service is found and used.*
 
 The Service stores a few things in your browser so it works:
 
@@ -89,6 +91,7 @@ We share personal data only with providers that process it on our behalf, under 
 - **[SERVER HOSTING PROVIDER]** — hosts our processing servers, where uploaded audio is processed.
 - **Cloudflare** — network security and delivery for our API; audio you upload for processing passes through it in transit.
 - **Google** — sign-in with Google (if you choose it) and web fonts.
+- **Plausible Analytics** (EU) — aggregate, cookieless website statistics, as described in section 3.
 - **[EMAIL PROVIDER]** — sends sign-in and account emails.
 
 We may also disclose information if required by law, to protect the rights and safety of our users or others, or as part of a merger, acquisition or sale of assets, in which case this policy will continue to apply to your data.
