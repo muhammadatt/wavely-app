@@ -141,8 +141,13 @@ const copies = pluginCopies((copy, life) => {
   // discarded the drag" already cost this plugin once.
   let userSetCeiling = false
   // The preset the panel places the ceiling with until the user sets one: the
-  // default, unless a try-out / settings write chose another (chooseCeilingPreset).
+  // default, unless a try-out / settings write chose another (chooseCeilingPreset)
+  // FOR ONE DOCUMENT. ⚠ It must not outlive that document: nothing stores it
+  // (the settings reader leaves it out), so a session-wide choice would quietly
+  // become every later file's default — a "Try it" clip on SQUASH would place
+  // SQUASH on the user's own recordings. `openingPreset()` reads it.
   let startPreset = DEFAULT_CEILING_PRESET
+  let startPresetDocId = null
 
   // Debounce + supersede, shared across every useSoftClipper() caller. The
   // measurement depends on the REGION and the chosen percentile only — no other
@@ -358,7 +363,7 @@ const copies = pluginCopies((copy, life) => {
         // material, and the kernel's -10 default is arbitrary for any given
         // recording. Land on the default preset unless the user has already
         // chosen a ceiling this session.
-        if (ceilingPreset.value === null && !userSetCeiling) applyCeilingPreset(startPreset)
+        if (ceilingPreset.value === null && !userSetCeiling) applyCeilingPreset(openingPreset())
         measureCeilingChoices()
         // Also when the ceiling is already the user's and no preset runs — the
         // makeup still has to be measured for THIS region before anything sounds.
@@ -527,8 +532,15 @@ const copies = pluginCopies((copy, life) => {
     function chooseCeilingPreset(id) {
       if (!presetById(id)) return
       startPreset = id
+      startPresetDocId = pinActiveDocument('Soft Clipper ceiling').docId
       userSetCeiling = false
       if (clipperPreview.value) applyCeilingPreset(id)
+    }
+
+    /** The preset to place the ceiling with: the chosen one on its own document, the default anywhere else. */
+    function openingPreset() {
+      const docId = pinActiveDocument('Soft Clipper ceiling').docId
+      return docId !== null && docId === startPresetDocId ? startPreset : DEFAULT_CEILING_PRESET
     }
 
     function setCeilingFromPreset(id) {
@@ -565,7 +577,7 @@ const copies = pluginCopies((copy, life) => {
         // The VALUE follows it only while it is still the panel's to place. Once
         // the ceiling has been set — by a preset click or by hand — it is the
         // user's number and a region change must not overwrite it.
-        if (!userSetCeiling && clipperPreview.value) applyCeilingPreset(startPreset)
+        if (!userSetCeiling && clipperPreview.value) applyCeilingPreset(openingPreset())
         // ⚠ UNCONDITIONALLY, unlike the ceiling. The ceiling stops following the
         // region once the user has set it by hand, because it is then their
         // number. The makeup is never the user's number while AUTO is on — it is
@@ -725,7 +737,7 @@ const copies = pluginCopies((copy, life) => {
       if (segments === state.segments) return params
       const { sampleRate, channels } = state.currentFile
       if (!userSetCeiling) {
-        const preset = presetById(ceilingPreset.value ?? startPreset)
+        const preset = presetById(ceilingPreset.value ?? openingPreset())
         const measured = preset
           ? await computeSoftClipperCeiling(segments, start, end, preset.percentile, sampleRate, channels)
           : null

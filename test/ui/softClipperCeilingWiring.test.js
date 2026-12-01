@@ -127,12 +127,17 @@ test('a region change never re-measures over a hand-set ceiling', () => {
   const body = fn.slice(0, 700)
   assert.match(body, /userSetCeiling/,
     'a hand-set ceiling can be overwritten by a selection change')
-  // The preset it places is `startPreset`: the default unless a settings write
-  // (a marketing page's "Try it" clip) chose another via chooseCeilingPreset.
-  assert.match(body, /applyCeilingPreset\(startPreset\)/,
+  // The preset it places is `openingPreset()`: the default unless a settings
+  // write (a marketing page's "Try it" clip) chose another for THIS document.
+  assert.match(body, /applyCeilingPreset\(openingPreset\(\)\)/,
     'the first selection does not place the opening measurement')
   assert.match(src, /let startPreset = DEFAULT_CEILING_PRESET/,
     'the opening measurement no longer starts from the default preset')
+  // A chosen preset belongs to the document it was chosen for, or a try-out's
+  // SQUASH would become the default on every file opened after it.
+  const opening = src.slice(src.indexOf('function openingPreset'), src.indexOf('function openingPreset') + 400)
+  assert.match(opening, /startPresetDocId/, 'the chosen preset is not tied to its document')
+  assert.match(opening, /DEFAULT_CEILING_PRESET/, 'other documents do not fall back to the default preset')
   assert.match(body, /measureCeilingChoices/,
     'the button labels do not follow the region — they would promise stale numbers')
 })
