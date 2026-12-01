@@ -398,7 +398,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="ab-foot">
-        <label class="ab-match" title="Turns the louder take down so both play at the same RMS (average) level. Their peaks may then differ.">
+        <label class="ab-match" title="Turns the down the effect so that they both play at the same RMS (average) level.">
           <input v-model="matchLevels" type="checkbox" />
           <span>Match RMS</span>
         </label>
