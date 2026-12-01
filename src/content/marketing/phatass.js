@@ -33,6 +33,14 @@ export default {
       brief: '20–30 s of a full music mix, mastered or not.',
     },
     {
+      id: 'guitar',
+      title: 'Overdriven electric guitar',
+      text: 'The fizzy distortion gets glued and rounded by tape: thicker chords, a warmer low end and an edge that no longer bites.',
+      settings: { warmth: 5, oddEven: 50, tape: 4, tapeCurve: 'cubic', hf: 'ips15' },
+      setting: 'Drive 4, Clean tape, 15 IPS, Warmth 5, Round',
+      brief: '20–30 s of a distorted or bright electric guitar. Untreated.',
+    },
+    {
       id: 'drums',
       title: 'Raw drum loop',
       text: 'Hits rounded and fattened the way a tape machine does it, with the kick sitting bigger.',
