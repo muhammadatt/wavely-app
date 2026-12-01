@@ -186,8 +186,8 @@ function marketingPages(devPanels, siteUrl) {
           `<meta property="og:title" content="${esc(title)}" />`,
           `<meta property="og:description" content="${esc(page.description)}" />`,
           ...(origin ? [`<link rel="canonical" href="${esc(origin + url)}" />`, `<meta property="og:url" content="${esc(origin + url)}" />`] : []),
-          ...(image ? [`<meta property="og:image" content="${esc(origin + image)}" />`] : []),
-          `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}" />`,
+          ...(image && origin ? [`<meta property="og:image" content="${esc(origin + image)}" />`] : []),
+          `<meta name="twitter:card" content="${image && origin ? 'summary_large_image' : 'summary'}" />`,
           `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>`,
         ].join('\n    ')
         this.emitFile({
@@ -249,8 +249,8 @@ function toolPages(devPanels, siteUrl) {
           `<meta property="og:title" content="${esc(title)}" />`,
           `<meta property="og:description" content="${esc(t.description)}" />`,
           ...(origin ? [`<link rel="canonical" href="${esc(origin + url)}" />`, `<meta property="og:url" content="${esc(origin + url)}" />`] : []),
-          ...(image ? [`<meta property="og:image" content="${esc(origin + image)}" />`] : []),
-          `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}" />`,
+          ...(image && origin ? [`<meta property="og:image" content="${esc(origin + image)}" />`] : []),
+          `<meta name="twitter:card" content="${image && origin ? 'summary_large_image' : 'summary'}" />`,
           `<script type="application/ld+json">${JSON.stringify(toolFaqLd(slug)).replace(/</g, '\\u003c')}</script>`,
         ].join('\n    ')
         const body = [

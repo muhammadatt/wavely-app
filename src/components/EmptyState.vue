@@ -1,6 +1,6 @@
 <script setup>
 import { useFileImport } from '../composables/useFileImport.js'
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useTryOut } from '../composables/useTryOut.js'
 import { useSessionAutosave } from '../composables/useSessionAutosave.js'
 import BaseButton from './ui/BaseButton.vue'
@@ -13,7 +13,9 @@ import { useEditorState } from '../composables/useEditorState.js'
 const { promptForFiles, importFiles, isImporting, importProgress } = useFileImport()
 const { showToast } = useEditorState()
 // Arrived from a marketing page's "Try it on this clip" (see useTryOut).
-const { tryOut, start: startTryOut, startOpen, dismiss: dismissTryOut } = useTryOut()
+const { tryOut, start: startTryOut, startOpen, autoOpen, dismiss: dismissTryOut } = useTryOut()
+// A file handed over by a task page opens now that the editor shell is mounted.
+onMounted(autoOpen)
 // Arrived from a task page with no file in hand (see useTryOut's open-with):
 // pick one here, and the effect opens on it.
 const openInput = ref(null)

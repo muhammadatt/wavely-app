@@ -59,6 +59,8 @@ let fetched = null // Promise<Blob>
 let handedOff = null // Promise<File | null>
 let started = false
 let autoOpened = false
+/** Bumped by `dismiss`: an open-with still running when it changes commits nothing. */
+let openRun = 0
 
 /** Read the address bar once, at start-up. */
 function init() {
@@ -178,9 +180,11 @@ export function useTryOut() {
     const open = state.open
     if (!open || state.status === 'loading') return
     state.status = 'loading'
+    const run = ++openRun
     getAudioContext()
     try {
       const chosen = file ?? (handedOff ? await handedOff : null)
+      if (run !== openRun) return
       if (!chosen) {
         // Nothing in hand (no key, expired, storage refused): the card asks for a file.
         if (state.open) state.open.fileName = null
@@ -188,29 +192,45 @@ export function useTryOut() {
       }
       handedOff = null
       const [docId] = await importFiles([chosen])
-      if (!docId) throw new Error('the file did not decode')
+      // Dismissed while it decoded: the file stays open (it is the visitor's),
+      // but the effect is not opened over it.
+      if (run !== openRun) return
+      // importFiles has already said why (unsupported format, too big to fit);
+      // the hand-off is spent, so the card asks for another file.
+      if (!docId) {
+        if (state.open) state.open.fileName = null
+        return
+      }
       selectAll()
       state.open = null
       await openEffect(open.windowId, open.firstStep, 'your audio', true)
     } catch (err) {
       console.error('Open-with failed:', err)
-      showToast('That file could not be opened')
+      if (run === openRun) showToast('That file could not be opened')
     } finally {
       if (state.status === 'loading') state.status = 'ready'
     }
   }
 
-  // A handed-off file opens as soon as it is read, without waiting for a click.
-  if (state.open?.handoff && handedOff && !autoOpened) {
+  /**
+   * Open a handed-off file without waiting for a click. Called by the empty
+   * state once it is MOUNTED — so the editor shell (per-file plugin settings,
+   * the window layer, the transport) is in place — never from App's setup,
+   * where useTryOut is first read while that shell is still a loading chunk.
+   */
+  function autoOpen() {
+    if (!state.open?.handoff || !handedOff || autoOpened) return
     autoOpened = true
     startOpen()
   }
 
   function dismiss() {
+    openRun++
+    if (state.status === 'loading') state.status = 'ready'
     state.offer = null
     state.open = null
     handedOff = null
   }
 
-  return { tryOut: state, start, startOpen, dismiss }
+  return { tryOut: state, start, startOpen, autoOpen, dismiss }
 }

@@ -18,6 +18,7 @@ import { MARKETING, marketingTitle, openUrl, tryOutUrl } from '../content/market
 import { isOffline, requiredPlan } from '../auth/plans.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
 import { putHandoffFile } from '../platform/fileHandoff.js'
+import { SUPPORTED_FORMATS, isSupportedFormat } from '../audio/loader.js'
 import { getIcon } from '../ui/icons.js'
 import { toolSlugFromPath } from './route.js'
 import LanesPlayer from './LanesPlayer.vue'
@@ -112,10 +113,23 @@ const plus = '<path d="M12 5v14M5 12h14"/>'
 // ── The upload ──────────────────────────────────────────────────────────────
 const dragging = ref(false)
 const fileName = ref('')
+const dropError = ref('')
+/** The formats the editor's import takes (`src/audio/loader.js`), for the drop zone's line. */
+const FORMATS = SUPPORTED_FORMATS.map(f => f.toUpperCase()).join(', ')
 
-/** Park the file and go to the editor; without storage, go without it (the editor asks). */
+/**
+ * Park the file and go to the editor; without storage, go without it (the
+ * editor asks). A format the editor's import refuses is turned away HERE: the
+ * hand-off is single use, and spending it on a file that cannot open only
+ * lands the visitor on an error.
+ */
 async function handOff(file) {
   if (!file || fileName.value) return
+  if (!isSupportedFormat(file)) {
+    dropError.value = `${file.name} is not a format the editor opens. Use ${FORMATS}.`
+    return
+  }
+  dropError.value = ''
   fileName.value = file.name
   let key = null
   try { key = await putHandoffFile(file) } catch (err) { console.warn('Could not hand the file over:', err) }
@@ -132,6 +146,11 @@ function onDrop(e) {
 }
 
 onMounted(() => {
+  // Back from the editor restores this page from the back/forward cache with
+  // the drop zone still busy; give it back.
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) { fileName.value = ''; dragging.value = false }
+  })
   if (page) document.title = toolPageTitle(slug)
   else if (notFound) document.title = 'Tool not found — crisp.fm'
 })
@@ -167,9 +186,10 @@ onMounted(() => {
         >
           <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#35d3e6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg>
           <span class="drop-title">Drop your audio here</span>
-          <span class="drop-text">or <span class="drop-link">choose a file</span> — WAV, MP3, FLAC, M4A, AIFF</span>
+          <span class="drop-text">or <span class="drop-link">choose a file</span> — {{ FORMATS }}</span>
           <span v-if="fileName" class="drop-file">{{ fileName }} · opening the editor…</span>
-          <input type="file" accept="audio/*" aria-label="Choose an audio file" class="drop-input" :disabled="!!fileName" @change="onChosen" />
+          <span v-else-if="dropError" class="drop-error" role="alert">{{ dropError }}</span>
+          <input type="file" aria-label="Choose an audio file" class="drop-input" :accept="SUPPORTED_FORMATS.map(f => `.${f}`).join(',')" :disabled="!!fileName" @change="onChosen" />
         </label>
         <p class="lp-plan" :class="{ 'lp-plan--pro': plan !== 'free' }">{{ planNote }}</p>
         <p v-if="sample" class="lp-alt">No file to hand? <a href="#hear">Try it on a sample</a></p>
@@ -485,6 +505,7 @@ html, body { margin: 0; background: #0b0e12; }
 .drop-text { font-size: 14px; color: rgba(255, 255, 255, .65); }
 .drop-link { color: #35d3e6; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .drop-file { margin-top: 6px; font: 11.5px 'JetBrains Mono', ui-monospace, monospace; color: #5fd39a; }
+.drop-error { margin-top: 6px; font-size: 13px; color: #f2a25c; text-align: center; }
 /* The input covers the zone, invisible, so a click anywhere picks a file. */
 .drop-input { position: absolute; inset: 0; opacity: 0; cursor: inherit; }
 .lp-plan { margin: 6px 0 0; font-size: 13px; color: rgba(255, 255, 255, .5); }

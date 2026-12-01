@@ -15,7 +15,7 @@ export default {
   mini: { name: ['DE', 'ESSER'], knobs: [['Amount', 60], ['Guard', 90]] },
   result: 'Sibilance smoothed',
   steps: [
-    { title: 'Drop in your recording', text: 'WAV, MP3, FLAC, M4A or AIFF, mono or stereo. It opens in the editor with the De-Esser ready.' },
+    { title: 'Drop in your recording', text: 'WAV, MP3, FLAC, M4A or OGG, mono or stereo. It opens in the editor with the De-Esser ready.' },
     { title: 'Play and adjust', text: 'Raise Amount until the S sounds stop jumping out. The scope shades every place it acts.' },
     { title: 'Apply and save', text: 'Apply it to the whole file or just a passage, then save in the format you started with.' },
   ],

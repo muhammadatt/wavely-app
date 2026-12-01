@@ -23,7 +23,7 @@ export default {
     { q: 'How do I make audio louder without distortion?', a: 'Peak normalizing raises the whole file until its loudest moment reaches the ceiling you choose, so it gets louder without clipping.' },
     { q: 'It is still not loud enough. What next?', a: 'Peak normalizing is limited by the single loudest moment. To go further, use Loudness Normalize with LIMIT, or a compressor, which bring the peaks down so the rest can come up.' },
     { q: 'Is it free?', a: 'Yes, free with no account, and it runs in your browser — the file is not uploaded.' },
-    { q: 'Which formats work?', a: 'WAV, MP3, FLAC, M4A and AIFF, mono or stereo. Save back in the same format or another.' },
+    { q: 'Which formats work?', a: 'WAV, MP3, FLAC, M4A and OGG, mono or stereo. Save back in the same format or another.' },
   ],
   related: ['normalize-audio', 'compress-vocals', 'make-voice-clearer'],
 }
