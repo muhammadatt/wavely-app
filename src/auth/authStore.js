@@ -22,6 +22,10 @@
 
 import { reactive, computed } from 'vue'
 import { hasFeature, planRank } from './plans.js'
+import { attributionPayload, browserAttribution } from '../platform/attribution.js'
+
+/** How new an account must be for a sign-in to record its signup source. */
+const ATTRIBUTION_WINDOW_MS = 60 * 60 * 1000
 
 /** Query parameters an auth redirect leaves on the URL. */
 const AUTH_REDIRECT_PARAMS = ['code', 'error', 'error_code', 'error_description']
@@ -57,9 +61,12 @@ export function createAccountFetcher(apiBase, fetchImpl = globalThis.fetch) {
  * @param {Function}    [deps.redirectUrl] () => URL auth emails and OAuth return to
  * @param {Function}    [deps.cleanUrl]    () => void, strips auth params from the address bar
  * @param {object}      [deps.popup]       { open, isPopup, close } — the OAuth popup window
+ * @param {object}      [deps.attribution] { read, clear } — the visit's signup source
+ *                                         (src/platform/attribution.js)
  */
 export function createAuthStore({
   client, fetchAccount, redirectUrl = defaultRedirectUrl, cleanUrl = defaultCleanUrl, popup = browserPopup,
+  attribution = browserAttribution,
 }) {
   const state = reactive({
     status: client ? 'loading' : 'disabled',
@@ -135,11 +142,37 @@ export function createAuthStore({
       setTimeout(loadAccount, 0)
     }
 
+    if (event === 'SIGNED_IN' && userId && userId !== previousUserId) {
+      setTimeout(() => recordAttribution(session), 0)
+    }
+
     if (event === 'INITIAL_SESSION') cleanUrl()
 
     // This window is the OAuth popup and has just finished: the session is in
     // shared storage now and the editor tab has picked it up.
     if (session && popup.isPopup()) popup.close()
+  }
+
+  /**
+   * A NEW account's signup source, for the sign-ins that could not carry it in
+   * their signup call (a provider's OAuth). The database fills it only on a
+   * profile under an hour old that has none yet, so an email signup (which
+   * sent it as metadata) and an existing account are both left alone; the
+   * account's age is checked here too, to spare old accounts the request.
+   * Best effort: a failure costs a statistic, never a sign-in.
+   */
+  async function recordAttribution(session) {
+    const created = Date.parse(session?.user?.created_at ?? '')
+    const isNew = Number.isFinite(created) && Date.now() - created < ATTRIBUTION_WINDOW_MS
+    try {
+      if (isNew && typeof client?.rpc === 'function') {
+        const { error } = await client.rpc('record_signup_attribution', {
+          attribution: attributionPayload(attribution.read()),
+        })
+        if (error) return
+      }
+      attribution.clear()
+    } catch { /* best effort */ }
   }
 
   /** Subscribe to Supabase once. Safe to call from every component. */
@@ -198,13 +231,24 @@ export function createAuthStore({
   /** Resolves `needsConfirmation` when the project requires email confirmation. */
   async function signUp(email, password) {
     const result = await run(() => client.auth.signUp({
-      email, password, options: { emailRedirectTo: redirectUrl() },
+      email, password, options: { emailRedirectTo: redirectUrl(), data: signupMetadata() },
     }))
     return { ...result, needsConfirmation: !result.error && !result.data?.session }
   }
 
+  // Supabase uses `data` only when the link CREATES the account; an existing
+  // account's metadata is untouched.
   const sendMagicLink = (email) =>
-    run(() => client.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectUrl() } }))
+    run(() => client.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectUrl(), data: signupMetadata() } }))
+
+  /**
+   * User metadata for an email signup: the visit's source under `attribution`,
+   * an empty object when there is none — its presence is what marks the
+   * signup as attributed (see attributionPayload).
+   */
+  function signupMetadata() {
+    return { attribution: attributionPayload(attribution.read()) }
+  }
 
   /**
    * OAuth in a POPUP, not a redirect: redirecting would navigate the editor

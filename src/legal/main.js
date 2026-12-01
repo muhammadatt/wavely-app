@@ -9,6 +9,10 @@
  */
 import { renderMarkdown } from './markdown.js'
 import { LEGAL_PAGES, legalPageFromPath } from './pages.js'
+import { captureAttribution } from '../platform/attribution.js'
+
+// Where this visit came from, for a signup later in it (src/platform/attribution.js).
+captureAttribution()
 
 const sources = import.meta.glob('../content/legal/*.md', { query: '?raw', import: 'default', eager: true })
 

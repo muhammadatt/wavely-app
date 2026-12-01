@@ -45,7 +45,7 @@ Every existing feature works signed out, with or without accounts configured.
 1. Create a project at supabase.com (one per environment is simplest: e.g.
    `wavely-staging`, `wavely-prod`).
 2. Apply the schema — every file in `supabase/migrations/`, in name order
-   (`…_accounts.sql`, then `…_user_presets.sql`) — via the Supabase CLI
+   (`…_accounts.sql`, `…_user_presets.sql`, … `…_signup_attribution.sql`) — via the Supabase CLI
    (`supabase link` then `supabase db push`) or by pasting each into the SQL
    editor.
 3. **Authentication → URL Configuration**
@@ -139,6 +139,7 @@ calls. A rejected origin is logged as `CORS rejected origin: …`.
 | Server enforcement + free preview | `server/lib/entitlements.js` |
 | Account preset storage | `src/auth/presetBackend.js`, `supabase/migrations/…_user_presets.sql` |
 | Usage history, account blocking | `server/lib/usage.js`, `server/lib/requestLog.js`, `supabase/migrations/…_usage_and_blocking.sql` |
+| Signup attribution (where a new account came from) | `src/platform/attribution.js`, `supabase/migrations/…_signup_attribution.sql` — see [below](#signup-attribution) |
 
 ### Database rules worth knowing
 
@@ -151,6 +152,8 @@ calls. A rejected origin is logged as `CORS rejected origin: …`.
   their own rows, only the server writes them.
 - `profiles.blocked_at` / `blocked_reason`: operator-only (outside the
   `display_name` column grant).
+- `profiles.signup_*`: written once at sign-up (trigger or
+  `record_signup_attribution`), readable by the user, writable by nobody after.
 
 ### Client behaviour worth knowing
 
@@ -227,6 +230,68 @@ their Apply is Pro.
   cannot narrow a whole file, so a signed-out user with more than 30 s is asked
   to sign in before the upload. A 402 opens the upgrade prompt; a 401
   `sign_in_required` opens the sign-in dialog.
+
+### Signup attribution
+
+Each new profile records where its visit came from, so sign-ups (and paying
+customers) can be counted by channel. First party only — nothing leaves our
+database — and deliberately coarse: the referring site's **hostname**,
+`utm_source` (else `ref` / `source`, which Product Hunt and others add on their
+own), `utm_medium`, `utm_campaign`, the first page's **path**, and when the
+visit started. No IP, no user agent, no click ids. `privacy.md` describes it;
+a change to what is kept is a change there.
+
+How it travels:
+
+1. Every entry point (editor, `/effects/`, `/tools/`, `/help/`, legal) calls
+   `captureAttribution()` before anything else. The first page of a visit
+   writes it to **sessionStorage** (one tab, gone when it closes); later pages
+   never overwrite it, and a page reached from our own host, a Stripe return or
+   an auth redirect is not an arrival.
+2. **Email and magic-link sign-ups** send it in the sign-up call's user
+   metadata (`options.data.attribution`, an empty object for a direct visit),
+   because the confirmation link can open in another tab. The profile trigger
+   copies it in.
+3. **Provider (OAuth) sign-ups** cannot carry metadata, so the tab that signed
+   in calls `record_signup_attribution` once the session lands. It fills only
+   the caller's own profile, under an hour old, not attributed yet.
+4. `signup_attributed_at` marks a profile done even when every field is null,
+   so a confirmation tab's referrer (the mail client) never stands in.
+
+Untagged links are still attributed by their referrer. What reads as direct:
+links opened from apps (mobile Reddit / Facebook / Discord, Slack, mail
+clients), sites that send no referrer, typed or bookmarked URLs. **Tag the
+links you post yourself** (`?utm_source=reddit&utm_campaign=launch`).
+Accounts created before the migration have no attribution.
+
+Reports (SQL editor):
+
+```sql
+-- Sign-ups by source, last 30 days
+select coalesce(signup_source, signup_referrer, '(direct)') as source,
+       count(*) as signups
+from public.profiles
+where created_at > now() - interval '30 days'
+group by 1 order by 2 desc;
+
+-- Sign-ups and paying customers by source and campaign
+select coalesce(p.signup_source, p.signup_referrer, '(direct)') as source,
+       p.signup_campaign as campaign,
+       count(*) as signups,
+       count(*) filter (where exists (
+         select 1 from public.subscriptions s
+         where s.user_id = p.id and s.status in ('active', 'trialing', 'past_due')
+       )) as paying
+from public.profiles p
+where p.signup_attributed_at is not null
+group by 1, 2 order by 3 desc;
+
+-- Which landing pages sign people up
+select signup_landing_path, count(*)
+from public.profiles
+where signup_attributed_at is not null
+group by 1 order by 2 desc;
+```
 
 ### Investigating and blocking an account
 
