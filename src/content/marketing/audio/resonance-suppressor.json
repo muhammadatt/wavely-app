@@ -14,20 +14,6 @@
         "on": -1.89
       }
     },
-    "room": {
-      "off": "/effects/reso-tame/audio/room-off.mp3",
-      "on": "/effects/reso-tame/audio/room-on.mp3",
-      "seconds": 23.36,
-      "channels": 1,
-      "levelDb": {
-        "off": -22.32,
-        "on": -24.57
-      },
-      "peakDb": {
-        "off": -2.96,
-        "on": -3.27
-      }
-    },
     "boxy": {
       "off": "/effects/reso-tame/audio/boxy-off.mp3",
       "on": "/effects/reso-tame/audio/boxy-on.mp3",
@@ -56,18 +42,18 @@
         "on": -3.01
       }
     },
-    "acapella": {
-      "off": "/effects/reso-tame/audio/acapella-off.mp3",
-      "on": "/effects/reso-tame/audio/acapella-on.mp3",
+    "guitar": {
+      "off": "/effects/reso-tame/audio/guitar-off.mp3",
+      "on": "/effects/reso-tame/audio/guitar-on.mp3",
       "seconds": 30,
       "channels": 2,
       "levelDb": {
-        "off": -25.36,
-        "on": -25.41
+        "off": -16.38,
+        "on": -20.84
       },
       "peakDb": {
-        "off": -7.5,
-        "on": -7.54
+        "off": -3,
+        "on": -4.56
       }
     }
   }

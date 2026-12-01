@@ -44,25 +44,6 @@ export default {
       brief: '20–30 s of narration with a harsh or nasal ring on some words, or a boxy room. Untreated.',
     },
     {
-      id: 'room',
-      title: 'Muddy male narration, small room',
-      text: 'The boomy room modes under the voice are pulled down only when they ring, so the voice keeps its weight but loses the mud.',
-      // The Room Ring factory preset (pluginPresets/resoTame.js), verbatim.
-      settings: {
-        attack: 300, release: 1200, mode: 'soft', mix: 1, trim: 0,
-        focus: {
-          global: { depth: 1, sharpness: 0.8, selectivity: 20, protect: false, protectCeilHz: 5000, maxCut: 18 },
-          nodes: [
-            { id: 'n1', shape: 'bell', hz: 110, spanOct: 1.2, biasDb: 8, enabled: true },
-            { id: 'n2', shape: 'bell', hz: 260, spanOct: 1, biasDb: 6, enabled: true },
-            { id: 'n3', shape: 'high', hz: 3000, spanOct: 1.5, biasDb: -8, enabled: true },
-          ],
-        },
-      },
-      setting: 'Room Ring preset: nodes at 110 and 260 Hz, the top stood down, slow 300 / 1200 ms',
-      brief: '20–30 s of narration recorded in a small untreated room, with boomy low and low-mid ringing. Untreated.',
-    },
-    {
       id: 'boxy',
       title: 'Boxy female narration',
       text: 'The cardboard and honk in the low mids ease back on the words that excite them, leaving a clearer, more open voice.',
@@ -100,19 +81,21 @@ export default {
       brief: '20–30 s of clean narration whose only fault is harsh S and SH sounds. Untreated.',
     },
     {
-      id: 'acapella',
-      title: 'A cappella female vocal',
-      text: 'A vocal that is nearly right gets a light, even-handed polish: the few notes that poke out ease back and nothing else changes.',
-      // The Gentle Polish factory preset, verbatim.
+      id: 'guitar',
+      title: 'Boomy acoustic guitar',
+      text: 'A body resonance that booms out on certain notes is held down only when it rings, so every other note keeps its full, warm body.',
       settings: {
-        attack: 300, release: 1200, mode: 'soft', mix: 0.8, trim: 0,
+        attack: 200, release: 700, mode: 'soft', mix: 1, trim: 0,
         focus: {
-          global: { depth: 0.5, sharpness: 0.8, selectivity: 26, maxCut: 6, protect: false, protectCeilHz: 5000 },
-          nodes: [],
+          global: { depth: 1, sharpness: 0.8, selectivity: 20, maxCut: 12, protect: false, protectCeilHz: 5000 },
+          nodes: [
+            { id: 'n1', shape: 'bell', hz: 200, spanOct: 1, biasDb: 10, enabled: true },
+            { id: 'n2', shape: 'high', hz: 2000, spanOct: 1.5, biasDb: -8, enabled: true },
+          ],
         },
       },
-      setting: 'Gentle Polish preset: shallow everywhere (Threshold 26, max cut 6 dB), Mix 80 %',
-      brief: '20–30 s of a solo sung vocal that is nearly right. Untreated.',
+      setting: 'Bell node at 200 Hz +10, the top stood down from 2 kHz; Attack 200 ms, Release 700 ms, max cut 12 dB',
+      brief: '20–30 s of a solo acoustic instrument with a boomy body resonance on some notes. Untreated.',
     },
   ],
   hotspots: [
