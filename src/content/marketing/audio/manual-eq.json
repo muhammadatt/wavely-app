@@ -13,6 +13,34 @@
         "off": -2.37,
         "on": -3.58
       }
+    },
+    "acapella": {
+      "off": "/effects/eq/audio/acapella-off.mp3",
+      "on": "/effects/eq/audio/acapella-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -25.36,
+        "on": -25.81
+      },
+      "peakDb": {
+        "off": -7.5,
+        "on": -7.72
+      }
+    },
+    "drums": {
+      "off": "/effects/eq/audio/drums-off.mp3",
+      "on": "/effects/eq/audio/drums-on.mp3",
+      "seconds": 15.05,
+      "channels": 2,
+      "levelDb": {
+        "off": -17.81,
+        "on": -16.89
+      },
+      "peakDb": {
+        "off": -2.55,
+        "on": -2.16
+      }
     }
   }
 }
