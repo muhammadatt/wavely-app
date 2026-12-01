@@ -13,7 +13,7 @@
  * behind this page" card. Imports nothing from the editor.
  */
 import { onMounted, ref } from 'vue'
-import { TOOLS, publishedToolSlugs, relatedTools, toolFeature, toolPageTitle, toolUrl } from '../content/tools/index.js'
+import { TOOLS, groupedTools, publishedToolSlugs, relatedTools, toolFeature, toolPageTitle, toolUrl } from '../content/tools/index.js'
 import { MARKETING, marketingTitle, openUrl, tryOutUrl } from '../content/marketing/index.js'
 import { isOffline, requiredPlan } from '../auth/plans.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
@@ -106,7 +106,7 @@ const playIcon = getIcon('play')
 
 const toRow = s => ({ slug: s, ...TOOLS[s], glyph: getIcon(TOOLS[s].icon) })
 const related = page ? relatedTools(slug, published).map(toRow) : []
-const index = published.map(toRow)
+const index = groupedTools(published).map(g => ({ ...g, rows: g.slugs.map(toRow) }))
 const chevron = getIcon('chevronRight')
 const plus = '<path d="M12 5v14M5 12h14"/>'
 
@@ -152,7 +152,7 @@ onMounted(() => {
     if (e.persisted) { fileName.value = ''; dragging.value = false }
   })
   if (page) document.title = toolPageTitle(slug)
-  else if (notFound) document.title = 'Tool not found — crisp.fm'
+  else if (notFound) document.title = 'Page not found — crisp.fm'
 })
 </script>
 
@@ -160,11 +160,11 @@ onMounted(() => {
   <div class="lp">
     <header class="lp-top">
       <div class="lp-top-in">
-        <a href="/tools/" class="lp-brand" aria-label="All tools">
+        <a href="/tools/" class="lp-brand" aria-label="Enhance audio: every fix">
           <img src="/crisp-fm-logo.png" alt="crisp.fm" class="lp-logo" draggable="false" />
         </a>
         <span class="lp-rule" aria-hidden="true"></span>
-        <a href="/tools/" class="lp-toplink">Tools</a>
+        <a href="/tools/" class="lp-toplink">Enhance audio</a>
         <nav aria-label="Main" class="lp-nav">
           <a href="/effects/" class="lp-toplink hide-sm">Effects</a>
           <a href="/" class="lp-btn lp-btn--sm">Open the editor</a>
@@ -301,7 +301,7 @@ onMounted(() => {
       </section>
 
       <section v-if="related.length" aria-labelledby="related" class="lp-section lp-section--last">
-        <h2 id="related" class="lp-h2">Related tools</h2>
+        <h2 id="related" class="lp-h2">More ways to enhance your audio</h2>
         <ul class="tools">
           <li v-for="r in related" :key="r.slug">
             <a class="tool" :href="toolUrl(r.slug)">
@@ -315,19 +315,20 @@ onMounted(() => {
     </main>
 
     <main v-else-if="notFound" class="lp-hero lp-empty">
-      <h1 class="lp-h1">There is no page for that tool.</h1>
-      <p class="lp-sub"><a href="/tools/">See every tool</a>.</p>
+      <h1 class="lp-h1">There is no page here.</h1>
+      <p class="lp-sub"><a href="/tools/">See every way to enhance your audio</a>.</p>
     </main>
 
     <!-- ── Index ────────────────────────────────────────────────────────── -->
     <main v-else>
       <section class="lp-hero">
-        <h1 class="lp-h1">Audio tools</h1>
-        <p class="lp-sub">Fix your recording in your browser — pick the job, drop in the file.</p>
+        <h1 class="lp-h1">Enhance your audio</h1>
+        <p class="lp-sub">Pick what your recording needs. Each fix opens in your browser with your file, ready to hear — no download.</p>
       </section>
-      <section class="lp-section lp-section--last">
+      <section v-for="g in index" :key="g.id" class="lp-section lp-group" :aria-labelledby="`g-${g.id}`">
+        <h2 :id="`g-${g.id}`" class="lp-h2 lp-group-title">{{ g.title }}</h2>
         <ul class="tools">
-          <li v-for="r in index" :key="r.slug">
+          <li v-for="r in g.rows" :key="r.slug">
             <a class="tool" :href="toolUrl(r.slug)">
               <span class="tile"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="r.glyph"></svg></span>
               <span class="tool-body"><span class="tool-name">{{ r.name }}</span><span class="tool-desc">{{ r.blurb }}</span></span>
@@ -336,6 +337,7 @@ onMounted(() => {
           </li>
         </ul>
       </section>
+      <div class="lp-section--last" aria-hidden="true"></div>
     </main>
 
     <footer class="lp-foot">
@@ -579,6 +581,8 @@ html, body { margin: 0; background: #0b0e12; }
 .faq details[open] .chev { transform: rotate(45deg); }
 .faq p { margin: 0; padding: 0 32px 18px 0; font-size: 14px; color: rgba(255, 255, 255, .65); }
 
+.lp-group { padding-bottom: 8px; }
+.lp-group-title { font-size: 20px; margin-bottom: 14px; }
 .tools { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
 .lp .tool {
   display: flex; align-items: center; gap: 14px; min-height: 44px; box-sizing: border-box;

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 
-import { TOOLS, publishedToolSlugs, relatedTools, toolFeature, toolFaqLd, toolUrl } from '../../src/content/tools/index.js'
+import { TOOLS, TOOL_GROUPS, groupedTools, publishedToolSlugs, relatedTools, toolFeature, toolFaqLd, toolUrl } from '../../src/content/tools/index.js'
 import { getIcon } from '../../src/ui/icons.js'
 import { MARKETING, marketingSlug, openFromSearch, openUrl } from '../../src/content/marketing/index.js'
 import { toolSlugFromPath } from '../../src/tools/route.js'
@@ -80,6 +80,15 @@ test('every page has a How to heading, an illustration kind, a mini window and a
     assert.match(d, /^M0,[\d.]+L.*Z$/, `${k}: a closed path`)
     assert.notEqual(wavePath(k, false, 60), d, `${k}: before and after differ`)
   }
+})
+
+test('the Enhance audio index: every page in exactly one group', () => {
+  const seen = TOOL_GROUPS.flatMap(g => g.slugs)
+  assert.deepEqual([...seen].sort(), Object.keys(TOOLS).sort(), 'each page is in a group, and only real pages are')
+  assert.equal(new Set(seen).size, seen.length, 'no page in two groups')
+  // Production leaves a dev-only page out, and drops a group that empties.
+  const prod = groupedTools(publishedToolSlugs(false))
+  assert.ok(prod.every(g => g.slugs.length && g.slugs.every(s => publishedToolSlugs(false).includes(s))))
 })
 
 test('related tools: own picks first, topped up to six, never itself', () => {

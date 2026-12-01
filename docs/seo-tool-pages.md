@@ -2,6 +2,10 @@
 
 One page per search phrase, each a door into one effect. Code: `src/content/tools/` (content + the shape and rules in `index.js`), `src/tools/ToolApp.vue` (the template), `toolPages` in `vite.config.js` (per-page `<title>`, description, Open Graph, FAQPage JSON-LD, and the page text pre-rendered into the HTML), `test/ui/toolPages.test.js`.
 
+## The section name: "Enhance audio"
+
+The section is labelled **Enhance audio** in the nav, and the index is headed "Enhance your audio" (owner, November 2026; it was "Tools"). These pages are jobs a recording needs rather than separate tools, and "enhance audio" is itself a search phrase, so the index's `<title>` targets "Enhance audio online". ⚠ People searching that phrase often expect a one-click AI enhancer. Server mastering is not live, so the index offers a choice of fixes and never promises one click. The URLs stay `/tools/<slug>/`, since path words barely affect ranking. The index groups the pages under plain headings (`TOOL_GROUPS` in `src/content/tools/index.js`: Noise and hum, Harsh or hissy, Level and dynamics, Tone and warmth). Every page is in exactly one group (tested), and a group with no published page is dropped.
+
 ## The template
 
 Laid out after the owner's design canvas, "Crisp.fm tool landing page template" (November 2026). The canvas has desktop, 390 px mobile, and four before/after variants; the variant used is C, "stacked tracks".
@@ -10,7 +14,7 @@ Laid out after the owner's design canvas, "Crisp.fm tool landing page template" 
 2. **Hear the difference:** `src/tools/LanesPlayer.vue` plays the effect page's rendered takes as two stacked tracks, Original and With <effect>, each drawing its own waveform under one playhead. Clicking a track switches to it; playback carries on. "Open this clip in the editor" is the existing `?try=` link. The section is hidden if the effect has no rendered sample.
 3. **How to <task>** (`howTo`): three step cards, each with one of the template's drawings: a file dropped on the drop zone, before/after tracks drawn by `src/tools/illustration.js` from the page's `demo` kind, and the "Saved" toast with a chip for the page's `result`. These are illustrations, not measurements; the real render plays in Hear the difference.
 4. **Questions:** three to six, the first open. They are also emitted as FAQPage JSON-LD.
-5. **Related tools:** six rows with an icon tile, name and one-line blurb. The page's own `related` picks come first, topped up from the rest (`relatedTools`).
+5. **More ways to enhance your audio** (related pages): six rows with an icon tile, name and one-line blurb. The page's own `related` picks come first, topped up from the rest (`relatedTools`).
 
 ## First batch
 

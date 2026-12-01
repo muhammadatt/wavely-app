@@ -230,7 +230,7 @@ function toolPages(devPanels, siteUrl) {
     generateBundle: { order: 'post', async handler(_options, bundle) {
       const entry = bundle['tools/index.html']
       if (!entry) return
-      const { TOOLS, publishedToolSlugs, relatedTools, toolUrl, toolPageTitle, toolFaqLd } = await import('./src/content/tools/index.js')
+      const { TOOLS, groupedTools, publishedToolSlugs, relatedTools, toolUrl, toolPageTitle, toolFaqLd } = await import('./src/content/tools/index.js')
       const html = String(entry.source)
       const origin = siteUrl ? siteUrl.replace(/\/$/, '') : ''
       const slugs = publishedToolSlugs(devPanels)
@@ -257,7 +257,7 @@ function toolPages(devPanels, siteUrl) {
           `<h1>${esc(t.h1)}</h1>`, `<p>${esc(t.subhead)}</p>`,
           `<h2>${esc(t.howTo)}</h2><ol>${t.steps.map(s => `<li><strong>${esc(s.title)}</strong> ${esc(s.text)}</li>`).join('')}</ol>`,
           `<h2>Questions</h2>${t.faq.map(f => `<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`).join('')}`,
-          `<h2>Related tools</h2><ul>${relatedTools(slug, slugs).map(r => `<li><a href="${toolUrl(r)}">${esc(TOOLS[r].name)}</a> ${esc(TOOLS[r].blurb)}</li>`).join('')}</ul>`,
+          `<h2>More ways to enhance your audio</h2><ul>${relatedTools(slug, slugs).map(r => `<li><a href="${toolUrl(r)}">${esc(TOOLS[r].name)}</a> ${esc(TOOLS[r].blurb)}</li>`).join('')}</ul>`,
         ].join('')
         this.emitFile({
           type: 'asset',
@@ -270,7 +270,7 @@ function toolPages(devPanels, siteUrl) {
         })
       }
       // The index links every page, so crawlers find them from /tools/.
-      entry.source = html.replace('<!-- tool-body -->', () => `<h1>Audio tools</h1><ul>${slugs.map(s => `<li><a href="${toolUrl(s)}">${esc(TOOLS[s].h1)}</a></li>`).join('')}</ul>`)
+      entry.source = html.replace('<!-- tool-body -->', () => `<h1>Enhance your audio</h1>${groupedTools(slugs).map(g => `<h2>${esc(g.title)}</h2><ul>${g.slugs.map(s => `<li><a href="${toolUrl(s)}">${esc(TOOLS[s].h1)}</a></li>`).join('')}</ul>`).join('')}`)
     } },
   }
 }

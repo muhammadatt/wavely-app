@@ -91,6 +91,26 @@ export const TOOLS = {
   'reduce-harsh-audio': reduceHarsh,
 }
 
+/**
+ * The index's sections (owner, November 2026: the section is "Enhance audio",
+ * not "Tools" — these pages are jobs a recording needs, not separate tools).
+ * Every page sits in exactly one group (tested); the headings name the
+ * problem or the goal in the words people use, which doubles as link text.
+ */
+export const TOOL_GROUPS = [
+  { id: 'noise', title: 'Noise and hum', slugs: ['remove-background-noise', 'remove-hum-from-audio'] },
+  { id: 'harsh', title: 'Harsh or hissy', slugs: ['de-ess-audio', 'reduce-harsh-audio'] },
+  { id: 'level', title: 'Level and dynamics', slugs: ['normalize-audio', 'make-audio-louder', 'compress-vocals'] },
+  { id: 'tone', title: 'Tone and warmth', slugs: ['add-warmth-to-vocals', 'make-voice-clearer'] },
+]
+
+/** The groups with only the pages this build publishes; a group left empty is dropped. */
+export function groupedTools(published) {
+  return TOOL_GROUPS
+    .map(g => ({ ...g, slugs: g.slugs.filter(s => published.includes(s)) }))
+    .filter(g => g.slugs.length)
+}
+
 /** The page's URL. Trailing slash: built as `tools/<slug>/index.html`. */
 export function toolUrl(slug) {
   return `/tools/${slug}/`
