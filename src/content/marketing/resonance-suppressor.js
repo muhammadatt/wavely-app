@@ -97,6 +97,25 @@ export default {
       setting: 'Bell node at 200 Hz +10, the top stood down from 2 kHz; Attack 200 ms, Release 700 ms, max cut 12 dB',
       brief: '20–30 s of a solo acoustic instrument with a boomy body resonance on some notes. Untreated.',
     },
+    {
+      id: 'drums',
+      title: 'Drum loop with a ringing snare',
+      text: 'The boxy "boing" that rings on after every snare hit is cut as it rings, while the punch of the hit and the rest of the kit stay untouched.',
+      settings: {
+        attack: 50, release: 300, mode: 'soft', mix: 1, trim: 0,
+        focus: {
+          global: { depth: 1, sharpness: 0.8, selectivity: 20, maxCut: 18, protect: false, protectCeilHz: 5000 },
+          nodes: [
+            { id: 'n1', shape: 'bell', hz: 240, spanOct: 1 / 3, biasDb: 12, enabled: true },
+            { id: 'n2', shape: 'high', hz: 1500, spanOct: 1.5, biasDb: -10, enabled: true },
+            // The kick is stood down, or the detector reads it as a resonance too.
+            { id: 'n3', shape: 'low', hz: 120, spanOct: 1, biasDb: -18, enabled: true },
+          ],
+        },
+      },
+      setting: 'Bell node at 240 Hz +12 (1/3 oct), the kick stood down below 120 Hz and the top from 1.5 kHz; Attack 50 ms, Release 300 ms, max cut 18 dB',
+      brief: '15–25 s of a drum loop or kit with a ringing snare or tom resonance. Untreated.',
+    },
   ],
   hotspots: [
     { shot: 'overlays' },

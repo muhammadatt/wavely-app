@@ -55,6 +55,20 @@
         "off": -3,
         "on": -4.56
       }
+    },
+    "drums": {
+      "off": "/effects/reso-tame/audio/drums-off.mp3",
+      "on": "/effects/reso-tame/audio/drums-on.mp3",
+      "seconds": 15.05,
+      "channels": 2,
+      "levelDb": {
+        "off": -19.06,
+        "on": -21.42
+      },
+      "peakDb": {
+        "off": -3,
+        "on": -7.67
+      }
     }
   }
 }
