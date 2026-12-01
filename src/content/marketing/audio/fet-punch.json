@@ -27,6 +27,34 @@
         "off": -3.01,
         "on": -3.01
       }
+    },
+    "drums": {
+      "off": "/effects/la-classic-76/audio/drums-off.mp3",
+      "on": "/effects/la-classic-76/audio/drums-on.mp3",
+      "seconds": 15.05,
+      "channels": 2,
+      "levelDb": {
+        "off": -14.44,
+        "on": -14.49
+      },
+      "peakDb": {
+        "off": -2.9,
+        "on": -2.9
+      }
+    },
+    "bass": {
+      "off": "/effects/la-classic-76/audio/bass-off.mp3",
+      "on": "/effects/la-classic-76/audio/bass-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -16.78,
+        "on": -12.79
+      },
+      "peakDb": {
+        "off": -3,
+        "on": -3
+      }
     }
   }
 }

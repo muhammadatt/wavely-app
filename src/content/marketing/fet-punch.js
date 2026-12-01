@@ -39,6 +39,23 @@ export default {
       setting: 'All buttons in, Mix 50 %',
       brief: '15–25 s of a dynamic vocal or a drum loop. Untreated.',
     },
+    {
+      id: 'drums',
+      title: 'Raw drum loop',
+      text: 'The famous all-buttons smash blended under the dry kit: more room, more sustain and a denser, harder-hitting groove at the same peak.',
+      // The All Buttons In factory preset's dials.
+      settings: { inputDrive: 56, attack: 7, release: 7, ratio: 'all', mix: 0.5 },
+      setting: 'All buttons in, Input 56, Attack 7, Release 7, Mix 50 %',
+      brief: '15–25 s of a drum loop or kit. Untreated.',
+    },
+    {
+      id: 'bass',
+      title: 'Fingerstyle electric bass',
+      text: 'The loud slaps and the quiet ghost notes even out into a solid, punchy line, with every pluck still cutting through.',
+      settings: { inputDrive: 75, attack: 3, release: 6, ratio: '8', mix: 1 },
+      setting: '8:1, Input 75, Attack 3, Release 6',
+      brief: '20–30 s of a solo bass line with uneven dynamics. Untreated.',
+    },
   ],
   hotspots: [
     { shot: 'input' },
