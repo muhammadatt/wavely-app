@@ -41,6 +41,48 @@
         "off": -6.57,
         "on": -3.15
       }
+    },
+    "podcast-female": {
+      "off": "/effects/voxpressor/audio/podcast-female-off.mp3",
+      "on": "/effects/voxpressor/audio/podcast-female-on.mp3",
+      "seconds": 25.28,
+      "channels": 1,
+      "levelDb": {
+        "off": -21.72,
+        "on": -17.44
+      },
+      "peakDb": {
+        "off": -3,
+        "on": -3.07
+      }
+    },
+    "audiobook-male": {
+      "off": "/effects/voxpressor/audio/audiobook-male-off.mp3",
+      "on": "/effects/voxpressor/audio/audiobook-male-on.mp3",
+      "seconds": 26,
+      "channels": 1,
+      "levelDb": {
+        "off": -26.85,
+        "on": -17.84
+      },
+      "peakDb": {
+        "off": -6,
+        "on": -3.37
+      }
+    },
+    "vocal": {
+      "off": "/effects/voxpressor/audio/vocal-off.mp3",
+      "on": "/effects/voxpressor/audio/vocal-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -21.25,
+        "on": -19.36
+      },
+      "peakDb": {
+        "off": -6.01,
+        "on": -6.16
+      }
     }
   }
 }

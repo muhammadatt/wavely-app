@@ -53,6 +53,30 @@ export default {
       setting: 'Peak reduction 20, Body leveler 40, Output −3 dB',
       brief: '20–30 s of an audiobook read, mono, recorded with ACX-style headroom (peaks around −6 dBFS), untreated.',
     },
+    {
+      id: 'podcast-female',
+      title: 'Female podcast host',
+      text: 'A lively, laughing host comes out even and up front: the laughs stop jumping out and the quieter asides stay clear.',
+      settings: {},
+      setting: 'Factory default',
+      brief: '20–30 s of animated podcast speech with laughs and quieter asides, close-miked. Untreated.',
+    },
+    {
+      id: 'audiobook-male',
+      title: 'British male audiobook read',
+      text: 'Gentle, transparent leveling for a natural read, with the peak landing at −3 dB for ACX.',
+      settings: { peaks: 2, body: 4, ceiling: '-3' },
+      setting: 'Peak reduction 20, Body leveler 40, Output −3 dB',
+      brief: '20–30 s of an audiobook read, mono, recorded with ACX-style headroom (peaks around −6 dBFS), untreated.',
+    },
+    {
+      id: 'vocal',
+      title: 'A cappella male vocal',
+      text: 'A sung vocal gets the full chain: peaks caught, the phrases held steady and the S sounds smoothed, so it sits forward like a finished take.',
+      settings: {},
+      setting: 'Factory default',
+      brief: '20–30 s of a solo sung vocal with no instruments. Untreated.',
+    },
   ],
 
   hotspots: [
