@@ -37,6 +37,77 @@ export default {
       setting: 'One Focus node: Bell at 2.6 kHz, Amount +6 dB, Width 1 oct; everything else at default',
       brief: '20–30 s of narration with a harsh or nasal ring on some words, or a boxy room. Untreated.',
     },
+    {
+      id: 'room',
+      title: 'Muddy male narration, small room',
+      text: 'The boomy room modes under the voice are pulled down only when they ring, so the voice keeps its weight but loses the mud.',
+      // The Room Ring factory preset (pluginPresets/resoTame.js), verbatim.
+      settings: {
+        attack: 300, release: 1200, mode: 'soft', mix: 1, trim: 0,
+        focus: {
+          global: { depth: 1, sharpness: 0.8, selectivity: 20, protect: false, protectCeilHz: 5000, maxCut: 18 },
+          nodes: [
+            { id: 'n1', shape: 'bell', hz: 110, spanOct: 1.2, biasDb: 8, enabled: true },
+            { id: 'n2', shape: 'bell', hz: 260, spanOct: 1, biasDb: 6, enabled: true },
+            { id: 'n3', shape: 'high', hz: 3000, spanOct: 1.5, biasDb: -8, enabled: true },
+          ],
+        },
+      },
+      setting: 'Room Ring preset: nodes at 110 and 260 Hz, the top stood down, slow 300 / 1200 ms',
+      brief: '20–30 s of narration recorded in a small untreated room, with boomy low and low-mid ringing. Untreated.',
+    },
+    {
+      id: 'boxy',
+      title: 'Boxy female narration',
+      text: 'The cardboard and honk in the low mids ease back on the words that excite them, leaving a clearer, more open voice.',
+      // The Boxy / Honky factory preset, verbatim.
+      settings: {
+        attack: 200, release: 700, mode: 'soft', mix: 1, trim: 0,
+        focus: {
+          global: { depth: 1, sharpness: 0.8, selectivity: 20, protect: false, protectCeilHz: 5000, maxCut: 12 },
+          nodes: [
+            { id: 'n1', shape: 'bell', hz: 450, spanOct: 1.2, biasDb: 8, enabled: true },
+            { id: 'n2', shape: 'bell', hz: 1300, spanOct: 1, biasDb: 6, enabled: true },
+            { id: 'n3', shape: 'low', hz: 150, spanOct: 1, biasDb: -8, enabled: true },
+          ],
+        },
+      },
+      setting: 'Boxy / Honky preset: nodes at 450 Hz and 1.3 kHz, the lows stood down',
+      brief: '20–30 s of narration with a boxy, honky low-mid tone. Untreated.',
+    },
+    {
+      id: 'sibilance',
+      title: 'Sibilant male narration',
+      text: 'The hissy S sounds are tamed as they happen and the rest of the voice is left alone: a de-esser that only touches what rings.',
+      // The Sibilance Tame factory preset, verbatim.
+      settings: {
+        attack: 80, release: 300, mode: 'soft', mix: 1, trim: 0,
+        focus: {
+          global: { depth: 1, sharpness: 0.8, selectivity: 20, protect: false, protectCeilHz: 5000, maxCut: 12 },
+          nodes: [
+            { id: 'n1', shape: 'high', hz: 5000, spanOct: 1.2, biasDb: 8, enabled: true },
+            { id: 'n2', shape: 'low', hz: 2000, spanOct: 1.5, biasDb: -10, enabled: true },
+          ],
+        },
+      },
+      setting: 'Sibilance Tame preset: a high shelf node from 5 kHz, everything below 2 kHz stood down, fast 80 / 300 ms',
+      brief: '20–30 s of clean narration whose only fault is harsh S and SH sounds. Untreated.',
+    },
+    {
+      id: 'acapella',
+      title: 'A cappella female vocal',
+      text: 'A vocal that is nearly right gets a light, even-handed polish: the few notes that poke out ease back and nothing else changes.',
+      // The Gentle Polish factory preset, verbatim.
+      settings: {
+        attack: 300, release: 1200, mode: 'soft', mix: 0.8, trim: 0,
+        focus: {
+          global: { depth: 0.5, sharpness: 0.8, selectivity: 26, maxCut: 6, protect: false, protectCeilHz: 5000 },
+          nodes: [],
+        },
+      },
+      setting: 'Gentle Polish preset: shallow everywhere (Threshold 26, max cut 6 dB), Mix 80 %',
+      brief: '20–30 s of a solo sung vocal that is nearly right. Untreated.',
+    },
   ],
   hotspots: [
     { shot: 'overlays' },

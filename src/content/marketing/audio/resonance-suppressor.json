@@ -13,6 +13,62 @@
         "off": -1.59,
         "on": -3.84
       }
+    },
+    "room": {
+      "off": "/effects/reso-tame/audio/room-off.mp3",
+      "on": "/effects/reso-tame/audio/room-on.mp3",
+      "seconds": 23.36,
+      "channels": 1,
+      "levelDb": {
+        "off": -22.32,
+        "on": -24.57
+      },
+      "peakDb": {
+        "off": -2.96,
+        "on": -3.27
+      }
+    },
+    "boxy": {
+      "off": "/effects/reso-tame/audio/boxy-off.mp3",
+      "on": "/effects/reso-tame/audio/boxy-on.mp3",
+      "seconds": 22,
+      "channels": 1,
+      "levelDb": {
+        "off": -20.27,
+        "on": -23.08
+      },
+      "peakDb": {
+        "off": -2.49,
+        "on": -2.7
+      }
+    },
+    "sibilance": {
+      "off": "/effects/reso-tame/audio/sibilance-off.mp3",
+      "on": "/effects/reso-tame/audio/sibilance-on.mp3",
+      "seconds": 29.36,
+      "channels": 1,
+      "levelDb": {
+        "off": -21.13,
+        "on": -22.5
+      },
+      "peakDb": {
+        "off": -2.96,
+        "on": -3.01
+      }
+    },
+    "acapella": {
+      "off": "/effects/reso-tame/audio/acapella-off.mp3",
+      "on": "/effects/reso-tame/audio/acapella-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -25.36,
+        "on": -25.41
+      },
+      "peakDb": {
+        "off": -7.5,
+        "on": -7.54
+      }
     }
   }
 }
