@@ -20,7 +20,7 @@
  *
  * ── LEVEL MATCH ─────────────────────────────────────────────────────────────
  * A processed voice is usually louder, and louder reads as better. "Match
- * levels" turns the louder take down by the gated-RMS difference the render
+ * RMS" turns the louder take down by the gated-RMS difference the render
  * script measured, so a listener can judge the change and not the volume. Off
  * by default: the level is part of what the effect does.
  */
@@ -398,9 +398,9 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="ab-foot">
-        <label class="ab-match">
+        <label class="ab-match" title="Turns the louder take down so both play at the same RMS (average) level. Their peaks may then differ.">
           <input v-model="matchLevels" type="checkbox" />
-          <span>Match levels</span>
+          <span>Match RMS</span>
         </label>
         <span class="ab-foot-note">{{ matchLevels ? matchNote : 'Press B to switch, space to play. Headphones recommended.' }}</span>
         <!-- Into the editor with this clip loaded and the effect open on it. -->
