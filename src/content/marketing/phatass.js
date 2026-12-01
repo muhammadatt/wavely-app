@@ -25,12 +25,12 @@ export default {
   ],
   samples: [
     {
-      id: 'voice',
-      title: 'Thin British male voice',
-      text: 'The same voice with tape warmth: fuller underneath, softer at the peaks, easier on the ear.',
-      settings: { warmth: 5, oddEven: 50, tape: 3, tapeCurve: 'cubic', hf: 'ips30' },
-      setting: 'Drive 3, Clean tape, 30 IPS, Warmth 5, Round',
-      brief: '20–30 s of narration or podcast speech that sounds a little thin or clinical. Untreated.',
+      id: 'mix',
+      title: 'Full music mix',
+      text: 'The whole track rounded and thickened: softer transients, a fuller low end and a smoother top, with the peak where it was.',
+      settings: { warmth: 7.5, oddEven: 25, tape: 3, tapeCurve: 'cubic', hf: 'ips30' },
+      setting: 'Drive 3, Clean tape, 30 IPS, Warmth 7.5, Tight',
+      brief: '20–30 s of a full music mix, mastered or not.',
     },
     {
       id: 'drums',
@@ -41,12 +41,12 @@ export default {
       brief: '15–25 s of a drum loop or a full drum kit. Untreated.',
     },
     {
-      id: 'mix',
-      title: 'Full music mix',
-      text: 'The whole track rounded and thickened: softer transients, a fuller low end and a smoother top, with the peak where it was.',
-      settings: { warmth: 7.5, oddEven: 25, tape: 3, tapeCurve: 'cubic', hf: 'ips30' },
-      setting: 'Drive 3, Clean tape, 30 IPS, Warmth 7.5, Tight',
-      brief: '20–30 s of a full music mix, mastered or not.',
+      id: 'voice',
+      title: 'Thin British male voice',
+      text: 'The same voice with tape warmth: fuller underneath, softer at the peaks, easier on the ear.',
+      settings: { warmth: 5, oddEven: 50, tape: 3, tapeCurve: 'cubic', hf: 'ips30' },
+      setting: 'Drive 3, Clean tape, 30 IPS, Warmth 5, Round',
+      brief: '20–30 s of narration or podcast speech that sounds a little thin or clinical. Untreated.',
     },
   ],
   hotspots: [
