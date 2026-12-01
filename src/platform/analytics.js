@@ -19,15 +19,28 @@
 
 export const ANALYTICS_EVENTS = Object.freeze({ signup: 'Signup', upgrade: 'Upgrade' })
 
+/** Longest a caller waiting on a goal (a tab about to close) waits. */
+export const TRACK_TIMEOUT_MS = 2000
+
 /**
  * Send a goal. A no-op without the script (dev, a blocker, an env without
  * Plausible); never throws. The page's inline stub queues calls made before
  * the script has loaded.
+ *
+ * Resolves once Plausible reports the event sent (its `callback`), at once
+ * without the script, or after TRACK_TIMEOUT_MS — so a tab that closes itself
+ * can wait for it first. Never rejects.
  */
-export function trackEvent(name, props = null, win = globalThis) {
-  try {
-    const plausible = win?.plausible
-    if (typeof plausible !== 'function') return
-    plausible(name, props ? { props } : undefined)
-  } catch { /* analytics must never break the page */ }
+export function trackEvent(name, props = null, win = globalThis, timeoutMs = TRACK_TIMEOUT_MS) {
+  return new Promise((resolve) => {
+    try {
+      const plausible = win?.plausible
+      if (typeof plausible !== 'function') return resolve()
+      const timer = setTimeout(resolve, timeoutMs)
+      const done = () => { clearTimeout(timer); resolve() }
+      plausible(name, props ? { props, callback: done } : { callback: done })
+    } catch {
+      resolve() // analytics must never break the page
+    }
+  })
 }

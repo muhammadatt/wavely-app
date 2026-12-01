@@ -25,9 +25,6 @@ import { hasFeature, planRank } from './plans.js'
 import { attributionPayload, browserAttribution } from '../platform/attribution.js'
 import { trackEvent, ANALYTICS_EVENTS } from '../platform/analytics.js'
 
-/** How new an account must be for a sign-in to record its signup source. */
-const ATTRIBUTION_WINDOW_MS = 60 * 60 * 1000
-
 /** Query parameters an auth redirect leaves on the URL. */
 const AUTH_REDIRECT_PARAMS = ['code', 'error', 'error_code', 'error_description']
 
@@ -146,7 +143,7 @@ export function createAuthStore({
     }
 
     if (event === 'SIGNED_IN' && userId && userId !== previousUserId) {
-      setTimeout(() => recordAttribution(session), 0)
+      setTimeout(() => recordSignIn(session), 0)
     }
 
     if (event === 'INITIAL_SESSION') cleanUrl()
@@ -157,26 +154,33 @@ export function createAuthStore({
   }
 
   /**
-   * A NEW account's first sign-in: counts the Signup goal, and records its
-   * signup source for the sign-ins that could not carry it in
-   * their signup call (a provider's OAuth). The database fills it only on a
-   * profile under an hour old that has none yet, so an email signup (which
-   * sent it as metadata) and an existing account are both left alone; the
-   * account's age is checked here too, to spare old accounts the request.
+   * A sign-in: records the signup source for the sign-ins that could not carry
+   * it in their signup call (a provider's OAuth), and counts the Signup goal.
+   * The DATABASE decides both (record_signup_attribution): it fills the source
+   * only on a profile under an hour old that has none yet, and answers true to
+   * exactly ONE call per new account — so the goal is counted once however
+   * many tabs see the sign-in (supabase-js passes auth events to every open
+   * tab), and never by the visitor's own clock. Not from the OAuth popup,
+   * which closes before it could send the goal.
+   *
+   * An email signup's source also sits in the account's user metadata (it
+   * travelled there in the signup call); once the profile has it, the copy is
+   * cleared so it does not ride along in every access token.
+   *
    * Best effort: a failure costs a statistic, never a sign-in.
    */
-  async function recordAttribution(session) {
-    const created = Date.parse(session?.user?.created_at ?? '')
-    const isNew = Number.isFinite(created) && Date.now() - created < ATTRIBUTION_WINDOW_MS
-    if (isNew) track(ANALYTICS_EVENTS.signup)
+  async function recordSignIn(session) {
+    if (popup.isPopup() || typeof client?.rpc !== 'function') return
     try {
-      if (isNew && typeof client?.rpc === 'function') {
-        const { error } = await client.rpc('record_signup_attribution', {
-          attribution: attributionPayload(attribution.read()),
-        })
-        if (error) return
-      }
+      const { data: counted, error } = await client.rpc('record_signup_attribution', {
+        attribution: attributionPayload(attribution.read()),
+      })
+      if (error) return
       attribution.clear()
+      if (counted === true) track(ANALYTICS_EVENTS.signup)
+      if (session?.user?.user_metadata?.attribution != null) {
+        await client.auth.updateUser({ data: { attribution: null } })
+      }
     } catch { /* best effort */ }
   }
 

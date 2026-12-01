@@ -259,6 +259,15 @@ How it travels:
    the caller's own profile, under an hour old, not attributed yet.
 4. `signup_attributed_at` marks a profile done even when every field is null,
    so a confirmation tab's referrer (the mail client) never stands in.
+5. Every sign-in calls `record_signup_attribution`
+   (`…_signup_counted.sql`), which answers **true to exactly one call per
+   account** under an hour old (`signup_counted_at`, set atomically). Only that
+   answer fires the Plausible `Signup` goal, so it is counted once however many
+   tabs see the sign-in, and never by the visitor's clock.
+6. An email signup's copy in the user's auth metadata is cleared on that first
+   sign-in (`updateUser({ data: { attribution: null } })`), so it does not stay
+   in `auth.users` or ride in access tokens; an account never confirmed keeps
+   it until it is.
 
 Untagged links are still attributed by their referrer. What reads as direct:
 links opened from apps (mobile Reddit / Facebook / Discord, Slack, mail
@@ -309,8 +318,8 @@ Plausible (Site settings → Goals → Add goal → Custom event, exact name):
 
 | Goal | Fired | Props |
 |---|---|---|
-| `Signup` | a new account's first sign-in (`authStore.js`) | — |
-| `Upgrade` | a confirmed Stripe checkout (`billing.js`) | `plan` — add it under the goal's custom properties to break upgrades down by plan |
+| `Signup` | a new account's first sign-in, once per account as the database decides (`authStore.js`) | — |
+| `Upgrade` | a confirmed Stripe checkout (`billing.js`); the checkout tab waits for it (≤ 2 s) before closing | `plan` — add it under the goal's custom properties to break upgrades down by plan |
 
 Plausible then reports conversion rate per source, page and campaign. It never
 ties a visit to an account; per-account sources are the

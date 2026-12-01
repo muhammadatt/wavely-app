@@ -334,7 +334,7 @@ function legalPages() {
  * The inline stub queues goal calls made before the script has loaded.
  */
 export function plausibleTag(src, domain) {
-  const escape = (v) => String(v).replace(/[&"<>]/g, (c) => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[c])
+  // Raw values: Vite escapes attribute values itself when it writes the tag.
   return {
     name: 'wavely:plausible',
     apply: 'build',
@@ -343,12 +343,12 @@ export function plausibleTag(src, domain) {
       if (!/^https:\/\/[^\s"'<>]+$/.test(src)) throw new Error(`VITE_PLAUSIBLE_SRC must be an https URL, got "${src}"`)
       if (domain) {
         return [
-          { tag: 'script', attrs: { defer: true, 'data-domain': escape(domain), src: escape(src) }, injectTo: 'head' },
+          { tag: 'script', attrs: { defer: true, 'data-domain': domain, src }, injectTo: 'head' },
           { tag: 'script', children: 'window.plausible=window.plausible||function(){(window.plausible.q=window.plausible.q||[]).push(arguments)}', injectTo: 'head' },
         ]
       }
       return [
-        { tag: 'script', attrs: { async: true, src: escape(src) }, injectTo: 'head' },
+        { tag: 'script', attrs: { async: true, src }, injectTo: 'head' },
         { tag: 'script', children: 'window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};plausible.init()', injectTo: 'head' },
       ]
     },

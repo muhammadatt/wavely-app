@@ -114,7 +114,8 @@ export async function handleBillingReturn({
       if (sessionId && await whenSignedIn()) {
         const { plan } = await client.completeCheckout(sessionId)
         result = { kind, plan }
-        track(ANALYTICS_EVENTS.upgrade, plan ? { plan } : null)
+        // Awaited: this tab closes itself below, which would cut the send off.
+        await track(ANALYTICS_EVENTS.upgrade, plan ? { plan } : null)
       }
     } catch (err) {
       // The webhook will still deliver it; the editor refreshes either way.

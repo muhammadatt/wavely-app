@@ -111,7 +111,14 @@ export function captureAttribution({
   if (!storage || !href) return null
   try {
     const existing = storage.getItem(ATTRIBUTION_STORAGE_KEY)
-    if (existing) return JSON.parse(existing)
+    if (existing) {
+      try {
+        return JSON.parse(existing)
+      } catch {
+        // Corrupt: drop it and record this page instead of losing the visit.
+        storage.removeItem(ATTRIBUTION_STORAGE_KEY)
+      }
+    }
     const touch = readTouch({ href, referrer, now })
     if (touch) storage.setItem(ATTRIBUTION_STORAGE_KEY, JSON.stringify(touch))
     return touch

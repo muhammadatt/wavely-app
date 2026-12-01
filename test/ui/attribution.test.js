@@ -100,6 +100,13 @@ test('capture and read never throw on blocked or corrupt storage', () => {
   assert.equal(captureAttribution({ storage: null }), null)
 })
 
+test('a corrupt stored value is replaced by the current page, not kept forever', () => {
+  const storage = memoryStorage()
+  storage.setItem(ATTRIBUTION_STORAGE_KEY, '{nope')
+  captureAttribution({ storage, href: 'https://crisp.fm/?utm_source=reddit', referrer: '', now: NOW })
+  assert.equal(readAttribution(storage).source, 'reddit')
+})
+
 test('the payload is always an object, empty for a direct visit, with first_seen in ms', () => {
   assert.deepEqual(attributionPayload(null), {})
   assert.deepEqual(attributionPayload({ referrer: null, source: null, landing: '/', firstSeen: NOW }), { landing: '/', first_seen: NOW })
@@ -112,12 +119,14 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 5))
 
 function fakeClient() {
   let listener = null
-  const calls = { signUp: [], otp: [], rpc: [] }
+  const calls = { signUp: [], otp: [], rpc: [], updateUser: [] }
   return {
     calls,
     emit: (event, s) => listener(event, s),
-    rpc: async (name, args) => { calls.rpc.push([name, args]); return { data: null, error: null } },
+    // The database answers true to the first call per account only.
+    rpc: async (name, args) => { calls.rpc.push([name, args]); return { data: calls.rpc.length === 1, error: null } },
     auth: {
+      updateUser: async (args) => { calls.updateUser.push(args); return { data: {}, error: null } },
       onAuthStateChange(cb) { listener = cb },
       signUp: async (args) => { calls.signUp.push(args); return { data: { session: null }, error: null } },
       signInWithOtp: async (args) => { calls.otp.push(args); return { data: {}, error: null } },
@@ -126,14 +135,15 @@ function fakeClient() {
   }
 }
 
-function store(client, attribution) {
+function store(client, attribution, { isPopup = false, track = () => {} } = {}) {
   return createAuthStore({
     client,
     fetchAccount: async () => ({ plan: 'free' }),
     redirectUrl: () => 'https://app.example/',
     cleanUrl: () => {},
-    popup: { open: () => null, isPopup: () => false, close: () => {} },
+    popup: { open: () => null, isPopup: () => isPopup, close: () => {} },
     attribution,
+    track,
   })
 }
 
@@ -156,32 +166,58 @@ test('email and magic-link signups carry the attribution as metadata — empty w
   assert.deepEqual(direct.calls.signUp[0].options.data, { attribution: {} })
 })
 
-test('a new account signing in records its source once and clears the visit', async () => {
+test('a sign-in records its source and clears the visit; a token refresh does not record again', async () => {
   const client = fakeClient()
   const attribution = fakeAttribution({ referrer: 'news.ycombinator.com', landing: '/', firstSeen: NOW })
   const s = store(client, attribution)
   s.start()
-  const created = new Date(Date.now() - 60_000).toISOString()
-  client.emit('SIGNED_IN', { access_token: 't', user: { id: 'u1', created_at: created } })
+  client.emit('SIGNED_IN', { access_token: 't', user: { id: 'u1' } })
   await tick()
   assert.deepEqual(client.calls.rpc, [['record_signup_attribution', { attribution: { referrer: 'news.ycombinator.com', landing: '/', first_seen: NOW } }]])
   assert.equal(attribution.current, null)
 
-  // A token refresh for the same user does not record again.
-  client.emit('TOKEN_REFRESHED', { access_token: 't2', user: { id: 'u1', created_at: created } })
+  client.emit('TOKEN_REFRESHED', { access_token: 't2', user: { id: 'u1' } })
   await tick()
   assert.equal(client.calls.rpc.length, 1)
 })
 
-test('an existing account signing in sends nothing, and the visit is cleared', async () => {
+test("the Signup goal follows the database's answer, not the browser's clock or tab count", async () => {
+  // Two tabs see the same new account sign in; the database says true once.
   const client = fakeClient()
-  const attribution = fakeAttribution({ referrer: 'x.com' })
-  const s = store(client, attribution)
+  const tracked = []
+  const tabA = store(client, fakeAttribution(null), { track: (n) => tracked.push(n) })
+  tabA.start()
+  client.emit('SIGNED_IN', { access_token: 't', user: { id: 'u1', created_at: '2000-01-01T00:00:00Z' } })
+  await tick()
+  client.emit('SIGNED_OUT', null)
+  client.emit('SIGNED_IN', { access_token: 't', user: { id: 'u1' } })
+  await tick()
+  assert.deepEqual(tracked, ['Signup'])
+})
+
+test('the OAuth popup sends nothing: it closes, and the editor tab records the sign-in', async () => {
+  const client = fakeClient()
+  const s = store(client, fakeAttribution(null), { isPopup: true })
   s.start()
-  client.emit('SIGNED_IN', { access_token: 't', user: { id: 'u1', created_at: '2025-01-01T00:00:00Z' } })
+  client.emit('SIGNED_IN', { access_token: 't', user: { id: 'u1' } })
   await tick()
   assert.equal(client.calls.rpc.length, 0)
-  assert.equal(attribution.current, null)
+})
+
+test("an email signup's copy of the source in user metadata is cleared once recorded", async () => {
+  const client = fakeClient()
+  const s = store(client, fakeAttribution(null))
+  s.start()
+  client.emit('SIGNED_IN', { access_token: 't', user: { id: 'u1', user_metadata: { attribution: { referrer: 'x.com' } } } })
+  await tick()
+  assert.deepEqual(client.calls.updateUser, [{ data: { attribution: null } }])
+
+  const plain = fakeClient()
+  const t = store(plain, fakeAttribution(null))
+  t.start()
+  plain.emit('SIGNED_IN', { access_token: 't', user: { id: 'u2', user_metadata: { attribution: null } } })
+  await tick()
+  assert.equal(plain.calls.updateUser.length, 0)
 })
 
 test('a failed record keeps the visit for another try and never breaks the sign-in', async () => {
