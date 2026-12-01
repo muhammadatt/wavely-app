@@ -26,7 +26,7 @@ export default {
   samples: [
     {
       id: 'narration',
-      title: 'Wandering narration',
+      title: 'Uneven narration',
       text: 'Quiet sentences come up to meet the rest, with every phrase left exactly as it was spoken.',
       settings: {},
       setting: 'Factory default',

@@ -1,18 +1,59 @@
 {
   "samples": {
+    "guitar": {
+      "off": "/effects/reso-tame/audio/guitar-off.mp3",
+      "on": "/effects/reso-tame/audio/guitar-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -16.38,
+        "on": -20.84
+      },
+      "peakDb": {
+        "off": -3,
+        "on": -4.56
+      }
+    },
+    "sibilance": {
+      "off": "/effects/reso-tame/audio/sibilance-off.mp3",
+      "on": "/effects/reso-tame/audio/sibilance-on.mp3",
+      "seconds": 29.36,
+      "channels": 1,
+      "levelDb": {
+        "off": -21.13,
+        "on": -22.34
+      },
+      "peakDb": {
+        "off": -2.96,
+        "on": -3.01
+      }
+    },
     "voice": {
       "off": "/effects/reso-tame/audio/voice-off.mp3",
       "on": "/effects/reso-tame/audio/voice-on.mp3",
-      "placeholder": true,
-      "seconds": 26.91,
+      "seconds": 21.36,
       "channels": 1,
       "levelDb": {
-        "off": -20.83,
-        "on": -21.46
+        "off": -23.2,
+        "on": -23.38
       },
       "peakDb": {
-        "off": -1,
-        "on": -0.96
+        "off": -1.59,
+        "on": -1.89
+      }
+    },
+    "drums": {
+      "off": "/effects/reso-tame/audio/drums-off.mp3",
+      "on": "/effects/reso-tame/audio/drums-on.mp3",
+      "seconds": 15.05,
+      "channels": 2,
+      "levelDb": {
+        "off": -19.06,
+        "on": -21.42
+      },
+      "peakDb": {
+        "off": -3,
+        "on": -7.67
       }
     }
   }

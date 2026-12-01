@@ -26,3 +26,28 @@ A file named `PLACEHOLDER` in a folder marks its clips as stand-ins, and the
 page labels them so. The clips shipped first were synthetic text-to-speech
 placeholders, rendered that way; replacing them with real recordings clears the
 label.
+
+## Where the current clips come from (December 2026)
+
+No page labels its clips as placeholders any more (the `PLACEHOLDER` markers are
+gone), but most clips are still synthetic. Three kinds of source:
+
+- **Built by `condition-tts.sh`** from clean ElevenLabs `eleven_v4` speech, with
+  the page's problem put back: Peak / Loudness Normalize, Soft Clipper's
+  narration, Saturation Workbench, PHATaSS's voice, EQ's voice, the Hi-Freq
+  Limiter's voice-over, Reso Tame's nasal narration, Hum Remover, and both
+  De-Esser narrations (S / SH lifted dynamically by `sib-boost.mjs`, never a
+  static boost, which roughens the whole voice). Re-download the takes from the
+  ElevenLabs flow "UrU3f1dkWxkIWydzNvaa" to rerun it.
+- **The owner's own files**: every drum loop and full mix, the female a cappella
+  (its level-smoothed take, on LA Vintage 2A, Cambridge Inflator, Air Boost, EQ,
+  Hi-Freq Limiter and VoxPressor), LA Vintage 2A's spoken vocal and soft female
+  vocal take, and VoxPressor's British female audiobook read.
+- **Prepared by hand** from ElevenLabs takes (`eleven_v4` speech or the
+  `eleven_music_v2_5` music model): everything else — the a cappella male vocal,
+  the acoustic, electric and bass guitars, the podcast hosts and narrators added
+  later, and the instrument problems (Reso Tame's boomy guitar and ringing
+  snare, the Hi-Freq Limiter's brightened instruments). The commit that added
+  each one records its source, voice and processing.
+
+Real recordings still beat any of them: drop one in and re-render.

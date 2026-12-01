@@ -1,48 +1,59 @@
 {
   "samples": {
-    "narration": {
-      "off": "/effects/la-vintage-2a/audio/narration-off.mp3",
-      "on": "/effects/la-vintage-2a/audio/narration-on.mp3",
-      "placeholder": true,
-      "seconds": 25.28,
-      "channels": 1,
+    "music": {
+      "off": "/effects/la-vintage-2a/audio/music-off.mp3",
+      "on": "/effects/la-vintage-2a/audio/music-on.mp3",
+      "seconds": 26,
+      "channels": 2,
       "levelDb": {
-        "off": -23.43,
-        "on": -23.07
+        "off": -16.51,
+        "on": -17.27
       },
       "peakDb": {
-        "off": -2.01,
-        "on": -2.09
+        "off": -3.29,
+        "on": -3.34
       }
     },
-    "podcast": {
-      "off": "/effects/la-vintage-2a/audio/podcast-off.mp3",
-      "on": "/effects/la-vintage-2a/audio/podcast-on.mp3",
-      "placeholder": true,
-      "seconds": 19.56,
+    "soft": {
+      "off": "/effects/la-vintage-2a/audio/soft-off.mp3",
+      "on": "/effects/la-vintage-2a/audio/soft-on.mp3",
+      "seconds": 22.4,
       "channels": 1,
       "levelDb": {
-        "off": -18.08,
-        "on": -17.42
+        "off": -19.84,
+        "on": -19.9
       },
       "peakDb": {
-        "off": -1,
-        "on": -1.07
+        "off": -3.01,
+        "on": -3.05
+      }
+    },
+    "acapella": {
+      "off": "/effects/la-vintage-2a/audio/acapella-off.mp3",
+      "on": "/effects/la-vintage-2a/audio/acapella-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -25.36,
+        "on": -24.69
+      },
+      "peakDb": {
+        "off": -7.5,
+        "on": -7.58
       }
     },
     "parallel": {
       "off": "/effects/la-vintage-2a/audio/parallel-off.mp3",
       "on": "/effects/la-vintage-2a/audio/parallel-on.mp3",
-      "placeholder": true,
-      "seconds": 18.37,
+      "seconds": 24,
       "channels": 1,
       "levelDb": {
-        "off": -22.32,
-        "on": -21.85
+        "off": -19.67,
+        "on": -19.64
       },
       "peakDb": {
-        "off": -1.99,
-        "on": -2.14
+        "off": -3.38,
+        "on": -3.45
       }
     }
   }

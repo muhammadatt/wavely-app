@@ -3,16 +3,57 @@
     "voice": {
       "off": "/effects/eq/audio/voice-off.mp3",
       "on": "/effects/eq/audio/voice-on.mp3",
-      "placeholder": true,
-      "seconds": 25.75,
+      "seconds": 23.76,
       "channels": 1,
       "levelDb": {
-        "off": -22,
-        "on": -24.87
+        "off": -21.09,
+        "on": -24.24
       },
       "peakDb": {
-        "off": -2,
-        "on": -4.48
+        "off": -2.37,
+        "on": -3.58
+      }
+    },
+    "acapella": {
+      "off": "/effects/eq/audio/acapella-off.mp3",
+      "on": "/effects/eq/audio/acapella-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -25.36,
+        "on": -25.81
+      },
+      "peakDb": {
+        "off": -7.5,
+        "on": -7.72
+      }
+    },
+    "drums": {
+      "off": "/effects/eq/audio/drums-off.mp3",
+      "on": "/effects/eq/audio/drums-on.mp3",
+      "seconds": 15.05,
+      "channels": 2,
+      "levelDb": {
+        "off": -17.81,
+        "on": -16.89
+      },
+      "peakDb": {
+        "off": -2.55,
+        "on": -2.16
+      }
+    },
+    "guitar": {
+      "off": "/effects/eq/audio/guitar-off.mp3",
+      "on": "/effects/eq/audio/guitar-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -16.27,
+        "on": -18.71
+      },
+      "peakDb": {
+        "off": -3.04,
+        "on": -4
       }
     }
   }

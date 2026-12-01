@@ -1,18 +1,59 @@
 {
   "samples": {
-    "voice": {
-      "off": "/effects/cambridge-inflator/audio/voice-off.mp3",
-      "on": "/effects/cambridge-inflator/audio/voice-on.mp3",
-      "placeholder": true,
-      "seconds": 25.78,
+    "podcast": {
+      "off": "/effects/cambridge-inflator/audio/podcast-off.mp3",
+      "on": "/effects/cambridge-inflator/audio/podcast-on.mp3",
+      "seconds": 27.12,
       "channels": 1,
       "levelDb": {
-        "off": -23.33,
-        "on": -21.55
+        "off": -25.57,
+        "on": -23.77
       },
       "peakDb": {
-        "off": -3,
-        "on": -2
+        "off": -3.02,
+        "on": -2.01
+      }
+    },
+    "acapella": {
+      "off": "/effects/cambridge-inflator/audio/acapella-off.mp3",
+      "on": "/effects/cambridge-inflator/audio/acapella-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -25.36,
+        "on": -23.47
+      },
+      "peakDb": {
+        "off": -7.5,
+        "on": -5.91
+      }
+    },
+    "fullmix": {
+      "off": "/effects/cambridge-inflator/audio/fullmix-off.mp3",
+      "on": "/effects/cambridge-inflator/audio/fullmix-on.mp3",
+      "seconds": 25,
+      "channels": 2,
+      "levelDb": {
+        "off": -13.37,
+        "on": -11.88
+      },
+      "peakDb": {
+        "off": -0.72,
+        "on": -0.4
+      }
+    },
+    "drums": {
+      "off": "/effects/cambridge-inflator/audio/drums-off.mp3",
+      "on": "/effects/cambridge-inflator/audio/drums-on.mp3",
+      "seconds": 15.05,
+      "channels": 2,
+      "levelDb": {
+        "off": -12.44,
+        "on": -10.46
+      },
+      "peakDb": {
+        "off": -0.9,
+        "on": -0.35
       }
     }
   }

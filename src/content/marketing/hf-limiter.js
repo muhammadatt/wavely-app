@@ -26,11 +26,35 @@ export default {
   samples: [
     {
       id: 'bright',
-      title: 'Bright, edgy narration',
+      title: 'Bright female voice-over',
       text: 'The piercing moments are gone while the voice stays just as open and detailed.',
-      settings: { freq: 6000, shape: 'tight' },
-      setting: 'Freq 6 kHz, Shape TIGHT; everything else at default',
+      settings: { freq: 10000, shape: 'tight', threshold: -23, range: 24, release: 60, transient: 4 },
+      setting: 'Freq 10 kHz, TIGHT, Threshold −23 dB, Range −24 dB, Release 60 ms, Transient −4 dB',
       brief: '20–30 s of bright narration with a few harsh S sounds or loud, edgy words. Untreated.',
+    },
+    {
+      id: 'acapella',
+      title: 'Bright female a cappella',
+      text: 'The high notes that turn piercing are reined in as they peak, while the softer phrases keep all their air and sparkle.',
+      settings: { freq: 5500, shape: 'warm', threshold: -14, range: 12, release: 60 },
+      setting: 'Freq 5.5 kHz, WARM, Threshold −14 dB, Range −12 dB, Release 60 ms',
+      brief: '20–30 s of a sung vocal whose loud high notes turn shrill. Untreated.',
+    },
+    {
+      id: 'acoustic',
+      title: 'Bright strummed acoustic guitar',
+      text: 'The harsh pick attack and string zing are smoothed on the hard strums, and the guitar stays bright and detailed in between.',
+      settings: { freq: 5000, shape: 'tight', threshold: -16, range: 12, release: 60, transient: 3 },
+      setting: 'Freq 5 kHz, TIGHT, Threshold −16 dB, Range −12 dB, Release 60 ms, Transient −3 dB',
+      brief: '20–30 s of a bright, harsh acoustic instrument. Untreated.',
+    },
+    {
+      id: 'drums',
+      title: 'Drum loop with sizzling cymbals',
+      text: 'Splashy hi-hats and cymbals are held under a ceiling, so the kit keeps its snap without the top end hurting.',
+      settings: { freq: 7000, shape: 'tight', threshold: -10, range: 12, release: 60 },
+      setting: 'Freq 7 kHz, TIGHT, Threshold −10 dB, Range −12 dB, Release 60 ms',
+      brief: '15–25 s of a drum loop with harsh, splashy cymbals or hi-hats. Untreated.',
     },
   ],
   hotspots: [
