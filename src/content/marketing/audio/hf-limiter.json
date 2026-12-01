@@ -13,6 +13,48 @@
         "off": -2.01,
         "on": -1.98
       }
+    },
+    "acapella": {
+      "off": "/effects/hi-freq-limiter/audio/acapella-off.mp3",
+      "on": "/effects/hi-freq-limiter/audio/acapella-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -26.54,
+        "on": -27.28
+      },
+      "peakDb": {
+        "off": -6,
+        "on": -8.83
+      }
+    },
+    "acoustic": {
+      "off": "/effects/hi-freq-limiter/audio/acoustic-off.mp3",
+      "on": "/effects/hi-freq-limiter/audio/acoustic-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -16.62,
+        "on": -16.63
+      },
+      "peakDb": {
+        "off": -3,
+        "on": -3.35
+      }
+    },
+    "drums": {
+      "off": "/effects/hi-freq-limiter/audio/drums-off.mp3",
+      "on": "/effects/hi-freq-limiter/audio/drums-on.mp3",
+      "seconds": 15.05,
+      "channels": 2,
+      "levelDb": {
+        "off": -19.98,
+        "on": -20
+      },
+      "peakDb": {
+        "off": -3,
+        "on": -4.1
+      }
     }
   }
 }
