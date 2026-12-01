@@ -21,11 +21,11 @@
       "channels": 2,
       "levelDb": {
         "off": -26.54,
-        "on": -27.28
+        "on": -27.04
       },
       "peakDb": {
         "off": -6,
-        "on": -8.83
+        "on": -7.62
       }
     },
     "acoustic": {
@@ -54,20 +54,6 @@
       "peakDb": {
         "off": -3,
         "on": -4.1
-      }
-    },
-    "electric": {
-      "off": "/effects/hi-freq-limiter/audio/electric-off.mp3",
-      "on": "/effects/hi-freq-limiter/audio/electric-on.mp3",
-      "seconds": 30,
-      "channels": 2,
-      "levelDb": {
-        "off": -16.68,
-        "on": -16.93
-      },
-      "peakDb": {
-        "off": -3.02,
-        "on": -3.62
       }
     }
   }

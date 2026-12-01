@@ -34,10 +34,10 @@ export default {
     },
     {
       id: 'acapella',
-      title: 'Shrill female a cappella',
+      title: 'Bright female a cappella',
       text: 'The high notes that turn piercing are reined in as they peak, while the softer phrases keep all their air and sparkle.',
-      settings: { freq: 4000, shape: 'warm', threshold: -14, range: 12, release: 60 },
-      setting: 'Freq 4 kHz, WARM, Threshold −14 dB, Range −12 dB, Release 60 ms',
+      settings: { freq: 5500, shape: 'warm', threshold: -14, range: 12, release: 60 },
+      setting: 'Freq 5.5 kHz, WARM, Threshold −14 dB, Range −12 dB, Release 60 ms',
       brief: '20–30 s of a sung vocal whose loud high notes turn shrill. Untreated.',
     },
     {
@@ -55,14 +55,6 @@ export default {
       settings: { freq: 7000, shape: 'tight', threshold: -10, range: 12, release: 60 },
       setting: 'Freq 7 kHz, TIGHT, Threshold −10 dB, Range −12 dB, Release 60 ms',
       brief: '15–25 s of a drum loop with harsh, splashy cymbals or hi-hats. Untreated.',
-    },
-    {
-      id: 'electric',
-      title: 'Fizzy overdriven electric guitar',
-      text: 'The harsh fizz on top of the distortion is shaved back on the loud chords, leaving the crunch and bite without the sting.',
-      settings: { freq: 3500, shape: 'tight', threshold: -16, range: 12, release: 60 },
-      setting: 'Freq 3.5 kHz, TIGHT, Threshold −16 dB, Range −12 dB, Release 60 ms',
-      brief: '20–30 s of a distorted or bright electric guitar with harsh fizz. Untreated.',
     },
   ],
   hotspots: [
