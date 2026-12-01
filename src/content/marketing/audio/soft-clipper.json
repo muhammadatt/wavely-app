@@ -1,33 +1,5 @@
 {
   "samples": {
-    "narration": {
-      "off": "/effects/soft-clipper/audio/narration-off.mp3",
-      "on": "/effects/soft-clipper/audio/narration-on.mp3",
-      "seconds": 23.84,
-      "channels": 1,
-      "levelDb": {
-        "off": -21.03,
-        "on": -15.74
-      },
-      "peakDb": {
-        "off": -1.03,
-        "on": -1.03
-      }
-    },
-    "drums": {
-      "off": "/effects/soft-clipper/audio/drums-off.mp3",
-      "on": "/effects/soft-clipper/audio/drums-on.mp3",
-      "seconds": 15.05,
-      "channels": 2,
-      "levelDb": {
-        "off": -15.81,
-        "on": -13.71
-      },
-      "peakDb": {
-        "off": -0.55,
-        "on": -0.55
-      }
-    },
     "mix": {
       "off": "/effects/soft-clipper/audio/mix-off.mp3",
       "on": "/effects/soft-clipper/audio/mix-on.mp3",
@@ -40,6 +12,34 @@
       "peakDb": {
         "off": -1.14,
         "on": -1.14
+      }
+    },
+    "drums": {
+      "off": "/effects/soft-clipper/audio/drums-off.mp3",
+      "on": "/effects/soft-clipper/audio/drums-on.mp3",
+      "seconds": 15.05,
+      "channels": 2,
+      "levelDb": {
+        "off": -15.81,
+        "on": -13.19
+      },
+      "peakDb": {
+        "off": -0.55,
+        "on": -0.55
+      }
+    },
+    "narration": {
+      "off": "/effects/soft-clipper/audio/narration-off.mp3",
+      "on": "/effects/soft-clipper/audio/narration-on.mp3",
+      "seconds": 23.84,
+      "channels": 1,
+      "levelDb": {
+        "off": -21.03,
+        "on": -15.74
+      },
+      "peakDb": {
+        "off": -1.03,
+        "on": -1.03
       }
     }
   }
