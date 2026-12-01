@@ -30,22 +30,6 @@ export default {
 
   samples: [
     {
-      id: 'narration',
-      title: 'Raw male narration',
-      text: 'Peaks caught, phrases evened out and the S sounds kept smooth — a finished read from the factory settings.',
-      settings: {},
-      setting: 'Factory default',
-      brief: '20–30 s of untreated narration, mono, with some loud syllables and quiet trailing phrases and a few clear S sounds.',
-    },
-    {
-      id: 'podcast',
-      title: 'Male podcast host',
-      text: 'A bigger, closer, broadcast-style voice: the 1176 parallel copy pulled up for more density.',
-      settings: { parallel: 50, parallelComp: '1176', ceiling: '-1' },
-      setting: 'Density Mix 50 %, 1176, Output −1 dB',
-      brief: '20–30 s of conversational podcast speech, close-miked, untreated, with some energy changes.',
-    },
-    {
       id: 'audiobook',
       title: 'British female audiobook read',
       text: 'Gentle, transparent leveling for a natural read, with the peak landing at −3 dB for ACX.',
@@ -56,10 +40,10 @@ export default {
     {
       id: 'podcast-female',
       title: 'Female podcast host',
-      text: 'A lively, laughing host comes out even and up front: the laughs stop jumping out and the quieter asides stay clear.',
+      text: 'A relaxed, conversational host comes out even and up front, closer and more present, like a produced show.',
       settings: {},
       setting: 'Factory default',
-      brief: '20–30 s of animated podcast speech with laughs and quieter asides, close-miked. Untreated.',
+      brief: '20–30 s of natural, conversational podcast speech, close-miked. Untreated.',
     },
     {
       id: 'audiobook-male',
@@ -71,7 +55,7 @@ export default {
     },
     {
       id: 'vocal',
-      title: 'A cappella male vocal',
+      title: 'A cappella female vocal',
       text: 'A sung vocal gets the full chain: peaks caught, the phrases held steady and the S sounds smoothed, so it sits forward like a finished take.',
       settings: {},
       setting: 'Factory default',
