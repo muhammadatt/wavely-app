@@ -1,31 +1,17 @@
 {
   "samples": {
-    "vocal": {
-      "off": "/effects/la-classic-76/audio/vocal-off.mp3",
-      "on": "/effects/la-classic-76/audio/vocal-on.mp3",
-      "seconds": 18.4,
-      "channels": 1,
+    "bass": {
+      "off": "/effects/la-classic-76/audio/bass-off.mp3",
+      "on": "/effects/la-classic-76/audio/bass-on.mp3",
+      "seconds": 30,
+      "channels": 2,
       "levelDb": {
-        "off": -18.48,
-        "on": -15.97
+        "off": -16.78,
+        "on": -12.79
       },
       "peakDb": {
-        "off": -2.96,
-        "on": -2.96
-      }
-    },
-    "parallel": {
-      "off": "/effects/la-classic-76/audio/parallel-off.mp3",
-      "on": "/effects/la-classic-76/audio/parallel-on.mp3",
-      "seconds": 19.12,
-      "channels": 1,
-      "levelDb": {
-        "off": -23.84,
-        "on": -21.19
-      },
-      "peakDb": {
-        "off": -3.01,
-        "on": -3.01
+        "off": -3,
+        "on": -3
       }
     },
     "drums": {
@@ -42,14 +28,28 @@
         "on": -2.9
       }
     },
-    "bass": {
-      "off": "/effects/la-classic-76/audio/bass-off.mp3",
-      "on": "/effects/la-classic-76/audio/bass-on.mp3",
-      "seconds": 30,
-      "channels": 2,
+    "podcast": {
+      "off": "/effects/la-classic-76/audio/podcast-off.mp3",
+      "on": "/effects/la-classic-76/audio/podcast-on.mp3",
+      "seconds": 23.2,
+      "channels": 1,
       "levelDb": {
-        "off": -16.78,
-        "on": -12.79
+        "off": -21.02,
+        "on": -18.07
+      },
+      "peakDb": {
+        "off": -3,
+        "on": -3
+      }
+    },
+    "narration": {
+      "off": "/effects/la-classic-76/audio/narration-off.mp3",
+      "on": "/effects/la-classic-76/audio/narration-on.mp3",
+      "seconds": 25.68,
+      "channels": 1,
+      "levelDb": {
+        "off": -22.67,
+        "on": -18.47
       },
       "peakDb": {
         "off": -3,
