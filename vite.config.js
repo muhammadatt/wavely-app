@@ -186,8 +186,8 @@ function marketingPages(devPanels, siteUrl) {
           `<meta property="og:title" content="${esc(title)}" />`,
           `<meta property="og:description" content="${esc(page.description)}" />`,
           ...(origin ? [`<link rel="canonical" href="${esc(origin + url)}" />`, `<meta property="og:url" content="${esc(origin + url)}" />`] : []),
-          ...(image ? [`<meta property="og:image" content="${esc(origin + image)}" />`] : []),
-          `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}" />`,
+          ...(image && origin ? [`<meta property="og:image" content="${esc(origin + image)}" />`] : []),
+          `<meta name="twitter:card" content="${image && origin ? 'summary_large_image' : 'summary'}" />`,
           `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>`,
         ].join('\n    ')
         this.emitFile({
@@ -199,6 +199,78 @@ function marketingPages(devPanels, siteUrl) {
             .replace('<!-- marketing-head -->', head),
         })
       }
+    } },
+  }
+}
+
+/**
+ * The task landing pages (`tools/index.html`, `src/tools/`), at `/tools/` and
+ * `/tools/<slug>/` — the effect pages' arrangement: one entry, a copy per
+ * published page at `tools/<slug>/index.html`, the same rewrite in dev and
+ * preview. These pages exist for search, so each copy also gets its <title>,
+ * description, Open Graph, a FAQPage JSON-LD and the page's TEXT pre-rendered
+ * inside the mount point (heading, steps, questions, related tools) — readable with
+ * scripts off; the app replaces it on mount.
+ */
+function toolPages(devPanels, siteUrl) {
+  const rewrite = (req, _res, next) => {
+    const path = (req.url || '').split('?')[0]
+    if (/^\/tools(\/[^/.]*)?\/?$/.test(path)) req.url = '/tools/index.html'
+    next()
+  }
+  const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
+  return {
+    name: 'wavely:tool-pages',
+    configureServer(server) {
+      server.middlewares.use(rewrite)
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(rewrite)
+    },
+    generateBundle: { order: 'post', async handler(_options, bundle) {
+      const entry = bundle['tools/index.html']
+      if (!entry) return
+      const { TOOLS, groupedTools, publishedToolSlugs, relatedTools, toolUrl, toolPageTitle, toolFaqLd } = await import('./src/content/tools/index.js')
+      const html = String(entry.source)
+      const origin = siteUrl ? siteUrl.replace(/\/$/, '') : ''
+      const slugs = publishedToolSlugs(devPanels)
+      for (const slug of slugs) {
+        const t = TOOLS[slug]
+        const url = toolUrl(slug)
+        const title = toolPageTitle(slug)
+        let image = null
+        try {
+          const { readFile } = await import('node:fs/promises')
+          image = JSON.parse(await readFile(new URL(`./src/content/help/shots/${t.effect}.json`, import.meta.url), 'utf8')).face?.src ?? null
+        } catch { /* no screenshot yet */ }
+        const head = [
+          `<meta property="og:type" content="website" />`,
+          `<meta property="og:site_name" content="crisp.fm" />`,
+          `<meta property="og:title" content="${esc(title)}" />`,
+          `<meta property="og:description" content="${esc(t.description)}" />`,
+          ...(origin ? [`<link rel="canonical" href="${esc(origin + url)}" />`, `<meta property="og:url" content="${esc(origin + url)}" />`] : []),
+          ...(image && origin ? [`<meta property="og:image" content="${esc(origin + image)}" />`] : []),
+          `<meta name="twitter:card" content="${image && origin ? 'summary_large_image' : 'summary'}" />`,
+          `<script type="application/ld+json">${JSON.stringify(toolFaqLd(slug)).replace(/</g, '\\u003c')}</script>`,
+        ].join('\n    ')
+        const body = [
+          `<h1>${esc(t.h1)}</h1>`, `<p>${esc(t.subhead)}</p>`,
+          `<h2>${esc(t.howTo)}</h2><ol>${t.steps.map(s => `<li><strong>${esc(s.title)}</strong> ${esc(s.text)}</li>`).join('')}</ol>`,
+          `<h2>Questions</h2>${t.faq.map(f => `<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`).join('')}`,
+          `<h2>More ways to enhance your audio</h2><ul>${relatedTools(slug, slugs).map(r => `<li><a href="${toolUrl(r)}">${esc(TOOLS[r].name)}</a> ${esc(TOOLS[r].blurb)}</li>`).join('')}</ul>`,
+        ].join('')
+        this.emitFile({
+          type: 'asset',
+          fileName: `tools/${slug}/index.html`,
+          source: html
+            .replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`)
+            .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${esc(t.description)}" />`)
+            .replace('<!-- tool-head -->', () => head)
+            .replace('<!-- tool-body -->', () => body),
+        })
+      }
+      // The index links every page, so crawlers find them from /tools/.
+      entry.source = html.replace('<!-- tool-body -->', () => `<h1>Enhance your audio</h1>${groupedTools(slugs).map(g => `<h2>${esc(g.title)}</h2><ul>${g.slugs.map(s => `<li><a href="${toolUrl(s)}">${esc(TOOLS[s].h1)}</a></li>`).join('')}</ul>`).join('')}`)
     } },
   }
 }
@@ -259,6 +331,7 @@ export default defineConfig(({ mode }) => {
       stripDevOnlyModules(devPanels),
       helpPages(devPanels),
       marketingPages(devPanels, env.SITE_URL),
+      toolPages(devPanels, env.SITE_URL),
       legalPages(),
       vue(),
       tailwindcss(),
@@ -269,6 +342,7 @@ export default defineConfig(({ mode }) => {
           main: fileURLToPath(new URL('./index.html', import.meta.url)),
           help: fileURLToPath(new URL('./help/index.html', import.meta.url)),
           effects: fileURLToPath(new URL('./effects/index.html', import.meta.url)),
+          tools: fileURLToPath(new URL('./tools/index.html', import.meta.url)),
           legal: fileURLToPath(new URL('./legal/index.html', import.meta.url)),
         },
       },

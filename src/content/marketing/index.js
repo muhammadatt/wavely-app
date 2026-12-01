@@ -203,5 +203,40 @@ export function tryOutFromSearch(search, devBuild = false) {
   }
 }
 
+// ── The editor's open-with link (the task pages' upload) ──────────────────
+
+/**
+ * The link that opens the EDITOR on the visitor's OWN file with an effect
+ * ready: `/?open=<effect slug>` plus `&handoff=<key>` when the task page
+ * parked the file in IndexedDB (`src/platform/fileHandoff.js`). Without a key
+ * (storage refused) the editor asks for the file itself. Read by
+ * `openFromSearch`; both live here so the page and the editor agree.
+ */
+export function openUrl(windowId, handoffKey = null) {
+  const q = `?open=${encodeURIComponent(marketingSlug(windowId))}`
+  return `/${q}${handoffKey ? `&handoff=${encodeURIComponent(handoffKey)}` : ''}`
+}
+
+/**
+ * What an open-with link asks for, or null: `{ windowId, title, handoff,
+ * firstStep }`. `handoff` is only ever a key shaped like one
+ * `newHandoffKey` makes, so the link cannot name anything else.
+ */
+export function openFromSearch(search, devBuild = false) {
+  let params
+  try { params = new URLSearchParams(search || '') } catch { return null }
+  const slug = params.get('open')
+  if (!slug) return null
+  const windowId = marketingIdForSlug(slug)
+  if (!windowId || !publishedMarketingIds(devBuild).includes(windowId)) return null
+  const key = params.get('handoff')
+  return {
+    windowId,
+    title: marketingTitle(windowId),
+    handoff: key && /^[0-9a-f]{24}$/.test(key) ? key : null,
+    firstStep: TRY_OUT_FIRST_STEP[windowId] ?? null,
+  }
+}
+
 /** Where a control's box sits on the faceplate crop (shared with the help pages' tour). */
 export { spotOnFace } from '../help/tour.js'
