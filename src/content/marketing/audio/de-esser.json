@@ -3,16 +3,29 @@
     "narration": {
       "off": "/effects/de-esser/audio/narration-off.mp3",
       "on": "/effects/de-esser/audio/narration-on.mp3",
-      "placeholder": true,
-      "seconds": 21.33,
+      "seconds": 30.08,
       "channels": 1,
       "levelDb": {
-        "off": -18.14,
-        "on": -18.52
+        "off": -23.28,
+        "on": -24.15
       },
       "peakDb": {
-        "off": -1,
-        "on": -0.76
+        "off": -3,
+        "on": -6.69
+      }
+    },
+    "male": {
+      "off": "/effects/de-esser/audio/male-off.mp3",
+      "on": "/effects/de-esser/audio/male-on.mp3",
+      "seconds": 29.36,
+      "channels": 1,
+      "levelDb": {
+        "off": -21.17,
+        "on": -22.54
+      },
+      "peakDb": {
+        "off": -3,
+        "on": -1.68
       }
     }
   }

@@ -25,7 +25,7 @@ export default {
   samples: [
     {
       id: 'audiobook',
-      title: 'Narration to ACX',
+      title: 'Quiet female narration',
       text: 'A quiet narration brought up into the ACX range with its peaks held under −3 dB.',
       settings: { target: 'acx' },
       setting: 'ACX audiobook (-20 dB RMS, peaks under -3 dB)',

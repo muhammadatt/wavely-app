@@ -26,11 +26,24 @@ export default {
   samples: [
     {
       id: 'narration',
-      title: 'Sibilant narration',
+      title: 'Sibilant female narration',
       text: 'The S sounds sit back into the voice, and the voice itself stays just as bright.',
-      settings: {},
-      setting: 'Factory default',
-      brief: '20–30 s of narration with noticeably harsh S and SH sounds. Untreated.',
+      // Amount 85 at Split 20 (80 % wide band): splitAmount(85, 20).
+      settings: { duck: 68, amount: 17, guard: 80, comp: true },
+      setting: 'Amount 85, 80 % wide band, HF Restore AUTO, Lisp Guard 80 %',
+      brief: '20–30 s of clean, polished narration whose only fault is harsh S and SH sounds.',
+    },
+    {
+      id: 'male',
+      title: 'Sibilant male narration',
+      text: 'A deeper voice with sharp S sounds: the hiss eases back and the voice keeps its weight and clarity.',
+      // Amount 85 at Split 50: splitAmount(85, 50). Half the wide-band duck of
+      // the female clip's 80 %: on this voice the duck's fast gain steps on the
+      // voiced body read as clicks (55 steps of 4 dB+ in 4 ms at 80 %, 26 at 50 %),
+      // for the same sibilance cut (-6.6 dB above 5 kHz either way).
+      settings: { duck: 42.5, amount: 42.5, guard: 80, comp: true },
+      setting: 'Amount 85, Split 50 % (half wide band, half split band), HF Restore AUTO, Lisp Guard 80 %',
+      brief: '20–30 s of male narration with noticeably harsh S and SH sounds, lightly compressed.',
     },
   ],
   hotspots: [

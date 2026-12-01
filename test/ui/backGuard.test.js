@@ -132,3 +132,37 @@ test('Back then Forward in the exit window: the guard is in charge again, no sec
   assert.equal(open, 0, 'the next Back closes the sheet')
   assert.equal(win.depth, 1)
 })
+
+test('an absorbed Back (a drag the OS took as Back) closes nothing and keeps the guard', () => {
+  const win = fakeWindow()
+  let open = 1
+  let armed = 0
+  let stolen = true
+  createBackGuard({
+    win,
+    closeTop: () => (open > 0 ? (open--, true) : false),
+    onArmed: () => { armed++ },
+    absorb: () => { const s = stolen; stolen = false; return s },
+  }).install()
+  win.fire('pointerdown')
+  win.history.back()
+  assert.equal(open, 1, 'the sheet stays open')
+  assert.equal(armed, 0, 'no "go back again"')
+  assert.equal(win.depth, 1, 'the guard is back on top')
+  // The next Back is the user's own.
+  win.history.back()
+  assert.equal(open, 0)
+})
+
+test('a touch that has not activated the page waits for its pointerup to push the guard', () => {
+  const win = fakeWindow()
+  const activation = { hasBeenActive: false }
+  win.navigator = { userActivation: activation }
+  createBackGuard({ win, closeTop: () => false }).install()
+  win.fire('pointerdown')
+  assert.equal(win.history.length, 1, 'a pointerdown without activation pushes nothing')
+  activation.hasBeenActive = true // the browser activates on the touch's pointerup
+  win.fire('pointerup')
+  assert.equal(win.history.length, 2)
+  assert.equal(win.history.state[GUARD_STATE_KEY], true)
+})

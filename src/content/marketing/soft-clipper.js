@@ -25,8 +25,24 @@ export default {
   ],
   samples: [
     {
+      id: 'mix',
+      title: 'Full music mix',
+      text: 'The loudest peaks of a finished track are shaved off and the whole mix comes up denser and louder.',
+      settings: { ceilingPreset: 'hard', peakControl: 'limit' },
+      setting: 'HARD ceiling, LIMIT, AUTO makeup',
+      brief: '20–30 s of a full music mix, its busiest section.',
+    },
+    {
+      id: 'drums',
+      title: 'Funky drum loop',
+      text: 'The snare and kick spikes are rounded off, so the whole kit comes up louder and punchier without a hard edge.',
+      settings: { ceilingPreset: 'squash', peakControl: 'clip' },
+      setting: 'SQUASH ceiling, CLIP, AUTO makeup',
+      brief: '15–25 s of a drum loop or kit with sharp transients. Untreated.',
+    },
+    {
       id: 'narration',
-      title: 'Narration with stray peaks',
+      title: 'Female storyteller, laughing',
       text: 'A few plosives and a laugh were setting the level; rounded off, the whole read comes up and sits closer.',
       settings: {},
       setting: 'Factory default (GENTLE ceiling, LIMIT, AUTO makeup)',
