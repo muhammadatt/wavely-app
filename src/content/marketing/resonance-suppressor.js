@@ -25,42 +25,21 @@ export default {
   ],
   samples: [
     {
-      id: 'voice',
-      title: 'Nasal female narration',
-      text: 'The harsh and nasal moments smooth out; the voice keeps its tone everywhere else.',
-      settings: {
-        attack: 50, release: 25, mix: 1, trim: 0,
-        focus: {
-          global: { depth: 1, sharpness: 0.85, selectivity: 29, maxCut: 36, protect: false, protectCeilHz: 5000 },
-          nodes: [
-            { id: 'n1', shape: 'low', hz: 80, spanOct: 1, biasDb: 18, enabled: true },
-            // 8 semitones = 2/3 of an octave.
-            { id: 'n2', shape: 'bell', hz: 2680, spanOct: 2 / 3, biasDb: 13, enabled: true },
-            { id: 'n3', shape: 'high', hz: 4630, spanOct: 1, biasDb: -4.5, enabled: true },
-          ],
-        },
-      },
-      setting: 'Nodes: low shelf 80 Hz +18, bell 2.68 kHz +13 (8 st), high shelf 4.63 kHz −4.5; Attack 50 ms, Release 25 ms, Threshold 29, Sharp 85, Depth 100, Mix 100',
-      brief: '20–30 s of narration with a harsh or nasal ring on some words, or a boxy room. Untreated.',
-    },
-    {
-      id: 'boxy',
-      title: 'Boxy female narration',
-      text: 'The cardboard and honk in the low mids ease back on the words that excite them, leaving a clearer, more open voice.',
-      // The Boxy / Honky factory preset, verbatim.
+      id: 'guitar',
+      title: 'Boomy acoustic guitar',
+      text: 'A body resonance that booms out on certain notes is held down only when it rings, so every other note keeps its full, warm body.',
       settings: {
         attack: 200, release: 700, mode: 'soft', mix: 1, trim: 0,
         focus: {
-          global: { depth: 1, sharpness: 0.8, selectivity: 20, protect: false, protectCeilHz: 5000, maxCut: 12 },
+          global: { depth: 1, sharpness: 0.8, selectivity: 20, maxCut: 12, protect: false, protectCeilHz: 5000 },
           nodes: [
-            { id: 'n1', shape: 'bell', hz: 450, spanOct: 1.2, biasDb: 8, enabled: true },
-            { id: 'n2', shape: 'bell', hz: 1300, spanOct: 1, biasDb: 6, enabled: true },
-            { id: 'n3', shape: 'low', hz: 150, spanOct: 1, biasDb: -8, enabled: true },
+            { id: 'n1', shape: 'bell', hz: 200, spanOct: 1, biasDb: 10, enabled: true },
+            { id: 'n2', shape: 'high', hz: 2000, spanOct: 1.5, biasDb: -8, enabled: true },
           ],
         },
       },
-      setting: 'Boxy / Honky preset: nodes at 450 Hz and 1.3 kHz, the lows stood down',
-      brief: '20–30 s of narration with a boxy, honky low-mid tone. Untreated.',
+      setting: 'Bell node at 200 Hz +10, the top stood down from 2 kHz; Attack 200 ms, Release 700 ms, max cut 12 dB',
+      brief: '20–30 s of a solo acoustic instrument with a boomy body resonance on some notes. Untreated.',
     },
     {
       id: 'sibilance',
@@ -81,21 +60,23 @@ export default {
       brief: '20–30 s of clean narration whose only fault is harsh S and SH sounds. Untreated.',
     },
     {
-      id: 'guitar',
-      title: 'Boomy acoustic guitar',
-      text: 'A body resonance that booms out on certain notes is held down only when it rings, so every other note keeps its full, warm body.',
+      id: 'voice',
+      title: 'Nasal female narration',
+      text: 'The harsh and nasal moments smooth out; the voice keeps its tone everywhere else.',
       settings: {
-        attack: 200, release: 700, mode: 'soft', mix: 1, trim: 0,
+        attack: 50, release: 25, mix: 1, trim: 0,
         focus: {
-          global: { depth: 1, sharpness: 0.8, selectivity: 20, maxCut: 12, protect: false, protectCeilHz: 5000 },
+          global: { depth: 1, sharpness: 0.85, selectivity: 29, maxCut: 36, protect: false, protectCeilHz: 5000 },
           nodes: [
-            { id: 'n1', shape: 'bell', hz: 200, spanOct: 1, biasDb: 10, enabled: true },
-            { id: 'n2', shape: 'high', hz: 2000, spanOct: 1.5, biasDb: -8, enabled: true },
+            { id: 'n1', shape: 'low', hz: 80, spanOct: 1, biasDb: 18, enabled: true },
+            // 8 semitones = 2/3 of an octave.
+            { id: 'n2', shape: 'bell', hz: 2680, spanOct: 2 / 3, biasDb: 13, enabled: true },
+            { id: 'n3', shape: 'high', hz: 4630, spanOct: 1, biasDb: -4.5, enabled: true },
           ],
         },
       },
-      setting: 'Bell node at 200 Hz +10, the top stood down from 2 kHz; Attack 200 ms, Release 700 ms, max cut 12 dB',
-      brief: '20–30 s of a solo acoustic instrument with a boomy body resonance on some notes. Untreated.',
+      setting: 'Nodes: low shelf 80 Hz +18, bell 2.68 kHz +13 (8 st), high shelf 4.63 kHz −4.5; Attack 50 ms, Release 25 ms, Threshold 29, Sharp 85, Depth 100, Mix 100',
+      brief: '20–30 s of narration with a harsh or nasal ring on some words, or a boxy room. Untreated.',
     },
     {
       id: 'drums',
