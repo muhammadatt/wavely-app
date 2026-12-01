@@ -29,12 +29,18 @@ export default {
       title: 'Nasal female narration',
       text: 'The harsh and nasal moments smooth out; the voice keeps its tone everywhere else.',
       settings: {
+        attack: 50, release: 25, mix: 1, trim: 0,
         focus: {
-          global: { depth: 1, sharpness: 0.8, selectivity: 20, maxCut: 36, protect: false, protectCeilHz: 5000 },
-          nodes: [{ id: 'n1', shape: 'bell', hz: 2600, spanOct: 1, biasDb: 6, enabled: true }],
+          global: { depth: 1, sharpness: 0.85, selectivity: 29, maxCut: 36, protect: false, protectCeilHz: 5000 },
+          nodes: [
+            { id: 'n1', shape: 'low', hz: 80, spanOct: 1, biasDb: 18, enabled: true },
+            // 8 semitones = 2/3 of an octave.
+            { id: 'n2', shape: 'bell', hz: 2680, spanOct: 2 / 3, biasDb: 13, enabled: true },
+            { id: 'n3', shape: 'high', hz: 4630, spanOct: 1, biasDb: -4.5, enabled: true },
+          ],
         },
       },
-      setting: 'One Focus node: Bell at 2.6 kHz, Amount +6 dB, Width 1 oct; everything else at default',
+      setting: 'Nodes: low shelf 80 Hz +18, bell 2.68 kHz +13 (8 st), high shelf 4.63 kHz −4.5; Attack 50 ms, Release 25 ms, Threshold 29, Sharp 85, Depth 100, Mix 100',
       brief: '20–30 s of narration with a harsh or nasal ring on some words, or a boxy room. Untreated.',
     },
     {
