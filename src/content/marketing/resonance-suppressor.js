@@ -66,18 +66,18 @@ export default {
       id: 'sibilance',
       title: 'Sibilant male narration',
       text: 'The hissy S sounds are tamed as they happen and the rest of the voice is left alone: a de-esser that only touches what rings.',
-      // The Sibilance Tame factory preset, verbatim.
       settings: {
-        attack: 80, release: 300, mode: 'soft', mix: 1, trim: 0,
+        attack: 50, release: 25, mode: 'soft', mix: 1, trim: 0,
         focus: {
-          global: { depth: 1, sharpness: 0.8, selectivity: 20, protect: false, protectCeilHz: 5000, maxCut: 12 },
+          global: { depth: 1, sharpness: 0.8, selectivity: 36, maxCut: 36, protect: false, protectCeilHz: 5000 },
           nodes: [
-            { id: 'n1', shape: 'high', hz: 5000, spanOct: 1.2, biasDb: 8, enabled: true },
-            { id: 'n2', shape: 'low', hz: 2000, spanOct: 1.5, biasDb: -10, enabled: true },
+            // 2 semitones = 1/6 of an octave, the narrowest a node goes.
+            { id: 'n1', shape: 'bell', hz: 5460, spanOct: 1 / 6, biasDb: 18, enabled: true },
+            { id: 'n2', shape: 'bell', hz: 8100, spanOct: 1 / 6, biasDb: 10, enabled: true },
           ],
         },
       },
-      setting: 'Sibilance Tame preset: a high shelf node from 5 kHz, everything below 2 kHz stood down, fast 80 / 300 ms',
+      setting: 'Bell nodes at 5.46 kHz +18 and 8.1 kHz +10 (2 st each); Attack 50 ms, Release 25 ms, Threshold 36, Sharp 80, Depth 100',
       brief: '20–30 s of clean narration whose only fault is harsh S and SH sounds. Untreated.',
     },
     {
