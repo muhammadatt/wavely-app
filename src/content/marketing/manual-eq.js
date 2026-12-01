@@ -68,6 +68,21 @@ export default {
       setting: 'Low shelf +3 dB @ 70 Hz, −4 dB @ 400 Hz, +3 dB @ 5 kHz',
       brief: '15–25 s of a single instrument or a drum loop (not a full mix). Untreated.',
     },
+    {
+      id: 'guitar',
+      title: 'Solo acoustic guitar',
+      text: 'The body boom tamed and the mud cleared, then string detail and sparkle brought up: the guitar sounds open and expensive.',
+      settings: {
+        bands: [
+          { type: 'peaking', frequencyHz: 120, gainDb: -3, q: 1, enabled: true },
+          { type: 'peaking', frequencyHz: 300, gainDb: -2, q: 1.2, enabled: true },
+          { type: 'peaking', frequencyHz: 2500, gainDb: 2, q: 1, enabled: true },
+          { type: 'highshelf', frequencyHz: 8000, gainDb: 3, q: 0.7, enabled: true },
+        ],
+      },
+      setting: '−3 dB @ 120 Hz, −2 dB @ 300 Hz, +2 dB @ 2.5 kHz, high shelf +3 dB @ 8 kHz',
+      brief: '20–30 s of a single acoustic instrument, close-miked. Untreated.',
+    },
   ],
   hotspots: [
     { shot: 'analyzer' },
