@@ -41,6 +41,20 @@
         "off": -2.55,
         "on": -2.16
       }
+    },
+    "guitar": {
+      "off": "/effects/eq/audio/guitar-off.mp3",
+      "on": "/effects/eq/audio/guitar-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -16.27,
+        "on": -18.71
+      },
+      "peakDb": {
+        "off": -3.04,
+        "on": -4
+      }
     }
   }
 }
