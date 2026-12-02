@@ -24,12 +24,12 @@ export default {
   ],
   samples: [
     {
-      id: 'hiss',
-      title: 'Audiobook narration with preamp hiss',
-      text: 'The hiss behind the narrator falls away, and her voice keeps its warmth and detail.',
-      settings: { reduction: 18 },
-      setting: 'LEARNED (auto), Reduction 18 dB, Threshold +3 dB, Smoothing 50',
-      brief: '20–30 s of narration with steady hiss under it — a noisy preamp or interface turned up. Untreated.',
+      id: 'audiobook',
+      title: 'British male audiobook read in a room with air handling',
+      text: 'At the default settings the room rumble and air noise settle to a quiet floor under a natural voice.',
+      settings: {},
+      setting: 'Factory default (LEARNED, Reduction 12 dB, Threshold +3 dB, Smoothing 50)',
+      brief: '20–30 s of audiobook narration in an untreated room with steady HVAC or room noise. Untreated.',
     },
     {
       id: 'fan',
@@ -40,20 +40,20 @@ export default {
       brief: '20–30 s of narration recorded near a computer or laptop fan. Untreated.',
     },
     {
-      id: 'room',
-      title: 'Podcast host in a room with air handling',
-      text: 'At the default settings the room rumble and air noise settle to a quiet floor under a natural voice.',
-      settings: {},
-      setting: 'Factory default (LEARNED, Reduction 12 dB, Threshold +3 dB, Smoothing 50)',
-      brief: '20–30 s of a podcast host in an untreated room with steady HVAC or room noise. Untreated.',
-    },
-    {
       id: 'rising',
-      title: 'Tutorial voice-over as the air conditioning kicks in',
+      title: 'Quiet male narration as the air conditioning kicks in',
       text: 'The noise swells when the air conditioning switches on, and within a few seconds Adaptive has caught up and takes it down.',
       settings: { noiseMode: 'adaptive', reduction: 18 },
       setting: 'ADAPTIVE, Reduction 18 dB, Threshold +3 dB, Smoothing 50',
       brief: '20–30 s of voice-over where the background noise gets louder partway through, such as an air conditioner switching on. Untreated.',
+    },
+    {
+      id: 'drums',
+      title: 'Drum loop with tape hiss',
+      text: 'The hiss between the hits is gone, and the cymbals and snare keep their sparkle.',
+      settings: { reduction: 18 },
+      setting: 'LEARNED (auto), Reduction 18 dB, Threshold +3 dB, Smoothing 50',
+      brief: 'A drum loop with steady hiss under it — tape or a noisy preamp. Untreated.',
     },
   ],
   hotspots: [

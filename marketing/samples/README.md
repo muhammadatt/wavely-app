@@ -50,11 +50,15 @@ gone), but most clips are still synthetic. Three kinds of source:
   snare, the Hi-Freq Limiter's brightened instruments). The commit that added
   each one records its source, voice and processing.
 
-- **Spectral Denoise** (December 2026): four clean ElevenLabs `eleven_v4` takes
-  (voices Katie, Owen, Lottie and Mike Mills; flow "NtOBSpixxNxsCJG3o9Ll") with
-  seeded noise added by `add-noise.mjs` — preamp hiss, a computer fan, room
-  tone with HVAC rumble, and an air conditioner switching on mid-take (for
-  ADAPTIVE). Download the takes as `RAW_DIR/<id>.mp3` and run
-  `node marketing/samples/add-noise.mjs RAW_DIR marketing/samples`.
+- **Spectral Denoise** (December 2026): clean takes with seeded noise added by
+  `add-noise.mjs` — the editor's demo drum loop (`public/samples/drum-loop.mp3`,
+  looped to ~21 s) with tape hiss, VoxPressor's British male audiobook read with
+  room tone and HVAC rumble, an ElevenLabs `eleven_v4` documentary narration
+  (voice Mike Mills; flow "NtOBSpixxNxsCJG3o9Ll") beside a computer fan, and
+  Peak Normalize's quiet male narration with an air conditioner switching on
+  mid-take (for ADAPTIVE). The site clips are read from their rendered dry
+  takes; the fan take is downloaded as `RAW_DIR/fan.mp3`. Run
+  `node marketing/samples/add-noise.mjs RAW_DIR marketing/samples` (a missing
+  source is skipped).
 
 Real recordings still beat any of them: drop one in and re-render.
