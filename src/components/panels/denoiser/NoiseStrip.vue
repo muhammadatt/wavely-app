@@ -17,14 +17,17 @@ const props = defineProps({
   accent: { type: String, default: '#e8a33d' },
 })
 
-const ADAPTIVE_H = 56
-const PLAIN_H = 34
+/**
+ * One height for every mode, so switching tiles never moves the knobs below.
+ * ADAPTIVE needs this much for its dB scale; the design drew the others at 34.
+ */
+const STRIP_H = 56
 /** The adaptive view's dB range: top, bottom. */
 const TOP_DB = -12
 const BOTTOM_DB = -66
 
 const adaptive = computed(() => props.kind === 'adaptive')
-const height = computed(() => (adaptive.value ? ADAPTIVE_H : PLAIN_H))
+const height = computed(() => STRIP_H)
 
 const wrap = ref(null)
 const canvas = ref(null)
