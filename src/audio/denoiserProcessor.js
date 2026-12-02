@@ -155,6 +155,10 @@ export class DenoiserKernel {
       } else if (!wasAdaptive) {
         this.tracker.reset()
         this.seededWith = null
+      } else if (!prof) {
+        // The seed was taken away: keep tracking, but a reset() must not bring
+        // the old seed back.
+        this.seededWith = null
       }
       if (!this.noise) this.noise = new Float64Array(this.binCount)
       if (!this.tracker.started) {

@@ -23,6 +23,11 @@ export const DENOISER_DEFAULTS = {
   smoothing: 50, // 0–100
 }
 
+/** UI param name → kernel param name (toKernelParams). */
+const KERNEL_KEY = {
+  profile: 'profile', noiseMode: 'noiseMode', reduction: 'reductionDb', threshold: 'thresholdDb', smoothing: 'smoothing',
+}
+
 /** Map UI param names to kernel param names. */
 export function toKernelParams(params) {
   return {
@@ -96,11 +101,26 @@ export function createDenoiser(audioContext) {
     input,
     output,
 
+    /**
+     * Sends ONLY the changed param: the worklet gets a structured clone, so a
+     * profile resent with every knob move arrived as a new array each time and
+     * the kernel (which compares it by identity) reseeded ADAPTIVE's tracker,
+     * throwing away what it had tracked. The same profile is not resent at all.
+     */
     setParam(name, value) {
-      if (name in params) {
-        params[name] = value
-        worklet?.port.postMessage({ type: 'params', params: toKernelParams(params) })
-      }
+      if (!(name in params)) return
+      if (name === 'profile' && params.profile === value) return
+      params[name] = value
+      const key = KERNEL_KEY[name]
+      worklet?.port.postMessage({ type: 'params', params: { [key]: toKernelParams(params)[key] } })
+    },
+
+    /**
+     * Start the noise estimate over (a file switch): ADAPTIVE re-seeds from the
+     * profile it holds, or tracks from nothing — never the last file's noise.
+     */
+    resetTracking() {
+      worklet?.port.postMessage({ type: 'reset' })
     },
 
     getParam(name) {

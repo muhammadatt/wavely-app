@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, watch } from 'vue'
-import { useEditorState } from './useEditorState.js'
+import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { applyToRegion } from './regionApply.js'
 import { useWindows } from './useWindows.js'
 import {
@@ -107,11 +107,13 @@ const copies = pluginCopies((copy, life) => {
   let meterId = null
   let lastSeq = -1
   let following = false
+  /** An AUTO learn was dropped or outlived its file: learn again once it settles. */
+  let retryAutoLearn = false
 
   function useDenoiser() {
     const {
       state, appState, getAudioContext, hasSelection, showToast,
-      peakCaches, peakCacheVersion, totalDuration,
+      peakCaches, peakCacheVersion, totalDuration, pinActiveDocument, getDocument,
     } = useEditorState()
     const { openWindow, closeWindow } = useWindows()
 
@@ -396,7 +398,13 @@ const copies = pluginCopies((copy, life) => {
      */
     async function learn(source = 'auto', span = null) {
       if (!state.currentFile || learning.value) return
-      const docId = appState.activeDocumentId
+      // Pinned: through the slots ahead, every render reads the ACTIVE file's
+      // settings, rate and channels, so any switch while it runs (A → B → A
+      // included) makes the result a mixture; and an edit makes it describe a
+      // timeline that is gone. Either way it is dropped, never stored.
+      const pin = pinActiveDocument('Noise learning')
+      const docId = pin.docId
+      const revision = getDocument(docId)?.revision
       const { sampleRate, channels } = state.currentFile
       // The file's length NOW: read after the render it could be another
       // file's (a tab switch) or an edited one, and the strip would then hide
@@ -432,10 +440,13 @@ const copies = pluginCopies((copy, life) => {
             mode: source === 'selection' ? 'all' : 'auto',
             // The quietest frames' places, drawn on the strip (the whole file).
             columns: source === 'auto' ? NOISE_STRIP_COLUMNS : 0,
-            renderSpan: upstreamLabels.length === 0 ? null : (a, b, i, n) => renderUpstream(
-              effect.id, segments, a, b,
-              (k, m, label) => { learningStep.value = n > 1 ? `${label} · ${i + 1}/${n}` : label },
-            ),
+            renderSpan: upstreamLabels.length === 0 ? null : (a, b, i, n) => {
+              pin.check()
+              return renderUpstream(
+                effect.id, segments, a, b,
+                (k, m, label) => { learningStep.value = n > 1 ? `${label} · ${i + 1}/${n}` : label },
+              )
+            },
           },
         )
         if (!result.ok) {
@@ -462,10 +473,11 @@ const copies = pluginCopies((copy, life) => {
           upstream,
           upstreamLabels,
         }
-        // Learned through the slots ahead, the renders read the ACTIVE file's
-        // rate and channels as they ran: a switch away mid-learn makes the
-        // result a mixture, so it is dropped (the next turn-on learns again).
-        if (upstreamLabels.length > 0 && appState.activeDocumentId !== docId) return
+        // Learned from the file alone, the captured segments are this file's
+        // whatever is active now, so only an edit drops it; through the slots
+        // ahead, any switch since the pin does too.
+        if (upstreamLabels.length > 0) pin.check()
+        else if (getDocument(docId)?.revision !== revision) throw new DocumentSwitchedError('Noise learning')
         profiles.set(docId, { ...profiles.get(docId), [source]: { profile: result.profile, info } })
         profilesVersion.value++
         // The user may have switched tabs while it ran: only show it if it is theirs.
@@ -477,8 +489,15 @@ const copies = pluginCopies((copy, life) => {
           syncActiveProfile()
         }
       } catch (err) {
-        console.error('Noise profile learning failed:', err)
-        showToast('Could not learn the noise profile')
+        if (err instanceof DocumentSwitchedError) {
+          // AUTO learns again for whatever is active once this settles; a
+          // selection is the user's to choose again.
+          if (source === 'auto') retryAutoLearn = true
+          else showToast('Learning was dropped: the file changed while it ran — learn again')
+        } else {
+          console.error('Noise profile learning failed:', err)
+          showToast('Could not learn the noise profile')
+        }
       } finally {
         learning.value = false
         learningStep.value = ''
@@ -494,16 +513,25 @@ const copies = pluginCopies((copy, life) => {
 
     async function apply() {
       if (!state.selection) return false
+      // The file and the selection the user pressed Apply on, taken BEFORE a
+      // learn that may run first: a switch while it learns must not land the
+      // apply on another file (one that has a profile would pass every check).
+      const { start, end } = state.selection
       if (noiseMode.value === 'learned' && !profile.value) {
         if (learnFrom.value !== 'auto') {
           showToast('Select a stretch with no speech and press Learn first')
           return false
         }
+        const pin = pinActiveDocument('Spectral Denoise')
         await learn('auto')
+        try {
+          pin.check()
+        } catch (err) {
+          showToast(err.message)
+          return false
+        }
         if (!profile.value) return false
       }
-      if (!state.selection) return false
-      const { start, end } = state.selection
       const wasEngaged = engaged.value
       if (wasEngaged) toggleEngaged()
       // The shared render-and-commit (pin, processing overlay, peak cache,
@@ -537,6 +565,19 @@ const copies = pluginCopies((copy, life) => {
       life.scope.run(() => {
         watch(() => appState.activeDocumentId, () => {
           syncActiveProfile()
+          // The live kernel starts its estimate over: ADAPTIVE must not filter
+          // this file with the last one's tracked noise (syncActiveProfile has
+          // already sent this file's seed, or none — messages arrive in order).
+          if (engaged.value) nodesOf(getEffectChain(getAudioContext()))?.resetTracking()
+          if (learning.value) retryAutoLearn = true
+          else if (engaged.value && wantsAutoLearn()) learn('auto')
+        })
+        // A learn that was dropped, or ran on while the user moved to a file
+        // with nothing learned: learn for the active file once it settles. In
+        // the copy's scope, so disposing the copy cancels it.
+        watch(learning, (busy) => {
+          if (busy || !retryAutoLearn) return
+          retryAutoLearn = false
           if (engaged.value && wantsAutoLearn()) learn('auto')
         })
       })

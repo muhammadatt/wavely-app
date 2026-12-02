@@ -407,3 +407,23 @@ function peaksOf(data, spp) {
   }
   return out
 }
+
+test('adaptive kernel: a knob move keeps the tracked noise; dropping the seed and resetting forgets it', () => {
+  const n = SR * 4
+  const x = noiseOf(n, () => 0.01, 21)
+  const k = new DenoiserKernel(SR)
+  const seed = new Float32Array(k.binCount).fill(1e-9)
+  k.setParams({ noiseMode: 'adaptive', profile: seed })
+  const out = new Float32Array(n)
+  for (let o = 0; o < n; o += 128) k.process([x.subarray(o, o + 128)], [out.subarray(o, o + 128)], 128)
+  const tracked = powerToRmsDb(k.tracker.noise)
+  assert.ok(tracked > powerToRmsDb(seed) + 10, 'the tracker moved off its seed')
+  // A partial update (what effects/denoiser.js now sends for a knob) must not reseed.
+  k.setParams({ reductionDb: 20 })
+  assert.equal(powerToRmsDb(k.tracker.noise), tracked)
+  // A file switch: the seed goes (no profile for the new file), then reset().
+  k.setParams({ profile: null })
+  assert.equal(k.seededWith, null)
+  k.reset()
+  assert.equal(k.tracker.started, false, 'tracks from nothing, not the old seed or estimate')
+})
