@@ -3,11 +3,11 @@
  * Spectral Denoise's noise strip: the whole file as mirrored bars on a dB
  * scale — the familiar waveform look, but logarithmic, so the pauses (where the
  * noise lives) are visible bars rather than a flat line — and the noise the
- * plugin works from as a BAND round the centre line, as tall as the noise is
- * loud: speech pokes out of it, pauses sit inside it.
- *   auto       the quietest frames lit in the accent; the learned noise as a band;
+ * plugin tracks (ADAPTIVE) as a BAND round the centre line, as tall as the
+ * noise is loud: speech pokes out of it, pauses sit inside it.
+ *   auto       the quietest frames lit in the accent;
  *   selection  the learned span (filled) and the current selection (dashed,
- *              when it is not what was learned); the learned noise as a band;
+ *              when it is not what was learned);
  *   adaptive   the tracked noise as a band wherever the file has played (it
  *              swells where the noise rises), and the playhead.
  * The same picture in every mode, so switching tiles only changes what is
@@ -185,14 +185,10 @@ function draw() {
     }
   }
 
-  // The noise the plugin works from, as a band.
-  if (adaptive.value) {
-    if (s.track) band(i => s.track[i], 0, N)
-  } else {
-    const db = props.kind === 'auto' ? s.autoNoiseDb : s.selectionNoiseDb
-    const learned = props.kind === 'auto' ? !!s.quiet : !!s.learnedSpan
-    if (learned && Number.isFinite(db)) band(() => db, 0, N)
-  }
+  // ADAPTIVE's tracked noise, as a band. AUTO and SELECTION draw none (owner,
+  // December 2026): a learned level is one flat line across the whole strip,
+  // and where it was learned — the lit columns, the filled span — says more.
+  if (adaptive.value && s.track) band(i => s.track[i], 0, N)
 
   if (props.kind === 'selection') {
     g.lineWidth = 1.2
