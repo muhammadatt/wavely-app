@@ -689,6 +689,44 @@ try {
       const selected = await pp.locator('.selection-bar').innerText()
       if (!/\d:\d\d\.\d\d[\s\S]*→[\s\S]*\d:\d\d\.\d\d/.test(selected)) why.push('a touch drag did not select; ')
 
+      // The edge margin and the inward grab (audio/viewGutter.js,
+      // TOUCH_EDGE_INNER_GRAB_PX): fitted, the file is drawn inside the canvas
+      // rather than to its edge, and a finger 30 px INSIDE the selection's end
+      // takes the end (the start must not move) without jumping it.
+      const selTimes = async () => {
+        const t = (await pp.locator('.selection-bar').innerText()).match(/(\d+):(\d\d\.\d+)/g) ?? []
+        return t.slice(0, 2).map(v => { const [m, sec] = v.split(':'); return Number(m) * 60 + Number(sec) })
+      }
+      const [s0, e0] = await selTimes()
+      const endX = at(0.5)
+      await touch('touchStart', [[endX - 30, y]])
+      for (let k = 1; k <= 6; k++) { await touch('touchMove', [[endX - 30 + k * 5, y]]); await pp.waitForTimeout(16) }
+      await touch('touchEnd', [])
+      await pp.waitForTimeout(200)
+      const [s1, e1] = await selTimes()
+      if (!(Math.abs(s1 - s0) < 0.011 && e1 > e0)) why.push(`a touch 30 px inside the selection's end did not take the end (${s0}–${e0} → ${s1}–${e1}); `)
+      const tickGap = await pp.evaluate(() => {
+        // The leftmost column with waveform fill should sit ~44 px in.
+        const c = document.querySelector('canvas.waveform-canvas')
+        const ctx = c.getContext('2d'); const dpr = devicePixelRatio
+        const row = ctx.getImageData(0, Math.floor(c.height / 2), c.width, 1).data
+        for (let i = 0; i < c.width; i++) if (row[i * 4 + 1] > 150) return i / dpr
+        return -1
+      })
+      if (!(tickGap >= 40 && tickGap <= 50)) why.push(`fitted, the waveform starts ${tickGap} px from the canvas edge, not ~44; `)
+
+      // A drag from the screen's side that the OS takes as Back (pointercancel,
+      // then popstate): the selection is put back and the Back does nothing.
+      const before2 = await pp.locator('.selection-bar').innerText()
+      await touch('touchStart', [[box.x + box.width - 6, y]])
+      for (let k = 1; k <= 4; k++) { await touch('touchMove', [[box.x + box.width - 6 - k * 15, y]]); await pp.waitForTimeout(16) }
+      await touch('touchCancel', [])
+      await pp.waitForTimeout(100)
+      await pp.evaluate(() => history.back())
+      await pp.waitForTimeout(400)
+      if ((await pp.locator('.selection-bar').innerText()) !== before2) why.push('a cancelled edge drag left its selection behind; ')
+      if (await pp.getByText('Go back again').count()) why.push('a cancelled edge drag armed "go back again"; ')
+
       // Two-finger pinch zooms in: the scrollbar thumb appears once the whole
       // file no longer fits, and the selection survives the second finger.
       await touch('touchStart', [[at(0.45), y], [at(0.55), y]])
@@ -699,7 +737,7 @@ try {
       await touch('touchEnd', [])
       await pp.waitForTimeout(200)
       if (!(await pp.locator('.wf-thumb').count())) why.push('a pinch did not zoom; ')
-      if ((await pp.locator('.selection-bar').innerText()) !== selected) why.push('a pinch changed the selection; ')
+      if ((await pp.locator('.selection-bar').innerText()) !== before2) why.push('a pinch changed the selection; ')
 
       // Long press opens the menu, and lifting must not run what is under the finger.
       // Checked as "did a click reach the menu at all", not "is the menu still

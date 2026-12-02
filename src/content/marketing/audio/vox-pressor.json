@@ -1,48 +1,59 @@
 {
   "samples": {
-    "narration": {
-      "off": "/effects/voxpressor/audio/narration-off.mp3",
-      "on": "/effects/voxpressor/audio/narration-on.mp3",
-      "placeholder": true,
-      "seconds": 25.28,
-      "channels": 1,
-      "levelDb": {
-        "off": -23.42,
-        "on": -20.06
-      },
-      "peakDb": {
-        "off": -2.01,
-        "on": -2.08
-      }
-    },
-    "podcast": {
-      "off": "/effects/voxpressor/audio/podcast-off.mp3",
-      "on": "/effects/voxpressor/audio/podcast-on.mp3",
-      "placeholder": true,
-      "seconds": 19.56,
-      "channels": 1,
-      "levelDb": {
-        "off": -18.08,
-        "on": -15.56
-      },
-      "peakDb": {
-        "off": -0.99,
-        "on": -1
-      }
-    },
     "audiobook": {
       "off": "/effects/voxpressor/audio/audiobook-off.mp3",
       "on": "/effects/voxpressor/audio/audiobook-on.mp3",
-      "placeholder": true,
-      "seconds": 20.37,
+      "seconds": 22.24,
       "channels": 1,
       "levelDb": {
-        "off": -28.42,
-        "on": -21.68
+        "off": -25.02,
+        "on": -20.38
+      },
+      "peakDb": {
+        "off": -6.57,
+        "on": -3.15
+      }
+    },
+    "podcast-female": {
+      "off": "/effects/voxpressor/audio/podcast-female-off.mp3",
+      "on": "/effects/voxpressor/audio/podcast-female-on.mp3",
+      "seconds": 26.56,
+      "channels": 1,
+      "levelDb": {
+        "off": -23.36,
+        "on": -18.56
+      },
+      "peakDb": {
+        "off": -3,
+        "on": -3.08
+      }
+    },
+    "audiobook-male": {
+      "off": "/effects/voxpressor/audio/audiobook-male-off.mp3",
+      "on": "/effects/voxpressor/audio/audiobook-male-on.mp3",
+      "seconds": 26,
+      "channels": 1,
+      "levelDb": {
+        "off": -26.85,
+        "on": -17.84
       },
       "peakDb": {
         "off": -6,
-        "on": -3.08
+        "on": -3.37
+      }
+    },
+    "vocal": {
+      "off": "/effects/voxpressor/audio/vocal-off.mp3",
+      "on": "/effects/voxpressor/audio/vocal-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -25.36,
+        "on": -23.37
+      },
+      "peakDb": {
+        "off": -7.5,
+        "on": -7.59
       }
     }
   }

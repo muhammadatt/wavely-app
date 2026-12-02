@@ -25,7 +25,7 @@ export default {
   samples: [
     {
       id: 'voice',
-      title: 'Muddy voice cleared up',
+      title: 'Boxy male narration',
       text: 'A little cut in the low mids and a lift for presence: the words come forward and the voice sounds clearer.',
       settings: {
         bands: [
@@ -37,6 +37,51 @@ export default {
       },
       setting: 'Low-mid cut −6 dB at 300 Hz, presence lift +4 dB at 4 kHz',
       brief: '20–30 s of narration with a slightly muddy, boxy tone. Untreated.',
+    },
+    {
+      id: 'acapella',
+      title: 'A cappella female vocal',
+      text: 'Rumble trimmed underneath, presence lifted and a touch of air on top: the voice steps forward and shines.',
+      settings: {
+        bands: [
+          { type: 'lowshelf', frequencyHz: 120, gainDb: -3, q: 0.7, enabled: true },
+          { type: 'peaking', frequencyHz: 500, gainDb: -2, q: 1.2, enabled: true },
+          { type: 'peaking', frequencyHz: 3500, gainDb: 3, q: 1, enabled: true },
+          { type: 'highshelf', frequencyHz: 10000, gainDb: 3, q: 0.7, enabled: true },
+        ],
+      },
+      setting: 'Low shelf −3 dB @ 120 Hz, −2 dB @ 500 Hz, +3 dB @ 3.5 kHz, high shelf +3 dB @ 10 kHz',
+      brief: '20–30 s of a solo sung vocal with no instruments. Untreated.',
+    },
+    {
+      id: 'drums',
+      title: 'Raw drum loop',
+      text: 'More weight in the kick, the boxy middle cleared out and crack added to the snare: the kit sounds bigger and tighter.',
+      settings: {
+        bands: [
+          { type: 'lowshelf', frequencyHz: 70, gainDb: 3, q: 0.7, enabled: true },
+          { type: 'peaking', frequencyHz: 400, gainDb: -4, q: 1.4, enabled: true },
+          { type: 'peaking', frequencyHz: 5000, gainDb: 3, q: 1, enabled: true },
+          { type: 'highshelf', frequencyHz: 12000, gainDb: 0, q: 0.7, enabled: true },
+        ],
+      },
+      setting: 'Low shelf +3 dB @ 70 Hz, −4 dB @ 400 Hz, +3 dB @ 5 kHz',
+      brief: '15–25 s of a single instrument or a drum loop (not a full mix). Untreated.',
+    },
+    {
+      id: 'guitar',
+      title: 'Solo acoustic guitar',
+      text: 'The body boom tamed and the mud cleared, then string detail and sparkle brought up: the guitar sounds open and expensive.',
+      settings: {
+        bands: [
+          { type: 'peaking', frequencyHz: 120, gainDb: -3, q: 1, enabled: true },
+          { type: 'peaking', frequencyHz: 300, gainDb: -2, q: 1.2, enabled: true },
+          { type: 'peaking', frequencyHz: 2500, gainDb: 2, q: 1, enabled: true },
+          { type: 'highshelf', frequencyHz: 8000, gainDb: 3, q: 0.7, enabled: true },
+        ],
+      },
+      setting: '−3 dB @ 120 Hz, −2 dB @ 300 Hz, +2 dB @ 2.5 kHz, high shelf +3 dB @ 8 kHz',
+      brief: '20–30 s of a single acoustic instrument, close-miked. Untreated.',
     },
   ],
   hotspots: [

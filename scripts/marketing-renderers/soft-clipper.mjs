@@ -10,7 +10,8 @@ import { DEFAULT_CEILING_PRESET, presetById, measurePeakCeilingDb } from '../../
  * Soft Clipper: useSoftClipper's panel state at opening → apply() →
  * processing.js applySoftClipperRegion (worklet render, per-patch latency
  * trimmed). Mirrored measurements, in the order the panel makes them:
- *   1. the ceiling — the default preset (GENTLE, 97th percentile of block
+ *   1. the ceiling — `settings.ceilingPreset` (useSoftClipper's chooseCeilingPreset;
+ *      default GENTLE, 97th percentile of block
  *      peaks) via measurePeakCeilingDb, the worker's `softClipperCeiling`;
  *   2. AUTO makeup — computeSoftClipperAutoMakeupDb over the same params
  *      without the trim (the worker's `softClipperAutoMakeup`), clamped to the
@@ -20,7 +21,8 @@ import { DEFAULT_CEILING_PRESET, presetById, measurePeakCeilingDb } from '../../
  * and forwards no emphasisDb on the shipped path.
  *
  * Settings (pluginSettingsExtra softClipperSettings): `peakControl` 'clip' |
- * 'limit', `autoMakeup`, `outputTrimDb` (only while AUTO is off).
+ * 'limit', `autoMakeup`, `outputTrimDb` (only while AUTO is off), and the
+ * write-only `ceilingPreset` (soft | medium | hard | squash).
  */
 export default function render(channels, settings) {
   const mode = limiterModeById(settings.peakControl)
@@ -32,7 +34,8 @@ export default function render(channels, settings) {
     shape: SOFT_CLIPPER_DEFAULTS.shape,
     limiter: mode ? mode.limiter : SOFT_CLIPPER_DEFAULTS.limiter,
   }
-  const ceiling = measurePeakCeilingDb(channels, SR, presetById(DEFAULT_CEILING_PRESET).percentile)
+  const preset = presetById(settings.ceilingPreset) ?? presetById(DEFAULT_CEILING_PRESET)
+  const ceiling = measurePeakCeilingDb(channels, SR, preset.percentile)
   if (ceiling !== null) params.fixedThresholdDb = ceiling
   const autoMakeup = settings.autoMakeup !== false
   if (autoMakeup) {
@@ -47,6 +50,6 @@ export default function render(channels, settings) {
   const out = renderAligned(channels, latency, ch => processSoftClipperBuffer(ch, SR, kp).channelData)
   return {
     channels: out,
-    note: `${mode?.id ?? (kp.limiter > 0 ? 'limit' : 'clip')}, ceiling ${params.fixedThresholdDb.toFixed(2)} dBFS, makeup ${params.outputTrimDb.toFixed(2)} dB, latency ${latency}`,
+    note: `${mode?.id ?? (kp.limiter > 0 ? 'limit' : 'clip')}, ${preset.id} ceiling ${params.fixedThresholdDb.toFixed(2)} dBFS, makeup ${params.outputTrimDb.toFixed(2)} dB, latency ${latency}`,
   }
 }

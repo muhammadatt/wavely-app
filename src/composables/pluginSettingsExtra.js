@@ -29,6 +29,7 @@ import { useVocalSaturation } from './useVocalSaturation.js'
 import { useVoiceRx } from './useVoiceRx.js'
 import { useDenoiser } from './useDenoiser.js'
 import { LIMITER_MODES } from '../audio/effects/softClipperParams.js'
+import { CEILING_PRESETS } from '../audio/ceilingPresets.js'
 import {
   SOFT_CLIPPER_MAKEUP_MIN_DB, SOFT_CLIPPER_MAKEUP_MAX_DB,
 } from '../audio/softClipperProcessor.js'
@@ -102,6 +103,10 @@ export function softClipperSettings(api) {
       const p = asObject(raw)
       const mode = oneOf(p.peakControl, modeIds)
       if (mode !== undefined) api.setLimiterMode(mode)
+      // Write-only: the ceiling PRESET a marketing clip was rendered with (the
+      // ceiling itself is measured per file, so read never stores it).
+      const ceiling = oneOf(p.ceilingPreset, CEILING_PRESETS.map(c => c.id))
+      if (ceiling !== undefined) api.chooseCeilingPreset(ceiling)
       // AUTO first: syncOutputTrim is a take-over that switches AUTO off.
       if (p.autoMakeup === true) {
         if (!api.autoMakeup.value) api.toggleAutoMakeup()

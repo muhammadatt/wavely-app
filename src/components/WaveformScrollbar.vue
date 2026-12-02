@@ -34,6 +34,12 @@ const track = ref(null)
 const trackWidth = ref(0)
 const scrollLeft = ref(0)
 const visibleDuration = ref(0)
+// The view's scroll range, from the view update. On a touch screen it runs
+// past both ends of the file into the waveform's edge margin
+// (audio/viewGutter.js), so it is NOT [0, duration − visible]: the thumb travels
+// it, sized by the visible share of everything the view can show.
+const scrollMin = ref(0)
+const scrollMax = ref(0)
 const isDragging = ref(false)
 
 // Small enough to grab reliably at any zoom. Below this the thumb stops
@@ -41,39 +47,38 @@ const isDragging = ref(false)
 // the arithmetic below works in "free track" terms to stay exact regardless.
 const MIN_THUMB_PX = 28
 
+/** Seconds of scroll the view can travel across. */
+const scrollSpan = computed(() => Math.max(0, scrollMax.value - scrollMin.value))
+
 const scrollable = computed(() =>
-  totalDuration.value > 0 && visibleDuration.value > 0 &&
-  visibleDuration.value < totalDuration.value - 1e-6
+  totalDuration.value > 0 && visibleDuration.value > 0 && scrollSpan.value > 1e-6
 )
 
 const thumbWidthPx = computed(() => {
   if (!scrollable.value || !trackWidth.value) return 0
-  const frac = visibleDuration.value / totalDuration.value
+  const frac = visibleDuration.value / (scrollSpan.value + visibleDuration.value)
   return Math.max(MIN_THUMB_PX, Math.min(trackWidth.value, trackWidth.value * frac))
 })
 
 /** Track pixels the thumb can travel across. */
 const freeTrackPx = computed(() => Math.max(0, trackWidth.value - thumbWidthPx.value))
 
-/** Seconds of timeline the viewport can travel across. */
-const maxScrollLeft = computed(() => Math.max(0, totalDuration.value - visibleDuration.value))
-
 const thumbLeftPx = computed(() => {
-  if (!maxScrollLeft.value || !freeTrackPx.value) return 0
-  const ratio = Math.min(1, Math.max(0, scrollLeft.value / maxScrollLeft.value))
+  if (!scrollSpan.value || !freeTrackPx.value) return 0
+  const ratio = Math.min(1, Math.max(0, (scrollLeft.value - scrollMin.value) / scrollSpan.value))
   return ratio * freeTrackPx.value
 })
 
 function emitScroll(seconds) {
   window.dispatchEvent(new CustomEvent('wavely:scroll-set', {
-    detail: { scrollLeft: Math.max(0, Math.min(maxScrollLeft.value, seconds)) },
+    detail: { scrollLeft: Math.max(scrollMin.value, Math.min(scrollMax.value, seconds)) },
   }))
 }
 
 /** Thumb pixel offset → timeline seconds, the inverse of thumbLeftPx. */
 function pxToScroll(px) {
-  if (!freeTrackPx.value) return 0
-  return (px / freeTrackPx.value) * maxScrollLeft.value
+  if (!freeTrackPx.value) return scrollMin.value
+  return scrollMin.value + (px / freeTrackPx.value) * scrollSpan.value
 }
 
 // ── Thumb drag ───────────────────────────────────────────────────────────────
@@ -135,6 +140,10 @@ function onTrackPointerDown(e) {
 function handleViewUpdate(e) {
   scrollLeft.value = e.detail.scrollLeft
   visibleDuration.value = e.detail.visibleDuration
+  scrollMin.value = Number.isFinite(e.detail.scrollMin) ? e.detail.scrollMin : 0
+  scrollMax.value = Number.isFinite(e.detail.scrollMax)
+    ? e.detail.scrollMax
+    : Math.max(0, totalDuration.value - visibleDuration.value)
 }
 
 function measure() {
@@ -174,7 +183,7 @@ onUnmounted(() => {
       class="wf-thumb absolute top-[2px] bottom-[2px] rounded-full"
       :class="{ 'wf-thumb-active': isDragging }"
       :style="{ left: `${thumbLeftPx}px`, width: `${thumbWidthPx}px` }"
-      :title="`Drag to scroll — showing ${Math.round((visibleDuration / totalDuration) * 100)}% of the file`"
+      :title="`Drag to scroll — showing ${Math.min(100, Math.round((visibleDuration / totalDuration) * 100))}% of the file`"
       @pointerdown="onThumbPointerDown"
     ></div>
   </div>

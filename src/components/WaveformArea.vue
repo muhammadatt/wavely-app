@@ -7,9 +7,14 @@ import { useCanvasRecovery } from '../composables/useCanvasRecovery.js'
 import WaveformLoupe from './WaveformLoupe.vue'
 import { hitSelectionEdge, selectionDragAnchor, playheadAfterEdgeAdjust } from '../audio/selectionDrag.js'
 import {
-  TOUCH_EDGE_GRAB_PX, TOUCH_DRAG_THRESHOLD_PX, LONG_PRESS_MS,
-  pinchSpan, pinchMidX, pinchView, scrollForAnchor,
+  TOUCH_EDGE_GRAB_PX, TOUCH_EDGE_INNER_GRAB_PX, TOUCH_DRAG_THRESHOLD_PX, LONG_PRESS_MS,
+  pinchSpan, pinchMidX, pinchView, scrollForAnchor, edgeGrabOffset,
 } from '../audio/touchGestures.js'
+import {
+  TOUCH_EDGE_GUTTER_PX, fitPixelsPerSecond, scrollBounds, clampScroll as clampScrollTo,
+  visibleSpan,
+} from '../audio/viewGutter.js'
+import { nearScreenEdgeOf, noteEdgeSwipeCancelled } from '../platform/edgeSwipe.js'
 
 const {
   state, appState, peakCaches, peakCacheVersion, setSelection, setPlayhead, totalDuration,
@@ -65,9 +70,21 @@ const WHEEL_ZOOM_STEP = 1.1
 // hasn't been laid out yet. Callers must bail rather than clamp, since any
 // stand-in value here silently becomes a real zoom limit.
 function getMinPps() {
-  const dur = totalDuration.value
-  if (!dur || containerWidth.value === 0) return null
-  return Math.max(1, containerWidth.value / dur)
+  return fitPixelsPerSecond({ duration: totalDuration.value, widthPx: containerWidth.value, gutterPx: gutterPx.value })
+}
+
+// The edge margin (audio/viewGutter.js): on a coarse pointer the timeline can
+// scroll gutterPx past either end, and fitted it is drawn gutterPx in from
+// each side, so its ends — and selection edges on them — sit outside Android's
+// edge-swipe Back zone. A mouse has no such gesture: 0, the old arithmetic.
+const gutterPx = ref(0)
+let coarseQuery = null
+function updateGutter() {
+  gutterPx.value = coarseQuery?.matches ? TOUCH_EDGE_GUTTER_PX : 0
+}
+function onPointerKindChange() {
+  updateGutter()
+  drawAll()
 }
 
 function updateContainerWidth() {
@@ -80,9 +97,16 @@ function updateContainerWidth() {
   }
 }
 
-const maxScrollLeft = computed(() =>
-  Math.max(0, totalDuration.value - containerWidth.value / pixelsPerSecond.value)
-)
+// The range scrollLeft may take, seconds — negative with a margin (see above).
+function bounds() {
+  return scrollBounds({
+    duration: totalDuration.value, widthPx: containerWidth.value,
+    pps: pixelsPerSecond.value, gutterPx: gutterPx.value,
+  })
+}
+function clampedScroll(value) {
+  return clampScrollTo(value, bounds())
+}
 
 // Both inputs to getMinPps() move on their own: totalDuration changes on every
 // cut/trim/paste, and containerWidth changes when the window resizes or the
@@ -124,7 +148,7 @@ function drawMain() {
   // Keep containerWidth in sync with the actual canvas size before any scroll/zoom calculation
   updateContainerWidth()
   applyZoomBounds()
-  // Same staleness on the pan axis: a shorter timeline lowers maxScrollLeft,
+  // Same staleness on the pan axis: a shorter timeline lowers the scroll range,
   // which can leave scrollLeft parked past the end of the audio.
   clampScroll()
 
@@ -148,11 +172,24 @@ function drawMain() {
   // enforces. viewportWidthPx is sent raw: the overview used to recover it as
   // visibleDuration * pixelsPerSecond, which is the same number by a longer
   // route.
+  const viewBounds = bounds()
   window.dispatchEvent(new CustomEvent('wavely:view-update', {
     detail: {
+      // In the view's own coordinates, with its range: negative while the
+      // touch edge margin before 0 s is in view (audio/viewGutter.js). The
+      // scrollbar and overview send it back in the same coordinates.
       scrollLeft: scrollLeft.value,
+      scrollMin: viewBounds.min,
+      scrollMax: viewBounds.max,
       pixelsPerSecond: pixelsPerSecond.value,
       visibleDuration: containerWidth.value / pixelsPerSecond.value,
+      // The part of the file actually on screen. With the touch edge margin in
+      // view it is less than visibleDuration and offset from the mapped
+      // scrollLeft, so the overview strip draws its window from this.
+      visibleSpan: visibleSpan({
+        scrollLeft: scrollLeft.value, widthPx: containerWidth.value,
+        pps: pixelsPerSecond.value, duration: totalDuration.value,
+      }),
       viewportWidthPx: containerWidth.value,
       minPixelsPerSecond: getMinPps(),
       maxPixelsPerSecond: MAX_PIXELS_PER_SECOND,
@@ -220,7 +257,9 @@ function handleMouseDown(e) {
   if (e.button !== 0) return
   const rect = canvas.value.getBoundingClientRect()
   const x = e.clientX - rect.left
-  const time = pxToTime(x)
+  // Clamped: with an edge margin (a touch laptop's mouse) the canvas extends
+  // past the file's ends.
+  const time = Math.max(0, Math.min(pxToTime(x), totalDuration.value))
 
   // Grabbing an existing edge adjusts the selection instead of replacing it.
   // The opposite edge becomes the anchor, so from here the drag is the same
@@ -313,6 +352,21 @@ function showLoupe(p, time) {
 function hideLoupe() {
   loupe.active = false
 }
+// The selection and playhead when the first finger went down, and whether it
+// went down at the screen's side.
+let touchBefore = null
+// Puts back what a cancelled drag changed. The playhead only when the drag
+// moved it (a new selection seeks to its start; an edge drag leaves it) and
+// never while playing: playback owns it then, and the value saved at touch
+// down is stale.
+function restoreTouchBefore(movedPlayhead) {
+  if (!touchBefore) return
+  const sel = touchBefore.selection
+  if (sel) setSelection(sel.start, sel.end)
+  else setSelection(state.playhead, state.playhead)
+  if (movedPlayhead && !state.isPlaying) setPlayhead(touchBefore.playhead)
+  drawOverlay()
+}
 let longPressTimer = null
 // Set when a long press opened the menu, until the finger lifts.
 let longPressFired = false
@@ -356,18 +410,30 @@ function touchDown(e) {
 
   if (touches.size === 1) {
     const { x } = touches.get(e.pointerId)
+    const edge = hitSelectionEdge({
+      selection: state.selection,
+      xPx: x,
+      scrollLeft: scrollLeft.value,
+      pixelsPerSecond: pixelsPerSecond.value,
+      grabPx: TOUCH_EDGE_GRAB_PX,
+      innerGrabPx: TOUCH_EDGE_INNER_GRAB_PX,
+    })
     touchGesture = {
       kind: 'pending',
       id: e.pointerId,
       x0: x,
       time: Math.max(0, Math.min(pxToTime(x), totalDuration.value)),
-      edge: hitSelectionEdge({
-        selection: state.selection,
-        xPx: x,
-        scrollLeft: scrollLeft.value,
-        pixelsPerSecond: pixelsPerSecond.value,
-        grabPx: TOUCH_EDGE_GRAB_PX,
-      }),
+      edge,
+      // An edge can be taken from well inside the selection; the drag keeps
+      // the finger's distance from it rather than jumping the edge under it.
+      offset: edgeGrabOffset(state.selection, edge, pxToTime(x)),
+    }
+    // What a cancelled drag puts back (touchUp). Android cancels a touch
+    // that started at the screen's side when it takes the swipe as Back.
+    touchBefore = {
+      selection: state.selection ? { start: state.selection.start, end: state.selection.end } : null,
+      playhead: state.playhead,
+      atScreenEdge: nearScreenEdgeOf(e.clientX),
     }
     const { clientX, clientY } = e
     longPressTimer = setTimeout(() => {
@@ -415,8 +481,7 @@ function touchMove(e) {
     setZoom(view.pixelsPerSecond)
     // Re-solved against the zoom setZoom actually granted, so the anchor stays
     // under the fingers even when the pinch runs into a zoom bound.
-    scrollLeft.value = Math.max(0, Math.min(maxScrollLeft.value,
-      scrollForAnchor(g.anchorTime, midPx, pixelsPerSecond.value)))
+    scrollLeft.value = clampedScroll(scrollForAnchor(g.anchorTime, midPx, pixelsPerSecond.value))
     drawAll()
     return
   }
@@ -434,11 +499,11 @@ function touchMove(e) {
     }
     draggingEdge.value = g.edge
     isSelecting.value = true
-    touchGesture = { kind: 'select', id: g.id }
+    touchGesture = { kind: 'select', id: g.id, offset: g.edge ? g.offset : 0, movedPlayhead: !g.edge }
   }
 
   if (touchGesture.kind === 'select' && e.pointerId === touchGesture.id) {
-    const time = Math.max(0, Math.min(pxToTime(p.x), totalDuration.value))
+    const time = Math.max(0, Math.min(pxToTime(p.x) + touchGesture.offset, totalDuration.value))
     setSelection(selectionAnchor.value, time)
     showLoupe(p, time)
     drawOverlay()
@@ -459,14 +524,28 @@ function touchUp(e, cancelled) {
     }
     touchGesture = { kind: 'done' }
   } else if (g?.kind === 'select' && e.pointerId === g.id) {
-    endEdgeDrag()
+    if (cancelled) {
+      // The browser or the OS took the touch (on Android: an edge swipe read
+      // as Back). Put the selection and playhead back as they were; the drag
+      // so far was not the user's choice.
+      restoreTouchBefore(g.movedPlayhead)
+      edgeDragStart = null
+    } else {
+      endEdgeDrag()
+    }
     touchGesture = { kind: 'done' }
   } else if (g?.kind === 'pinch' && touches.size < 2) {
     // Lifting one finger of a pinch must not turn the other into a selection.
     touchGesture = { kind: 'done' }
   }
 
+  // Tell the Back guard the Back that follows was not meant (platform/edgeSwipe.js).
+  if (cancelled && touchBefore?.atScreenEdge && (g?.kind === 'pending' || g?.kind === 'select')) {
+    noteEdgeSwipeCancelled()
+  }
+
   if (touches.size === 0) {
+    touchBefore = null
     clearLongPress()
     hideLoupe()
     if (longPressFired) { longPressFired = false; startSwallowing() }
@@ -518,12 +597,12 @@ function handleWheel(e) {
   // Otherwise pan, taking whichever axis the device reports.
   const delta = e.deltaX !== 0 ? e.deltaX : e.deltaY
   if (delta === 0) return
-  scrollLeft.value = Math.max(0, Math.min(maxScrollLeft.value, scrollLeft.value + delta / pixelsPerSecond.value))
+  scrollLeft.value = clampedScroll(scrollLeft.value + delta / pixelsPerSecond.value)
   drawAll()
 }
 
 function clampScroll() {
-  scrollLeft.value = Math.max(0, Math.min(maxScrollLeft.value, scrollLeft.value))
+  scrollLeft.value = clampedScroll(scrollLeft.value)
 }
 
 // Zoom about a fixed point: whatever time sits under anchorPx stays under
@@ -533,7 +612,7 @@ function clampScroll() {
 function zoomAt(pps, anchorPx) {
   const anchorTime = pxToTime(anchorPx)
   if (!setZoom(pps)) return
-  scrollLeft.value = Math.max(0, Math.min(maxScrollLeft.value, anchorTime - anchorPx / pixelsPerSecond.value))
+  scrollLeft.value = clampedScroll(anchorTime - anchorPx / pixelsPerSecond.value)
 }
 
 // Anchor for the zoom paths with no pointer position of their own — buttons,
@@ -582,17 +661,22 @@ function handleZoomSet(e) {
 // Pan-only, from the scrollbar beneath the waveform. The scrollbar sends a
 // position rather than a delta, so it can't accumulate drift over a long drag.
 function handleScrollSet(e) {
-  scrollLeft.value = Math.max(0, Math.min(maxScrollLeft.value, e.detail.scrollLeft))
+  scrollLeft.value = clampedScroll(e.detail.scrollLeft)
   drawAll()
 }
 
 // Sets pan + zoom together (from the overview strip's drag/resize handles) so
 // the two never briefly disagree — e.g. a stale scrollLeft clamped against
 // the old pixelsPerSecond for one frame. setZoom has already run, so
-// maxScrollLeft reflects the new zoom.
+// the scroll range reflects the new zoom. A resize sends an anchor (a time and
+// the pixel it stays at) instead of a scroll, solved here against the zoom
+// setZoom granted, so a zoom bound stops the dragged edge, not the held one.
 function handleViewSet(e) {
   setZoom(e.detail.pixelsPerSecond)
-  scrollLeft.value = Math.max(0, Math.min(maxScrollLeft.value, e.detail.scrollLeft))
+  const { anchorTime, anchorPx } = e.detail
+  scrollLeft.value = Number.isFinite(anchorTime) && Number.isFinite(anchorPx)
+    ? clampedScroll(anchorTime - anchorPx / pixelsPerSecond.value)
+    : clampedScroll(e.detail.scrollLeft)
   drawAll()
 }
 
@@ -626,6 +710,7 @@ function saveView(docId) {
 
 function fitView() {
   fitToWindow.value = true
+  // drawMain clamps it to the fitted range, which is one value (0, or −margin).
   scrollLeft.value = 0
 }
 
@@ -715,6 +800,9 @@ let resizeObserver = null
 useCanvasRecovery(() => [canvas.value, overlayCanvas.value], drawAll)
 
 onMounted(() => {
+  coarseQuery = window.matchMedia?.('(pointer: coarse)') ?? null
+  updateGutter()
+  coarseQuery?.addEventListener?.('change', onPointerKindChange)
   drawAll()
   if (typeof ResizeObserver !== 'undefined' && container.value) {
     resizeObserver = new ResizeObserver(() => drawAll())
@@ -728,6 +816,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  coarseQuery?.removeEventListener?.('change', onPointerKindChange)
   clearLongPress()
   stopSwallowing()
   resizeObserver?.disconnect()

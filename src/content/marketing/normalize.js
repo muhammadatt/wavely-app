@@ -25,7 +25,7 @@ export default {
   samples: [
     {
       id: 'quiet',
-      title: 'Quiet recording',
+      title: 'Quiet male narration',
       text: 'A take recorded with too much headroom comes up to full level: the same voice, just louder and closer.',
       settings: {},
       setting: 'Factory default (peak at −1 dB)',

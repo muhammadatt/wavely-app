@@ -14,6 +14,8 @@ const WAVEFORM_FILL = '#5df0b0'
 const SELECTION_COLOR = 'rgba(53, 211, 230, 0.10)'
 const SELECTION_BORDER_COLOR = 'rgba(126, 240, 255, 0.9)'
 const UNSELECTED_VEIL_COLOR = 'rgba(5, 7, 9, 0.55)'
+// The edge margin outside the file (touch screens, audio/viewGutter.js).
+const OUTSIDE_FILE_FILL = 'rgba(0, 0, 0, 0.35)'
 const PLAYHEAD_COLOR = '#ff5a4d'
 const ZERO_LINE_COLOR = 'rgba(255, 255, 255, 0.07)'
 const LANE_DIVIDER_COLOR = 'rgba(255, 255, 255, 0.14)'
@@ -186,7 +188,19 @@ export function renderWaveform(canvas, options) {
   // the reference design's layering (grid behind the waveform, inside the
   // same box, rather than a separate ruler strip above it). Spans the full
   // height: the time axis is shared by every lane.
-  if (showTimeGrid) drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond)
+  if (showTimeGrid) drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration)
+
+  // The edge margin past either end of the file (audio/viewGutter.js: touch
+  // screens only, so a selection edge at the file's end is not in Android's
+  // edge-swipe Back zone). Shaded so the file's ends read as ends. Never drawn
+  // with no margin: the view then never shows time outside the file.
+  if (totalDuration > 0) {
+    ctx.fillStyle = OUTSIDE_FILE_FILL
+    const startPx = -scrollLeft * pixelsPerSecond
+    const endPx = (totalDuration - scrollLeft) * pixelsPerSecond
+    if (startPx > 0.5) ctx.fillRect(0, 0, Math.min(startPx, logicalWidth), logicalHeight)
+    if (endPx < logicalWidth - 0.5) ctx.fillRect(Math.max(0, endPx), 0, logicalWidth - Math.max(0, endPx), logicalHeight)
+  }
 
   // Zero line per lane
   ctx.strokeStyle = ZERO_LINE_COLOR
@@ -432,7 +446,7 @@ export function formatRulerTime(seconds, tickInterval = 1) {
  * top edge — the reference design overlays these on the waveform itself
  * rather than in a separate ruler strip.
  */
-function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond) {
+function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration = Infinity) {
   ctx.fillStyle = 'rgba(255,255,255,.32)'
   ctx.font = "600 10px 'JetBrains Mono', monospace"
 
@@ -470,6 +484,8 @@ function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSec
 
     const x = (t - scrollLeft) * pixelsPerSecond
     if (x < -50 || x > logicalWidth + 50) continue
+    // No ticks in the edge margin outside the file (negative times, or past its end).
+    if (t < -1e-9 || (totalDuration > 0 && t > totalDuration + 1e-9)) continue
 
     // Full-height gridline, subtle — the waveform fill paints over it
     ctx.strokeStyle = 'rgba(255,255,255,.05)'

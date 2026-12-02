@@ -30,28 +30,36 @@ export default {
 
   samples: [
     {
-      id: 'narration',
-      title: 'Raw narration',
-      text: 'Peaks caught, phrases evened out and the S sounds kept smooth — a finished read from the factory settings.',
-      settings: {},
-      setting: 'Factory default',
-      brief: '20–30 s of untreated narration, mono, with some loud syllables and quiet trailing phrases and a few clear S sounds.',
-    },
-    {
-      id: 'podcast',
-      title: 'Podcast, broadcast density',
-      text: 'A bigger, closer, broadcast-style voice: the 1176 parallel copy pulled up for more density.',
-      settings: { parallel: 50, parallelComp: '1176', ceiling: '-1' },
-      setting: 'Density Mix 50 %, 1176, Output −1 dB',
-      brief: '20–30 s of conversational podcast speech, close-miked, untreated, with some energy changes.',
-    },
-    {
       id: 'audiobook',
-      title: 'Audiobook, ready for ACX',
+      title: 'British female audiobook read',
       text: 'Gentle, transparent leveling for a natural read, with the peak landing at −3 dB for ACX.',
       settings: { peaks: 2, body: 4, ceiling: '-3' },
       setting: 'Peak reduction 20, Body leveler 40, Output −3 dB',
       brief: '20–30 s of an audiobook read, mono, recorded with ACX-style headroom (peaks around −6 dBFS), untreated.',
+    },
+    {
+      id: 'podcast-female',
+      title: 'Female podcast host',
+      text: 'A relaxed, conversational host comes out even and up front, closer and more present, like a produced show.',
+      settings: {},
+      setting: 'Factory default',
+      brief: '20–30 s of natural, conversational podcast speech, close-miked. Untreated.',
+    },
+    {
+      id: 'audiobook-male',
+      title: 'British male audiobook read',
+      text: 'Gentle, transparent leveling for a natural read, with the peak landing at −3 dB for ACX.',
+      settings: { peaks: 2, body: 4, ceiling: '-3' },
+      setting: 'Peak reduction 20, Body leveler 40, Output −3 dB',
+      brief: '20–30 s of an audiobook read, mono, recorded with ACX-style headroom (peaks around −6 dBFS), untreated.',
+    },
+    {
+      id: 'vocal',
+      title: 'A cappella female vocal',
+      text: 'A sung vocal gets the full chain: peaks caught, the phrases held steady and the S sounds smoothed, so it sits forward like a finished take.',
+      settings: { peaks: 5, body: 7.5, parallel: 50 },
+      setting: 'Peak reduction 50, Body leveler 75, Density Mix 50 %',
+      brief: '20–30 s of a solo sung vocal with no instruments. Untreated.',
     },
   ],
 

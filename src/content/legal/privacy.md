@@ -37,6 +37,8 @@ This policy explains what personal data crisp.fm collects, why, how long we keep
 
 **Account information** (if you create an account): your email address, a display name if you give one, and which sign-in methods you use (email and password, email link, or a provider such as Google). If you sign in with a provider, we receive your email address and basic profile information from it. Passwords are handled by our authentication provider and stored only as secure hashes.
 
+**How you found us** (if you create an account): when you sign up we record where your visit came from — the name of the website that linked to us (for example `producthunt.com`, never the address of the page you were on), any campaign labels in the link you followed (such as `utm_source`), the first page of ours you opened, and when. We do not record your IP address or any identifier for this, and nothing is recorded if you never create an account.
+
 **Saved presets and settings.** Effect presets and saved plugin chains you choose to save to your account.
 
 **Billing information** (if you subscribe): your plan, billing interval, subscription status and dates, and a Stripe customer ID. Card details are collected and stored by Stripe, not by us.
@@ -51,13 +53,16 @@ We do not knowingly collect special categories of data. Please do not include se
 
 ## 3. Cookies and local storage
 
-We do not use advertising or cross-site tracking cookies, and we do not currently use analytics tools.
+We do not use advertising or cross-site tracking cookies.
+
+**Website analytics.** We use Plausible Analytics to count visits to our pages in aggregate: the page visited, the referring website, campaign labels in the link, browser and operating system type, device type, and country (derived from your IP address, which Plausible does not store). Plausible sets no cookies and stores nothing on your device; it counts visitors with a code that changes every day and cannot be used to follow you across days or websites. We also count two events this way — creating an account and starting a subscription — without attaching your email, account or any other identifier. We see only totals, never an individual visitor. *Legal basis: our legitimate interest in understanding how the Service is found and used.*
 
 The Service stores a few things in your browser so it works:
 
 - your sign-in session (so you stay logged in);
 - preferences such as layout, panel settings and recently used options;
 - records of server jobs in progress, so a job can be picked up if you close and reopen a tab;
+- where your visit came from (described in section 2), kept only for the browser tab you are using and gone when you close it — it reaches us only if you create an account in that visit;
 - unsaved work, as described above.
 
 These are strictly necessary for the features you use, or are preferences you set, so we do not ask for consent separately. Clearing your browser's site data removes them.
@@ -71,6 +76,7 @@ The editor, product and help pages load fonts from Google Fonts, which means you
 - **Security and fair use** — rate limits, queue limits, blocking abuse, investigating problems. *Our legitimate interest in keeping the Service secure and available.*
 - **Service emails** — sign-in links, password resets, receipts and important changes to the Service or these policies. *Contract; legitimate interest.*
 - **Improving the Service** — aggregate counts of feature use and processing times. *Legitimate interest.*
+- **Understanding how people find us** — counting sign-ups by the website or campaign they came from, so we know which of our posts, listings and pages work. *Our legitimate interest in measuring our own marketing; you can object at any time (section 8).*
 - **Legal compliance** — responding to lawful requests and enforcing our [Terms](/terms/). *Legal obligation; legitimate interest.*
 
 We do not sell or rent personal data, and we do not use it for targeted advertising. We do not make decisions with legal or similarly significant effects about you by automated means.
@@ -85,6 +91,7 @@ We share personal data only with providers that process it on our behalf, under 
 - **[SERVER HOSTING PROVIDER]** — hosts our processing servers, where uploaded audio is processed.
 - **Cloudflare** — network security and delivery for our API; audio you upload for processing passes through it in transit.
 - **Google** — sign-in with Google (if you choose it) and web fonts.
+- **Plausible Analytics** (EU) — aggregate, cookieless website statistics, as described in section 3.
 - **[EMAIL PROVIDER]** — sends sign-in and account emails.
 
 We may also disclose information if required by law, to protect the rights and safety of our users or others, or as part of a merger, acquisition or sale of assets, in which case this policy will continue to apply to your data.
@@ -98,7 +105,7 @@ Our providers may process data outside your country, including in the United Sta
 - **Server uploads and results:** deleted automatically — unused uploads after 60 minutes idle, results at download or one hour after the job finishes.
 - **Usage records:** 90 days, then deleted automatically.
 - **Server and network logs:** [30] days.
-- **Account data and saved presets:** while your account exists; deleted within [30] days of account deletion, except as below.
+- **Account data, how you found us, and saved presets:** while your account exists; deleted within [30] days of account deletion, except as below.
 - **Billing records:** as long as tax and accounting law requires (typically [7] years). Stripe keeps its own records under its policy.
 - **Data on your device:** until you save, discard or clear it.
 
