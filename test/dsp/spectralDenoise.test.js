@@ -279,3 +279,40 @@ test('learnNoiseProfile withFrames: the chosen frames are the quiet ones, in ord
   }
   assert.equal(learnNoiseProfile(x).chosenFrames, undefined)
 })
+
+test('learned profile: unbiased on clean noise, and speech in the quiet frames barely moves it', () => {
+  const sr = 44100
+  const n = sr * 20
+  let seed = 7
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 * 2 - 1 }
+  const noise = new Float32Array(n)
+  for (let i = 0; i < n; i++) noise[i] = 0.003 * rnd()
+  const clean = learnNoiseProfile(noise, { mode: 'all', sampleRate: sr })
+  // White noise: the profile's level across 250 Hz–4 kHz matches the theoretical
+  // periodogram level (σ²·Σw² per bin) to a fraction of a dB, and the excess is ~0.
+  const sumW2 = 2048 * 0.375
+  const expected = 10 * Math.log10((0.003 ** 2 / 3) * sumW2)
+  const k0 = Math.round(250 / sr * 2048), k1 = Math.round(4000 / sr * 2048)
+  let acc = 0
+  for (let k = k0; k <= k1; k++) acc += 10 * Math.log10(clean.profile[k])
+  assert.ok(Math.abs(acc / (k1 - k0 + 1) - expected) < 0.5, 'unbiased')
+  assert.ok(Math.abs(clean.excessDb) < 1, `excess ${clean.excessDb.toFixed(2)} on clean noise`)
+
+  // A quarter of the room-tone selection is a loud vowel: the median holds, the excess shows it.
+  const mixed = Float32Array.from(noise)
+  for (let i = 0; i < n / 4; i++) mixed[i] += 0.05 * Math.sin(2 * Math.PI * 300 * i / sr) + 0.03 * Math.sin(2 * Math.PI * 1200 * i / sr)
+  const m = learnNoiseProfile(mixed, { mode: 'all', sampleRate: sr })
+  for (const hz of [300, 1200]) {
+    const k = Math.round(hz / sr * 2048)
+    const off = 10 * Math.log10(m.profile[k] / clean.profile[k])
+    assert.ok(off < 6, `${hz} Hz: profile ${off.toFixed(1)} dB over the clean one (a mean reads ~+30)`)
+  }
+  assert.ok(m.excessDb < 1, 'tones touch a few bins: the excess, a median over bins, stays put')
+
+  // Broadband bursts in a third of the frames (speech-like energy across the
+  // voice bands) read as an excess well past the warning's 4 dB.
+  const bursty = Float32Array.from(noise)
+  for (let i = 0; i < n; i++) if (Math.floor(i / 4410) % 3 === 0) bursty[i] += 0.03 * rnd()
+  const b = learnNoiseProfile(bursty, { mode: 'all', sampleRate: sr })
+  assert.ok(b.excessDb > 4, `excess ${b.excessDb.toFixed(1)} dB with bursts`)
+})

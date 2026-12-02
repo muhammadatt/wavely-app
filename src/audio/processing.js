@@ -1629,7 +1629,7 @@ export async function learnNoiseProfileRegion(
       worker.terminate()
       reject(err)
     }
-    worker.postMessage({ samples: mono, options: { mode, withFrames: columns > 0 } }, [mono.buffer])
+    worker.postMessage({ samples: mono, options: { mode, sampleRate, withFrames: columns > 0 } }, [mono.buffer])
   })
 }
 

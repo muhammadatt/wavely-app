@@ -35,7 +35,7 @@ export default function render(channels, settings) {
     const mono = new Float32Array(n)
     for (const ch of channels) for (let i = 0; i < n; i++) mono[i] += ch[i]
     if (channels.length > 1) for (let i = 0; i < n; i++) mono[i] /= channels.length
-    const learned = learnNoiseProfile(mono, { mode: 'auto' })
+    const learned = learnNoiseProfile(mono, { mode: 'auto', sampleRate: SR })
     if (!learned.ok) throw new Error(`could not learn the noise (${learned.reason})`)
     profile = learned.profile
     note = `LEARNED (auto): noise ${learned.noiseDb.toFixed(1)} dBFS, ${learned.gapDb.toFixed(1)} dB under the speech`

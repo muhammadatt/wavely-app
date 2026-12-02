@@ -134,10 +134,17 @@ const status = computed(() => {
         sub: sel ? `selected now ${spanText(sel)}` : 'nothing selected yet',
       }
     }
+    if (st.kind === 'weak') {
+      return {
+        title: `Learned from ${spanText(st)}`,
+        sub: 'it isn’t steady noise and may hold speech. Select room tone only, or try Adaptive',
+        warn: true,
+        ready: true,
+      }
+    }
     return {
       title: `Learned from ${spanText(st)}`,
-      sub: `${db(st.noiseDb)}, ${Math.round(st.gapDb)} dB under the speech${through(st.upstreamLabels)}`,
-      warn: st.gapDb < 12,
+      sub: `${db(st.noiseDb)}${through(st.upstreamLabels)}`,
       ready: true,
     }
   }
@@ -147,12 +154,13 @@ const status = computed(() => {
   const secs = (st.frames * 512) / (st.sampleRate || 44100)
   const where = pauseCount.value > 0 ? ` across ${pauseCount.value} ${pauseCount.value === 1 ? 'pause' : 'pauses'}` : ''
   if (st.kind === 'weak') {
-    return {
-      title: 'Learned from the quietest 10%',
-      sub: `only ${Math.round(st.gapDb)} dB under the speech: few clean pauses. Try Selection`,
-      warn: true,
-      ready: true,
-    }
+    const hz = st.worstGapHz >= 1000 ? `${st.worstGapHz / 1000} kHz` : `${st.worstGapHz} Hz`
+    const sub = {
+      mixed: 'the quiet parts aren’t steady noise: speech or a changing noise got in. Try Selection or Adaptive',
+      close: `the noise comes within ${Math.round(st.worstGapDb)} dB of the voice around ${hz}: reducing it will cost some voice`,
+      gap: `only ${Math.round(st.gapDb)} dB under the speech: few clean pauses. Try Selection`,
+    }[st.why]
+    return { title: 'Learned from the quietest 10%', sub, warn: true, ready: true }
   }
   return {
     title: 'Learned from the quietest 10%',
@@ -292,7 +300,7 @@ const fmtPct = v => `${Math.round(v)}`
         <div class="dn-knobs">
           <ModulaKnob
             data-help="reduction"
-            variant="ticks" :size="172" show-value editable
+            variant="ticks" :size="140" show-value editable
             :parse-value="t => Math.abs(parseFloat(t))"
             :model-value="reduction" :min="0" :max="40" :step="1"
             :default-value="D.reduction" label="Reduction" :color="ACCENT" :format-value="fmtDb"
@@ -302,7 +310,7 @@ const fmtPct = v => `${Math.round(v)}`
           />
           <ModulaKnob
             data-help="threshold"
-            variant="ticks" :size="172" show-value editable bipolar
+            variant="ticks" :size="140" show-value editable bipolar
             :model-value="threshold" :min="-6" :max="12" :step="1"
             :default-value="D.threshold" label="Threshold" :color="ACCENT" :format-value="fmtSignedDb"
             :disabled="!engaged"

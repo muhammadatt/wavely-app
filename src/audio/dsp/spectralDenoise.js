@@ -62,19 +62,103 @@ export function lsaGain(xi, gamma) {
 export const SILENCE_FLOOR_DB = -100
 
 /**
+ * The most frames whose spectra the profile's per-bin median is taken over.
+ * Past it the chosen frames are thinned evenly: 4096 samples put a median
+ * within ~0.1 dB of the full set's, and keep the worker's memory to ~17 MB
+ * (a ten-minute selection of room tone is 51 000 frames).
+ */
+export const PROFILE_MEDIAN_MAX_FRAMES = 4096
+
+/** Frames, spread across the whole input, whose band levels give the speech's per-band level. */
+export const SPEECH_BAND_FRAMES = 2048
+
+/**
+ * Octave bands for the per-band check, centre Hz. The warning reads only the
+ * ones speech lives in (`SPEECH_BAND_CENTRES`); the rest are reported.
+ */
+export const PROFILE_BAND_CENTRES = [125, 250, 500, 1000, 2000, 4000, 8000]
+export const SPEECH_BAND_CENTRES = [250, 500, 1000, 2000, 4000]
+
+/** Percentile of all frames' band level read as the speech's level in that band. */
+export const SPEECH_BAND_PERCENTILE = 0.9
+
+/**
+ * Median of a periodogram bin of Gaussian noise is ln 2 of its mean (|X|² is
+ * exponentially distributed), so the per-bin median is divided by ln 2 to read
+ * as the mean would on clean noise — the profile on a clean file is unchanged
+ * in expectation, while a few frames of speech in the set barely move it.
+ */
+const MEDIAN_TO_MEAN = 1 / Math.LN2
+
+/** In-place quickselect: the k-th smallest of a[0..n). */
+function selectKth(a, n, k) {
+  let lo = 0
+  let hi = n - 1
+  while (lo < hi) {
+    const pivot = a[(lo + hi) >> 1]
+    let i = lo
+    let j = hi
+    while (i <= j) {
+      while (a[i] < pivot) i++
+      while (a[j] > pivot) j--
+      if (i <= j) { const t = a[i]; a[i] = a[j]; a[j] = t; i++; j-- }
+    }
+    if (k <= j) hi = j
+    else if (k >= i) lo = i
+    else return a[k]
+  }
+  return a[k]
+}
+
+function medianOf(a, n) {
+  if (n === 0) return 0
+  const m = n >> 1
+  const hi = selectKth(a, n, m)
+  if (n & 1) return hi
+  let lo = -Infinity
+  for (let i = 0; i < m; i++) if (a[i] > lo) lo = a[i]
+  return 0.5 * (lo + hi)
+}
+
+/** Bin ranges of the octave bands at `centres`, for an rfft of `fftSize` at `sampleRate`. */
+function octaveBandBins(centres, fftSize, sampleRate, bins) {
+  return centres.map(c => {
+    const lo = Math.max(1, Math.ceil((c / Math.SQRT2) * fftSize / sampleRate))
+    const hi = Math.min(bins - 1, Math.floor((c * Math.SQRT2) * fftSize / sampleRate))
+    return { centre: c, lo, hi }
+  }).filter(b => b.hi >= b.lo)
+}
+
+/**
  * Learn a noise profile from mono samples.
  *
  * `mode`:
  *   'auto' — the quietest `quietFraction` of frames by RMS, which on speech are
- *            the pauses. Biased a little LOW (a minimum of noisy frames sits
- *            under their mean), which the kernel's Threshold default offsets.
+ *            the pauses.
  *   'all'  — every non-silent frame: the caller says the samples ARE room tone.
  *
- * Two passes so memory stays flat on long material: frame RMS first (no FFT),
- * then the spectra of the chosen frames only.
+ * The profile is the per-bin MEDIAN of the chosen frames' power (÷ ln 2, see
+ * MEDIAN_TO_MEAN), not the mean: on a file with few clean pauses the quietest
+ * tenth takes in breaths, word tails and quiet syllables, and a mean is pulled
+ * up by them — most where speech is strongest — which lifts the threshold over
+ * quiet speech. A median ignores a minority of such frames.
+ *
+ * It also MEASURES how clean the chosen frames were, for the panel's warning:
+ *   bands[]   per octave band, the speech's level (the 90th percentile of every
+ *             frame's band level) against the profile's — `gapDb`;
+ *   worstGap  the smallest gap among the speech bands (250 Hz–4 kHz);
+ *   excessDb  how far the chosen frames' MEAN sits above the median-based
+ *             profile over the speech bands (median across their bins). Clean
+ *             stationary noise reads ~0 dB; speech in the set pushes the mean
+ *             and not the median, so it reads high — a direct sign of it.
+ *
+ * Passes: frame RMS (no FFT); spectra of the chosen frames (thinned to
+ * PROFILE_MEDIAN_MAX_FRAMES); spectra of SPEECH_BAND_FRAMES frames spread over
+ * the whole input for the speech's band levels.
  *
  * Returns { ok, reason?, profile (Float32Array, |X|² per bin), frames,
- *           noiseDb, speechDb, gapDb } — levels are frame RMS, dBFS.
+ *           noiseDb, speechDb, gapDb, bands, worstGapDb, worstGapHz, excessDb }
+ *           — levels are frame RMS, dBFS (noiseDb the chosen frames' median).
  */
 export function learnNoiseProfile(samples, {
   mode = 'auto',
@@ -83,6 +167,7 @@ export function learnNoiseProfile(samples, {
   hopSize = DENOISE_HOP_SIZE,
   minFrames = 16,
   withFrames = false,
+  sampleRate = 44100,
 } = {}) {
   const bins = rfftBinCount(fftSize)
   const n = samples.length
@@ -114,24 +199,76 @@ export function learnNoiseProfile(samples, {
     chosen = levels.filter(l => l.db <= cutDb).slice(0, take)
   }
 
-  // Pass 2: mean power spectrum of the chosen frames.
   const fft = getFFT(fftSize)
   const win = hannPeriodic(fftSize)
   const frame = new Float64Array(fftSize)
   const re = new Float64Array(bins)
   const im = new Float64Array(bins)
-  const acc = new Float64Array(bins)
-  let levelAcc = 0
-  for (const { f, db } of chosen) {
+  const spectrum = (f, out, offset, stride) => {
     const o = f * hopSize
     for (let i = 0; i < fftSize; i++) frame[i] = samples[o + i] * win[i]
     fft.rfft(frame, re, im)
-    for (let k = 0; k < bins; k++) acc[k] += re[k] * re[k] + im[k] * im[k]
-    levelAcc += 10 ** (db / 10)
+    for (let k = 0; k < bins; k++) out[offset + k * stride] = re[k] * re[k] + im[k] * im[k]
   }
+  const thin = (list, max) => {
+    if (list.length <= max) return list
+    const out = []
+    for (let i = 0; i < max; i++) out.push(list[Math.floor((i + 0.5) * list.length / max)])
+    return out
+  }
+
+  // Pass 2: the chosen frames' spectra, BIN-MAJOR so each bin's run is contiguous
+  // for the median; the per-bin mean is kept for the contamination check.
+  const used = thin(chosen, PROFILE_MEDIAN_MAX_FRAMES)
+  const m = used.length
+  const power = new Float32Array(m * bins)
+  for (let j = 0; j < m; j++) spectrum(used[j].f, power, j, m)
   const profile = new Float32Array(bins)
-  for (let k = 0; k < bins; k++) profile[k] = acc[k] / chosen.length
-  const noiseDb = 10 * Math.log10(levelAcc / chosen.length)
+  const meanSpec = new Float64Array(bins)
+  for (let k = 0; k < bins; k++) {
+    const run = power.subarray(k * m, (k + 1) * m)
+    let acc = 0
+    for (let j = 0; j < m; j++) acc += run[j]
+    meanSpec[k] = acc / m
+    profile[k] = medianOf(run, m) * MEDIAN_TO_MEAN
+  }
+  const levelPow = Float64Array.from(chosen, c => 10 ** (c.db / 10))
+  const noiseDb = 10 * Math.log10(medianOf(levelPow, levelPow.length) + 1e-30)
+
+  // Pass 3: the speech's level per octave band, from frames spread over the input.
+  const bands = octaveBandBins(PROFILE_BAND_CENTRES, fftSize, sampleRate, bins)
+  const probe = thin(levels, SPEECH_BAND_FRAMES)
+  const one = new Float64Array(bins)
+  const bandLevels = bands.map(() => new Float64Array(probe.length))
+  for (let j = 0; j < probe.length; j++) {
+    spectrum(probe[j].f, one, 0, 1)
+    bands.forEach((b, i) => {
+      let acc = 0
+      for (let k = b.lo; k <= b.hi; k++) acc += one[k]
+      bandLevels[i][j] = acc
+    })
+  }
+  const bandSum = (arr, b) => { let acc = 0; for (let k = b.lo; k <= b.hi; k++) acc += arr[k]; return acc }
+  const dB = v => 10 * Math.log10(v + 1e-30)
+  const bandReport = bands.map((b, i) => {
+    const lv = bandLevels[i].sort()
+    const speech = lv[Math.min(lv.length - 1, Math.floor(SPEECH_BAND_PERCENTILE * lv.length))]
+    const noise = bandSum(profile, b)
+    return { hz: b.centre, speechDb: dB(speech), noiseDb: dB(noise), gapDb: dB(speech) - dB(noise) }
+  })
+  let worst = null
+  for (const r of bandReport) {
+    if (!SPEECH_BAND_CENTRES.includes(r.hz)) continue
+    if (!worst || r.gapDb < worst.gapDb) worst = r
+  }
+  // Mean over median, per bin of the speech bands, as a median across those bins.
+  const excess = []
+  for (const b of bands) {
+    if (!SPEECH_BAND_CENTRES.includes(b.centre)) continue
+    for (let k = b.lo; k <= b.hi; k++) excess.push(dB(meanSpec[k]) - dB(profile[k]))
+  }
+  const excessArr = Float64Array.from(excess)
+  const excessDb = excessArr.length ? medianOf(excessArr, excessArr.length) : 0
 
   return {
     ok: true,
@@ -140,6 +277,10 @@ export function learnNoiseProfile(samples, {
     noiseDb,
     speechDb,
     gapDb: speechDb - noiseDb,
+    bands: bandReport,
+    worstGapDb: worst ? worst.gapDb : Infinity,
+    worstGapHz: worst ? worst.hz : null,
+    excessDb,
     // Which frames were heard as noise, for the panel's timeline: chosen[] in
     // frame order, as frame indices (hop `hopSize`, `fftSize` long).
     ...(withFrames ? { chosenFrames: Int32Array.from(chosen, c => c.f), frameCount, cutDb } : {}),

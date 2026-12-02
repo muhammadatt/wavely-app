@@ -48,7 +48,7 @@ export default {
       shot: 'status',
       text: 'Says where the noise was learned, how loud it is, and how far it sits under the speech. In the Effect Chain it also names the effects the noise was heard through. In ADAPTIVE it shows the noise level it is tracking while the file plays.',
       details: [
-        'If the noise sits less than 12 dB under the speech, the file may have few clean pauses: the line turns amber and suggests SELECTION.',
+        'It turns amber when the noise it learned looks doubtful: when the quiet moments AUTO found are not steady noise (on a file with few clean pauses they take in breaths and quiet syllables, or the noise changes level), when the noise comes within 12 dB of the voice in one part of the spectrum, or when a SELECTION holds more than room tone. Try SELECTION with a stretch of pure room tone, or ADAPTIVE.',
         'In the Effect Chain, it turns amber when the effects before this one have changed since the noise was learned.',
       ],
     },

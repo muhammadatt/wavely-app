@@ -26,6 +26,39 @@ export const DENOISER_WINDOW_ID = 'spectral-denoise'
  */
 export const PROFILE_GAP_WARN_DB = 12
 
+/**
+ * AUTO: under this gap between the speech's level and the profile in any
+ * speech band (250 Hz–4 kHz, learnNoiseProfile's `worstGapDb`), the noise sits
+ * close enough to the voice there that reducing it costs voice. Reasoned, like
+ * the overall check; clean test files read 21–24 dB.
+ */
+export const PROFILE_BAND_GAP_WARN_DB = 12
+
+/**
+ * Over this, the frames the profile came from were not steady noise: their
+ * mean sits this far above their median (`excessDb`) — speech, or a noise that
+ * changes level, got in. Measured on the marketing samples (December 2026):
+ * clean −0.0 to 0.3 dB; the same files with their pauses cut out 6.9–12 dB;
+ * the AC switching on mid-take 6.4.
+ */
+export const PROFILE_EXCESS_WARN_DB = 4
+
+/**
+ * Why a learned profile is suspect, or null. `info` is the stored profile's.
+ * 'mixed': the frames held more than steady noise (both sources). 'close' /
+ * 'gap': the noise is near the voice in a band / overall — AUTO only: a
+ * selection is room tone by the user's word, and its own frames are no measure
+ * of the speech.
+ */
+export function profileWarning(info) {
+  if (!info) return null
+  if (info.excessDb > PROFILE_EXCESS_WARN_DB) return 'mixed'
+  if (info.source !== 'auto') return null
+  if (info.worstGapDb < PROFILE_BAND_GAP_WARN_DB) return 'close'
+  if (info.gapDb < PROFILE_GAP_WARN_DB) return 'gap'
+  return null
+}
+
 /** Columns of the panel's noise strip (the whole file, left to right). */
 export const NOISE_STRIP_COLUMNS = 144
 
@@ -153,7 +186,8 @@ const copies = pluginCopies((copy, life) => {
       const info = profileInfo.value
       if (!info) return { kind: 'none' }
       if ((info.upstream ?? '') !== upstreamSignature(effect.id)) return { kind: 'stale', ...info }
-      if (info.source === 'auto' && info.gapDb < PROFILE_GAP_WARN_DB) return { kind: 'weak', ...info }
+      const why = profileWarning(info)
+      if (why) return { kind: 'weak', why, ...info }
       return { kind: 'ok', ...info }
     })
 
@@ -411,6 +445,9 @@ const copies = pluginCopies((copy, life) => {
           noiseDb: result.noiseDb,
           speechDb: result.speechDb,
           gapDb: result.gapDb,
+          worstGapDb: result.worstGapDb,
+          worstGapHz: result.worstGapHz,
+          excessDb: result.excessDb,
           frames: result.frames,
           seconds: Math.min(end - start, NOISE_PROFILE_MAX_S),
           start,
