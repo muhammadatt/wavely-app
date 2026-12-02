@@ -1,13 +1,17 @@
 <script setup>
 /**
- * Spectral Denoise's noise strip: the whole file as bars, and where the noise
- * the plugin works from was heard —
- *   auto       the quietest frames, lit in the accent;
+ * Spectral Denoise's noise strip: the whole file as mirrored bars on a dB
+ * scale — the familiar waveform look, but logarithmic, so the pauses (where the
+ * noise lives) are visible bars rather than a flat line — and the noise the
+ * plugin works from as a BAND round the centre line, as tall as the noise is
+ * loud: speech pokes out of it, pauses sit inside it.
+ *   auto       the quietest frames lit in the accent; the learned noise as a band;
  *   selection  the learned span (filled) and the current selection (dashed,
- *              when it is not what was learned);
- *   adaptive   the bars as level in dBFS, with the tracked noise level drawn
- *              over them wherever the file has played, and the playhead.
- * Draws only: the data is useDenoiser's `noiseStrip`.
+ *              when it is not what was learned); the learned noise as a band;
+ *   adaptive   the tracked noise as a band wherever the file has played (it
+ *              swells where the noise rises), and the playhead.
+ * The same picture in every mode, so switching tiles only changes what is
+ * marked on it. Draws only: the data is useDenoiser's `noiseStrip`.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -17,14 +21,14 @@ const props = defineProps({
   accent: { type: String, default: '#e8a33d' },
 })
 
-/**
- * One height for every mode, so switching tiles never moves the knobs below.
- * ADAPTIVE needs this much for its dB scale; the design drew the others at 34.
- */
+/** One height for every mode, so switching tiles never moves the knobs below. */
 const STRIP_H = 56
-/** The adaptive view's dB range: top, bottom. */
-const TOP_DB = -12
-const BOTTOM_DB = -66
+/**
+ * The dB span the bars cover, from the file's loudest column down: a column at
+ * the top reaches the strip's edge, one RANGE_DB under it sits on the centre
+ * line. Relative to the file, so a quiet recording fills the strip too.
+ */
+const RANGE_DB = 66
 
 const adaptive = computed(() => props.kind === 'adaptive')
 const height = computed(() => STRIP_H)
@@ -43,7 +47,17 @@ function withAlpha(hex, a) {
 }
 
 const toDb = v => 20 * Math.log10(Math.max(v, 1e-9))
-const yOfDb = (db, H) => 3 + ((TOP_DB - Math.min(TOP_DB, Math.max(BOTTOM_DB, db))) / (TOP_DB - BOTTOM_DB)) * (H - 5)
+
+/**
+ * The bars are each column's PEAK; the noise levels are RMS (dBFS). Drawn at its
+ * RMS the band would sit ~12 dB under the pauses' own bars, so it is drawn at
+ * the PEAK the noise reaches over a column: Gaussian noise's expected maximum
+ * over n samples is ≈ σ·√(2 ln n). A pause's bars then meet the band's edge.
+ */
+function noisePeakDb(rmsDb, strip) {
+  const n = Math.max(2, (strip.duration * (strip.sampleRate || 44100)) / strip.peaks.length)
+  return rmsDb + 20 * Math.log10(Math.sqrt(2 * Math.log(n)))
+}
 
 /** The selection matches the learned span (to the ms): nothing new to learn. */
 const selectionIsLearned = computed(() => {
@@ -107,75 +121,57 @@ function draw() {
   const step = (W - 8) / N
   const bw = Math.max(1.5, step - 1.2)
   const xOfT = t => x0 + (W - 8) * Math.min(1, Math.max(0, t / s.duration))
-  let max = 0
-  for (const v of s.peaks) if (v > max) max = v
-
-  g.lineWidth = bw
-  if (adaptive.value) {
-    // Grid at −30 / −50 dBFS.
-    g.strokeStyle = 'rgba(255,255,255,.07)'
-    g.lineWidth = 1
-    for (const db of [-30, -50]) {
-      const y = Math.round(yOfDb(db, H)) + 0.5
-      g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke()
-    }
-    g.lineWidth = bw
-    g.strokeStyle = '#4f555e'
-    g.beginPath()
-    for (let i = 0; i < N; i++) {
-      const x = x0 + step * (i + 0.5)
-      g.moveTo(x, H); g.lineTo(x, yOfDb(toDb(s.peaks[i]), H))
-    }
-    g.stroke()
-
-    // The tracked noise level, in runs wherever it has played.
-    const tr = s.track
-    if (tr) {
-      const runs = []
-      let run = null
-      for (let i = 0; i < tr.length; i++) {
-        if (Number.isFinite(tr[i])) {
-          if (!run) { run = []; runs.push(run) }
-          run.push([x0 + step * (i + 0.5), yOfDb(tr[i], H)])
-        } else run = null
-      }
-      for (const r of runs) {
-        const xa = r[0][0] - step / 2
-        const xb = r[r.length - 1][0] + step / 2
-        g.beginPath()
-        g.moveTo(xa, r[0][1])
-        for (const [x, y] of r) g.lineTo(x, y)
-        g.lineTo(xb, r[r.length - 1][1])
-        g.lineTo(xb, H); g.lineTo(xa, H); g.closePath()
-        g.fillStyle = withAlpha(props.accent, 0.22)
-        g.fill()
-        g.beginPath()
-        g.moveTo(xa, r[0][1])
-        for (const [x, y] of r) g.lineTo(x, y)
-        g.lineTo(xb, r[r.length - 1][1])
-        g.strokeStyle = props.accent
-        g.lineWidth = 2
-        g.lineJoin = 'round'
-        g.stroke()
-      }
-    }
-    // Playhead
-    const px = Math.round(xOfT(s.playhead)) + 0.5
-    g.strokeStyle = '#eaf6f8'
-    g.lineWidth = 1
-    g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke()
-    return
-  }
-
-  // Mirrored bars, scaled to the file's loudest column.
+  const xOfCol = i => x0 + step * (i + 0.5)
   const mid = H / 2
-  const scale = max > 0 ? (H - 8) / 2 / max : 0
-  const bar = (i) => {
-    const x = x0 + step * (i + 0.5)
-    const h = Math.max(1, s.peaks[i] * scale)
-    g.moveTo(x, mid - h); g.lineTo(x, mid + h)
+  const half = mid - 3
+  let maxDb = -Infinity
+  for (const v of s.peaks) if (v > 0) maxDb = Math.max(maxDb, toDb(v))
+  if (!Number.isFinite(maxDb)) return
+  const topDb = Math.ceil(maxDb)
+  /** Half-height of a bar or band at `db`, px. */
+  const rOf = db => half * Math.min(1, Math.max(0, (db - (topDb - RANGE_DB)) / RANGE_DB))
+
+  // The noise band: a span of columns at one level per column (NaN = none).
+  const band = (levelAt, from, to) => {
+    const runs = []
+    let run = null
+    for (let i = from; i < to; i++) {
+      const db = levelAt(i)
+      if (Number.isFinite(db)) {
+        if (!run) { run = []; runs.push(run) }
+        run.push([xOfCol(i), rOf(noisePeakDb(db, s))])
+      } else run = null
+    }
+    for (const r of runs) {
+      const xa = r[0][0] - step / 2
+      const xb = r[r.length - 1][0] + step / 2
+      const edge = sign => {
+        g.moveTo(xa, mid + sign * r[0][1])
+        for (const [x, h] of r) g.lineTo(x, mid + sign * h)
+        g.lineTo(xb, mid + sign * r[r.length - 1][1])
+      }
+      g.beginPath()
+      edge(-1)
+      for (let k = r.length - 1; k >= 0; k--) g.lineTo(r[k][0], mid + r[k][1])
+      g.lineTo(xa, mid + r[0][1])
+      g.closePath()
+      g.fillStyle = withAlpha(props.accent, 0.22)
+      g.fill()
+      g.beginPath(); edge(-1); edge(1)
+      g.strokeStyle = withAlpha(props.accent, 0.9)
+      g.lineWidth = 1.25
+      g.lineJoin = 'round'
+      g.stroke()
+    }
   }
+
+  // Bars, mirrored round the centre, on the dB scale.
   const quiet = props.kind === 'auto' ? s.quiet : null
+  g.lineWidth = bw
+  const bar = i => {
+    const h = Math.max(1, rOf(toDb(s.peaks[i])))
+    g.moveTo(xOfCol(i), mid - h); g.lineTo(xOfCol(i), mid + h)
+  }
   g.strokeStyle = '#4f555e'
   g.beginPath()
   for (let i = 0; i < N; i++) if (!quiet || !(quiet[i] > 0)) bar(i)
@@ -189,9 +185,18 @@ function draw() {
     }
   }
 
+  // The noise the plugin works from, as a band.
+  if (adaptive.value) {
+    if (s.track) band(i => s.track[i], 0, N)
+  } else {
+    const db = props.kind === 'auto' ? s.autoNoiseDb : s.selectionNoiseDb
+    const learned = props.kind === 'auto' ? !!s.quiet : !!s.learnedSpan
+    if (learned && Number.isFinite(db)) band(() => db, 0, N)
+  }
+
   if (props.kind === 'selection') {
     g.lineWidth = 1.2
-    const box = (a, b, filled) => {
+    const outline = (a, b, filled) => {
       const xa = xOfT(a)
       const xb = Math.max(xa + 2, xOfT(b))
       g.beginPath(); g.rect(xa, 2, xb - xa, H - 4)
@@ -204,8 +209,15 @@ function draw() {
       g.stroke()
       g.setLineDash([])
     }
-    if (s.learnedSpan) box(s.learnedSpan.start, s.learnedSpan.end, true)
-    if (s.selection && !selectionIsLearned.value) box(s.selection.start, s.selection.end, false)
+    if (s.learnedSpan) outline(s.learnedSpan.start, s.learnedSpan.end, true)
+    if (s.selection && !selectionIsLearned.value) outline(s.selection.start, s.selection.end, false)
+  }
+
+  if (adaptive.value) {
+    const px = Math.round(xOfT(s.playhead)) + 0.5
+    g.strokeStyle = '#eaf6f8'
+    g.lineWidth = 1
+    g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke()
   }
 }
 
@@ -230,14 +242,9 @@ onBeforeUnmount(() => {
   <div ref="wrap" class="ns-wrap" :style="{ height: `${height}px` }">
     <canvas ref="canvas" class="ns-canvas" />
     <span v-if="adaptive" class="ns-label">
-      <span class="ns-key"><i class="ns-line" />NOISE LEVEL</span>
-      <span class="ns-key"><i class="ns-fill" />TREATED AS NOISE</span>
+      <span class="ns-key"><i class="ns-fill" />NOISE AS IT PLAYS</span>
     </span>
     <span v-else-if="label" class="ns-label">{{ label }}</span>
-    <template v-if="adaptive">
-      <span class="ns-axis" :style="{ top: `${yOfDb(-30, height) - 9}px` }">-30</span>
-      <span class="ns-axis" :style="{ top: `${yOfDb(-50, height) - 9}px` }">-50</span>
-    </template>
     <span v-if="playheadTag" class="ns-tag" :style="{ left: `${playheadTag.left}px` }">{{ playheadTag.text }}</span>
   </div>
 </template>
@@ -268,14 +275,12 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 .ns-key { display: flex; align-items: center; gap: 5px; }
-.ns-line { display: inline-block; width: 12px; height: 2px; background: var(--m-accent, #e8a33d); }
-.ns-fill { display: inline-block; width: 9px; height: 7px; background: var(--m-accent, #e8a33d); opacity: .4; }
-.ns-axis {
-  position: absolute;
-  right: 5px;
-  font: 600 8.5px/1 var(--m-font-mono, 'JetBrains Mono', monospace);
-  color: #a0a8b0;
-  pointer-events: none;
+.ns-fill {
+  display: inline-block;
+  width: 10px;
+  height: 7px;
+  background: color-mix(in srgb, var(--m-accent, #e8a33d) 40%, transparent);
+  box-shadow: inset 0 1px 0 var(--m-accent, #e8a33d), inset 0 -1px 0 var(--m-accent, #e8a33d);
 }
 .ns-tag {
   position: absolute;

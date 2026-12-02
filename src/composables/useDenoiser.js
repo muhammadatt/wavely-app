@@ -216,8 +216,12 @@ const copies = pluginCopies((copy, life) => {
       return {
         duration: dur,
         peaks,
+        sampleRate: file.sampleRate,
         quiet: lines(auto) ? auto.noiseColumns ?? null : null,
+        // The learned noise levels (frame RMS, dBFS), drawn as a band.
+        autoNoiseDb: auto ? auto.noiseDb : null,
         learnedSpan: lines(sel) ? { start: sel.start, end: sel.end } : null,
+        selectionNoiseDb: sel ? sel.noiseDb : null,
         selection: state.selection ? { start: state.selection.start, end: state.selection.end } : null,
         track: trackDuration === dur ? trackColumns.value : null,
         playhead: state.playhead,
