@@ -1,12 +1,13 @@
 import { computed, ref, shallowRef, watch } from 'vue'
-import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
+import { useEditorState } from './useEditorState.js'
+import { applyToRegion } from './regionApply.js'
 import { useWindows } from './useWindows.js'
 import {
   registerChainPlugin, renderUpstream, upstreamDefs, upstreamSignature,
 } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import {
-  applyDenoiserRegion, learnNoiseProfileRegion, computePeakCache, NOISE_PROFILE_MAX_S,
+  applyDenoiserRegion, learnNoiseProfileRegion, NOISE_PROFILE_MAX_S,
 } from '../audio/processing.js'
 import { getEffectChain } from '../audio/effectChain.js'
 import { denoiserEffect as soloDenoiserEffect, DENOISER_DEFAULTS } from '../audio/effects/denoiser.js'
@@ -15,49 +16,16 @@ import {
   DENOISE_DISPLAY_BANDS, binPowerToDb, displayBandMap, powerToBandsDb,
 } from '../audio/dsp/spectralDenoise.js'
 import { peakColumns } from '../audio/renderer.js'
+import {
+  PROFILE_GAP_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning,
+} from '../audio/dsp/spectralDenoise.js'
 
 // Registry id of this plugin's window. Must match the entry in src/ui/registry.js.
 export const DENOISER_WINDOW_ID = 'spectral-denoise'
 
-/**
- * Under this gap between the speech level and the learned noise, the "pauses"
- * the auto profile found probably held voice too — say so rather than let the
- * user wonder why the voice got thinner. Reasoned, not measured.
- */
-export const PROFILE_GAP_WARN_DB = 12
+export { PROFILE_GAP_WARN_DB }
 
-/**
- * AUTO: under this gap between the speech's level and the profile in any
- * speech band (250 Hz–4 kHz, learnNoiseProfile's `worstGapDb`), the noise sits
- * close enough to the voice there that reducing it costs voice. Reasoned, like
- * the overall check; clean test files read 21–24 dB.
- */
-export const PROFILE_BAND_GAP_WARN_DB = 12
-
-/**
- * Over this, the frames the profile came from were not steady noise: their
- * mean sits this far above their median (`excessDb`) — speech, or a noise that
- * changes level, got in. Measured on the marketing samples (December 2026):
- * clean −0.0 to 0.3 dB; the same files with their pauses cut out 6.9–12 dB;
- * the AC switching on mid-take 6.4.
- */
-export const PROFILE_EXCESS_WARN_DB = 4
-
-/**
- * Why a learned profile is suspect, or null. `info` is the stored profile's.
- * 'mixed': the frames held more than steady noise (both sources). 'close' /
- * 'gap': the noise is near the voice in a band / overall — AUTO only: a
- * selection is room tone by the user's word, and its own frames are no measure
- * of the speech.
- */
-export function profileWarning(info) {
-  if (!info) return null
-  if (info.excessDb > PROFILE_EXCESS_WARN_DB) return 'mixed'
-  if (info.source !== 'auto') return null
-  if (info.worstGapDb < PROFILE_BAND_GAP_WARN_DB) return 'close'
-  if (info.gapDb < PROFILE_GAP_WARN_DB) return 'gap'
-  return null
-}
+export { PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning }
 
 /** Columns of the panel's noise strip (the whole file, left to right). */
 export const NOISE_STRIP_COLUMNS = 144
@@ -122,7 +90,8 @@ const copies = pluginCopies((copy, life) => {
   let trackDuration = 0
   /** The active document's profile, or null. */
   const profile = shallowRef(null)
-  // { source, noiseDb, speechDb, gapDb, frames, seconds, sampleRate,
+  // { source, noiseDb, speechDb, gapDb, worstGapDb, worstGapHz, excessDb, frames,
+  //   seconds, start, end, duration, noiseColumns, sampleRate,
   //   upstream (signature at learn time), upstreamLabels }
   const profileInfo = ref(null)
 
@@ -141,8 +110,7 @@ const copies = pluginCopies((copy, life) => {
 
   function useDenoiser() {
     const {
-      state, appState, getAudioContext, hasSelection, replaceRegion, setPeakCache,
-      startProcessing, endProcessing, pinActiveDocument, showToast,
+      state, appState, getAudioContext, hasSelection, showToast,
       peakCaches, peakCacheVersion, totalDuration,
     } = useEditorState()
     const { openWindow, closeWindow } = useWindows()
@@ -195,20 +163,34 @@ const copies = pluginCopies((copy, life) => {
     const noiseSource = computed(() => (noiseMode.value === 'adaptive' ? 'adaptive' : learnFrom.value))
 
     /**
+     * The file's loudest |sample| per strip column. Its own computed, keyed on
+     * the timeline and the peak caches only: the strip's other inputs (the
+     * playhead, ADAPTIVE's track) change every frame while it plays, and a
+     * whole-file peak scan per frame stuttered long files.
+     */
+    const stripPeaks = computed(() => {
+      void peakCacheVersion.value
+      const dur = totalDuration.value
+      const file = state.currentFile
+      if (!file || !(dur > 0)) return null
+      return peakColumns(state.segments, peakCaches, file.sampleRate, dur, NOISE_STRIP_COLUMNS)
+    })
+
+    /**
      * The noise strip under the display, for the panel to draw: the file's
      * loudest |sample| per column, and per mode where the noise was heard —
      * AUTO the share of each column the quietest frames cover, SELECTION the
      * learned span (and the selection, to learn from next), ADAPTIVE the
      * tracked noise level wherever it has played. A span learned before an
      * edit that changed the file's length is not drawn (it no longer lines up).
+     * The playhead is NOT in it (`stripPlayhead`), so playback does not rebuild it.
      */
     const noiseStrip = computed(() => {
-      void peakCacheVersion.value
       void profilesVersion.value
+      const peaks = stripPeaks.value
+      if (!peaks) return null
       const dur = totalDuration.value
       const file = state.currentFile
-      if (!file || !(dur > 0)) return null
-      const peaks = peakColumns(state.segments, peakCaches, file.sampleRate, dur, NOISE_STRIP_COLUMNS)
       const entry = profiles.get(appState.activeDocumentId) ?? {}
       const lines = info => info && Math.abs(info.duration - dur) < 1e-6
       const auto = entry.auto?.info
@@ -220,10 +202,19 @@ const copies = pluginCopies((copy, life) => {
         quiet: lines(auto) ? auto.noiseColumns ?? null : null,
         learnedSpan: lines(sel) ? { start: sel.start, end: sel.end } : null,
         selection: state.selection ? { start: state.selection.start, end: state.selection.end } : null,
-        track: trackDuration === dur ? trackColumns.value : null,
-        playhead: state.playhead,
+        // Read unconditionally: behind the `===` the computed would not
+        // subscribe to the track until the first one had already landed.
+        track: trackColumnsFor(dur),
       }
     })
+
+    function trackColumnsFor(dur) {
+      const cols = trackColumns.value
+      return trackDuration === dur ? cols : null
+    }
+
+    /** Where the playhead is, for the ADAPTIVE strip's line and tag. */
+    const stripPlayhead = computed(() => state.playhead)
 
     /** The entry the kernel uses: LEARNED the chosen source's; ADAPTIVE's seed, any learned one. */
     function activeEntry() {
@@ -407,13 +398,25 @@ const copies = pluginCopies((copy, life) => {
       if (!state.currentFile || learning.value) return
       const docId = appState.activeDocumentId
       const { sampleRate, channels } = state.currentFile
+      // The file's length NOW: read after the render it could be another
+      // file's (a tab switch) or an edited one, and the strip would then hide
+      // or misplace what was learned.
+      const duration = totalDuration.value || state.currentFile.duration
       let start = 0
-      let end = totalDuration.value || state.currentFile.duration
+      let end = duration
       if (source === 'selection') {
         // `span`: learn a stretch again (Relearn), else the selection.
         const sel = span ?? state.selection
-        if (!sel) return
-        ;({ start, end } = sel)
+        if (!sel) {
+          showToast('Select a second or two with no speech in it first')
+          return
+        }
+        start = Math.max(0, sel.start)
+        end = Math.min(duration, sel.end)
+        if (!(end > start)) {
+          showToast('That stretch is no longer in the file — select room tone and learn again')
+          return
+        }
       }
       // What reaches this slot, read BEFORE the render: a knob turned upstream
       // while it runs then shows the profile as out of date, as it is.
@@ -453,7 +456,7 @@ const copies = pluginCopies((copy, life) => {
           seconds: Math.min(end - start, NOISE_PROFILE_MAX_S),
           start,
           end,
-          duration: totalDuration.value,
+          duration,
           noiseColumns: result.noiseColumns ?? null,
           sampleRate,
           upstream,
@@ -499,27 +502,28 @@ const copies = pluginCopies((copy, life) => {
         await learn('auto')
         if (!profile.value) return false
       }
+      if (!state.selection) return false
       const { start, end } = state.selection
-      const pin = pinActiveDocument('Spectral Denoise')
       const wasEngaged = engaged.value
       if (wasEngaged) toggleEngaged()
-
-      startProcessing('Removing noise...', pin.docId)
-      try {
-        const buffer = await renderRegion(state.segments, start, end)
-        pin.check()
-        const bufferId = replaceRegion(start, end, buffer, 'spectral denoise', pin.docId, pin.selection)
-        setPeakCache(bufferId, await computePeakCache(buffer, 256))
+      // The shared render-and-commit (pin, processing overlay, peak cache,
+      // refusal on a tab switch): CLAUDE.md, "Pin every apply to its document".
+      const out = await applyToRegion({
+        what: 'Spectral Denoise',
+        label: 'spectral denoise',
+        busy: 'Removing noise...',
+        start,
+        end,
+        render: async ({ segments, start: a, end: b, sampleRate, channels }) => ({
+          buffer: await applyDenoiserRegion(segments, a, b, currentParams(), sampleRate, channels),
+        }),
+      })
+      if (out) {
         showToast('Noise reduced')
         return true
-      } catch (err) {
-        console.error('Spectral Denoise failed:', err)
-        showToast(err instanceof DocumentSwitchedError ? err.message : 'Spectral Denoise failed')
-        if (wasEngaged && !engaged.value) toggleEngaged()
-        return false
-      } finally {
-        endProcessing(pin.docId)
       }
+      if (wasEngaged && !engaged.value) toggleEngaged()
+      return false
     }
 
     function teardown() {
@@ -558,7 +562,7 @@ const copies = pluginCopies((copy, life) => {
     })
 
     return {
-      reduction, threshold, smoothing, noiseMode, learnFrom, noiseSource, noiseStrip,
+      reduction, threshold, smoothing, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead,
       engaged, delta, learning, learningStep,
       profile, profileInfo, profileStatus, profileBandsDb,
       inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb,

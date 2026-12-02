@@ -287,6 +287,77 @@ export function learnNoiseProfile(samples, {
   }
 }
 
+// ── Is the learned profile to be trusted? (the panel's warning) ──────────────
+
+/**
+ * Under this gap between the speech level and the learned noise, the "pauses"
+ * the auto profile found probably held voice too — say so rather than let the
+ * user wonder why the voice got thinner. Reasoned, not measured.
+ */
+export const PROFILE_GAP_WARN_DB = 12
+
+/**
+ * AUTO: under this gap between the speech's level and the profile in any
+ * speech band (250 Hz–4 kHz, learnNoiseProfile's `worstGapDb`), the noise sits
+ * close enough to the voice there that reducing it costs voice. Reasoned, like
+ * the overall check; clean test files read 21–24 dB.
+ */
+export const PROFILE_BAND_GAP_WARN_DB = 12
+
+/**
+ * Over this, the frames the profile came from were not steady noise: their
+ * mean sits this far above their median (`excessDb`) — speech, or a noise that
+ * changes level, got in. Measured on the marketing samples (December 2026):
+ * clean −0.0 to 0.3 dB; the same files with their pauses cut out 6.9–12 dB;
+ * the AC switching on mid-take 6.4.
+ */
+export const PROFILE_EXCESS_WARN_DB = 4
+
+/**
+ * Why a learned profile is suspect, or null. `info` is the stored profile's.
+ * 'mixed': the frames held more than steady noise (both sources). 'close' /
+ * 'gap': the noise is near the voice in a band / overall — AUTO only: a
+ * selection is room tone by the user's word, and its own frames are no measure
+ * of the speech.
+ */
+export function profileWarning(info) {
+  if (!info) return null
+  if (info.excessDb > PROFILE_EXCESS_WARN_DB) return 'mixed'
+  if (info.source !== 'auto') return null
+  if (info.worstGapDb < PROFILE_BAND_GAP_WARN_DB) return 'close'
+  if (info.gapDb < PROFILE_GAP_WARN_DB) return 'gap'
+  return null
+}
+
+// ── Where the noise was heard (the panel's strip) ──────────────────────────
+
+/**
+ * Where on the timeline the noise was heard, for Spectral Denoise's strip: the
+ * share (0–1) of each of `columns` equal slices of [start, end) that the
+ * learned frames cover. Frames are indices into the joined spans (each span's
+ * samples follow the last's), placed by their centre.
+ */
+export function noiseFrameColumns(frames, spans, spanLengths, start, end, sampleRate, columns,
+  { fftSize = DENOISE_FFT_SIZE, hopSize = DENOISE_HOP_SIZE } = {}) {
+  const out = new Float32Array(columns)
+  const span = end - start
+  if (!(span > 0)) return out
+  const offsets = []
+  let acc = 0
+  for (const n of spanLengths) { offsets.push(acc); acc += n }
+  // One frame's share of a column: a hop's worth of time.
+  const share = (hopSize / sampleRate) / (span / columns)
+  let k = 0
+  for (const f of frames) {
+    const centre = f * hopSize + fftSize / 2
+    while (k + 1 < offsets.length && centre >= offsets[k + 1]) k++
+    const t = spans[k].start + (centre - offsets[k]) / sampleRate
+    const c = Math.floor(((t - start) / span) * columns)
+    if (c >= 0 && c < columns) out[c] = Math.min(1, out[c] + share)
+  }
+  return out
+}
+
 /**
  * A power value from the kernel's spectrum as a sine-equivalent level, dBFS:
  * a full-scale sine's peak bin reads 0. For display only.

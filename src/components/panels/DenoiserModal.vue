@@ -25,7 +25,7 @@ import { usePluginWindow } from '../../composables/usePluginWindow.js'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, noiseSource, noiseStrip, engaged, delta, learning,
+  reduction, threshold, smoothing, noiseSource, noiseStrip, stripPlayhead, engaged, delta, learning,
   profile, profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb,
   toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseSource,
@@ -91,8 +91,17 @@ const learnButton = computed(() => {
   if (kind === 'adaptive') return null
   if (kind === 'selection') {
     const sel = noiseStrip.value?.selection
+    // The stretch as it was learned (the profile's own record): the strip
+    // stops drawing it once the file's length changes, but it can still be relearned.
+    const learned = Number.isFinite(st.start) && Number.isFinite(st.end) ? { start: st.start, end: st.end } : null
     if (st.kind === 'stale' && (!sel || selectionIsLearned.value)) {
-      return { label: 'Relearn', primary: false, title: 'Learn the same stretch again, as it now reaches this plugin', run: () => learn('selection', noiseStrip.value?.learnedSpan) }
+      return {
+        label: 'Relearn',
+        primary: false,
+        disabled: !learned && !sel,
+        title: 'Learn the same stretch again, as it now reaches this plugin',
+        run: () => learn('selection', learned ?? sel),
+      }
     }
     if (sel && selectionIsLearned.value) return null
     return {
@@ -289,7 +298,7 @@ const fmtPct = v => `${Math.round(v)}`
         </div>
 
         <div data-help="strip">
-          <NoiseStrip :strip="noiseStrip" :kind="noiseSource" :accent="ACCENT" />
+          <NoiseStrip :strip="noiseStrip" :playhead="stripPlayhead" :kind="noiseSource" :accent="ACCENT" />
         </div>
       </div>
 

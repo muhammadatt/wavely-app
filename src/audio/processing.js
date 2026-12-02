@@ -111,7 +111,8 @@ import { MAX_ANALYSIS_SECONDS as HUM_MAX_ANALYSIS_SECONDS } from './dsp/humDetec
 import { ensureDenoiserWorklet } from './denoiserWorkletLoader.js'
 import { DENOISER_LATENCY_SAMPLES, denoiserPreRollS } from './denoiserProcessor.js'
 import { DENOISER_DEFAULTS, toKernelParams as toDenoiserKernelParams } from './effects/denoiser.js'
-import { DENOISE_FFT_SIZE, DENOISE_HOP_SIZE } from './dsp/spectralDenoise.js'
+import { noiseFrameColumns } from './dsp/spectralDenoise.js'
+export { noiseFrameColumns }
 
 /**
  * Render a region of the timeline to a flat PCM buffer.
@@ -1633,32 +1634,6 @@ export async function learnNoiseProfileRegion(
   })
 }
 
-/**
- * Where on the timeline the noise was heard, for Spectral Denoise's strip: the
- * share (0–1) of each of `columns` equal slices of [start, end) that the
- * learned frames cover. Frames are indices into the joined spans (each span's
- * samples follow the last's), placed by their centre.
- */
-export function noiseFrameColumns(frames, spans, spanLengths, start, end, sampleRate, columns,
-  { fftSize = DENOISE_FFT_SIZE, hopSize = DENOISE_HOP_SIZE } = {}) {
-  const out = new Float32Array(columns)
-  const span = end - start
-  if (!(span > 0)) return out
-  const offsets = []
-  let acc = 0
-  for (const n of spanLengths) { offsets.push(acc); acc += n }
-  // One frame's share of a column: a hop's worth of time.
-  const share = (hopSize / sampleRate) / (span / columns)
-  let k = 0
-  for (const f of frames) {
-    const centre = f * hopSize + fftSize / 2
-    while (k + 1 < offsets.length && centre >= offsets[k + 1]) k++
-    const t = spans[k].start + (centre - offsets[k]) / sampleRate
-    const c = Math.floor(((t - start) / span) * columns)
-    if (c >= 0 && c < columns) out[c] = Math.min(1, out[c] + share)
-  }
-  return out
-}
 
 /**
  * Apply Spectral Denoise to a region. The STFT delays the output by one frame,

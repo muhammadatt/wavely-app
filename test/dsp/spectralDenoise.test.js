@@ -341,3 +341,69 @@ test('tracker: three seconds of speech with no pause do not leak into the noise'
   const end = at(rows, 5.9)
   assert.ok(end.db - ref.noiseDb < 3, `noise estimate ${(end.db - ref.noiseDb).toFixed(1)} dB over the true noise at the end of the phrase`)
 })
+
+import {
+  profileWarning, noiseFrameColumns, PROFILE_EXCESS_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_GAP_WARN_DB,
+} from '../../src/audio/dsp/spectralDenoise.js'
+import { peakColumns } from '../../src/audio/renderer.js'
+
+test('profileWarning: excess warns on both sources; the gaps only on AUTO', () => {
+  const clean = { source: 'auto', excessDb: 0.2, worstGapDb: 22, gapDb: 28 }
+  assert.equal(profileWarning(null), null)
+  assert.equal(profileWarning(clean), null)
+  assert.equal(profileWarning({ ...clean, excessDb: PROFILE_EXCESS_WARN_DB + 0.1 }), 'mixed')
+  assert.equal(profileWarning({ ...clean, worstGapDb: PROFILE_BAND_GAP_WARN_DB - 1 }), 'close')
+  assert.equal(profileWarning({ ...clean, gapDb: PROFILE_GAP_WARN_DB - 1 }), 'gap')
+  // Excess outranks the gaps.
+  assert.equal(profileWarning({ ...clean, excessDb: 9, worstGapDb: 3, gapDb: 3 }), 'mixed')
+  // A selection is room tone by the user's word: its own (tiny) gaps say nothing.
+  const sel = { source: 'selection', excessDb: 0.1, worstGapDb: 2, gapDb: 1 }
+  assert.equal(profileWarning(sel), null)
+  assert.equal(profileWarning({ ...sel, excessDb: 7 }), 'mixed')
+  // A profile from before the measurement existed reads as clean.
+  assert.equal(profileWarning({ source: 'auto', gapDb: 30 }), null)
+})
+
+test('noiseFrameColumns: frames land in the column of their centre, across joined spans', () => {
+  const sr = 44100, hop = 512, fft = 2048
+  // One span covering [0, 10 s): a frame centred at 2.55 s is column 25 of 100.
+  const f = Math.round((2.55 * sr - fft / 2) / hop)
+  const one = noiseFrameColumns(Int32Array.of(f), [{ start: 0, end: 10 }], [10 * sr], 0, 10, sr, 100)
+  assert.ok(one[25] > 0 && one.reduce((a, v, i) => a + (i === 25 ? 0 : v), 0) === 0)
+  // Two 1 s spans sampled from [0, 100 s) at 10 s and 70 s: a frame early in
+  // the SECOND span's samples belongs near 70 s, not just after 1 s.
+  const spans = [{ start: 10, end: 11 }, { start: 70, end: 71 }]
+  const g = Math.round((sr + 0.2 * sr - fft / 2) / hop) // 0.2 s into span 2
+  const two = noiseFrameColumns(Int32Array.of(g), spans, [sr, sr], 0, 100, sr, 100)
+  assert.ok(two[70] > 0, 'placed at 70 s')
+  assert.equal(two[11], 0)
+})
+
+test('peakColumns: a segment starting mid-column reads none of the audio cut from before it', () => {
+  const sr = 1000
+  // A 10 s buffer: loud (0.9) for its first 5 s, quiet (0.01) after.
+  const data = new Float32Array(10 * sr)
+  for (let i = 0; i < data.length; i++) data[i] = i < 5 * sr ? 0.9 : 0.01
+  const buf = { numberOfChannels: 1, length: data.length, getChannelData: () => data }
+  // The timeline keeps only the quiet half, starting at 0.25 s of output
+  // (after a 0.25 s silence segment) — mid-column for 4 columns over 5.25 s.
+  const segs = [
+    { sourceBuffer: null, sourceBufferId: null, sourceStart: 0, sourceEnd: 0.25, outputStart: 0, duration: 0.25 },
+    { sourceBuffer: buf, sourceBufferId: 'b', sourceStart: 5, sourceEnd: 10, outputStart: 0.25 },
+  ]
+  for (const caches of [new Map(), new Map([['b', { samplesPerPx: 8, channels: [peaksOf(data, 8)] }]])]) {
+    const cols = peakColumns(segs, caches, sr, 5.25, 4)
+    for (const v of cols) assert.ok(v < 0.02, `a column read ${v} — audio from before the segment`)
+    assert.ok(cols[0] > 0.005, 'the segment\'s own first samples land in column 0')
+  }
+})
+
+function peaksOf(data, spp) {
+  const n = Math.ceil(data.length / spp), out = new Float32Array(n * 2)
+  for (let b = 0; b < n; b++) {
+    let lo = Infinity, hi = -Infinity
+    for (let j = b * spp; j < Math.min(data.length, (b + 1) * spp); j++) { lo = Math.min(lo, data[j]); hi = Math.max(hi, data[j]) }
+    out[b * 2] = lo; out[b * 2 + 1] = hi
+  }
+  return out
+}

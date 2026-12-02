@@ -17,6 +17,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
   strip: { type: Object, default: null },
+  /** Seconds; only ADAPTIVE draws it, so only ADAPTIVE redraws when it moves. */
+  playhead: { type: Number, default: 0 },
   kind: { type: String, default: 'auto' }, // 'auto' | 'selection' | 'adaptive'
   accent: { type: String, default: '#e8a33d' },
 })
@@ -83,11 +85,11 @@ const playheadTag = computed(() => {
   const s = props.strip
   if (!adaptive.value || !s?.track) return null
   const n = s.track.length
-  const c = Math.floor((s.playhead / s.duration) * n)
+  const c = Math.floor((props.playhead / s.duration) * n)
   const db = c >= 0 && c < n ? s.track[c] : NaN
   if (!Number.isFinite(db)) return null
-  const left = (s.playhead / s.duration) * width.value
-  return { text: `${clock(s.playhead)} · noise ${Math.round(db)} dBFS`, left: Math.min(left + 5, width.value - 130) }
+  const left = (props.playhead / s.duration) * width.value
+  return { text: `${clock(props.playhead)} · noise ${Math.round(db)} dBFS`, left: Math.min(left + 5, width.value - 130) }
 })
 
 function clock(t) {
@@ -210,7 +212,7 @@ function draw() {
   }
 
   if (adaptive.value) {
-    const px = Math.round(xOfT(s.playhead)) + 0.5
+    const px = Math.round(xOfT(props.playhead)) + 0.5
     g.strokeStyle = '#eaf6f8'
     g.lineWidth = 1
     g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke()
@@ -222,6 +224,7 @@ function schedule() {
 }
 
 watch(() => [props.strip, props.kind, props.accent], schedule)
+watch(() => props.playhead, () => { if (adaptive.value) schedule() })
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)
