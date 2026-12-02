@@ -24,12 +24,12 @@ export default {
   ],
   samples: [
     {
-      id: 'audiobook',
-      title: 'British male audiobook read in a room with air handling',
-      text: 'At the default settings the room rumble and air noise settle to a quiet floor under a natural voice.',
+      id: 'female',
+      title: 'Female audiobook narration with room noise',
+      text: 'At the default settings the room noise settles to a quiet floor under a natural voice.',
       settings: {},
       setting: 'Factory default (LEARNED, Reduction 12 dB, Threshold +3 dB, Smoothing 50)',
-      brief: '20–30 s of audiobook narration in an untreated room with steady HVAC or room noise. Untreated.',
+      brief: '20–30 s of audiobook narration in an untreated room with steady room noise. Untreated.',
     },
     {
       id: 'fan',
@@ -40,12 +40,12 @@ export default {
       brief: '20–30 s of narration recorded near a computer or laptop fan. Untreated.',
     },
     {
-      id: 'narration',
-      title: 'Quiet male narration with room tone',
-      text: 'Adaptive picks up the room tone as the take plays, with nothing to learn first, and the pauses fall quiet.',
+      id: 'viking',
+      title: 'Viking tales read over room noise',
+      text: 'Adaptive picks up the room noise as the take plays, with nothing to learn first, and the pauses fall quiet.',
       settings: { noiseMode: 'adaptive', reduction: 18 },
       setting: 'ADAPTIVE, Reduction 18 dB, Threshold +3 dB, Smoothing 50',
-      brief: '20–30 s of quiet narration with steady room tone under it. Untreated.',
+      brief: '20–30 s of storytelling narration with steady room noise under it. Untreated.',
     },
     {
       id: 'drums',

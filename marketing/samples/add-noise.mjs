@@ -4,9 +4,9 @@
 // 24-bit 44.1 kHz, the source's channel count (each channel its own noise).
 //
 // Sources (SOURCES below): the fan take is an ElevenLabs download,
-// RAW_DIR/fan.mp3; the other three reuse clips already on the site — the
-// editor's demo drum loop (looped to ~21 s), VoxPressor's British male
-// audiobook read and Peak Normalize's quiet male narration (their dry takes).
+// RAW_DIR/fan.mp3; the drums are the editor's demo loop (looped to ~21 s);
+// the female audiobook read and Viking Tales are the owner's uploads,
+// RAW_DIR/female-audiobook.mp3 and RAW_DIR/viking-tales.mp3 (December 2026).
 // A source that is missing is skipped.
 //
 // The source is set to a −3 dBFS peak first, then the noise is added at a fixed
@@ -14,12 +14,10 @@
 //
 //   drums      NOTHING added: the loop carries its own room noise, so it is
 //              written as it is (looped, level untouched)
+//   female, viking  NOTHING added either: both carry their own room noise
+//              (Viking Tales cut at its pause at 22.6 s, 50 ms fade)
 //   fan        a computer fan: pink noise with a low-mid hump, a 120 Hz motor
 //              tone and its harmonics, and a faint 2.4 kHz bearing whine
-//   audiobook  room tone with HVAC: pink noise plus a slow-moving rumble below 120 Hz
-//   narration  quiet room tone (pink noise at −60 dBFS) — the page's ADAPTIVE
-//              example. An air conditioner switching on at 7.5 s was tried
-//              first and dropped (owner, December 2026)
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -89,29 +87,25 @@ const NOISE = {
     atRms(body, -45)
     return mixInto(body, atRms(tone, -56))
   },
-  audiobook(n, seed = 0) {
-    const tone = atRms(pink(n, 303 + seed), -49)
-    const rumble = lowpass(lowpass(white(n, 304 + seed), 120), 120)
-    for (let i = 0; i < n; i++) rumble[i] *= 1 + 0.3 * Math.sin(2 * Math.PI * 0.15 * i / SR)
-    return mixInto(tone, atRms(rumble, -50))
-  },
-  narration(n, seed = 0) {
-    return atRms(pink(n, 404 + seed), -60)
-  },
 }
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..')
 const SOURCES = {
   drums: { path: join(ROOT, 'public/samples/drum-loop.mp3'), loops: 8, asIs: true },
   fan: { path: join(RAW, 'fan.mp3') },
-  audiobook: { path: join(ROOT, 'public/effects/voxpressor/audio/audiobook-male-off.mp3') },
-  narration: { path: join(ROOT, 'public/effects/peak-normalize/audio/quiet-off.mp3') },
+  female: { path: join(RAW, 'female-audiobook.mp3'), asIs: true },
+  viking: { path: join(RAW, 'viking-tales.mp3'), asIs: true, cutS: 22.6 },
 }
 
 mkdirSync(join(OUT, 'spectral-denoise'), { recursive: true })
 for (const [id, src] of Object.entries(SOURCES)) {
   if (!existsSync(src.path)) { console.log(`${id}: no source at ${src.path}, skipped`); continue }
-  const { x: dry, ch } = decode(src.path, src.loops)
+  let { x: dry, ch } = decode(src.path, src.loops)
+  if (src.cutS) {
+    const n = Math.min(dry.length / ch, Math.round(src.cutS * SR)), fade = Math.round(0.05 * SR)
+    dry = dry.slice(0, n * ch)
+    for (let i = n - fade; i < n; i++) for (let c = 0; c < ch; c++) dry[i * ch + c] *= (n - 1 - i) / fade
+  }
   if (src.asIs) {
     writeWav(dry, ch, join(OUT, 'spectral-denoise', `${id}.wav`))
     console.log(`${id}: ${ch} ch, ${(dry.length / ch / SR).toFixed(1)} s, as is, rms ${rmsDb(dry).toFixed(1)} dBFS, peak ${peakDb(dry).toFixed(1)}`)
