@@ -49,11 +49,11 @@ export default {
     },
     {
       id: 'drums',
-      title: 'Drum loop with tape hiss',
-      text: 'The hiss between the hits is gone, and the cymbals and snare keep their sparkle.',
+      title: 'Drum loop with room noise',
+      text: 'The room noise between the hits is gone, and the cymbals and snare keep their sparkle.',
       settings: { reduction: 18 },
       setting: 'LEARNED (auto), Reduction 18 dB, Threshold +3 dB, Smoothing 50',
-      brief: 'A drum loop with steady hiss under it — tape or a noisy preamp. Untreated.',
+      brief: 'A drum loop with steady room or background noise between the hits. Untreated.',
     },
   ],
   hotspots: [

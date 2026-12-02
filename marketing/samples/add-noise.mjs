@@ -12,7 +12,8 @@
 // The source is set to a −3 dBFS peak first, then the noise is added at a fixed
 // RMS under it. Every noise is SEEDED, so a re-run makes the same file.
 //
-//   drums      tape / preamp hiss: white noise tilted up (+6 dB/oct above ~3 kHz)
+//   drums      NOTHING added: the loop carries its own room noise, so it is
+//              written as it is (looped, level untouched)
 //   fan        a computer fan: pink noise with a low-mid hump, a 120 Hz motor
 //              tone and its harmonics, and a faint 2.4 kHz bearing whine
 //   audiobook  room tone with HVAC: pink noise plus a slow-moving rumble below 120 Hz
@@ -75,12 +76,6 @@ const mixInto = (dst, src, k = 1) => { for (let i = 0; i < dst.length; i++) dst[
 const atRms = (x, db) => gain(x, db - rmsDb(x))
 
 const NOISE = {
-  drums(n, seed = 0) {
-    const w = white(n, 101 + seed)
-    const tilt = new Float32Array(n)
-    for (let i = 1; i < n; i++) tilt[i] = w[i] - 0.55 * w[i - 1]
-    return atRms(tilt, -47)
-  },
   fan(n, seed = 0) {
     const body = pink(n, 202 + seed)
     mixInto(body, lowpass(pink(n, 203 + seed), 500), 2.5)
@@ -115,7 +110,7 @@ const NOISE = {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..')
 const SOURCES = {
-  drums: { path: join(ROOT, 'public/samples/drum-loop.mp3'), loops: 8 },
+  drums: { path: join(ROOT, 'public/samples/drum-loop.mp3'), loops: 8, asIs: true },
   fan: { path: join(RAW, 'fan.mp3') },
   audiobook: { path: join(ROOT, 'public/effects/voxpressor/audio/audiobook-male-off.mp3') },
   rising: { path: join(ROOT, 'public/effects/peak-normalize/audio/quiet-off.mp3') },
@@ -125,6 +120,11 @@ mkdirSync(join(OUT, 'spectral-denoise'), { recursive: true })
 for (const [id, src] of Object.entries(SOURCES)) {
   if (!existsSync(src.path)) { console.log(`${id}: no source at ${src.path}, skipped`); continue }
   const { x: dry, ch } = decode(src.path, src.loops)
+  if (src.asIs) {
+    writeWav(dry, ch, join(OUT, 'spectral-denoise', `${id}.wav`))
+    console.log(`${id}: ${ch} ch, ${(dry.length / ch / SR).toFixed(1)} s, as is, rms ${rmsDb(dry).toFixed(1)} dBFS, peak ${peakDb(dry).toFixed(1)}`)
+    continue
+  }
   gain(dry, -3 - peakDb(dry))
   const n = dry.length / ch
   const x = Float32Array.from(dry)

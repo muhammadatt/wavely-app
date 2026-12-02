@@ -50,9 +50,10 @@ gone), but most clips are still synthetic. Three kinds of source:
   snare, the Hi-Freq Limiter's brightened instruments). The commit that added
   each one records its source, voice and processing.
 
-- **Spectral Denoise** (December 2026): clean takes with seeded noise added by
-  `add-noise.mjs` — the editor's demo drum loop (`public/samples/drum-loop.mp3`,
-  looped to ~21 s) with tape hiss, VoxPressor's British male audiobook read with
+- **Spectral Denoise** (December 2026): built by `add-noise.mjs` — the editor's
+  demo drum loop (`public/samples/drum-loop.mp3`, looped to ~21 s) as it is, since
+  it carries its own room noise; and clean takes with seeded noise added:
+  VoxPressor's British male audiobook read with
   room tone and HVAC rumble, an ElevenLabs `eleven_v4` documentary narration
   (voice Mike Mills; flow "NtOBSpixxNxsCJG3o9Ll") beside a computer fan, and
   Peak Normalize's quiet male narration with an air conditioner switching on
