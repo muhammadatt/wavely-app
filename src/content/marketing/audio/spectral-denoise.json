@@ -1,0 +1,60 @@
+{
+  "samples": {
+    "hiss": {
+      "off": "/effects/spectral-denoise/audio/hiss-off.mp3",
+      "on": "/effects/spectral-denoise/audio/hiss-on.mp3",
+      "seconds": 25.6,
+      "channels": 1,
+      "levelDb": {
+        "off": -22.34,
+        "on": -22.26
+      },
+      "peakDb": {
+        "off": -3.01,
+        "on": -3.09
+      }
+    },
+    "fan": {
+      "off": "/effects/spectral-denoise/audio/fan-off.mp3",
+      "on": "/effects/spectral-denoise/audio/fan-on.mp3",
+      "seconds": 20.48,
+      "channels": 1,
+      "levelDb": {
+        "off": -22.06,
+        "on": -21.84
+      },
+      "peakDb": {
+        "off": -3.09,
+        "on": -3.03
+      }
+    },
+    "room": {
+      "off": "/effects/spectral-denoise/audio/room-off.mp3",
+      "on": "/effects/spectral-denoise/audio/room-on.mp3",
+      "seconds": 19.44,
+      "channels": 1,
+      "levelDb": {
+        "off": -22.22,
+        "on": -22.16
+      },
+      "peakDb": {
+        "off": -3.03,
+        "on": -3.1
+      }
+    },
+    "rising": {
+      "off": "/effects/spectral-denoise/audio/rising-off.mp3",
+      "on": "/effects/spectral-denoise/audio/rising-on.mp3",
+      "seconds": 21.92,
+      "channels": 1,
+      "levelDb": {
+        "off": -23.09,
+        "on": -22.99
+      },
+      "peakDb": {
+        "off": -2.93,
+        "on": -3.03
+      }
+    }
+  }
+}

@@ -50,4 +50,11 @@ gone), but most clips are still synthetic. Three kinds of source:
   snare, the Hi-Freq Limiter's brightened instruments). The commit that added
   each one records its source, voice and processing.
 
+- **Spectral Denoise** (December 2026): four clean ElevenLabs `eleven_v4` takes
+  (voices Katie, Owen, Lottie and Mike Mills; flow "NtOBSpixxNxsCJG3o9Ll") with
+  seeded noise added by `add-noise.mjs` — preamp hiss, a computer fan, room
+  tone with HVAC rumble, and an air conditioner switching on mid-take (for
+  ADAPTIVE). Download the takes as `RAW_DIR/<id>.mp3` and run
+  `node marketing/samples/add-noise.mjs RAW_DIR marketing/samples`.
+
 Real recordings still beat any of them: drop one in and re-render.
