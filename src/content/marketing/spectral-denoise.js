@@ -24,20 +24,20 @@ export default {
   ],
   samples: [
     {
-      id: 'female',
-      title: 'Female audiobook narration with room noise',
-      text: 'At the default settings the room noise settles to a quiet floor under a natural voice.',
-      settings: {},
-      setting: 'Factory default (LEARNED, Reduction 12 dB, Threshold +3 dB, Smoothing 50)',
-      brief: '20–30 s of audiobook narration in an untreated room with steady room noise. Untreated.',
-    },
-    {
       id: 'fan',
       title: 'Documentary narration beside a computer fan',
       text: 'The whir and whine of the fan disappear from the pauses, and the narration stays full and even.',
+      settings: { reduction: 30 },
+      setting: 'LEARNED (auto), Reduction 30 dB, Threshold +3 dB, Smoothing 50',
+      brief: '20–30 s of narration recorded near a computer or laptop fan. Untreated.',
+    },
+    {
+      id: 'drums',
+      title: 'Drum loop with room noise',
+      text: 'The room noise between the hits is gone, and the cymbals and snare keep their sparkle.',
       settings: { reduction: 18 },
       setting: 'LEARNED (auto), Reduction 18 dB, Threshold +3 dB, Smoothing 50',
-      brief: '20–30 s of narration recorded near a computer or laptop fan. Untreated.',
+      brief: 'A drum loop with steady room or background noise between the hits. Untreated.',
     },
     {
       id: 'viking',
@@ -48,12 +48,12 @@ export default {
       brief: '20–30 s of storytelling narration with steady room noise under it. Untreated.',
     },
     {
-      id: 'drums',
-      title: 'Drum loop with room noise',
-      text: 'The room noise between the hits is gone, and the cymbals and snare keep their sparkle.',
-      settings: { reduction: 18 },
-      setting: 'LEARNED (auto), Reduction 18 dB, Threshold +3 dB, Smoothing 50',
-      brief: 'A drum loop with steady room or background noise between the hits. Untreated.',
+      id: 'female',
+      title: 'Female audiobook narration with room noise',
+      text: 'At the default settings the room noise settles to a quiet floor under a natural voice.',
+      settings: {},
+      setting: 'Factory default (LEARNED, Reduction 12 dB, Threshold +3 dB, Smoothing 50)',
+      brief: '20–30 s of audiobook narration in an untreated room with steady room noise. Untreated.',
     },
   ],
   hotspots: [
