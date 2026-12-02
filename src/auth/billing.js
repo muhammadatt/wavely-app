@@ -18,6 +18,8 @@
  *   - closes itself when it is the tab we opened, or tidies the URL if not.
  */
 
+import { trackEvent, ANALYTICS_EVENTS } from '../platform/analytics.js'
+
 export const BILLING_WINDOW_NAME = 'wavely-billing'
 export const BILLING_CHANNEL = 'wavely-billing'
 
@@ -93,8 +95,11 @@ export async function openInBillingTab(getUrl, { win = globalThis.window } = {})
  * @param {Function} deps.whenSignedIn      async () => boolean — waits for the session
  * @param {object}   [deps.win]
  * @param {Function} [deps.makeChannel]     (name) => BroadcastChannel-like
+ * @param {Function} [deps.track]           (event, props) => void — the Upgrade goal
  */
-export async function handleBillingReturn({ client, whenSignedIn, win = globalThis.window, makeChannel = defaultChannel }) {
+export async function handleBillingReturn({
+  client, whenSignedIn, win = globalThis.window, makeChannel = defaultChannel, track = trackEvent,
+}) {
   if (!win?.location) return null
   const url = new URL(win.location.href)
   const checkout = url.searchParams.get('checkout')
@@ -109,6 +114,8 @@ export async function handleBillingReturn({ client, whenSignedIn, win = globalTh
       if (sessionId && await whenSignedIn()) {
         const { plan } = await client.completeCheckout(sessionId)
         result = { kind, plan }
+        // Awaited: this tab closes itself below, which would cut the send off.
+        await track(ANALYTICS_EVENTS.upgrade, plan ? { plan } : null)
       }
     } catch (err) {
       // The webhook will still deliver it; the editor refreshes either way.
