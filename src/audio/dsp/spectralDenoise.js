@@ -376,6 +376,34 @@ export const TRACKER = {
   alphaD: 0.95,
   deltaLowHz: 1000, // δ = 2 (3 dB) below, 2 to 3 kHz, 5 (7 dB) above
   deltaHighHz: 3000,
+  /**
+   * How the minimum is found (December 2026):
+   *   'continuous' — Doblinger's (MCRA-2, as first built). It rises by a share
+   *     of every rise in level, so over a phrase of syllable onsets it climbed
+   *     INTO the speech, which then read as "absent" and was averaged in: on a
+   *     narration clip with −60 dBFS noise it read 15–19 dB high (median per
+   *     bin), and +5 / +11 / +17 dB at the end of 1 / 1.5 / 3 s of unbroken
+   *     synthetic syllables.
+   *   'sliding' — the minimum over exactly the last `windowS`, kept as
+   *     sub-windows of `subS` (Martin's minimum statistics; Cohen's MCRA keeps
+   *     two buffers and gets L of protection for up to 2L of lag). Nothing
+   *     inside a phrase shorter than the window can raise it, and a real rise
+   *     in the noise is followed once the window has passed — protection and
+   *     lag are both `windowS`. 2.5 s is the compromise, measured (December
+   *     2026) on the four marketing clips against their known noise: per-bin
+   *     median within ±0.5 dB everywhere; the end of a real 3 s phrase over
+   *     −60 dBFS noise +1.2 dB (continuous +15); a 14 dB rise (an AC switching
+   *     on) caught 2.5 s after it ends, a 10 dB step on white noise to within
+   *     1 dB in 3.2 s (continuous 2.0). 2 s let that phrase's end leak (90th
+   *     percentile +12.5 dB); 3 s took 3.5 s to catch the AC.
+   * `deltaAll` overrides the per-band δ (2 / 2 / 5, MCRA-2's) when set: the
+   * sliding minimum sits further under the mean than the continuous one, so it
+   * takes MCRA's single 5 (7 dB).
+   */
+  minimum: 'sliding',
+  windowS: 2.5,
+  subS: 0.25,
+  deltaAll: 5,
 }
 
 export class NoiseTracker {
@@ -392,8 +420,20 @@ export class NoiseTracker {
     const hzPerBin = sampleRate / fftSize
     for (let k = 0; k < bins; k++) {
       const hz = k * hzPerBin
-      this.delta[k] = hz < constants.deltaLowHz ? 2 : hz < constants.deltaHighHz ? 2 : 5
+      this.delta[k] = constants.deltaAll ?? (hz < constants.deltaLowHz ? 2 : hz < constants.deltaHighHz ? 2 : 5)
     }
+    this.sliding = constants.minimum === 'sliding'
+    // The sliding minimum: Stmp is the running minimum of the current
+    // sub-window; `subMins` holds the last U − 1 finished ones (ring, U per
+    // bin); `ringMin` their minimum. Smin = min(ringMin, Stmp).
+    const hop = fftSize / 4
+    this.subFrames = Math.max(1, Math.round((constants.subS * sampleRate) / hop))
+    this.subCount = Math.max(1, Math.round(constants.windowS / constants.subS) - 1)
+    this.Stmp = new Float64Array(bins)
+    this.ringMin = new Float64Array(bins)
+    this.subMins = new Float64Array(bins * this.subCount)
+    this.subIndex = 0
+    this.frame = 0
     this.started = false
   }
 
@@ -412,6 +452,7 @@ export class NoiseTracker {
       this.Sprev[k] = v
       this.Smin[k] = v
     }
+    this._fillMinima(this.Smin)
     this.p.fill(0)
     this.started = true
   }
@@ -429,16 +470,33 @@ export class NoiseTracker {
         const v = Math.max(smoothed[k], 1e-20)
         S[k] = v; Sprev[k] = v; Smin[k] = v; noise[k] = v
       }
+      this._fillMinima(Smin)
       this.started = true
       return noise
     }
     const { eta, gamma, beta, alphaP, alphaD } = c
     const riseK = (1 - gamma) / (1 - beta)
+    const { Stmp, ringMin, subMins, subCount } = this
+    const subEnds = this.sliding && ++this.frame >= this.subFrames
+    if (subEnds) this.frame = 0
     for (let k = 0; k < bins; k++) {
       Sprev[k] = S[k]
       const s = eta * S[k] + (1 - eta) * smoothed[k]
       S[k] = s
-      Smin[k] = Smin[k] < s
+      if (this.sliding) {
+        if (s < Stmp[k]) Stmp[k] = s
+        if (subEnds) {
+          // The finished sub-window replaces the oldest; the ring's minimum is
+          // recomputed over the last U − 1 and a fresh sub-window starts.
+          const base = k * subCount
+          subMins[base + this.subIndex] = Stmp[k]
+          let m = subMins[base]
+          for (let j = 1; j < subCount; j++) if (subMins[base + j] < m) m = subMins[base + j]
+          ringMin[k] = m
+          Stmp[k] = s
+        }
+        Smin[k] = ringMin[k] < Stmp[k] ? ringMin[k] : Stmp[k]
+      } else Smin[k] = Smin[k] < s
         ? gamma * Smin[k] + riseK * (s - beta * Sprev[k])
         : s
       if (Smin[k] < 1e-20) Smin[k] = 1e-20
@@ -451,7 +509,20 @@ export class NoiseTracker {
       const as = alphaD + (1 - alphaD) * (present ? 1 : p[k])
       noise[k] = Math.max(as * noise[k] + (1 - as) * power[k], 1e-20)
     }
+    if (subEnds) this.subIndex = (this.subIndex + 1) % subCount
     return noise
+  }
+
+  /** Every minimum (current sub-window and the ring) set to `v` — a fresh start. */
+  _fillMinima(v) {
+    const { bins, subCount } = this
+    for (let k = 0; k < bins; k++) {
+      this.Stmp[k] = v[k]
+      this.ringMin[k] = v[k]
+      this.subMins.fill(v[k], k * subCount, (k + 1) * subCount)
+    }
+    this.subIndex = 0
+    this.frame = 0
   }
 }
 

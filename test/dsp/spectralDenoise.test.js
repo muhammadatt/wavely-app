@@ -153,12 +153,18 @@ test('tracker: on steady noise it lands on the level a learned profile measures'
   const x = noiseOf(SR * 6, () => 0.01)
   const learned = learnNoiseProfile(x, { mode: 'all' })
   const rows = track(x)
-  assert.ok(Math.abs(at(rows, 5).db - learned.noiseDb) < 0.6, `${at(rows, 5).db} vs ${learned.noiseDb}`)
+  // The sliding minimum reads ~0.8 dB low on steady noise — frames the
+  // detection calls present are the louder ones, and are left out. Threshold's
+  // +3 dB default dwarfs it.
+  assert.ok(Math.abs(at(rows, 5).db - learned.noiseDb) < 1, `${at(rows, 5).db} vs ${learned.noiseDb}`)
 })
 
-test('tracker: follows a 10 dB rise within 1 dB in 2 s, and a fall within 1 dB in 1 s', () => {
+test('tracker: follows a 10 dB rise within 1 dB in 3.5 s, and a fall within 1 dB in 1 s', () => {
+  // A rise waits for the sliding minimum's 2.5 s window to pass: the price of a
+  // minimum that speech cannot raise. Measured 3.2 s (the continuous minimum
+  // it replaced: 2.0 s); the fall is immediate either way (0.73 s).
   const up = track(noiseOf(SR * 12, t => (t < 6 ? 0.01 : 0.0316)))
-  assert.ok(Math.abs(at(up, 8).db - uniformDb(0.0316)) < 1, `rise: ${at(up, 8).db}`)
+  assert.ok(Math.abs(at(up, 9.5).db - uniformDb(0.0316)) < 1, `rise: ${at(up, 9.5).db}`)
   const down = track(noiseOf(SR * 12, t => (t < 6 ? 0.0316 : 0.01)))
   assert.ok(Math.abs(at(down, 7).db - uniformDb(0.01)) < 1, `fall: ${at(down, 7).db}`)
 })
@@ -315,4 +321,23 @@ test('learned profile: unbiased on clean noise, and speech in the quiet frames b
   for (let i = 0; i < n; i++) if (Math.floor(i / 4410) % 3 === 0) bursty[i] += 0.03 * rnd()
   const b = learnNoiseProfile(bursty, { mode: 'all', sampleRate: sr })
   assert.ok(b.excessDb > 4, `excess ${b.excessDb.toFixed(1)} dB with bursts`)
+})
+
+test('tracker: three seconds of speech with no pause do not leak into the noise', () => {
+  // Syllables every 200 ms that never fall silent (they dip 20 dB, still far
+  // over the noise) — narration's long phrases. The continuous minimum it
+  // replaced climbed into them (measured +15 to +19 dB on a real clip); the
+  // sliding one cannot rise inside its window.
+  const n = SR * 8
+  const x = noiseOf(n, () => 0.001)
+  for (let i = 0; i < n; i++) {
+    const t = i / SR
+    if (t < 3 || t > 6) continue
+    const env = 0.1 + 0.9 * Math.abs(Math.sin(Math.PI * t / 0.2))
+    for (let h = 1; h <= 12; h++) x[i] += env * (0.08 / h) * Math.sin(2 * Math.PI * (140 + 10 * Math.sin(t * 3)) * h * t)
+  }
+  const ref = learnNoiseProfile(x.subarray(0, 3 * SR), { mode: 'all' })
+  const rows = track(x)
+  const end = at(rows, 5.9)
+  assert.ok(end.db - ref.noiseDb < 3, `noise estimate ${(end.db - ref.noiseDb).toFixed(1)} dB over the true noise at the end of the phrase`)
 })

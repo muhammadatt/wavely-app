@@ -50,7 +50,7 @@ export default {
     {
       id: 'rising',
       title: 'Tutorial voice-over as the air conditioning kicks in',
-      text: 'The noise swells when the air conditioning switches on, and Adaptive follows it down within a second or two.',
+      text: 'The noise swells when the air conditioning switches on, and within a few seconds Adaptive has caught up and takes it down.',
       settings: { noiseMode: 'adaptive', reduction: 18 },
       setting: 'ADAPTIVE, Reduction 18 dB, Threshold +3 dB, Smoothing 50',
       brief: '20–30 s of voice-over where the background noise gets louder partway through, such as an air conditioner switching on. Untreated.',

@@ -38,6 +38,13 @@ export const DENOISER_LATENCY_SAMPLES = DENOISE_FFT_SIZE
 const LOCAL_BINS = 16
 
 /**
+ * ADAPTIVE: a run of this many exact zeros is digital silence, not a quiet
+ * recording — a 16-bit file's own noise hits 0 on single samples, never 32 in a
+ * row. Frames still holding one are not tracked (see _decide).
+ */
+const ZERO_RUN_SAMPLES = 32
+
+/**
  * Pre-roll the apply path renders ahead of the region: the decision-directed
  * estimate remembers ~1 / (1 − α) = 50 frames (0.6 s), and the time smoothing a
  * few more.
@@ -45,8 +52,9 @@ const LOCAL_BINS = 16
 export const DENOISER_PREROLL_S = 1
 
 /**
- * ADAPTIVE mode's pre-roll: the tracker needs ~2 s to follow a 10 dB rise to
- * within 1 dB (see TRACKER), so the render starts 4 s ahead of the region —
+ * ADAPTIVE mode's pre-roll: the tracker's sliding minimum spans 2.5 s and it
+ * follows a 10 dB rise to within 1 dB in ~3.2 s (see TRACKER), so the render
+ * starts 4 s ahead of the region —
  * clamped, as every pre-roll is, to the audio the timeline has.
  */
 export const DENOISER_ADAPTIVE_PREROLL_S = 4
@@ -82,6 +90,11 @@ export class DenoiserKernel {
     this.adaptive = false
     this.thresholdLin = 1
     this.tracker = new NoiseTracker(bins, sampleRate, this.fftSize)
+    // Zero-run bookkeeping, in input samples. Starting "at a run" skips the
+    // STFT's first frames, whose start is its own zero padding.
+    this.zeroRun = 0
+    this.sampleCount = 0
+    this.lastZeroRunAt = 0
     this.seededWith = null // the profile the tracker was last seeded from
     this.floor = 1
     this.timeCoef = 0
@@ -195,6 +208,8 @@ export class DenoiserKernel {
   reset() {
     for (const s of this.stfts) s.reset()
     this.detStft?.reset()
+    this.lastZeroRunAt = this.sampleCount // the STFT starts from zeros again
+    this.zeroRun = 0
     this.prevClean.fill(0)
     this.smoothGain.fill(0)
     this.gain.fill(1)
@@ -218,7 +233,12 @@ export class DenoiserKernel {
       // idle in the browser), so every Play started under-reducing for the
       // seconds the minimum takes to climb back. Silence segments in the file
       // are skipped for the same reason — the learned profile skips them too.
-      if (powerToRmsDb(P, this.fftSize) > SILENCE_FLOOR_DB) this.tracker.update(P)
+      // ⚠ NOR ON A FRAME THAT STILL HOLDS A RUN OF ZEROS: the frames where
+      // the signal starts or stops are part silence, read quiet without being
+      // silent, and drag the minimum down — under the windowed minimum for up
+      // to two windows (16 dB low for 3 s at the start of a clip, measured).
+      const partSilent = this.sampleCount - this.lastZeroRunAt < this.fftSize + this.hopSize
+      if (!partSilent && powerToRmsDb(P, this.fftSize) > SILENCE_FLOOR_DB) this.tracker.update(P)
       if (!this.tracker.started) {
         this._meter(P)
         return
@@ -353,6 +373,15 @@ export class DenoiserKernel {
     let off = 0
     while (off < n) {
       const len = Math.min(this.hopSize, n - off)
+      // Runs of exact digital zeros (a stopped transport, a silence segment,
+      // the STFT's own start): noted before the frame they end up in is decided.
+      for (let i = 0; i < len; i++) {
+        let zero = true
+        for (let ch = 0; ch < nIn && zero; ch++) if (inputChannels[ch][off + i] !== 0) zero = false
+        this.zeroRun = zero ? this.zeroRun + 1 : 0
+        this.sampleCount++
+        if (this.zeroRun >= ZERO_RUN_SAMPLES) this.lastZeroRunAt = this.sampleCount
+      }
       if (this.detStft) {
         const mix = this.detMix
         const scale = 1 / nIn
