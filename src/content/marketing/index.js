@@ -89,6 +89,7 @@ import deEsser from './de-esser.js'
 import hfLimiter from './hf-limiter.js'
 import resonanceSuppressor from './resonance-suppressor.js'
 import humRemover from './hum-remover.js'
+import spectralDenoise from './spectral-denoise.js'
 import { HELP_META, helpSlug } from '../help/meta.js'
 
 export const MARKETING = {
@@ -109,6 +110,7 @@ export const MARKETING = {
   'hf-limiter': hfLimiter,
   'resonance-suppressor': resonanceSuppressor,
   'hum-remover': humRemover,
+  'spectral-denoise': spectralDenoise,
 }
 
 /** A page's URL segment: the help page's, the product name. */

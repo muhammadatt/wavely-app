@@ -1,0 +1,480 @@
+<script setup>
+/**
+ * Spectral Denoise (prototype) — a browser-only noise-profile denoiser.
+ *
+ * Laid out after the design rework (C4, "Noise from", December 2026): the
+ * spectrum display on top (threshold, in, out and what was removed), then the
+ * NOISE FROM card — SELECTION / AUTO / ADAPTIVE tiles, the Learn button, a
+ * status line and a strip of the whole file showing where the noise was heard —
+ * then the IN meter, the two large knobs (Reduction, Threshold), Smoothing and
+ * the OUT meter. DELTA stays in the window header, where every plugin has it.
+ * Everything it measures or renders is the composable's (useDenoiser.js); this
+ * file draws.
+ */
+import { computed } from 'vue'
+import { useDenoiser } from '../../composables/useDenoiser.js'
+import { DENOISER_DEFAULTS } from '../../audio/effects/denoiser.js'
+import { useEditorState } from '../../composables/useEditorState.js'
+import ModulaKnob from '../modula/ModulaKnob.vue'
+import LevelMeter from '../meters/LevelMeter.vue'
+import FloatingWindow from './FloatingWindow.vue'
+import DenoiseSpectrum from './denoiser/DenoiseSpectrum.vue'
+import NoiseStrip from './denoiser/NoiseStrip.vue'
+import { usePluginWindow } from '../../composables/usePluginWindow.js'
+
+defineProps({ z: { type: Number, default: 500 } })
+
+const {
+  reduction, threshold, smoothing, noiseSource, noiseStrip, stripPlayhead, engaged, delta, learning,
+  profile, profileStatus, profileBandsDb,
+  inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb,
+  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseSource,
+  learn, apply, teardown, closeModal,
+} = useDenoiser()
+const { state } = useEditorState()
+
+const { isPlaying, togglePlayback, close, applyAndClose } = usePluginWindow({
+  engaged,
+  toggle: toggleEngaged,
+  apply,
+  teardown,
+  closeModal,
+})
+
+const ACCENT = '#e8a33d'
+const METER_H = 196
+const D = DENOISER_DEFAULTS
+
+const TILES = [
+  { value: 'selection', label: 'SELECTION', hint: '', title: 'Learn the noise from a stretch you select that has no speech in it' },
+  { value: 'auto', label: 'AUTO', hint: 'QUIETEST 10%', title: 'Learn the noise from the quietest 10% of the file' },
+  { value: 'adaptive', label: 'ADAPTIVE', hint: '', title: 'No fixed profile: follow the noise level as it rises and falls' },
+]
+
+const sampleRate = computed(() => state.currentFile?.sampleRate ?? 44100)
+
+const clock = (t, cs = false) => {
+  const m = Math.floor(t / 60)
+  const sec = t - m * 60
+  return cs
+    ? `${m}:${sec.toFixed(2).padStart(5, '0')}`
+    : `${m}:${String(Math.floor(sec)).padStart(2, '0')}`
+}
+const spanText = sp => `${clock(sp.start, true)} – ${clock(sp.end, true)}`
+const db = v => `${Math.round(v)} dBFS`
+
+/** The selection is the stretch already learned: nothing new to learn from it. */
+const selectionIsLearned = computed(() => {
+  const s = noiseStrip.value
+  if (!s?.selection || !s.learnedSpan) return false
+  return Math.abs(s.selection.start - s.learnedSpan.start) < 1e-3
+    && Math.abs(s.selection.end - s.learnedSpan.end) < 1e-3
+})
+
+/** AUTO: the quietest frames' columns, counted as runs — the pauses they came from. */
+const pauseCount = computed(() => {
+  const q = noiseStrip.value?.quiet
+  if (!q) return 0
+  let n = 0
+  for (let i = 0; i < q.length; i++) if (q[i] > 0 && !(q[i - 1] > 0)) n++
+  return n
+})
+
+/**
+ * The card's one button: SELECTION learns the selection (when it is not what
+ * was learned) or relearns the learned stretch once the plugins ahead have
+ * changed; AUTO relearns only then. ADAPTIVE has nothing to learn.
+ */
+const learnButton = computed(() => {
+  const st = profileStatus.value
+  const kind = noiseSource.value
+  if (kind === 'adaptive') return null
+  if (kind === 'selection') {
+    const sel = noiseStrip.value?.selection
+    // The stretch as it was learned (the profile's own record): the strip
+    // stops drawing it once the file's length changes, but it can still be relearned.
+    const learned = Number.isFinite(st.start) && Number.isFinite(st.end) ? { start: st.start, end: st.end } : null
+    if (st.kind === 'stale' && (!sel || selectionIsLearned.value)) {
+      return {
+        label: 'Relearn',
+        primary: false,
+        disabled: !learned && !sel,
+        title: 'Learn the same stretch again, as it now reaches this plugin',
+        run: () => learn('selection', learned ?? sel),
+      }
+    }
+    if (sel && selectionIsLearned.value) return null
+    return {
+      label: 'Learn from selection',
+      primary: true,
+      disabled: !sel,
+      title: sel ? 'Learn the noise from the selected stretch' : 'Select a second or two with no speech in it first',
+      run: () => learn('selection'),
+    }
+  }
+  if (st.kind === 'stale' || st.kind === 'none') {
+    return { label: st.kind === 'none' ? 'Learn' : 'Relearn', primary: false, title: 'Learn the noise from the quietest 10% of the file', run: () => learn('auto') }
+  }
+  return null
+})
+
+/** The status line: a bold title, a quieter detail, and whether it is a warning. */
+const status = computed(() => {
+  const st = profileStatus.value
+  const kind = noiseSource.value
+  const through = labels => (labels?.length ? `, after ${labels.join(' → ')}` : '')
+  if (st.kind === 'learning') return { title: 'Learning the noise', sub: st.step ? `rendering ${st.step}…` : 'a moment…' }
+  if (kind === 'adaptive') {
+    if (st.noiseDb != null) return { title: 'Tracking the noise as it changes', sub: `currently ${db(st.noiseDb)}`, ready: true }
+    return {
+      title: 'Tracking the noise as it changes',
+      sub: st.seeded ? 'starts from the learned profile; play to see it' : 'nothing to learn; play to see it',
+      ready: true,
+    }
+  }
+  if (st.kind === 'stale') {
+    return { title: 'The plugins before this one have changed', sub: 'Relearn to hear the noise as it now reaches this plugin', warn: true, ready: true }
+  }
+  if (kind === 'selection') {
+    const sel = noiseStrip.value?.selection
+    if (st.kind === 'none') {
+      return {
+        title: 'Select a second or two with no speech, then Learn',
+        sub: sel ? `selected now ${spanText(sel)}` : 'nothing selected yet',
+      }
+    }
+    if (st.kind === 'weak') {
+      return {
+        title: `Learned from ${spanText(st)}`,
+        sub: 'it isn’t steady noise and may hold speech. Select room tone only, or try Adaptive',
+        warn: true,
+        ready: true,
+      }
+    }
+    return {
+      title: `Learned from ${spanText(st)}`,
+      sub: `${db(st.noiseDb)}${through(st.upstreamLabels)}`,
+      ready: true,
+    }
+  }
+  if (st.kind === 'none') {
+    return { title: 'Not learned yet', sub: 'switch the plugin on to find the quietest 10% of the file' }
+  }
+  const secs = (st.frames * 512) / (st.sampleRate || 44100)
+  const where = pauseCount.value > 0 ? ` across ${pauseCount.value} ${pauseCount.value === 1 ? 'pause' : 'pauses'}` : ''
+  if (st.kind === 'weak') {
+    const hz = st.worstGapHz >= 1000 ? `${st.worstGapHz / 1000} kHz` : `${st.worstGapHz} Hz`
+    const sub = {
+      mixed: 'the quiet parts aren’t steady noise: speech or a changing noise got in. Try Selection or Adaptive',
+      close: `the noise comes within ${Math.round(st.worstGapDb)} dB of the voice around ${hz}: reducing it will cost some voice`,
+      gap: `only ${Math.round(st.gapDb)} dB under the speech: few clean pauses. Try Selection`,
+    }[st.why]
+    return { title: 'Learned from the quietest 10%', sub, warn: true, ready: true }
+  }
+  return {
+    title: 'Learned from the quietest 10%',
+    sub: `${secs.toFixed(1)} s${where} · ${db(st.noiseDb)}, ${Math.round(st.gapDb)} dB under the speech${through(st.upstreamLabels)}`,
+    ready: true,
+  }
+})
+
+const fileSpan = computed(() => {
+  const d = noiseStrip.value?.duration
+  return d ? `0:00 – ${clock(d)}` : ''
+})
+
+/**
+ * NOISE FLOOR before → after: the noise level the kernel works from (learned,
+ * or ADAPTIVE's live estimate) and where Reduction takes it — the gain floor is
+ * exactly what a noise-only bin gets.
+ */
+const floor = computed(() => {
+  const st = profileStatus.value
+  const n = noiseSource.value === 'adaptive' ? st.noiseDb : (st.kind === 'none' || st.kind === 'learning' ? null : st.noiseDb)
+  if (n == null || !Number.isFinite(n)) return null
+  return `${Math.round(n)} → ${Math.round(n - reduction.value)} dBFS`
+})
+
+/** Learned with no profile: nothing to apply yet. */
+const needsProfile = computed(() => noiseSource.value !== 'adaptive' && !profile.value && !learning.value)
+
+const fmtDb = v => `${v.toFixed(0)} dB`
+const fmtSignedDb = v => `${v > 0 ? '+' : ''}${v.toFixed(0)} dB`
+const fmtPct = v => `${Math.round(v)}`
+</script>
+
+<template>
+  <FloatingWindow
+    window-id="spectral-denoise"
+    :z="z"
+    :width="760"
+    :accent="ACCENT"
+    design="modula"
+    brand-lead="SPECTRAL"
+    brand-tail="DENOISE"
+    :engaged="engaged"
+    show-delta
+    :delta="delta"
+    :delta-disabled="!engaged"
+    delta-title="Hear only the noise being removed"
+    show-preview
+    previewable
+    :previewing="isPlaying"
+    show-apply
+    :apply-disabled="!engaged || learning || (needsProfile && noiseSource === 'selection')"
+    :apply-disabled-hint="learning ? 'Learning the noise…'
+      : !engaged ? 'Turn Spectral Denoise on to apply it'
+        : 'Learn a noise profile first'"
+    @toggle-engaged="toggleEngaged"
+    @toggle-delta="toggleDelta"
+    @toggle-preview="togglePlayback"
+    @apply="applyAndClose"
+    @close="close"
+  >
+    <template v-if="engaged && needsProfile && noiseSource === 'selection'" #offline-note>
+      <span class="dn-apply-note">Learn a noise profile first</span>
+    </template>
+
+    <div class="dn-body">
+      <div class="dn-scope">
+        <div class="dn-legend">
+          <div class="dn-keys">
+            <span><i class="dn-key is-out" />OUT</span>
+            <span><i class="dn-key is-in" />IN</span>
+            <span><i class="dn-key is-thr" />THRESHOLD</span>
+            <span><i class="dn-key is-removed" />REMOVED</span>
+          </div>
+          <div class="dn-floor" data-help="floor">
+            <span class="dn-floor-label">NOISE FLOOR</span>
+            <span class="dn-floor-value">{{ floor ?? '—' }}</span>
+          </div>
+        </div>
+        <div data-help="spectrum">
+          <DenoiseSpectrum
+            :profile-db="profileBandsDb"
+            :in-db="inBandsDb"
+            :out-db="outBandsDb"
+            :live="engaged && isPlaying"
+            :sample-rate="sampleRate"
+            :accent="ACCENT"
+            :height="160"
+          />
+        </div>
+      </div>
+
+      <div class="dn-source">
+        <div class="dn-source-row">
+          <span class="dn-caption">NOISE FROM</span>
+          <div class="dn-tiles" role="radiogroup" aria-label="Noise from" data-help="noise-from">
+            <button
+              v-for="t in TILES" :key="t.value"
+              type="button" role="radio"
+              class="dn-tile" :class="{ 'is-on': noiseSource === t.value }"
+              :aria-checked="String(noiseSource === t.value)"
+              :title="t.title"
+              @click="setNoiseSource(t.value)"
+            >
+              <span class="dn-led" />
+              <span class="dn-tile-label">{{ t.label }}</span>
+              <span v-if="t.hint" class="dn-tile-hint">{{ t.hint }}</span>
+            </button>
+          </div>
+          <span class="dn-spacer" />
+          <button
+            v-if="learnButton"
+            data-help="learn"
+            type="button"
+            class="dn-learn" :class="{ 'is-primary': learnButton.primary }"
+            :disabled="learning || learnButton.disabled"
+            :title="learnButton.title"
+            @click="learnButton.run()"
+          >{{ learning ? 'Learning…' : learnButton.label }}</button>
+        </div>
+
+        <div class="dn-status" data-help="status" :class="{ 'is-warn': status.warn }">
+          <span class="dn-status-led" :class="{ 'is-on': status.ready, 'is-warn': status.warn }" />
+          <span class="dn-status-text"><b>{{ status.title }}</b><span> · {{ status.sub }}</span></span>
+          <span class="dn-status-span">{{ fileSpan }}</span>
+        </div>
+
+        <div data-help="strip">
+          <NoiseStrip :strip="noiseStrip" :playhead="stripPlayhead" :kind="noiseSource" :accent="ACCENT" />
+        </div>
+      </div>
+
+      <div class="dn-controls">
+        <div data-help="in-meter">
+          <LevelMeter variant="modula" scale-side="left" :levels="inputLevels" label="IN" :height="METER_H" />
+        </div>
+        <div class="dn-knobs">
+          <ModulaKnob
+            data-help="reduction"
+            variant="ticks" :size="140" show-value editable
+            :parse-value="t => Math.abs(parseFloat(t))"
+            :model-value="reduction" :min="0" :max="40" :step="1"
+            :default-value="D.reduction" label="Reduction" :color="ACCENT" :format-value="fmtDb"
+            :disabled="!engaged"
+            title="How far the noise is turned down. Double-click to reset"
+            @update:model-value="setReduction"
+          />
+          <ModulaKnob
+            data-help="threshold"
+            variant="ticks" :size="140" show-value editable bipolar
+            :model-value="threshold" :min="-6" :max="12" :step="1"
+            :default-value="D.threshold" label="Threshold" :color="ACCENT" :format-value="fmtSignedDb"
+            :disabled="!engaged"
+            title="How far above the learned noise a sound must be to be kept. Double-click to reset"
+            @update:model-value="setThreshold"
+          />
+          <div class="dn-small">
+            <ModulaKnob
+              data-help="smoothing"
+              variant="small" :size="62" show-value editable
+              :model-value="smoothing" :min="0" :max="100" :step="1"
+              :default-value="D.smoothing" label="Smoothing" :color="ACCENT" :format-value="fmtPct"
+              :disabled="!engaged"
+              title="Smooths the leftover noise in the pauses. Double-click to reset"
+              @update:model-value="setSmoothing"
+            />
+          </div>
+        </div>
+        <div data-help="out-meter">
+          <LevelMeter variant="modula" scale-side="right" :levels="outputLevels" label="OUT" :height="METER_H" />
+        </div>
+      </div>
+    </div>
+  </FloatingWindow>
+</template>
+
+<style scoped>
+.dn-body { display: flex; flex-direction: column; gap: 16px; padding: 4px 8px; }
+
+/* Spectrum: legend and noise floor over the display. */
+.dn-scope { display: flex; flex-direction: column; gap: 8px; }
+.dn-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font: 700 9px/1 var(--m-font-mono);
+  letter-spacing: .14em;
+  color: rgba(255, 255, 255, .65);
+}
+.dn-keys { display: flex; align-items: center; gap: 14px; }
+.dn-keys > span { display: flex; align-items: center; gap: 6px; }
+.dn-key { display: inline-block; width: 14px; height: 2px; }
+.dn-key.is-out { background: var(--m-accent); }
+.dn-key.is-in { height: 1.5px; background: rgba(255, 255, 255, .45); }
+.dn-key.is-thr { height: 1.2px; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .8) 0 3px, transparent 3px 5px); }
+.dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: var(--m-accent); opacity: .45; }
+.dn-floor { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.dn-floor-label { color: rgba(255, 255, 255, .5); }
+.dn-floor-value { font-size: 11.5px; letter-spacing: .04em; color: var(--m-ink-1, #eaf6f8); font-variant-numeric: tabular-nums; }
+
+/* NOISE FROM card */
+.dn-source {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--m-panel);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .5);
+}
+.dn-source-row { display: flex; align-items: center; gap: 12px; }
+.dn-caption { flex: none; font: 600 10px/1 var(--m-font-ui); letter-spacing: .14em; color: #aeb6bd; }
+.dn-spacer { flex: 1; }
+.dn-tiles {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #15171a, #1d2024);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, .8);
+}
+.dn-tile {
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  background: transparent;
+}
+.dn-tile.is-on {
+  background: linear-gradient(180deg, #3c4149, #2a2e34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 6px 12px -6px rgba(0, 0, 0, .9), 0 0 0 1px rgba(0, 0, 0, .6);
+}
+.dn-tile:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 1px; }
+.dn-led { width: 6px; height: 6px; border-radius: 50%; background: #3a3d43; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .7); }
+.dn-tile.is-on .dn-led { background: var(--m-accent); box-shadow: 0 0 6px var(--m-accent); }
+.dn-tile-label { font: 700 10px/1 var(--m-font-ui); letter-spacing: .14em; color: rgba(255, 255, 255, .6); }
+.dn-tile.is-on .dn-tile-label { color: #eaf6f8; }
+.dn-tile-hint { font: 500 9.5px/1 var(--m-font-mono); letter-spacing: .04em; color: rgba(255, 255, 255, .5); }
+.dn-tile.is-on .dn-tile-hint { color: color-mix(in srgb, var(--m-accent) 60%, #ffffff); }
+
+.dn-learn {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  font: 700 12px/1 var(--m-font-ui);
+  letter-spacing: .02em;
+  color: #c9d0d6;
+  background: rgba(255, 255, 255, .04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12);
+}
+.dn-learn.is-primary {
+  color: #1b1408;
+  background: linear-gradient(180deg, #f2ba62, #e8a33d);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 0 0 1px rgba(0, 0, 0, .55), 0 6px 12px -6px rgba(0, 0, 0, .9);
+}
+.dn-learn:disabled { opacity: .45; cursor: default; }
+
+.dn-status { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dn-status-led { width: 7px; height: 7px; flex: none; border-radius: 50%; background: #3a3d43; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .7); }
+.dn-status-led.is-on { background: var(--m-accent); box-shadow: 0 0 8px var(--m-accent); }
+.dn-status-led.is-warn { background: #ffb27a; box-shadow: 0 0 8px #ffb27a; }
+.dn-status-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 12px var(--m-font-ui);
+  font-variant-numeric: tabular-nums;
+  color: #c9d0d6;
+}
+.dn-status-text b { font-weight: 600; color: #eaf6f8; }
+.dn-status.is-warn .dn-status-text b { color: #ffb27a; }
+.dn-status-span { flex: none; font: 500 10px/1 var(--m-font-mono); letter-spacing: .06em; color: #a0a8b0; }
+
+/* Meters and knobs */
+.dn-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 4px 0;
+}
+.dn-knobs { display: flex; align-items: center; gap: 22px; }
+.dn-small {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-left: 22px;
+  border-left: 1px solid rgba(0, 0, 0, .32);
+  box-shadow: -1px 0 0 rgba(255, 255, 255, .04);
+}
+.dn-apply-note { font: 600 12px var(--m-font-ui); color: var(--m-accent); padding: 0 6px; }
+</style>

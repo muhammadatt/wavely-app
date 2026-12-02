@@ -1,0 +1,171 @@
+{
+  "panel": {
+    "src": "/help/shots/spectral-denoise/panel.jpg",
+    "w": 760,
+    "h": 793,
+    "radius": 22
+  },
+  "controls": {
+    "spectrum": {
+      "src": "/help/shots/spectral-denoise/spectrum.png",
+      "w": 728,
+      "h": 172,
+      "at": {
+        "x": 22,
+        "y": 96,
+        "w": 716,
+        "h": 160
+      }
+    },
+    "floor": {
+      "src": "/help/shots/spectral-denoise/floor.png",
+      "w": 196,
+      "h": 24,
+      "at": {
+        "x": 554,
+        "y": 76,
+        "w": 184,
+        "h": 12
+      }
+    },
+    "noise-from": {
+      "src": "/help/shots/spectral-denoise/noise-from.png",
+      "w": 383,
+      "h": 46,
+      "at": {
+        "x": 124,
+        "y": 286,
+        "w": 371,
+        "h": 34
+      }
+    },
+    "status": {
+      "src": "/help/shots/spectral-denoise/status.png",
+      "w": 700,
+      "h": 27,
+      "at": {
+        "x": 36,
+        "y": 332,
+        "w": 688,
+        "h": 15
+      }
+    },
+    "strip": {
+      "src": "/help/shots/spectral-denoise/strip.png",
+      "w": 700,
+      "h": 68,
+      "at": {
+        "x": 36,
+        "y": 359,
+        "w": 688,
+        "h": 56
+      }
+    },
+    "in-meter": {
+      "src": "/help/shots/spectral-denoise/in-meter.png",
+      "w": 68,
+      "h": 272,
+      "at": {
+        "x": 32,
+        "y": 455,
+        "w": 56,
+        "h": 260
+      }
+    },
+    "reduction": {
+      "src": "/help/shots/spectral-denoise/reduction.png",
+      "w": 152,
+      "h": 208,
+      "at": {
+        "x": 169,
+        "y": 487,
+        "w": 140,
+        "h": 196
+      }
+    },
+    "threshold": {
+      "src": "/help/shots/spectral-denoise/threshold.png",
+      "w": 152,
+      "h": 208,
+      "at": {
+        "x": 331,
+        "y": 487,
+        "w": 140,
+        "h": 196
+      }
+    },
+    "smoothing": {
+      "src": "/help/shots/spectral-denoise/smoothing.png",
+      "w": 87,
+      "h": 117,
+      "at": {
+        "x": 516,
+        "y": 534,
+        "w": 75,
+        "h": 105
+      }
+    },
+    "out-meter": {
+      "src": "/help/shots/spectral-denoise/out-meter.png",
+      "w": 68,
+      "h": 272,
+      "at": {
+        "x": 673,
+        "y": 455,
+        "w": 56,
+        "h": 260
+      }
+    },
+    "delta": {
+      "src": "/help/shots/spectral-denoise/delta.png",
+      "w": 91,
+      "h": 42,
+      "at": {
+        "x": 500,
+        "y": 15,
+        "w": 79,
+        "h": 30
+      }
+    },
+    "bypass": {
+      "src": "/help/shots/spectral-denoise/bypass.png",
+      "w": 71,
+      "h": 42,
+      "at": {
+        "x": 626,
+        "y": 15,
+        "w": 59,
+        "h": 30
+      }
+    },
+    "preview": {
+      "src": "/help/shots/spectral-denoise/preview.png",
+      "w": 84,
+      "h": 44,
+      "at": {
+        "x": 510,
+        "y": 748,
+        "w": 72,
+        "h": 32
+      }
+    },
+    "apply": {
+      "src": "/help/shots/spectral-denoise/apply.png",
+      "w": 166,
+      "h": 44,
+      "at": {
+        "x": 590,
+        "y": 748,
+        "w": 154,
+        "h": 32
+      }
+    }
+  },
+  "face": {
+    "src": "/help/shots/spectral-denoise/face.jpg",
+    "w": 760,
+    "h": 675,
+    "x": 0,
+    "y": 58
+  }
+}
