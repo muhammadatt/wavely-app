@@ -56,8 +56,7 @@ gone), but most clips are still synthetic. Three kinds of source:
   VoxPressor's British male audiobook read with
   room tone and HVAC rumble, an ElevenLabs `eleven_v4` documentary narration
   (voice Mike Mills; flow "NtOBSpixxNxsCJG3o9Ll") beside a computer fan, and
-  Peak Normalize's quiet male narration with an air conditioner switching on
-  mid-take (for ADAPTIVE). The site clips are read from their rendered dry
+  Peak Normalize's quiet male narration with low room tone (for ADAPTIVE). The site clips are read from their rendered dry
   takes; the fan take is downloaded as `RAW_DIR/fan.mp3`. Run
   `node marketing/samples/add-noise.mjs RAW_DIR marketing/samples` (a missing
   source is skipped).

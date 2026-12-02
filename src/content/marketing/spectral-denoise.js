@@ -40,12 +40,12 @@ export default {
       brief: '20–30 s of narration recorded near a computer or laptop fan. Untreated.',
     },
     {
-      id: 'rising',
-      title: 'Quiet male narration as the air conditioning kicks in',
-      text: 'The noise swells when the air conditioning switches on, and within a few seconds Adaptive has caught up and takes it down.',
+      id: 'narration',
+      title: 'Quiet male narration with room tone',
+      text: 'Adaptive picks up the room tone as the take plays, with nothing to learn first, and the pauses fall quiet.',
       settings: { noiseMode: 'adaptive', reduction: 18 },
       setting: 'ADAPTIVE, Reduction 18 dB, Threshold +3 dB, Smoothing 50',
-      brief: '20–30 s of voice-over where the background noise gets louder partway through, such as an air conditioner switching on. Untreated.',
+      brief: '20–30 s of quiet narration with steady room tone under it. Untreated.',
     },
     {
       id: 'drums',

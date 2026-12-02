@@ -28,13 +28,13 @@
         "on": -3.03
       }
     },
-    "rising": {
-      "off": "/effects/spectral-denoise/audio/rising-off.mp3",
-      "on": "/effects/spectral-denoise/audio/rising-on.mp3",
+    "narration": {
+      "off": "/effects/spectral-denoise/audio/narration-off.mp3",
+      "on": "/effects/spectral-denoise/audio/narration-on.mp3",
       "seconds": 25.2,
       "channels": 1,
       "levelDb": {
-        "off": -22.83,
+        "off": -22.59,
         "on": -22.52
       },
       "peakDb": {

@@ -17,8 +17,9 @@
 //   fan        a computer fan: pink noise with a low-mid hump, a 120 Hz motor
 //              tone and its harmonics, and a faint 2.4 kHz bearing whine
 //   audiobook  room tone with HVAC: pink noise plus a slow-moving rumble below 120 Hz
-//   rising     quiet room tone, then an air conditioner switching on at 7.5 s (a
-//              1 s swell to 14 dB louder) — the case ADAPTIVE is for
+//   narration  quiet room tone (pink noise at −60 dBFS) — the page's ADAPTIVE
+//              example. An air conditioner switching on at 7.5 s was tried
+//              first and dropped (owner, December 2026)
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -94,17 +95,8 @@ const NOISE = {
     for (let i = 0; i < n; i++) rumble[i] *= 1 + 0.3 * Math.sin(2 * Math.PI * 0.15 * i / SR)
     return mixInto(tone, atRms(rumble, -50))
   },
-  rising(n, seed = 0) {
-    const quiet = atRms(pink(n, 404 + seed), -60)
-    const ac = pink(n, 405 + seed)
-    mixInto(ac, lowpass(white(n, 406 + seed), 300), 3)
-    atRms(ac, -46)
-    for (let i = 0; i < n; i++) {
-      const t = i / SR
-      const env = t < 7.5 ? 0 : t < 8.5 ? 0.5 - 0.5 * Math.cos(Math.PI * (t - 7.5)) : 1
-      ac[i] *= env
-    }
-    return mixInto(quiet, ac)
+  narration(n, seed = 0) {
+    return atRms(pink(n, 404 + seed), -60)
   },
 }
 
@@ -113,7 +105,7 @@ const SOURCES = {
   drums: { path: join(ROOT, 'public/samples/drum-loop.mp3'), loops: 8, asIs: true },
   fan: { path: join(RAW, 'fan.mp3') },
   audiobook: { path: join(ROOT, 'public/effects/voxpressor/audio/audiobook-male-off.mp3') },
-  rising: { path: join(ROOT, 'public/effects/peak-normalize/audio/quiet-off.mp3') },
+  narration: { path: join(ROOT, 'public/effects/peak-normalize/audio/quiet-off.mp3') },
 }
 
 mkdirSync(join(OUT, 'spectral-denoise'), { recursive: true })
