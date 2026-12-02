@@ -4,12 +4,12 @@ export default {
   intro: [
     'Spectral Denoise learns what the background noise of a recording sounds like and turns that noise down wherever it is louder than the voice, all in the browser with no upload.',
     'It works on steady noise: hiss, a computer fan, air conditioning, preamp noise. Noise that changes from moment to moment, such as traffic, keyboards or other voices, passes through. For that, use Noise Reduction.',
-    'NOISE chooses how it finds the noise: LEARNED measures it once and keeps it, which sounds cleanest on steady noise; ADAPTIVE follows it as it plays, for noise that rises and falls or a place in the Effect Chain after a compressor.',
+    'NOISE FROM chooses where the noise comes from: a SELECTION of room tone you pick, AUTO (the quietest tenth of the file), or ADAPTIVE, which follows the noise as it plays, for noise that rises and falls or a place in the Effect Chain after a compressor.',
   ],
 
   quickStart: [
     'Select the part of the file to clean, or the whole file.',
-    'Turn the plugin on. It learns the noise from the quietest moments of the whole file.',
+    'Turn the plugin on. On AUTO it learns the noise from the quietest moments of the whole file.',
     'Play, and raise REDUCTION until the noise in the pauses is low enough.',
     'If the voice turns watery, lower REDUCTION or raise THRESHOLD.',
     'Apply.',
@@ -17,61 +17,50 @@ export default {
 
   controls: [
     {
-      label: 'IN',
-      shot: 'in-meter',
-      text: 'The level going into the denoiser.',
-    },
-    {
       label: 'Spectrum',
       shot: 'spectrum',
-      text: 'The learned noise as a dashed line, with the live input and output under it while the file plays.',
+      text: 'The threshold as a dashed line, with the live input and output while the file plays; the hatched area between them is what is being removed.',
       details: [
-        'The dashed line includes THRESHOLD, so it shows the level a sound must clear to be kept.',
+        'The dashed line is the noise the plugin works from with THRESHOLD added, so it shows the level a sound must clear to be kept.',
       ],
     },
     {
-      label: 'Removed',
-      shot: 'removed',
-      text: 'How much the output is quieter than the input right now, across the whole spectrum.',
+      label: 'Noise floor',
+      shot: 'floor',
+      text: 'The level of the noise, and where REDUCTION takes it.',
+    },
+    {
+      label: 'NOISE FROM',
+      shot: 'noise-from',
+      text: 'Where the noise comes from: SELECTION learns it from a stretch you select; AUTO from the quietest tenth of the file, which on speech is the pauses; ADAPTIVE follows it while the audio plays.',
+      details: [
+        'On SELECTION, select a second or two of room tone with no voice in it and press Learn from selection. In the Effect Chain, once the effects before this one have changed, the button reads Relearn.',
+        'SELECTION and AUTO each keep their own profile for each file, so switching between them throws nothing away.',
+        'SELECTION and AUTO are the cleanest on steady noise, and what you hear in preview is exactly what Apply writes.',
+        'ADAPTIVE follows noise that rises or falls, within a second or two. It needs nothing learned and never goes out of date in the Effect Chain, so it suits a place after a compressor or leveller. On steady noise it leaves a little more twinkle in the pauses.',
+        'In ADAPTIVE, a sound held for about four seconds or longer, such as a sung note, starts to be treated as noise.',
+      ],
+      range: 'SELECTION, AUTO, ADAPTIVE',
+      default: 'AUTO',
     },
     {
       label: 'Status line',
       shot: 'status',
-      text: 'Says where the noise profile came from, how loud the noise is, and how far it sits under the speech. In the Effect Chain it also names the effects the noise was heard through. In ADAPTIVE it shows the noise level it is tracking while the file plays.',
+      text: 'Says where the noise was learned, how loud it is, and how far it sits under the speech. In the Effect Chain it also names the effects the noise was heard through. In ADAPTIVE it shows the noise level it is tracking while the file plays.',
       details: [
-        'If the noise sits less than 12 dB under the speech, the file may have few clean pauses, and the line suggests learning from a selection of room tone.',
+        'If the noise sits less than 12 dB under the speech, the file may have few clean pauses: the line turns amber and suggests SELECTION.',
         'In the Effect Chain, it turns amber when the effects before this one have changed since the noise was learned.',
       ],
     },
     {
-      label: 'Learn',
-      shot: 'learn',
-      text: 'Learns the noise from the selection. Select a stretch of room tone with no voice in it first.',
-      details: [
-        'Shown in LEARNED only. A profile learned before switching to ADAPTIVE is where the tracking starts.',
-      ],
+      label: 'Noise strip',
+      shot: 'strip',
+      text: 'The whole file, showing where the noise was heard: the quietest moments on AUTO, the learned stretch on SELECTION, and on ADAPTIVE the noise level it tracked wherever the file has played.',
     },
     {
-      label: 'Auto',
-      shot: 'relearn',
-      text: 'Learns the noise again from the quietest tenth of the whole file, which on speech is the pauses.',
-    },
-    {
-      label: 'OUT',
-      shot: 'out-meter',
-      text: 'The level coming out of the denoiser.',
-    },
-    {
-      label: 'NOISE',
-      shot: 'noise-mode',
-      text: 'How the noise is found: LEARNED measures it once and keeps it; ADAPTIVE follows it while the audio plays.',
-      details: [
-        'LEARNED is the cleanest on steady noise, and what you hear in preview is exactly what Apply writes.',
-        'ADAPTIVE follows noise that rises or falls, within a second or two. It needs nothing learned and never goes out of date in the Effect Chain, so it suits a place after a compressor or leveller. On steady noise it leaves a little more twinkle in the pauses.',
-        'In ADAPTIVE, a sound held for about four seconds or longer, such as a sung note, starts to be treated as noise.',
-      ],
-      range: 'LEARNED, ADAPTIVE',
-      default: 'LEARNED',
+      label: 'IN',
+      shot: 'in-meter',
+      text: 'The level going into the denoiser.',
     },
     {
       label: 'REDUCTION',
@@ -103,10 +92,15 @@ export default {
       range: '0 to 100',
       default: '50',
     },
+    {
+      label: 'OUT',
+      shot: 'out-meter',
+      text: 'The level coming out of the denoiser.',
+    },
   ],
 
   notes: [
-    'In the Effect Chain, it learns the noise as it sounds after the effects before it, then keeps that profile for preview and Apply. If you change those effects, the status line says so: press Auto or Learn to learn again. Put it first in the chain for the best result, before any compressor.',
+    'In the Effect Chain, it learns the noise as it sounds after the effects before it, then keeps that profile for preview and Apply. If you change those effects, the status line says so: press Relearn to learn again. Put it first in the chain for the best result, before any compressor.',
     'The profile is kept for each open file, so every tab is cleaned with its own noise.',
     'Everything runs on your device. Nothing is uploaded.',
   ],

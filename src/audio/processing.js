@@ -111,6 +111,7 @@ import { MAX_ANALYSIS_SECONDS as HUM_MAX_ANALYSIS_SECONDS } from './dsp/humDetec
 import { ensureDenoiserWorklet } from './denoiserWorkletLoader.js'
 import { DENOISER_LATENCY_SAMPLES, denoiserPreRollS } from './denoiserProcessor.js'
 import { DENOISER_DEFAULTS, toKernelParams as toDenoiserKernelParams } from './effects/denoiser.js'
+import { DENOISE_FFT_SIZE, DENOISE_HOP_SIZE } from './dsp/spectralDenoise.js'
 
 /**
  * Render a region of the timeline to a flat PCM buffer.
@@ -1585,7 +1586,7 @@ const NOISE_PROFILE_BLOCKS = 20
  * @returns {Promise<object>} learnNoiseProfile()'s result — see dsp/spectralDenoise.js
  */
 export async function learnNoiseProfileRegion(
-  segments, start, end, sampleRate, channels, { mode = 'auto', renderSpan = null } = {},
+  segments, start, end, sampleRate, channels, { mode = 'auto', renderSpan = null, columns = 0 } = {},
 ) {
   const spans = voiceProfileSpans(start, end, NOISE_PROFILE_MAX_S, NOISE_PROFILE_BLOCKS)
   // `renderSpan(start, end, index, count)` hands back the segment list to read
@@ -1606,6 +1607,7 @@ export async function learnNoiseProfileRegion(
     for (let i = 0; i < n; i++) mono[i] *= scale
   }
 
+  const spanLengths = parts.map(p => p[0]?.length ?? 0)
   return new Promise((resolve, reject) => {
     const worker = new Worker(
       new URL('../workers/noiseProfileWorker.js', import.meta.url),
@@ -1613,15 +1615,49 @@ export async function learnNoiseProfileRegion(
     )
     worker.onmessage = (e) => {
       worker.terminate()
-      if (e.data.type === 'done') resolve(e.data.result)
-      else reject(new Error(e.data.message))
+      if (e.data.type !== 'done') { reject(new Error(e.data.message)); return }
+      const result = e.data.result
+      if (columns > 0 && result.chosenFrames) {
+        result.noiseColumns = noiseFrameColumns(
+          result.chosenFrames, spans, spanLengths, start, end, sampleRate, columns,
+        )
+      }
+      delete result.chosenFrames
+      resolve(result)
     }
     worker.onerror = (err) => {
       worker.terminate()
       reject(err)
     }
-    worker.postMessage({ samples: mono, options: { mode } }, [mono.buffer])
+    worker.postMessage({ samples: mono, options: { mode, withFrames: columns > 0 } }, [mono.buffer])
   })
+}
+
+/**
+ * Where on the timeline the noise was heard, for Spectral Denoise's strip: the
+ * share (0–1) of each of `columns` equal slices of [start, end) that the
+ * learned frames cover. Frames are indices into the joined spans (each span's
+ * samples follow the last's), placed by their centre.
+ */
+export function noiseFrameColumns(frames, spans, spanLengths, start, end, sampleRate, columns,
+  { fftSize = DENOISE_FFT_SIZE, hopSize = DENOISE_HOP_SIZE } = {}) {
+  const out = new Float32Array(columns)
+  const span = end - start
+  if (!(span > 0)) return out
+  const offsets = []
+  let acc = 0
+  for (const n of spanLengths) { offsets.push(acc); acc += n }
+  // One frame's share of a column: a hop's worth of time.
+  const share = (hopSize / sampleRate) / (span / columns)
+  let k = 0
+  for (const f of frames) {
+    const centre = f * hopSize + fftSize / 2
+    while (k + 1 < offsets.length && centre >= offsets[k + 1]) k++
+    const t = spans[k].start + (centre - offsets[k]) / sampleRate
+    const c = Math.floor(((t - start) / span) * columns)
+    if (c >= 0 && c < columns) out[c] = Math.min(1, out[c] + share)
+  }
+  return out
 }
 
 /**

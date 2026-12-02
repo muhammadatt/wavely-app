@@ -1,130 +1,119 @@
 {
   "panel": {
     "src": "/help/shots/spectral-denoise/panel.jpg",
-    "w": 720,
-    "h": 582,
+    "w": 760,
+    "h": 771,
     "radius": 22
   },
   "controls": {
-    "in-meter": {
-      "src": "/help/shots/spectral-denoise/in-meter.png",
-      "w": 68,
-      "h": 293,
-      "at": {
-        "x": 24,
-        "y": 84,
-        "w": 56,
-        "h": 281
-      }
-    },
     "spectrum": {
       "src": "/help/shots/spectral-denoise/spectrum.png",
-      "w": 520,
-      "h": 193,
+      "w": 728,
+      "h": 172,
       "at": {
-        "x": 106,
-        "y": 84,
-        "w": 508,
-        "h": 181
+        "x": 22,
+        "y": 96,
+        "w": 716,
+        "h": 160
       }
     },
-    "removed": {
-      "src": "/help/shots/spectral-denoise/removed.png",
-      "w": 99,
-      "h": 21,
+    "floor": {
+      "src": "/help/shots/spectral-denoise/floor.png",
+      "w": 196,
+      "h": 24,
       "at": {
-        "x": 519,
-        "y": 248,
-        "w": 87,
-        "h": 9
+        "x": 554,
+        "y": 76,
+        "w": 184,
+        "h": 12
+      }
+    },
+    "noise-from": {
+      "src": "/help/shots/spectral-denoise/noise-from.png",
+      "w": 383,
+      "h": 46,
+      "at": {
+        "x": 124,
+        "y": 286,
+        "w": 371,
+        "h": 34
       }
     },
     "status": {
       "src": "/help/shots/spectral-denoise/status.png",
-      "w": 370,
+      "w": 700,
       "h": 27,
       "at": {
-        "x": 106,
-        "y": 285,
-        "w": 358,
+        "x": 36,
+        "y": 332,
+        "w": 688,
         "h": 15
       }
     },
-    "learn": {
-      "src": "/help/shots/spectral-denoise/learn.png",
-      "w": 80,
-      "h": 48,
+    "strip": {
+      "src": "/help/shots/spectral-denoise/strip.png",
+      "w": 700,
+      "h": 46,
       "at": {
-        "x": 474,
-        "y": 275,
-        "w": 68,
-        "h": 36
+        "x": 36,
+        "y": 359,
+        "w": 688,
+        "h": 34
       }
     },
-    "relearn": {
-      "src": "/help/shots/spectral-denoise/relearn.png",
-      "w": 74,
-      "h": 48,
-      "at": {
-        "x": 552,
-        "y": 275,
-        "w": 62,
-        "h": 36
-      }
-    },
-    "out-meter": {
-      "src": "/help/shots/spectral-denoise/out-meter.png",
+    "in-meter": {
+      "src": "/help/shots/spectral-denoise/in-meter.png",
       "w": 68,
-      "h": 293,
+      "h": 272,
       "at": {
-        "x": 641,
-        "y": 84,
+        "x": 32,
+        "y": 433,
         "w": 56,
-        "h": 281
-      }
-    },
-    "noise-mode": {
-      "src": "/help/shots/spectral-denoise/noise-mode.png",
-      "w": 228,
-      "h": 80,
-      "at": {
-        "x": 30,
-        "y": 416,
-        "w": 216,
-        "h": 68
+        "h": 260
       }
     },
     "reduction": {
       "src": "/help/shots/spectral-denoise/reduction.png",
-      "w": 84,
-      "h": 107,
+      "w": 184,
+      "h": 240,
       "at": {
-        "x": 417,
-        "y": 403,
-        "w": 72,
-        "h": 95
+        "x": 137,
+        "y": 449,
+        "w": 172,
+        "h": 228
       }
     },
     "threshold": {
       "src": "/help/shots/spectral-denoise/threshold.png",
-      "w": 86,
-      "h": 107,
+      "w": 184,
+      "h": 240,
       "at": {
-        "x": 515,
-        "y": 403,
-        "w": 74,
-        "h": 95
+        "x": 331,
+        "y": 449,
+        "w": 172,
+        "h": 228
       }
     },
     "smoothing": {
       "src": "/help/shots/spectral-denoise/smoothing.png",
       "w": 87,
-      "h": 107,
+      "h": 117,
       "at": {
-        "x": 615,
-        "y": 403,
+        "x": 548,
+        "y": 512,
         "w": 75,
-        "h": 95
+        "h": 105
+      }
+    },
+    "out-meter": {
+      "src": "/help/shots/spectral-denoise/out-meter.png",
+      "w": 68,
+      "h": 272,
+      "at": {
+        "x": 673,
+        "y": 433,
+        "w": 56,
+        "h": 260
       }
     },
     "delta": {
@@ -132,7 +121,7 @@
       "w": 91,
       "h": 42,
       "at": {
-        "x": 460,
+        "x": 500,
         "y": 15,
         "w": 79,
         "h": 30
@@ -143,7 +132,7 @@
       "w": 71,
       "h": 42,
       "at": {
-        "x": 586,
+        "x": 626,
         "y": 15,
         "w": 59,
         "h": 30
@@ -154,8 +143,8 @@
       "w": 84,
       "h": 44,
       "at": {
-        "x": 470,
-        "y": 537,
+        "x": 510,
+        "y": 726,
         "w": 72,
         "h": 32
       }
@@ -165,8 +154,8 @@
       "w": 166,
       "h": 44,
       "at": {
-        "x": 550,
-        "y": 537,
+        "x": 590,
+        "y": 726,
         "w": 154,
         "h": 32
       }
@@ -174,8 +163,8 @@
   },
   "face": {
     "src": "/help/shots/spectral-denoise/face.jpg",
-    "w": 720,
-    "h": 464,
+    "w": 760,
+    "h": 653,
     "x": 0,
     "y": 58
   }

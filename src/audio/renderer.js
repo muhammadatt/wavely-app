@@ -531,3 +531,37 @@ function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSec
     lastLabelRight = left + width
   }
 }
+
+/**
+ * The timeline's loudest |sample| per column, for an overview drawn as bars
+ * (Spectral Denoise's noise strip): `columns` equal slices of [0, totalDuration),
+ * every channel, from the peak caches (the decoded buffer where a segment has
+ * none). Silence segments read 0.
+ */
+export function peakColumns(segments, peakCacheMap, sampleRate, totalDuration, columns) {
+  const out = new Float32Array(columns)
+  if (!(totalDuration > 0) || !sampleRate || columns <= 0) return out
+  const pixelsPerSecond = columns / totalDuration
+  const samplesPerPx = sampleRate / pixelsPerSecond
+  for (const seg of segments) {
+    const startPx = seg.outputStart * pixelsPerSecond
+    const widthPx = getSegmentDuration(seg) * pixelsPerSecond
+    const c0 = Math.max(0, Math.floor(startPx))
+    const c1 = Math.min(columns, Math.ceil(startPx + widthPx))
+    if (c1 <= c0) continue
+    const lanes = seg.sourceBuffer?.numberOfChannels ?? 1
+    for (let lane = 0; lane < lanes; lane++) {
+      const peaks = getSegmentPeaksForRange(
+        seg, peakCacheMap, Math.floor(c0 - startPx), Math.ceil(c1 - startPx),
+        samplesPerPx, sampleRate, lane,
+      )
+      for (let i = 0; i < peaks.length; i++) {
+        const c = c0 + i
+        if (c >= columns) break
+        const v = Math.max(Math.abs(peaks[i].min), Math.abs(peaks[i].max))
+        if (v > out[c]) out[c] = v
+      }
+    }
+  }
+  return out
+}

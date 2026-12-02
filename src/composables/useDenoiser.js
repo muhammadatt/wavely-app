@@ -14,6 +14,7 @@ import { snapshotLevels } from '../audio/effects/levelTap.js'
 import {
   DENOISE_DISPLAY_BANDS, binPowerToDb, displayBandMap, powerToBandsDb,
 } from '../audio/dsp/spectralDenoise.js'
+import { peakColumns } from '../audio/renderer.js'
 
 // Registry id of this plugin's window. Must match the entry in src/ui/registry.js.
 export const DENOISER_WINDOW_ID = 'spectral-denoise'
@@ -24,6 +25,12 @@ export const DENOISER_WINDOW_ID = 'spectral-denoise'
  * user wonder why the voice got thinner. Reasoned, not measured.
  */
 export const PROFILE_GAP_WARN_DB = 12
+
+/** Columns of the panel's noise strip (the whole file, left to right). */
+export const NOISE_STRIP_COLUMNS = 144
+
+/** Where the noise comes from: the panel's NOISE FROM tiles. */
+export const NOISE_SOURCES = ['selection', 'auto', 'adaptive']
 
 /**
  * Spectral Denoise (prototype): a noise-profile MMSE-LSA denoiser that runs
@@ -46,7 +53,10 @@ export const PROFILE_GAP_WARN_DB = 12
  * the profile it holds). The solo copy has nothing ahead of it and learns from
  * the file.
  *
- * NOISE: LEARNED (the above) or ADAPTIVE — the kernel tracks the noise every
+ * NOISE FROM: SELECTION (a stretch of room tone the user picks and Learns),
+ * AUTO (the file's quietest tenth, learned on turn-on) — both LEARNED, each
+ * kept per document, so switching between them never throws a profile away —
+ * or ADAPTIVE — the kernel tracks the noise every
  * frame (NoiseTracker, MCRA-2), seeded from the profile when there is one, so
  * nothing has to be learned and nothing goes out of date: the mode for a slot
  * after a compressor or leveller, or noise that changes level. It costs a
@@ -60,6 +70,8 @@ const copies = pluginCopies((copy, life) => {
   const threshold = ref(DENOISER_DEFAULTS.threshold)
   const smoothing = ref(DENOISER_DEFAULTS.smoothing)
   const noiseMode = ref(DENOISER_DEFAULTS.noiseMode)
+  /** In LEARNED, which profile is used: 'auto' | 'selection'. */
+  const learnFrom = ref('auto')
 
   const engaged = ref(false)
   const delta = ref(false)
@@ -67,8 +79,14 @@ const copies = pluginCopies((copy, life) => {
   /** While learning through the slots ahead: 'LA Vintage 2A (1/2)' etc., else ''. */
   const learningStep = ref('')
 
-  /** docId → { profile: Float32Array, info } */
+  /** docId → { auto?: { profile, info }, selection?: { profile, info } } */
   const profiles = new Map()
+  /** Bumped whenever `profiles` changes: the Map itself is not reactive. */
+  const profilesVersion = ref(0)
+  /** docId → Float32Array(NOISE_STRIP_COLUMNS): ADAPTIVE's tracked noise (dBFS) where played, NaN elsewhere. */
+  const tracks = new Map()
+  const trackColumns = shallowRef(null)
+  let trackDuration = 0
   /** The active document's profile, or null. */
   const profile = shallowRef(null)
   // { source, noiseDb, speechDb, gapDb, frames, seconds, sampleRate,
@@ -92,6 +110,7 @@ const copies = pluginCopies((copy, life) => {
     const {
       state, appState, getAudioContext, hasSelection, replaceRegion, setPeakCache,
       startProcessing, endProcessing, pinActiveDocument, showToast,
+      peakCaches, peakCacheVersion, totalDuration,
     } = useEditorState()
     const { openWindow, closeWindow } = useWindows()
 
@@ -138,13 +157,78 @@ const copies = pluginCopies((copy, life) => {
       return { kind: 'ok', ...info }
     })
 
+    /** The NOISE FROM tile: 'selection' | 'auto' | 'adaptive'. */
+    const noiseSource = computed(() => (noiseMode.value === 'adaptive' ? 'adaptive' : learnFrom.value))
+
+    /**
+     * The noise strip under the display, for the panel to draw: the file's
+     * loudest |sample| per column, and per mode where the noise was heard —
+     * AUTO the share of each column the quietest frames cover, SELECTION the
+     * learned span (and the selection, to learn from next), ADAPTIVE the
+     * tracked noise level wherever it has played. A span learned before an
+     * edit that changed the file's length is not drawn (it no longer lines up).
+     */
+    const noiseStrip = computed(() => {
+      void peakCacheVersion.value
+      void profilesVersion.value
+      const dur = totalDuration.value
+      const file = state.currentFile
+      if (!file || !(dur > 0)) return null
+      const peaks = peakColumns(state.segments, peakCaches, file.sampleRate, dur, NOISE_STRIP_COLUMNS)
+      const entry = profiles.get(appState.activeDocumentId) ?? {}
+      const lines = info => info && Math.abs(info.duration - dur) < 1e-6
+      const auto = entry.auto?.info
+      const sel = entry.selection?.info
+      return {
+        duration: dur,
+        peaks,
+        quiet: lines(auto) ? auto.noiseColumns ?? null : null,
+        learnedSpan: lines(sel) ? { start: sel.start, end: sel.end } : null,
+        selection: state.selection ? { start: state.selection.start, end: state.selection.end } : null,
+        track: trackDuration === dur ? trackColumns.value : null,
+        playhead: state.playhead,
+      }
+    })
+
+    /** The entry the kernel uses: LEARNED the chosen source's; ADAPTIVE's seed, any learned one. */
+    function activeEntry() {
+      const entry = profiles.get(appState.activeDocumentId)
+      if (!entry) return null
+      if (noiseMode.value === 'adaptive') return entry[learnFrom.value] ?? entry.auto ?? entry.selection ?? null
+      return entry[learnFrom.value] ?? null
+    }
+
     function syncActiveProfile() {
-      const entry = profiles.get(appState.activeDocumentId) ?? null
-      if (profile.value !== (entry?.profile ?? null)) {
+      const entry = activeEntry()
+      if (profile.value !== (entry?.profile ?? null) || profileInfo.value !== (entry?.info ?? null)) {
         profile.value = entry?.profile ?? null
         profileInfo.value = entry?.info ?? null
         pushParam('profile', profile.value)
       }
+      const t = tracks.get(appState.activeDocumentId)
+      trackColumns.value = t?.columns ?? null
+      trackDuration = t?.duration ?? 0
+    }
+
+    /** ADAPTIVE, while playing: note the tracked noise at the playhead's column. */
+    function recordTrack(noiseDb) {
+      const dur = totalDuration.value
+      if (!(dur > 0) || noiseDb == null || !Number.isFinite(noiseDb)) return
+      const docId = appState.activeDocumentId
+      let t = tracks.get(docId)
+      if (!t || t.duration !== dur) {
+        t = { duration: dur, columns: new Float32Array(NOISE_STRIP_COLUMNS).fill(NaN) }
+        tracks.set(docId, t)
+      }
+      const c = Math.floor((state.playhead / dur) * NOISE_STRIP_COLUMNS)
+      if (c < 0 || c >= NOISE_STRIP_COLUMNS) return
+      if (t.columns[c] === noiseDb && trackColumns.value === t.columns) return
+      // A new array each time, so the panel's computed sees the change.
+      const next = Float32Array.from(t.columns)
+      next[c] = noiseDb
+      t.columns = next
+      trackColumns.value = next
+      trackDuration = dur
     }
 
     function initChain() {
@@ -176,6 +260,7 @@ const copies = pluginCopies((copy, life) => {
             inBandsDb.value = a
             outBandsDb.value = b
             trackedNoiseDb.value = m.noiseDb
+            if (noiseMode.value === 'adaptive' && state.isPlaying) recordTrack(m.noiseDb)
             if (m.noiseBands) {
               const c = new Float32Array(DENOISE_DISPLAY_BANDS)
               for (let i = 0; i < c.length; i++) c[i] = binPowerToDb(m.noiseBands[i])
@@ -223,7 +308,7 @@ const copies = pluginCopies((copy, life) => {
         // of the slots ahead of it.
         // ADAPTIVE needs no profile: it tracks from the first frame.
         setTimeout(() => {
-          if (engaged.value && noiseMode.value === 'learned' && !profile.value && !learning.value) learn('auto')
+          if (engaged.value && wantsAutoLearn()) learn('auto')
         }, 0)
       } else {
         if (delta.value) toggleDelta()
@@ -242,30 +327,58 @@ const copies = pluginCopies((copy, life) => {
     function setThreshold(v) { threshold.value = v; pushParam('threshold', v) }
     function setSmoothing(v) { smoothing.value = v; pushParam('smoothing', v) }
 
-    /** LEARNED ↔ ADAPTIVE. Into LEARNED with nothing learned for this file, learn. */
+    /** AUTO with nothing learned for this file yet: learn it (never SELECTION — that waits for the user). */
+    function wantsAutoLearn() {
+      return noiseMode.value === 'learned' && learnFrom.value === 'auto' && !profile.value && !learning.value
+    }
+
+    /** LEARNED ↔ ADAPTIVE. Into AUTO with nothing learned for this file, learn. */
     function setNoiseMode(v) {
       const mode = v === 'adaptive' ? 'adaptive' : 'learned'
       if (noiseMode.value === mode) return
       noiseMode.value = mode
       trackedNoiseDb.value = null
       trackedBandsDb.value = null
+      syncActiveProfile()
       pushParam('noiseMode', mode)
-      if (mode === 'learned' && engaged.value && !profile.value && !learning.value) learn('auto')
+      if (engaged.value && wantsAutoLearn()) learn('auto')
+    }
+
+    /** Which learned profile LEARNED uses, without leaving ADAPTIVE. */
+    function setLearnFrom(v) {
+      const from = v === 'selection' ? 'selection' : 'auto'
+      if (learnFrom.value === from) return
+      learnFrom.value = from
+      syncActiveProfile()
+      if (engaged.value && wantsAutoLearn()) learn('auto')
+    }
+
+    /** The NOISE FROM tiles: SELECTION / AUTO (LEARNED) or ADAPTIVE. */
+    function setNoiseSource(v) {
+      if (v === 'adaptive') { setNoiseMode('adaptive'); return }
+      // Source first, so leaving ADAPTIVE lands on the chosen profile.
+      learnFrom.value = v === 'selection' ? 'selection' : 'auto'
+      if (noiseMode.value === 'adaptive') setNoiseMode('learned')
+      syncActiveProfile()
+      if (engaged.value && wantsAutoLearn()) learn('auto')
     }
 
     /**
      * Learn the noise profile. 'auto': the whole file's quietest frames.
-     * 'selection': every frame of the selection, which the user says is room tone.
+     * 'selection': every frame of the selection (or of `span`), which the user
+     * says is room tone.
      */
-    async function learn(source = 'auto') {
+    async function learn(source = 'auto', span = null) {
       if (!state.currentFile || learning.value) return
       const docId = appState.activeDocumentId
       const { sampleRate, channels } = state.currentFile
       let start = 0
-      let end = state.currentFile.duration
+      let end = totalDuration.value || state.currentFile.duration
       if (source === 'selection') {
-        if (!state.selection) return
-        ;({ start, end } = state.selection)
+        // `span`: learn a stretch again (Relearn), else the selection.
+        const sel = span ?? state.selection
+        if (!sel) return
+        ;({ start, end } = sel)
       }
       // What reaches this slot, read BEFORE the render: a knob turned upstream
       // while it runs then shows the profile as out of date, as it is.
@@ -279,6 +392,8 @@ const copies = pluginCopies((copy, life) => {
           segments, start, end, sampleRate, channels,
           {
             mode: source === 'selection' ? 'all' : 'auto',
+            // The quietest frames' places, drawn on the strip (the whole file).
+            columns: source === 'auto' ? NOISE_STRIP_COLUMNS : 0,
             renderSpan: upstreamLabels.length === 0 ? null : (a, b, i, n) => renderUpstream(
               effect.id, segments, a, b,
               (k, m, label) => { learningStep.value = n > 1 ? `${label} · ${i + 1}/${n}` : label },
@@ -298,6 +413,10 @@ const copies = pluginCopies((copy, life) => {
           gapDb: result.gapDb,
           frames: result.frames,
           seconds: Math.min(end - start, NOISE_PROFILE_MAX_S),
+          start,
+          end,
+          duration: totalDuration.value,
+          noiseColumns: result.noiseColumns ?? null,
           sampleRate,
           upstream,
           upstreamLabels,
@@ -306,12 +425,15 @@ const copies = pluginCopies((copy, life) => {
         // rate and channels as they ran: a switch away mid-learn makes the
         // result a mixture, so it is dropped (the next turn-on learns again).
         if (upstreamLabels.length > 0 && appState.activeDocumentId !== docId) return
-        profiles.set(docId, { profile: result.profile, info })
+        profiles.set(docId, { ...profiles.get(docId), [source]: { profile: result.profile, info } })
+        profilesVersion.value++
         // The user may have switched tabs while it ran: only show it if it is theirs.
         if (appState.activeDocumentId === docId) {
-          profile.value = result.profile
-          profileInfo.value = info
-          pushParam('profile', result.profile)
+          // A Learn from the selection is a choice: it makes SELECTION the
+          // source (ADAPTIVE keeps its mode, seeded from what was learned). An
+          // auto learn chooses nothing — the user may have moved on meanwhile.
+          if (source === 'selection') learnFrom.value = 'selection'
+          syncActiveProfile()
         }
       } catch (err) {
         console.error('Noise profile learning failed:', err)
@@ -332,6 +454,10 @@ const copies = pluginCopies((copy, life) => {
     async function apply() {
       if (!state.selection) return false
       if (noiseMode.value === 'learned' && !profile.value) {
+        if (learnFrom.value !== 'auto') {
+          showToast('Select a stretch with no speech and press Learn first')
+          return false
+        }
         await learn('auto')
         if (!profile.value) return false
       }
@@ -369,10 +495,10 @@ const copies = pluginCopies((copy, life) => {
       life.scope.run(() => {
         watch(() => appState.activeDocumentId, () => {
           syncActiveProfile()
-          if (engaged.value && noiseMode.value === 'learned' && !profile.value) learn('auto')
+          if (engaged.value && wantsAutoLearn()) learn('auto')
         })
       })
-      life.onDispose(() => profiles.clear())
+      life.onDispose(() => { profiles.clear(); tracks.clear() })
     }
 
     registerChainPlugin({
@@ -389,16 +515,18 @@ const copies = pluginCopies((copy, life) => {
       // mid-render, since learning hears the slots ahead, which are rendering.
       // ADAPTIVE needs neither, and is never out of date.
       unavailable: () => (learning.value ? 'still learning the noise'
-        : noiseMode.value === 'adaptive' || profile.value ? '' : 'learn the noise first'),
+        : noiseMode.value === 'adaptive' || profile.value ? ''
+          : learnFrom.value === 'selection' ? 'learn the noise from a selection first' : 'learn the noise first'),
     })
 
     return {
-      reduction, threshold, smoothing, noiseMode,
+      reduction, threshold, smoothing, noiseMode, learnFrom, noiseSource, noiseStrip,
       engaged, delta, learning, learningStep,
       profile, profileInfo, profileStatus, profileBandsDb,
       inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb,
       hasSelection,
       toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseMode,
+      setLearnFrom, setNoiseSource,
       learn, apply, teardown,
       openModal: () => openWindow(windowId),
       closeModal: () => closeWindow(windowId),

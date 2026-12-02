@@ -82,6 +82,7 @@ export function learnNoiseProfile(samples, {
   fftSize = DENOISE_FFT_SIZE,
   hopSize = DENOISE_HOP_SIZE,
   minFrames = 16,
+  withFrames = false,
 } = {}) {
   const bins = rfftBinCount(fftSize)
   const n = samples.length
@@ -104,12 +105,13 @@ export function learnNoiseProfile(samples, {
   const speechDb = quantile(0.9)
 
   let chosen
+  let cutDb = Infinity
   if (mode === 'all') {
     chosen = levels
   } else {
     const take = Math.max(minFrames, Math.floor(levels.length * quietFraction))
-    const cut = sorted[Math.min(sorted.length - 1, take - 1)]
-    chosen = levels.filter(l => l.db <= cut).slice(0, take)
+    cutDb = sorted[Math.min(sorted.length - 1, take - 1)]
+    chosen = levels.filter(l => l.db <= cutDb).slice(0, take)
   }
 
   // Pass 2: mean power spectrum of the chosen frames.
@@ -138,6 +140,9 @@ export function learnNoiseProfile(samples, {
     noiseDb,
     speechDb,
     gapDb: speechDb - noiseDb,
+    // Which frames were heard as noise, for the panel's timeline: chosen[] in
+    // frame order, as frame indices (hop `hopSize`, `fftSize` long).
+    ...(withFrames ? { chosenFrames: Int32Array.from(chosen, c => c.f), frameCount, cutDb } : {}),
   }
 }
 

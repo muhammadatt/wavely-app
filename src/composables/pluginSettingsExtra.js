@@ -293,9 +293,12 @@ export function denoiserSettings(api) {
       threshold: api.threshold.value,
       smoothing: api.smoothing.value,
       noiseMode: api.noiseMode.value,
+      learnFrom: api.learnFrom.value,
     }),
     write: (raw) => {
       writeFields(asObject(raw), [
+        // Source before mode, so leaving ADAPTIVE lands on the stored profile.
+        ['learnFrom', ['auto', 'selection'], api.setLearnFrom],
         ['noiseMode', ['learned', 'adaptive'], api.setNoiseMode],
         ['reduction', [0, 40], api.setReduction],
         ['threshold', [-6, 12], api.setThreshold],

@@ -15,7 +15,10 @@ self.onmessage = (e) => {
   const { samples, options } = e.data
   try {
     const result = learnNoiseProfile(samples, options)
-    self.postMessage({ type: 'done', result }, result.profile ? [result.profile.buffer] : [])
+    const transfer = []
+    if (result.profile) transfer.push(result.profile.buffer)
+    if (result.chosenFrames) transfer.push(result.chosenFrames.buffer)
+    self.postMessage({ type: 'done', result }, transfer)
   } catch (err) {
     self.postMessage({ type: 'error', message: err?.message ?? String(err) })
   }

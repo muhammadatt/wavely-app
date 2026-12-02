@@ -260,3 +260,22 @@ test('adaptive kernel: digital silence (a stopped transport, an edit) does not d
   // count — gating those harder would also stop a real fall being followed.
   assert.ok(Math.abs(after - before) < 0.6, `estimate moved ${(after - before).toFixed(2)} dB through 3 s of silence`)
 })
+
+test('learnNoiseProfile withFrames: the chosen frames are the quiet ones, in order', () => {
+  // 2 s of loud tone with a 0.5 s quiet gap in the middle.
+  const sr = 44100
+  const x = new Float32Array(sr * 2)
+  for (let i = 0; i < x.length; i++) {
+    const quiet = i > sr * 0.75 && i < sr * 1.25
+    x[i] = (quiet ? 0.001 : 0.3) * Math.sin(2 * Math.PI * 220 * i / sr) + 0.0005 * Math.sin(i * 12.9898)
+  }
+  const r = learnNoiseProfile(x, { withFrames: true })
+  assert.ok(r.ok)
+  assert.equal(r.chosenFrames.length, r.frames)
+  for (let i = 1; i < r.chosenFrames.length; i++) assert.ok(r.chosenFrames[i] > r.chosenFrames[i - 1])
+  for (const f of r.chosenFrames) {
+    const centre = (f * 512 + 1024) / sr
+    assert.ok(centre > 0.74 && centre < 1.26, `frame at ${centre.toFixed(3)} s is in the gap`)
+  }
+  assert.equal(learnNoiseProfile(x).chosenFrames, undefined)
+})
