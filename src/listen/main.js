@@ -5,5 +5,10 @@
  */
 import { createApp } from 'vue'
 import ListenApp from './ListenApp.vue'
+import { captureAttribution } from '../platform/attribution.js'
+
+// Where this visit came from (a share link is posted elsewhere, so this page is
+// often the first one), for a signup later in it (src/platform/attribution.js).
+captureAttribution()
 
 createApp(ListenApp).mount('#listen')

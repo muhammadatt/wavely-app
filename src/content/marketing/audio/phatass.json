@@ -1,18 +1,59 @@
 {
   "samples": {
+    "mix": {
+      "off": "/effects/phatass/audio/mix-off.mp3",
+      "on": "/effects/phatass/audio/mix-on.mp3",
+      "seconds": 25,
+      "channels": 2,
+      "levelDb": {
+        "off": -12.89,
+        "on": -9.58
+      },
+      "peakDb": {
+        "off": -0.02,
+        "on": -0.02
+      }
+    },
+    "guitar": {
+      "off": "/effects/phatass/audio/guitar-off.mp3",
+      "on": "/effects/phatass/audio/guitar-on.mp3",
+      "seconds": 30,
+      "channels": 2,
+      "levelDb": {
+        "off": -16.68,
+        "on": -13.5
+      },
+      "peakDb": {
+        "off": -3.02,
+        "on": -3.03
+      }
+    },
+    "drums": {
+      "off": "/effects/phatass/audio/drums-off.mp3",
+      "on": "/effects/phatass/audio/drums-on.mp3",
+      "seconds": 15.05,
+      "channels": 2,
+      "levelDb": {
+        "off": -12.44,
+        "on": -10.88
+      },
+      "peakDb": {
+        "off": -0.9,
+        "on": -0.9
+      }
+    },
     "voice": {
       "off": "/effects/phatass/audio/voice-off.mp3",
       "on": "/effects/phatass/audio/voice-on.mp3",
-      "placeholder": true,
-      "seconds": 25.78,
+      "seconds": 19.68,
       "channels": 1,
       "levelDb": {
-        "off": -23.32,
-        "on": -20.61
+        "off": -25.57,
+        "on": -23.07
       },
       "peakDb": {
-        "off": -3.01,
-        "on": -3.01
+        "off": -3.04,
+        "on": -3.04
       }
     }
   }

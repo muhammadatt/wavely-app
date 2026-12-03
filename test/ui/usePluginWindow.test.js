@@ -66,6 +66,14 @@ test('every live plugin\'s apply reports whether it committed', async () => {
     if (at < 0) continue // a helper composable (the window, presets, the editor)
     checked++
     const body = src.slice(at, src.indexOf('\n    }\n', at))
+    // An apply that delegates to applyToRegion (regionApply.js) has no try of
+    // its own — the helper catches and resolves null — so it must turn that
+    // result into the true / false this window acts on.
+    if (/await applyToRegion\(/.test(body)) {
+      if (!/if \(out\) \{[^}]*return true/.test(body)) problems.push(`${name}: no \`return true\` when applyToRegion committed`)
+      if (!/return false\s*$/.test(body.trimEnd())) problems.push(`${name}: does not \`return false\` when applyToRegion did not commit`)
+      continue
+    }
     if (!/return true\n\s*\} catch \(err\) \{/.test(body)) problems.push(`${name}: no \`return true\` at the end of its try`)
     if (!/return false\n\s*\} finally \{/.test(body)) problems.push(`${name}: its catch does not \`return false\``)
   }

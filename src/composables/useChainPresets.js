@@ -1,9 +1,11 @@
 import { effectScope, watch } from 'vue'
-import { usePluginChain } from './usePluginChain.js'
+import { usePluginChain, setSlotSettingsReader } from './usePluginChain.js'
 import { usePluginPresets } from './usePluginPresets.js'
 import { useEditorState } from './useEditorState.js'
 import { baseId, copyOfId } from './pluginCopies.js'
-import { PLUGIN_SETTINGS, pluginSettingsIO, writePluginSettings, chainSettingsOf } from './pluginSettings.js'
+import {
+  PLUGIN_SETTINGS, pluginSettingsIO, pluginFileSettingsIO, writePluginSettings, chainSettingsOf,
+} from './pluginSettings.js'
 import { chainPlugins, getOperation } from '../ui/registry.js'
 import { PLUGIN_CHAIN_PRESET_PLUGIN } from '../audio/pluginPresets/index.js'
 
@@ -28,18 +30,31 @@ import { PLUGIN_CHAIN_PRESET_PLUGIN } from '../audio/pluginPresets/index.js'
 
 // Slot id → its settings reader. App-lifetime state, like the chain itself.
 const readers = new Map()
+// Slot id → its hand-set FILE values' reader (pluginFileSettingsIO), for the
+// plugins that have them. Never saved with a chain; read for the signature only.
+const fileReaders = new Map()
+// What a slot hears depends on these too (usePluginChain's upstreamSignature):
+// its settings AND its file values — a manual INPUT trim changes the render.
+setSlotSettingsReader((id) => {
+  const io = readers.get(id)
+  if (!io) return null
+  const file = fileReaders.get(id)
+  return file ? { read: () => ({ settings: io.read(), file: file.read() }) } : io
+})
 
 effectScope(true).run(() => {
   const { slots } = usePluginChain()
   watch(slots, (list) => {
     const live = new Set(list.map(s => s.id))
-    for (const id of readers.keys()) if (!live.has(id)) readers.delete(id)
+    for (const id of readers.keys()) if (!live.has(id)) { readers.delete(id); fileReaders.delete(id) }
     for (const s of list) {
       if (readers.has(s.id) || !s.windowId) continue
       // Set before resolving: resolving re-registers the copy and re-enters
       // this watcher, which must find the slot already handled.
       readers.set(s.id, null)
       readers.set(s.id, pluginSettingsIO(baseId(s.windowId), copyOfId(s.windowId)))
+      const file = pluginFileSettingsIO(baseId(s.windowId), copyOfId(s.windowId))
+      if (file) fileReaders.set(s.id, file)
     }
   }, { flush: 'sync', immediate: true })
 })

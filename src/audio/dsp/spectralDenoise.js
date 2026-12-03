@@ -1,0 +1,607 @@
+/**
+ * Spectral denoise — the pure-DSP pieces (no Web Audio, no worklet).
+ *
+ * A noise-PROFILE denoiser in the STFT domain: the noise's power spectrum is
+ * learned once from room tone, and every frame each bin is turned down by the
+ * Ephraim–Malah MMSE log-spectral-amplitude gain (MMSE-LSA, 1985), with the
+ * a priori SNR from the "decision-directed" estimate. That pairing is what
+ * keeps the residual from twinkling ("musical noise") the way plain spectral
+ * subtraction does; a gain floor (Reduction) and gain smoothing finish it.
+ *
+ * It removes STATIONARY noise — hiss, fans, HVAC, preamp noise, steady room
+ * tone. Noise that changes from moment to moment (traffic, keyboards, babble)
+ * is not in a fixed profile and passes through; that is the server's DF3.
+ *
+ * Framing is StftProcessor's (dsp/stft.js): periodic Hann, 2048 / 512, rfft
+ * unscaled. The profile is learned with the same window and transform, so its
+ * units are the kernel's |X|² exactly and no scaling ever crosses the two.
+ */
+
+import { getFFT, rfftBinCount } from './fft.js'
+import { hannPeriodic } from './stft.js'
+
+export const DENOISE_FFT_SIZE = 2048
+export const DENOISE_HOP_SIZE = 512
+
+/** Decision-directed smoothing (Ephraim–Malah's 0.98). */
+export const DD_ALPHA = 0.98
+/** Floor on the a priori SNR, −25 dB: below it the gain rule is all floor anyway. */
+export const XI_MIN = 10 ** (-25 / 10)
+
+// ── Exponential integral E1(x), x > 0 ──────────────────────────────────────
+//
+// Abramowitz & Stegun 5.1.53 (x ≤ 1, |ε| < 2e-7) and 5.1.56 (x ≥ 1,
+// |ε| < 5e-5). The gain uses exp(E1/2), so an absolute error of 5e-5 in E1 is
+// a relative gain error of 2.5e-5 — 0.0002 dB.
+export function expint1(x) {
+  if (!(x > 0)) return Infinity
+  if (x <= 1) {
+    return -Math.log(x) - 0.57721566
+      + x * (0.99999193 + x * (-0.24991055 + x * (0.05519968 + x * (-0.00976004 + x * 0.00107857))))
+  }
+  const num = x * x + 2.334733 * x + 0.250621
+  const den = x * x + 3.330657 * x + 1.681534
+  return (num / den) * Math.exp(-x) / x
+}
+
+/**
+ * MMSE-LSA gain for one bin from the a priori SNR ξ and a posteriori SNR γ,
+ * capped at 1 (the rule can exceed unity at very low γ, which would ADD noise).
+ */
+export function lsaGain(xi, gamma) {
+  const r = xi / (1 + xi)
+  const v = Math.max(r * gamma, 1e-8)
+  // Past v ≈ 20, E1 < 1e-10: the exp is 1 to double precision.
+  const g = v > 20 ? r : r * Math.exp(0.5 * expint1(v))
+  return g > 1 ? 1 : g
+}
+
+// ── Noise profile ───────────────────────────────────────────────────────────
+
+/** Frames under this RMS are digital silence (edits, padding, a stopped transport), never room tone. */
+export const SILENCE_FLOOR_DB = -100
+
+/**
+ * The most frames whose spectra the profile's per-bin median is taken over.
+ * Past it the chosen frames are thinned evenly: 4096 samples put a median
+ * within ~0.1 dB of the full set's, and keep the worker's memory to ~17 MB
+ * (a ten-minute selection of room tone is 51 000 frames).
+ */
+export const PROFILE_MEDIAN_MAX_FRAMES = 4096
+
+/** Frames, spread across the whole input, whose band levels give the speech's per-band level. */
+export const SPEECH_BAND_FRAMES = 2048
+
+/**
+ * Octave bands for the per-band check, centre Hz. The warning reads only the
+ * ones speech lives in (`SPEECH_BAND_CENTRES`); the rest are reported.
+ */
+export const PROFILE_BAND_CENTRES = [125, 250, 500, 1000, 2000, 4000, 8000]
+export const SPEECH_BAND_CENTRES = [250, 500, 1000, 2000, 4000]
+
+/** Percentile of all frames' band level read as the speech's level in that band. */
+export const SPEECH_BAND_PERCENTILE = 0.9
+
+/**
+ * Median of a periodogram bin of Gaussian noise is ln 2 of its mean (|X|² is
+ * exponentially distributed), so the per-bin median is divided by ln 2 to read
+ * as the mean would on clean noise — the profile on a clean file is unchanged
+ * in expectation, while a few frames of speech in the set barely move it.
+ */
+const MEDIAN_TO_MEAN = 1 / Math.LN2
+
+/** In-place quickselect: the k-th smallest of a[0..n). */
+function selectKth(a, n, k) {
+  let lo = 0
+  let hi = n - 1
+  while (lo < hi) {
+    const pivot = a[(lo + hi) >> 1]
+    let i = lo
+    let j = hi
+    while (i <= j) {
+      while (a[i] < pivot) i++
+      while (a[j] > pivot) j--
+      if (i <= j) { const t = a[i]; a[i] = a[j]; a[j] = t; i++; j-- }
+    }
+    if (k <= j) hi = j
+    else if (k >= i) lo = i
+    else return a[k]
+  }
+  return a[k]
+}
+
+function medianOf(a, n) {
+  if (n === 0) return 0
+  const m = n >> 1
+  const hi = selectKth(a, n, m)
+  if (n & 1) return hi
+  let lo = -Infinity
+  for (let i = 0; i < m; i++) if (a[i] > lo) lo = a[i]
+  return 0.5 * (lo + hi)
+}
+
+/** Bin ranges of the octave bands at `centres`, for an rfft of `fftSize` at `sampleRate`. */
+function octaveBandBins(centres, fftSize, sampleRate, bins) {
+  return centres.map(c => {
+    const lo = Math.max(1, Math.ceil((c / Math.SQRT2) * fftSize / sampleRate))
+    const hi = Math.min(bins - 1, Math.floor((c * Math.SQRT2) * fftSize / sampleRate))
+    return { centre: c, lo, hi }
+  }).filter(b => b.hi >= b.lo)
+}
+
+/**
+ * Learn a noise profile from mono samples.
+ *
+ * `mode`:
+ *   'auto' — the quietest `quietFraction` of frames by RMS, which on speech are
+ *            the pauses.
+ *   'all'  — every non-silent frame: the caller says the samples ARE room tone.
+ *
+ * The profile is the per-bin MEDIAN of the chosen frames' power (÷ ln 2, see
+ * MEDIAN_TO_MEAN), not the mean: on a file with few clean pauses the quietest
+ * tenth takes in breaths, word tails and quiet syllables, and a mean is pulled
+ * up by them — most where speech is strongest — which lifts the threshold over
+ * quiet speech. A median ignores a minority of such frames.
+ *
+ * It also MEASURES how clean the chosen frames were, for the panel's warning:
+ *   bands[]   per octave band, the speech's level (the 90th percentile of every
+ *             frame's band level) against the profile's — `gapDb`;
+ *   worstGap  the smallest gap among the speech bands (250 Hz–4 kHz);
+ *   excessDb  how far the chosen frames' MEAN sits above the median-based
+ *             profile over the speech bands (median across their bins). Clean
+ *             stationary noise reads ~0 dB; speech in the set pushes the mean
+ *             and not the median, so it reads high — a direct sign of it.
+ *
+ * Passes: frame RMS (no FFT); spectra of the chosen frames (thinned to
+ * PROFILE_MEDIAN_MAX_FRAMES); spectra of SPEECH_BAND_FRAMES frames spread over
+ * the whole input for the speech's band levels.
+ *
+ * Returns { ok, reason?, profile (Float32Array, |X|² per bin), frames,
+ *           noiseDb, speechDb, gapDb, bands, worstGapDb, worstGapHz, excessDb }
+ *           — levels are frame RMS, dBFS (noiseDb the chosen frames' median).
+ */
+export function learnNoiseProfile(samples, {
+  mode = 'auto',
+  quietFraction = 0.1,
+  fftSize = DENOISE_FFT_SIZE,
+  hopSize = DENOISE_HOP_SIZE,
+  minFrames = 16,
+  withFrames = false,
+  sampleRate = 44100,
+} = {}) {
+  const bins = rfftBinCount(fftSize)
+  const n = samples.length
+  const frameCount = n >= fftSize ? Math.floor((n - fftSize) / hopSize) + 1 : 0
+  if (frameCount < minFrames) return { ok: false, reason: 'too-short', frames: 0 }
+
+  // Pass 1: frame RMS in dB, digital silence excluded.
+  const levels = []
+  for (let f = 0; f < frameCount; f++) {
+    const o = f * hopSize
+    let acc = 0
+    for (let i = 0; i < fftSize; i++) acc += samples[o + i] * samples[o + i]
+    const db = 10 * Math.log10(acc / fftSize + 1e-30)
+    if (db > SILENCE_FLOOR_DB) levels.push({ f, db })
+  }
+  if (levels.length < minFrames) return { ok: false, reason: 'silent', frames: 0 }
+
+  const sorted = levels.map(l => l.db).sort((a, b) => a - b)
+  const quantile = q => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]
+  const speechDb = quantile(0.9)
+
+  let chosen
+  let cutDb = Infinity
+  if (mode === 'all') {
+    chosen = levels
+  } else {
+    const take = Math.max(minFrames, Math.floor(levels.length * quietFraction))
+    cutDb = sorted[Math.min(sorted.length - 1, take - 1)]
+    chosen = levels.filter(l => l.db <= cutDb).slice(0, take)
+  }
+
+  const fft = getFFT(fftSize)
+  const win = hannPeriodic(fftSize)
+  const frame = new Float64Array(fftSize)
+  const re = new Float64Array(bins)
+  const im = new Float64Array(bins)
+  const spectrum = (f, out, offset, stride) => {
+    const o = f * hopSize
+    for (let i = 0; i < fftSize; i++) frame[i] = samples[o + i] * win[i]
+    fft.rfft(frame, re, im)
+    for (let k = 0; k < bins; k++) out[offset + k * stride] = re[k] * re[k] + im[k] * im[k]
+  }
+  const thin = (list, max) => {
+    if (list.length <= max) return list
+    const out = []
+    for (let i = 0; i < max; i++) out.push(list[Math.floor((i + 0.5) * list.length / max)])
+    return out
+  }
+
+  // Pass 2: the chosen frames' spectra, BIN-MAJOR so each bin's run is contiguous
+  // for the median; the per-bin mean is kept for the contamination check.
+  const used = thin(chosen, PROFILE_MEDIAN_MAX_FRAMES)
+  const m = used.length
+  const power = new Float32Array(m * bins)
+  for (let j = 0; j < m; j++) spectrum(used[j].f, power, j, m)
+  const profile = new Float32Array(bins)
+  const meanSpec = new Float64Array(bins)
+  for (let k = 0; k < bins; k++) {
+    const run = power.subarray(k * m, (k + 1) * m)
+    let acc = 0
+    for (let j = 0; j < m; j++) acc += run[j]
+    meanSpec[k] = acc / m
+    profile[k] = medianOf(run, m) * MEDIAN_TO_MEAN
+  }
+  const levelPow = Float64Array.from(chosen, c => 10 ** (c.db / 10))
+  const noiseDb = 10 * Math.log10(medianOf(levelPow, levelPow.length) + 1e-30)
+
+  // Pass 3: the speech's level per octave band, from frames spread over the input.
+  const bands = octaveBandBins(PROFILE_BAND_CENTRES, fftSize, sampleRate, bins)
+  const probe = thin(levels, SPEECH_BAND_FRAMES)
+  const one = new Float64Array(bins)
+  const bandLevels = bands.map(() => new Float64Array(probe.length))
+  for (let j = 0; j < probe.length; j++) {
+    spectrum(probe[j].f, one, 0, 1)
+    bands.forEach((b, i) => {
+      let acc = 0
+      for (let k = b.lo; k <= b.hi; k++) acc += one[k]
+      bandLevels[i][j] = acc
+    })
+  }
+  const bandSum = (arr, b) => { let acc = 0; for (let k = b.lo; k <= b.hi; k++) acc += arr[k]; return acc }
+  const dB = v => 10 * Math.log10(v + 1e-30)
+  const bandReport = bands.map((b, i) => {
+    const lv = bandLevels[i].sort()
+    const speech = lv[Math.min(lv.length - 1, Math.floor(SPEECH_BAND_PERCENTILE * lv.length))]
+    const noise = bandSum(profile, b)
+    return { hz: b.centre, speechDb: dB(speech), noiseDb: dB(noise), gapDb: dB(speech) - dB(noise) }
+  })
+  let worst = null
+  for (const r of bandReport) {
+    if (!SPEECH_BAND_CENTRES.includes(r.hz)) continue
+    if (!worst || r.gapDb < worst.gapDb) worst = r
+  }
+  // Mean over median, per bin of the speech bands, as a median across those bins.
+  const excess = []
+  for (const b of bands) {
+    if (!SPEECH_BAND_CENTRES.includes(b.centre)) continue
+    for (let k = b.lo; k <= b.hi; k++) excess.push(dB(meanSpec[k]) - dB(profile[k]))
+  }
+  const excessArr = Float64Array.from(excess)
+  const excessDb = excessArr.length ? medianOf(excessArr, excessArr.length) : 0
+
+  return {
+    ok: true,
+    profile,
+    frames: chosen.length,
+    noiseDb,
+    speechDb,
+    gapDb: speechDb - noiseDb,
+    bands: bandReport,
+    worstGapDb: worst ? worst.gapDb : Infinity,
+    worstGapHz: worst ? worst.hz : null,
+    excessDb,
+    // Which frames were heard as noise, for the panel's timeline: chosen[] in
+    // frame order, as frame indices (hop `hopSize`, `fftSize` long).
+    ...(withFrames ? { chosenFrames: Int32Array.from(chosen, c => c.f), frameCount, cutDb } : {}),
+  }
+}
+
+// ── Is the learned profile to be trusted? (the panel's warning) ──────────────
+
+/**
+ * Under this gap between the speech level and the learned noise, the "pauses"
+ * the auto profile found probably held voice too — say so rather than let the
+ * user wonder why the voice got thinner. Reasoned, not measured.
+ */
+export const PROFILE_GAP_WARN_DB = 12
+
+/**
+ * AUTO: under this gap between the speech's level and the profile in any
+ * speech band (250 Hz–4 kHz, learnNoiseProfile's `worstGapDb`), the noise sits
+ * close enough to the voice there that reducing it costs voice. Reasoned, like
+ * the overall check; clean test files read 21–24 dB.
+ */
+export const PROFILE_BAND_GAP_WARN_DB = 12
+
+/**
+ * Over this, the frames the profile came from were not steady noise: their
+ * mean sits this far above their median (`excessDb`) — speech, or a noise that
+ * changes level, got in. Measured on the marketing samples (December 2026):
+ * clean −0.0 to 0.3 dB; the same files with their pauses cut out 6.9–12 dB;
+ * the AC switching on mid-take 6.4.
+ */
+export const PROFILE_EXCESS_WARN_DB = 4
+
+/**
+ * Why a learned profile is suspect, or null. `info` is the stored profile's.
+ * 'mixed': the frames held more than steady noise (both sources). 'close' /
+ * 'gap': the noise is near the voice in a band / overall — AUTO only: a
+ * selection is room tone by the user's word, and its own frames are no measure
+ * of the speech.
+ */
+export function profileWarning(info) {
+  if (!info) return null
+  if (info.excessDb > PROFILE_EXCESS_WARN_DB) return 'mixed'
+  if (info.source !== 'auto') return null
+  if (info.worstGapDb < PROFILE_BAND_GAP_WARN_DB) return 'close'
+  if (info.gapDb < PROFILE_GAP_WARN_DB) return 'gap'
+  return null
+}
+
+// ── Where the noise was heard (the panel's strip) ──────────────────────────
+
+/**
+ * Where on the timeline the noise was heard, for Spectral Denoise's strip: the
+ * share (0–1) of each of `columns` equal slices of [start, end) that the
+ * learned frames cover. Frames are indices into the joined spans (each span's
+ * samples follow the last's), placed by their centre.
+ */
+export function noiseFrameColumns(frames, spans, spanLengths, start, end, sampleRate, columns,
+  { fftSize = DENOISE_FFT_SIZE, hopSize = DENOISE_HOP_SIZE } = {}) {
+  const out = new Float32Array(columns)
+  const span = end - start
+  if (!(span > 0)) return out
+  const offsets = []
+  let acc = 0
+  for (const n of spanLengths) { offsets.push(acc); acc += n }
+  // One frame's share of a column: a hop's worth of time.
+  const share = (hopSize / sampleRate) / (span / columns)
+  let k = 0
+  for (const f of frames) {
+    const centre = f * hopSize + fftSize / 2
+    while (k + 1 < offsets.length && centre >= offsets[k + 1]) k++
+    const t = spans[k].start + (centre - offsets[k]) / sampleRate
+    const c = Math.floor(((t - start) / span) * columns)
+    if (c >= 0 && c < columns) out[c] = Math.min(1, out[c] + share)
+  }
+  return out
+}
+
+/**
+ * A power value from the kernel's spectrum as a sine-equivalent level, dBFS:
+ * a full-scale sine's peak bin reads 0. For display only.
+ */
+export function binPowerToDb(power, fftSize = DENOISE_FFT_SIZE) {
+  const half = fftSize / 4 // Σ hann / 2 = N/4
+  return 10 * Math.log10(power / (half * half) + 1e-30)
+}
+
+// ── Display bands ───────────────────────────────────────────────────────────
+
+export const DENOISE_DISPLAY_BANDS = 72
+export const DENOISE_DISPLAY_MIN_HZ = 40
+
+/**
+ * bin → display band (log spaced, 40 Hz to Nyquist), −1 for bins below the
+ * first band. Shared by the kernel (live spectra) and the panel (the profile),
+ * so the two curves are drawn on one grid.
+ */
+export function displayBandMap(sampleRate, fftSize = DENOISE_FFT_SIZE, bands = DENOISE_DISPLAY_BANDS) {
+  const bins = rfftBinCount(fftSize)
+  const map = new Int16Array(bins)
+  const lo = Math.log(DENOISE_DISPLAY_MIN_HZ)
+  const hi = Math.log(sampleRate / 2)
+  for (let k = 0; k < bins; k++) {
+    const hz = (k * sampleRate) / fftSize
+    if (hz < DENOISE_DISPLAY_MIN_HZ) { map[k] = -1; continue }
+    map[k] = Math.min(bands - 1, Math.floor(((Math.log(hz) - lo) / (hi - lo)) * bands))
+  }
+  return map
+}
+
+/** Mean of `power` per display band, in dB (binPowerToDb). Empty bands borrow a neighbour. */
+export function powerToBandsDb(power, map, out, fftSize = DENOISE_FFT_SIZE) {
+  const bands = out.length
+  const sum = new Float64Array(bands)
+  const count = new Uint16Array(bands)
+  for (let k = 0; k < map.length; k++) {
+    const b = map[k]
+    if (b < 0) continue
+    sum[b] += power[k]
+    count[b]++
+  }
+  let last = -120
+  for (let b = 0; b < bands; b++) {
+    if (count[b] > 0) last = binPowerToDb(sum[b] / count[b], fftSize)
+    out[b] = last
+  }
+  return out
+}
+
+// ── Adaptive noise tracking ─────────────────────────────────────────────────
+
+/**
+ * Per-bin noise power tracker for ADAPTIVE mode — MCRA-2 (Rangachari &
+ * Loizou, 2006), with Doblinger's continuous minimum tracking:
+ *
+ *   S   = |Y|² smoothed over ±1 bin, then in time (η)
+ *   Smin follows S down at once and up slowly (γ, β)
+ *   I   = S / Smin > δ(f)            speech present in this bin, this frame
+ *   p   = αp·p + (1 − αp)·I          smoothed speech-presence probability
+ *   N   = αs·N + (1 − αs)·|Y|²,  αs = αd + (1 − αd)·p
+ *
+ * N is a recursive AVERAGE of |Y|² over frames judged noise-only, so on steady
+ * noise it converges on the same mean power a learned profile measures — the
+ * minimum only gates the update, it is never the estimate. The constants are
+ * the paper's (8 kHz, 10 ms frames) but for αd; at a 512-sample hop the frame
+ * is 11.6 ms at 44.1 kHz, close enough that they carry over (pinned by the
+ * tests rather than assumed).
+ *
+ * ⚠ A SOUND HELD LONGER THAN ~4 s IN ONE BIN BECOMES NOISE: the minimum rises
+ * under it (γ) until it no longer reads as present. Speech never holds a pitch
+ * that long; singing and music can.
+ *
+ * `seed(profile)` starts N (and the minimum) from a learned profile, so a
+ * render does not spend its first seconds under-reducing.
+ */
+export const TRACKER = {
+  eta: 0.7, // power smoothing in time
+  gamma: 0.998, // minimum: rise rate
+  beta: 0.96, // minimum: look-back
+  alphaP: 0.2, // speech-presence smoothing
+  // Noise update when speech is absent. The paper's 0.85 leaves each bin's
+  // estimate wobbling 1.8 dB (std across bins, steady white noise) — the
+  // twinkle adaptive mode pays for; 0.95 takes it to 1.3 and still follows a
+  // 10 dB rise to within 1 dB in 2 s (0.85: 0.8 dB). Measured, synthetic.
+  alphaD: 0.95,
+  deltaLowHz: 1000, // δ = 2 (3 dB) below, 2 to 3 kHz, 5 (7 dB) above
+  deltaHighHz: 3000,
+  /**
+   * How the minimum is found (December 2026):
+   *   'continuous' — Doblinger's (MCRA-2, as first built). It rises by a share
+   *     of every rise in level, so over a phrase of syllable onsets it climbed
+   *     INTO the speech, which then read as "absent" and was averaged in: on a
+   *     narration clip with −60 dBFS noise it read 15–19 dB high (median per
+   *     bin), and +5 / +11 / +17 dB at the end of 1 / 1.5 / 3 s of unbroken
+   *     synthetic syllables.
+   *   'sliding' — the minimum over exactly the last `windowS`, kept as
+   *     sub-windows of `subS` (Martin's minimum statistics; Cohen's MCRA keeps
+   *     two buffers and gets L of protection for up to 2L of lag). Nothing
+   *     inside a phrase shorter than the window can raise it, and a real rise
+   *     in the noise is followed once the window has passed — protection and
+   *     lag are both `windowS`. 2.5 s is the compromise, measured (December
+   *     2026) on the four marketing clips against their known noise: per-bin
+   *     median within ±0.5 dB everywhere; the end of a real 3 s phrase over
+   *     −60 dBFS noise +1.2 dB (continuous +15); a 14 dB rise (an AC switching
+   *     on) caught 2.5 s after it ends, a 10 dB step on white noise to within
+   *     1 dB in 3.2 s (continuous 2.0). 2 s let that phrase's end leak (90th
+   *     percentile +12.5 dB); 3 s took 3.5 s to catch the AC.
+   * `deltaAll` overrides the per-band δ (2 / 2 / 5, MCRA-2's) when set: the
+   * sliding minimum sits further under the mean than the continuous one, so it
+   * takes MCRA's single 5 (7 dB).
+   */
+  minimum: 'sliding',
+  windowS: 2.5,
+  subS: 0.25,
+  deltaAll: 5,
+}
+
+export class NoiseTracker {
+  constructor(bins, sampleRate, fftSize = DENOISE_FFT_SIZE, constants = TRACKER) {
+    this.bins = bins
+    this.c = constants
+    this.S = new Float64Array(bins)
+    this.Sprev = new Float64Array(bins)
+    this.Smin = new Float64Array(bins)
+    this.p = new Float64Array(bins)
+    this.noise = new Float64Array(bins)
+    this.delta = new Float64Array(bins)
+    this.smoothed = new Float64Array(bins)
+    const hzPerBin = sampleRate / fftSize
+    for (let k = 0; k < bins; k++) {
+      const hz = k * hzPerBin
+      this.delta[k] = constants.deltaAll ?? (hz < constants.deltaLowHz ? 2 : hz < constants.deltaHighHz ? 2 : 5)
+    }
+    this.sliding = constants.minimum === 'sliding'
+    // The sliding minimum: Stmp is the running minimum of the current
+    // sub-window; `subMins` holds the last U − 1 finished ones (ring, U per
+    // bin); `ringMin` their minimum. Smin = min(ringMin, Stmp).
+    const hop = fftSize / 4
+    this.subFrames = Math.max(1, Math.round((constants.subS * sampleRate) / hop))
+    this.subCount = Math.max(1, Math.round(constants.windowS / constants.subS) - 1)
+    this.Stmp = new Float64Array(bins)
+    this.ringMin = new Float64Array(bins)
+    this.subMins = new Float64Array(bins * this.subCount)
+    this.subIndex = 0
+    this.frame = 0
+    this.started = false
+  }
+
+  reset() {
+    this.started = false
+    this.p.fill(0)
+  }
+
+  /** Start from a learned profile (|X|² per bin) instead of from the first frame. */
+  seed(profile) {
+    if (!profile || profile.length !== this.bins) return
+    for (let k = 0; k < this.bins; k++) {
+      const v = Math.max(profile[k], 1e-20)
+      this.noise[k] = v
+      this.S[k] = v
+      this.Sprev[k] = v
+      this.Smin[k] = v
+    }
+    this._fillMinima(this.Smin)
+    this.p.fill(0)
+    this.started = true
+  }
+
+  /** One frame of |Y|² per bin. Returns the updated noise estimate (a live view). */
+  update(power) {
+    const { bins, c, S, Sprev, Smin, p, noise, delta, smoothed } = this
+    for (let k = 0; k < bins; k++) {
+      const a = power[k > 0 ? k - 1 : k]
+      const b = power[k < bins - 1 ? k + 1 : k]
+      smoothed[k] = 0.25 * a + 0.5 * power[k] + 0.25 * b
+    }
+    if (!this.started) {
+      for (let k = 0; k < bins; k++) {
+        const v = Math.max(smoothed[k], 1e-20)
+        S[k] = v; Sprev[k] = v; Smin[k] = v; noise[k] = v
+      }
+      this._fillMinima(Smin)
+      this.started = true
+      return noise
+    }
+    const { eta, gamma, beta, alphaP, alphaD } = c
+    const riseK = (1 - gamma) / (1 - beta)
+    const { Stmp, ringMin, subMins, subCount } = this
+    const subEnds = this.sliding && ++this.frame >= this.subFrames
+    if (subEnds) this.frame = 0
+    for (let k = 0; k < bins; k++) {
+      Sprev[k] = S[k]
+      const s = eta * S[k] + (1 - eta) * smoothed[k]
+      S[k] = s
+      if (this.sliding) {
+        if (s < Stmp[k]) Stmp[k] = s
+        if (subEnds) {
+          // The finished sub-window replaces the oldest; the ring's minimum is
+          // recomputed over the last U − 1 and a fresh sub-window starts.
+          const base = k * subCount
+          subMins[base + this.subIndex] = Stmp[k]
+          let m = subMins[base]
+          for (let j = 1; j < subCount; j++) if (subMins[base + j] < m) m = subMins[base + j]
+          ringMin[k] = m
+          Stmp[k] = s
+        }
+        Smin[k] = ringMin[k] < Stmp[k] ? ringMin[k] : Stmp[k]
+      } else Smin[k] = Smin[k] < s
+        ? gamma * Smin[k] + riseK * (s - beta * Sprev[k])
+        : s
+      if (Smin[k] < 1e-20) Smin[k] = 1e-20
+      const present = s / Smin[k] > delta[k] ? 1 : 0
+      p[k] = alphaP * p[k] + (1 - alphaP) * present
+      // ⚠ GATED ON THIS FRAME'S DETECTION TOO, not on p alone: p lags a frame,
+      // so with the paper's update the FIRST frame of a voiced onset leaked
+      // 3 % of a sound 40 dB over the noise into N — measured +14 to +24 dB in
+      // a held tone's harmonic bins, which then stayed (p ≈ 1 freezes N).
+      const as = alphaD + (1 - alphaD) * (present ? 1 : p[k])
+      noise[k] = Math.max(as * noise[k] + (1 - as) * power[k], 1e-20)
+    }
+    if (subEnds) this.subIndex = (this.subIndex + 1) % subCount
+    return noise
+  }
+
+  /** Every minimum (current sub-window and the ring) set to `v` — a fresh start. */
+  _fillMinima(v) {
+    const { bins, subCount } = this
+    for (let k = 0; k < bins; k++) {
+      this.Stmp[k] = v[k]
+      this.ringMin[k] = v[k]
+      this.subMins.fill(v[k], k * subCount, (k + 1) * subCount)
+    }
+    this.subIndex = 0
+    this.frame = 0
+  }
+}
+
+/** Frame RMS (dBFS) equivalent of a per-bin power spectrum (Hann, rfft unscaled) — Parseval. */
+export function powerToRmsDb(power, fftSize = DENOISE_FFT_SIZE) {
+  let sum = 0
+  const n = power.length
+  for (let k = 0; k < n; k++) sum += (k === 0 || k === n - 1 ? 1 : 2) * power[k]
+  // Σ|X|² over the full spectrum = N·Σ(x·w)², and Σw² = 3N/8 for a periodic Hann.
+  return 10 * Math.log10(sum / (fftSize * (3 * fftSize) / 8) + 1e-30)
+}

@@ -3,15 +3,14 @@
     "audiobook": {
       "off": "/effects/loudness-normalize/audio/audiobook-off.mp3",
       "on": "/effects/loudness-normalize/audio/audiobook-on.mp3",
-      "placeholder": true,
-      "seconds": 25.75,
+      "seconds": 22,
       "channels": 1,
       "levelDb": {
-        "off": -34.41,
-        "on": -18.46
+        "off": -26.27,
+        "on": -18.31
       },
       "peakDb": {
-        "off": -14,
+        "off": -7.57,
         "on": -3
       }
     }

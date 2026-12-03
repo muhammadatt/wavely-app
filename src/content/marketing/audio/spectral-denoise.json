@@ -1,0 +1,60 @@
+{
+  "samples": {
+    "fan": {
+      "off": "/effects/spectral-denoise/audio/fan-off.mp3",
+      "on": "/effects/spectral-denoise/audio/fan-on.mp3",
+      "seconds": 20.48,
+      "channels": 1,
+      "levelDb": {
+        "off": -22.06,
+        "on": -21.84
+      },
+      "peakDb": {
+        "off": -3.09,
+        "on": -3.02
+      }
+    },
+    "drums": {
+      "off": "/effects/spectral-denoise/audio/drums-off.mp3",
+      "on": "/effects/spectral-denoise/audio/drums-on.mp3",
+      "seconds": 21.29,
+      "channels": 2,
+      "levelDb": {
+        "off": -16.74,
+        "on": -16.55
+      },
+      "peakDb": {
+        "off": -1.63,
+        "on": -1.76
+      }
+    },
+    "viking": {
+      "off": "/effects/spectral-denoise/audio/viking-off.mp3",
+      "on": "/effects/spectral-denoise/audio/viking-on.mp3",
+      "seconds": 22.6,
+      "channels": 1,
+      "levelDb": {
+        "off": -22.83,
+        "on": -22.19
+      },
+      "peakDb": {
+        "off": -4.44,
+        "on": -4.41
+      }
+    },
+    "female": {
+      "off": "/effects/spectral-denoise/audio/female-off.mp3",
+      "on": "/effects/spectral-denoise/audio/female-on.mp3",
+      "seconds": 18.98,
+      "channels": 2,
+      "levelDb": {
+        "off": -22.2,
+        "on": -22.17
+      },
+      "peakDb": {
+        "off": -3.95,
+        "on": -3.92
+      }
+    }
+  }
+}

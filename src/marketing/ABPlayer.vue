@@ -7,7 +7,7 @@
  * `useABPlayback` (abPlayback.js), shared with the shared listen page's plainer
  * player (src/listen/SharePlayer.vue); this file is the page's look.
  *
- * "Match levels" is off by default: the level is part of what the effect does.
+ * "Match RMS" is off by default: the level is part of what the effect does.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useABPlayback, formatClock as fmt } from './abPlayback.js'
@@ -188,9 +188,9 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="ab-foot">
-        <label class="ab-match">
+        <label class="ab-match" title="Turns the louder take down so both play at the same RMS (average) level. Their peaks may then differ.">
           <input v-model="matchLevels" type="checkbox" />
-          <span>Match levels</span>
+          <span>Match RMS</span>
         </label>
         <span class="ab-foot-note">{{ matchLevels ? matchNote : 'Press B to switch, space to play. Headphones recommended.' }}</span>
         <!-- Into the editor with this clip loaded and the effect open on it. -->

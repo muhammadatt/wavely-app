@@ -25,7 +25,7 @@ export default {
   samples: [
     {
       id: 'voice',
-      title: 'Narration with mains hum',
+      title: 'Male narration with mains hum',
       text: 'The buzz underneath is gone; the voice sounds exactly as it did.',
       settings: {},
       setting: 'Factory default (60 Hz mains, detected harmonics)',

@@ -14,6 +14,8 @@ const WAVEFORM_FILL = '#5df0b0'
 const SELECTION_COLOR = 'rgba(53, 211, 230, 0.10)'
 const SELECTION_BORDER_COLOR = 'rgba(126, 240, 255, 0.9)'
 const UNSELECTED_VEIL_COLOR = 'rgba(5, 7, 9, 0.55)'
+// The edge margin outside the file (touch screens, audio/viewGutter.js).
+const OUTSIDE_FILE_FILL = 'rgba(0, 0, 0, 0.35)'
 const PLAYHEAD_COLOR = '#ff5a4d'
 const ZERO_LINE_COLOR = 'rgba(255, 255, 255, 0.07)'
 const LANE_DIVIDER_COLOR = 'rgba(255, 255, 255, 0.14)'
@@ -186,7 +188,19 @@ export function renderWaveform(canvas, options) {
   // the reference design's layering (grid behind the waveform, inside the
   // same box, rather than a separate ruler strip above it). Spans the full
   // height: the time axis is shared by every lane.
-  if (showTimeGrid) drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond)
+  if (showTimeGrid) drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration)
+
+  // The edge margin past either end of the file (audio/viewGutter.js: touch
+  // screens only, so a selection edge at the file's end is not in Android's
+  // edge-swipe Back zone). Shaded so the file's ends read as ends. Never drawn
+  // with no margin: the view then never shows time outside the file.
+  if (totalDuration > 0) {
+    ctx.fillStyle = OUTSIDE_FILE_FILL
+    const startPx = -scrollLeft * pixelsPerSecond
+    const endPx = (totalDuration - scrollLeft) * pixelsPerSecond
+    if (startPx > 0.5) ctx.fillRect(0, 0, Math.min(startPx, logicalWidth), logicalHeight)
+    if (endPx < logicalWidth - 0.5) ctx.fillRect(Math.max(0, endPx), 0, logicalWidth - Math.max(0, endPx), logicalHeight)
+  }
 
   // Zero line per lane
   ctx.strokeStyle = ZERO_LINE_COLOR
@@ -432,7 +446,7 @@ export function formatRulerTime(seconds, tickInterval = 1) {
  * top edge — the reference design overlays these on the waveform itself
  * rather than in a separate ruler strip.
  */
-function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond) {
+function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration = Infinity) {
   ctx.fillStyle = 'rgba(255,255,255,.32)'
   ctx.font = "600 10px 'JetBrains Mono', monospace"
 
@@ -470,6 +484,8 @@ function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSec
 
     const x = (t - scrollLeft) * pixelsPerSecond
     if (x < -50 || x > logicalWidth + 50) continue
+    // No ticks in the edge margin outside the file (negative times, or past its end).
+    if (t < -1e-9 || (totalDuration > 0 && t > totalDuration + 1e-9)) continue
 
     // Full-height gridline, subtle — the waveform fill paints over it
     ctx.strokeStyle = 'rgba(255,255,255,.05)'
@@ -514,4 +530,73 @@ function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSec
     ctx.fillText(label, drawX, 13)
     lastLabelRight = left + width
   }
+}
+
+/**
+ * The timeline's loudest |sample| per column, for an overview drawn as bars
+ * (Spectral Denoise's noise strip): `columns` equal slices of [0, totalDuration),
+ * every channel, from the peak caches (the decoded buffer where a segment has
+ * none or the cache is coarser than a column). Silence segments read 0.
+ *
+ * Each column reads exactly the source samples it covers, CLAMPED to its
+ * segment: a segment starting mid-column must not read the audio before its
+ * `sourceStart` (cut or trimmed away, but still in the buffer), and its first
+ * samples belong to the column they fall in, not the next one.
+ */
+export function peakColumns(segments, peakCacheMap, sampleRate, totalDuration, columns) {
+  const out = new Float32Array(columns)
+  if (!(totalDuration > 0) || !sampleRate || columns <= 0) return out
+  const colDur = totalDuration / columns
+  for (const seg of segments) {
+    const buf = seg.sourceBuffer
+    if (!buf) continue // silence
+    const segStart = seg.outputStart
+    const segEnd = segStart + getSegmentDuration(seg)
+    if (!(segEnd > segStart)) continue
+    const c0 = Math.max(0, Math.floor(segStart / colDur))
+    const c1 = Math.min(columns, Math.ceil(segEnd / colDur))
+    const srcStart = Math.floor(seg.sourceStart * sampleRate)
+    const srcEnd = Math.min(buf.length, srcStart + Math.round((segEnd - segStart) * sampleRate))
+    const cache = peakCacheMap.get(seg.sourceBufferId)
+    for (let c = c0; c < c1; c++) {
+      const t0 = Math.max(segStart, c * colDur)
+      const t1 = Math.min(segEnd, (c + 1) * colDur)
+      if (!(t1 > t0)) continue
+      const s0 = Math.max(srcStart, srcStart + Math.floor((t0 - segStart) * sampleRate))
+      const s1 = Math.min(srcEnd, srcStart + Math.ceil((t1 - segStart) * sampleRate))
+      if (s1 <= s0) continue
+      const v = sourcePeak(buf, cache, s0, s1)
+      if (v > out[c]) out[c] = v
+    }
+  }
+  return out
+}
+
+/** max |sample| of [s0, s1) in every channel of `buf`: the cache's buckets inside the range, raw samples at its ragged ends. */
+function sourcePeak(buf, cache, s0, s1) {
+  let m = 0
+  const raw = (data, a, b) => {
+    for (let j = a; j < b; j++) {
+      const v = data[j] < 0 ? -data[j] : data[j]
+      if (v > m) m = v
+    }
+  }
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+    const data = buf.getChannelData(ch)
+    const spp = cache?.samplesPerPx
+    const peaks = cache?.channels?.[Math.min(ch, cache.channels.length - 1)]
+    if (!peaks || !(spp >= 1) || s1 - s0 < 2 * spp) { raw(data, s0, s1); continue }
+    // Whole buckets wholly inside the range from the cache; the partial ones raw.
+    const b0 = Math.ceil(s0 / spp)
+    const b1 = Math.floor(s1 / spp)
+    raw(data, s0, Math.min(s1, Math.floor(b0 * spp)))
+    for (let b = b0; b < b1 && b * 2 + 1 < peaks.length; b++) {
+      const lo = peaks[b * 2] < 0 ? -peaks[b * 2] : peaks[b * 2]
+      const hi = peaks[b * 2 + 1] < 0 ? -peaks[b * 2 + 1] : peaks[b * 2 + 1]
+      if (lo > m) m = lo
+      if (hi > m) m = hi
+    }
+    raw(data, Math.max(s0, Math.floor(b1 * spp)), s1)
+  }
+  return m
 }

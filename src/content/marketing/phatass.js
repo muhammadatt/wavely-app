@@ -1,6 +1,6 @@
 export default {
   eyebrow: 'Tape and harmonic saturation',
-  headline: 'Warm, fat analog tape tone for any voice.',
+  headline: 'Warm, fat analog tape tone for voices, drums and full mixes.',
   pitch: [
     'Rounded peaks, a fuller low end and a soft glow of harmonics — the reason engineers have printed to tape for decades.',
   ],
@@ -25,20 +25,36 @@ export default {
   ],
   samples: [
     {
+      id: 'mix',
+      title: 'Full music mix',
+      text: 'The whole track rounded and thickened: softer transients, a fuller low end and a smoother top, with the peak where it was.',
+      settings: { warmth: 7.5, oddEven: 25, tape: 3, tapeCurve: 'cubic', hf: 'ips30' },
+      setting: 'Drive 3, Clean tape, 30 IPS, Warmth 7.5, Tight',
+      brief: '20–30 s of a full music mix, mastered or not.',
+    },
+    {
+      id: 'guitar',
+      title: 'Overdriven electric guitar',
+      text: 'The fizzy distortion gets glued and rounded by tape: thicker chords, a warmer low end and an edge that no longer bites.',
+      settings: { warmth: 5, oddEven: 50, tape: 4, tapeCurve: 'cubic', hf: 'ips15' },
+      setting: 'Drive 4, Clean tape, 15 IPS, Warmth 5, Round',
+      brief: '20–30 s of a distorted or bright electric guitar. Untreated.',
+    },
+    {
+      id: 'drums',
+      title: 'Raw drum loop',
+      text: 'Hits rounded and fattened the way a tape machine does it, with the kick sitting bigger.',
+      settings: { warmth: 7.5, oddEven: 50, tape: 3, tapeCurve: 'hysteresis', hf: 'ips15' },
+      setting: 'Drive 3, Phat tape, 15 IPS, Warmth 7.5, Round',
+      brief: '15–25 s of a drum loop or a full drum kit. Untreated.',
+    },
+    {
       id: 'voice',
-      title: 'Thin voice warmed up',
+      title: 'Thin British male voice',
       text: 'The same voice with tape warmth: fuller underneath, softer at the peaks, easier on the ear.',
       settings: { warmth: 5, oddEven: 50, tape: 3, tapeCurve: 'cubic', hf: 'ips30' },
       setting: 'Drive 3, Clean tape, 30 IPS, Warmth 5, Round',
       brief: '20–30 s of narration or podcast speech that sounds a little thin or clinical. Untreated.',
-    },
-    {
-      id: 'drums',
-      title: 'Drums to tape',
-      text: 'Hits rounded and fattened the way a tape machine does it, with the kick sitting bigger.',
-      settings: { tape: 8, tapeCurve: 'hysteresis', hf: 'ips15' },
-      setting: 'Drive 8, Phat tape, 15 IPS',
-      brief: '15–25 s of a drum loop or a full drum kit. Untreated.',
     },
   ],
   hotspots: [

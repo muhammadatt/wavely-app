@@ -108,6 +108,11 @@ import {
   toKernelParams as toManualEqKernelParams,
 } from './effects/manualEq.js'
 import { MAX_ANALYSIS_SECONDS as HUM_MAX_ANALYSIS_SECONDS } from './dsp/humDetect.js'
+import { ensureDenoiserWorklet } from './denoiserWorkletLoader.js'
+import { DENOISER_LATENCY_SAMPLES, denoiserPreRollS } from './denoiserProcessor.js'
+import { DENOISER_DEFAULTS, toKernelParams as toDenoiserKernelParams } from './effects/denoiser.js'
+import { noiseFrameColumns } from './dsp/spectralDenoise.js'
+export { noiseFrameColumns }
 
 /**
  * Render a region of the timeline to a flat PCM buffer.
@@ -1563,6 +1568,88 @@ export function analyzeHumRegion(segments, start, end, sampleRate, channels, opt
       reject(err)
     }
     worker.postMessage({ samples: mono, sampleRate, options }, [mono.buffer])
+  })
+}
+
+/** Most audio a noise-profile pass reads: ten minutes, in 20 spread blocks past that. */
+export const NOISE_PROFILE_MAX_S = 600
+const NOISE_PROFILE_BLOCKS = 20
+
+/**
+ * Learn a Spectral Denoise noise profile from [start, end) of the timeline.
+ *
+ * `mode` 'auto' takes the quietest frames (the pauses, on speech); 'all' takes
+ * every non-silent frame, for a selection the user says is room tone. Read on
+ * the channel MEAN, which is what the kernel decides its gain on. Past ten
+ * minutes, 20 blocks spread over the region (voiceProfileSpans) — the joins
+ * cost one frame each. `renderSpan`, when given, supplies each span's audio.
+ *
+ * @returns {Promise<object>} learnNoiseProfile()'s result — see dsp/spectralDenoise.js
+ */
+export async function learnNoiseProfileRegion(
+  segments, start, end, sampleRate, channels, { mode = 'auto', renderSpan = null, columns = 0 } = {},
+) {
+  const spans = voiceProfileSpans(start, end, NOISE_PROFILE_MAX_S, NOISE_PROFILE_BLOCKS)
+  // `renderSpan(start, end, index, count)` hands back the segment list to read
+  // a span from — a chain slot's upstream render (usePluginChain's
+  // renderUpstream), so the profile is learned on what reaches that slot.
+  const parts = []
+  for (let i = 0; i < spans.length; i++) {
+    const sp = spans[i]
+    const segs = renderSpan ? await renderSpan(sp.start, sp.end, i, spans.length) : segments
+    parts.push(renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels))
+  }
+  const joined = concatChannelParts(parts, channels)
+  const n = joined[0]?.length ?? 0
+  const mono = new Float32Array(n)
+  for (const ch of joined) for (let i = 0; i < n; i++) mono[i] += ch[i]
+  if (channels > 1) {
+    const scale = 1 / channels
+    for (let i = 0; i < n; i++) mono[i] *= scale
+  }
+
+  const spanLengths = parts.map(p => p[0]?.length ?? 0)
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(
+      new URL('../workers/noiseProfileWorker.js', import.meta.url),
+      { type: 'module' },
+    )
+    worker.onmessage = (e) => {
+      worker.terminate()
+      if (e.data.type !== 'done') { reject(new Error(e.data.message)); return }
+      const result = e.data.result
+      if (columns > 0 && result.chosenFrames) {
+        result.noiseColumns = noiseFrameColumns(
+          result.chosenFrames, spans, spanLengths, start, end, sampleRate, columns,
+        )
+      }
+      delete result.chosenFrames
+      resolve(result)
+    }
+    worker.onerror = (err) => {
+      worker.terminate()
+      reject(err)
+    }
+    worker.postMessage({ samples: mono, options: { mode, sampleRate, withFrames: columns > 0 } }, [mono.buffer])
+  })
+}
+
+
+/**
+ * Apply Spectral Denoise to a region. The STFT delays the output by one frame,
+ * rendered long and trimmed; the pre-roll (1 s LEARNED, 4 s ADAPTIVE) lets the
+ * estimates settle as they have in the preview. Not chunked (prototype).
+ */
+export function applyDenoiserRegion(segments, start, end, params, sampleRate, channels) {
+  const kernelParams = toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...params })
+  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+    ensureWorklet: ensureDenoiserWorklet,
+    processorName: 'denoiser-processor',
+    kernelParams,
+    latencySamples: DENOISER_LATENCY_SAMPLES,
+    // ADAPTIVE's tracker needs ~2 s to settle on what the region opens with;
+    // LEARNED only the decision-directed estimate's 0.6 s.
+    preRollSamples: denoiserPreRollS(kernelParams.noiseMode) * sampleRate,
   })
 }
 

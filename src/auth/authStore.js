@@ -22,6 +22,8 @@
 
 import { reactive, computed } from 'vue'
 import { hasFeature, planRank } from './plans.js'
+import { attributionPayload, browserAttribution } from '../platform/attribution.js'
+import { trackEvent, ANALYTICS_EVENTS } from '../platform/analytics.js'
 
 /** Query parameters an auth redirect leaves on the URL. */
 const AUTH_REDIRECT_PARAMS = ['code', 'error', 'error_code', 'error_description']
@@ -57,9 +59,14 @@ export function createAccountFetcher(apiBase, fetchImpl = globalThis.fetch) {
  * @param {Function}    [deps.redirectUrl] () => URL auth emails and OAuth return to
  * @param {Function}    [deps.cleanUrl]    () => void, strips auth params from the address bar
  * @param {object}      [deps.popup]       { open, isPopup, close } — the OAuth popup window
+ * @param {object}      [deps.attribution] { read, clear } — the visit's signup source
+ *                                         (src/platform/attribution.js)
+ * @param {Function}    [deps.track]       (event, props) => void — the analytics goal
+ *                                         (src/platform/analytics.js)
  */
 export function createAuthStore({
   client, fetchAccount, redirectUrl = defaultRedirectUrl, cleanUrl = defaultCleanUrl, popup = browserPopup,
+  attribution = browserAttribution, track = trackEvent,
 }) {
   const state = reactive({
     status: client ? 'loading' : 'disabled',
@@ -135,11 +142,46 @@ export function createAuthStore({
       setTimeout(loadAccount, 0)
     }
 
+    if (event === 'SIGNED_IN' && userId && userId !== previousUserId) {
+      setTimeout(() => recordSignIn(session), 0)
+    }
+
     if (event === 'INITIAL_SESSION') cleanUrl()
 
     // This window is the OAuth popup and has just finished: the session is in
     // shared storage now and the editor tab has picked it up.
     if (session && popup.isPopup()) popup.close()
+  }
+
+  /**
+   * A sign-in: records the signup source for the sign-ins that could not carry
+   * it in their signup call (a provider's OAuth), and counts the Signup goal.
+   * The DATABASE decides both (record_signup_attribution): it fills the source
+   * only on a profile under an hour old that has none yet, and answers true to
+   * exactly ONE call per new account — so the goal is counted once however
+   * many tabs see the sign-in (supabase-js passes auth events to every open
+   * tab), and never by the visitor's own clock. Not from the OAuth popup,
+   * which closes before it could send the goal.
+   *
+   * An email signup's source also sits in the account's user metadata (it
+   * travelled there in the signup call); once the profile has it, the copy is
+   * cleared so it does not ride along in every access token.
+   *
+   * Best effort: a failure costs a statistic, never a sign-in.
+   */
+  async function recordSignIn(session) {
+    if (popup.isPopup() || typeof client?.rpc !== 'function') return
+    try {
+      const { data: counted, error } = await client.rpc('record_signup_attribution', {
+        attribution: attributionPayload(attribution.read()),
+      })
+      if (error) return
+      attribution.clear()
+      if (counted === true) track(ANALYTICS_EVENTS.signup)
+      if (session?.user?.user_metadata?.attribution != null) {
+        await client.auth.updateUser({ data: { attribution: null } })
+      }
+    } catch { /* best effort */ }
   }
 
   /** Subscribe to Supabase once. Safe to call from every component. */
@@ -198,13 +240,24 @@ export function createAuthStore({
   /** Resolves `needsConfirmation` when the project requires email confirmation. */
   async function signUp(email, password) {
     const result = await run(() => client.auth.signUp({
-      email, password, options: { emailRedirectTo: redirectUrl() },
+      email, password, options: { emailRedirectTo: redirectUrl(), data: signupMetadata() },
     }))
     return { ...result, needsConfirmation: !result.error && !result.data?.session }
   }
 
+  // Supabase uses `data` only when the link CREATES the account; an existing
+  // account's metadata is untouched.
   const sendMagicLink = (email) =>
-    run(() => client.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectUrl() } }))
+    run(() => client.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectUrl(), data: signupMetadata() } }))
+
+  /**
+   * User metadata for an email signup: the visit's source under `attribution`,
+   * an empty object when there is none — its presence is what marks the
+   * signup as attributed (see attributionPayload).
+   */
+  function signupMetadata() {
+    return { attribution: attributionPayload(attribution.read()) }
+  }
 
   /**
    * OAuth in a POPUP, not a redirect: redirecting would navigate the editor

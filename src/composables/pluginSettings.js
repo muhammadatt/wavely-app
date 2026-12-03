@@ -355,6 +355,18 @@ export function pluginSettingsIO(pluginId, copy) {
 }
 
 /**
+ * `{ read, write }` of a plugin copy's hand-set FILE values (`fileIo`: LA
+ * Vintage 2A's and LA Classic 76's manual INPUT trim), or null when it has
+ * none. Never in a preset or a saved chain; what a slot renders depends on them
+ * all the same (usePluginChain's upstreamSignature). Builds the copy, as
+ * pluginSettingsIO does.
+ */
+export function pluginFileSettingsIO(pluginId, copy) {
+  const entry = PLUGIN_SETTINGS[pluginId]
+  return entry?.fileIo ? entry.fileIo(entry.use(copy)) : null
+}
+
+/**
  * What a saved chain stores for a plugin, from its raw settings: the preset
  * whitelist (and `normalize`) when it has a collection, plus its `chainKeys`;
  * a plain copy otherwise. Used both to save and to load, so the two agree.
