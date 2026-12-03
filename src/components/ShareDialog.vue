@@ -7,7 +7,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useShareListen } from '../composables/useShareListen.js'
 import { usePluginChain } from '../composables/usePluginChain.js'
-import { SHARE_NOTE_MAX, SHARE_TITLE_MAX } from '../audio/shareRecord.js'
+import { SHARE_NAME_MAX, SHARE_NOTE_MAX, SHARE_TITLE_MAX } from '../audio/shareRecord.js'
 
 const share = useShareListen()
 const { liveSlots } = usePluginChain()
@@ -15,6 +15,7 @@ const st = share.state
 
 const title = ref('')
 const note = ref('')
+const sharerName = ref('')
 const rights = ref(false)
 const titleInput = ref(null)
 const showMine = ref(false)
@@ -23,6 +24,7 @@ watch(() => st.open, async (open) => {
   if (!open) return
   title.value = share.defaultTitle()
   note.value = ''
+  sharerName.value = share.defaultName()
   rights.value = false
   showMine.value = false
   await nextTick()
@@ -41,7 +43,7 @@ function clock(seconds) {
 
 async function create() {
   if (!rights.value || blocker.value) return
-  await share.create({ title: title.value, note: note.value })
+  await share.create({ title: title.value, note: note.value, sharerName: sharerName.value })
 }
 
 function toggleMine() {
@@ -84,6 +86,12 @@ function onKey(e) {
             id="sd-note" v-model="note" class="sd-input sd-note" :maxlength="SHARE_NOTE_MAX" rows="3" :disabled="st.busy"
             placeholder="What you changed, or what to listen for"
           />
+
+          <label class="sd-label" for="sd-who">Name shown with your note <span class="sd-opt">(optional)</span></label>
+          <input
+            id="sd-who" v-model="sharerName" class="sd-input" :maxlength="SHARE_NAME_MAX" :disabled="st.busy"
+            placeholder="Leave empty to share without a name" autocomplete="nickname"
+          >
 
           <label class="sd-check">
             <input v-model="rights" type="checkbox" :disabled="st.busy">

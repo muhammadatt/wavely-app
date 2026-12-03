@@ -12,6 +12,8 @@
 export const SHARE_MAX_SECONDS = 600
 export const SHARE_TITLE_MAX = 80
 export const SHARE_NOTE_MAX = 500
+/** The name shown beside the note (the table's check says the same). */
+export const SHARE_NAME_MAX = 60
 /** Both takes, identically: aligned to the sample, and small enough to stream. */
 export const SHARE_MP3_BITRATE = 192
 export const SHARE_BUCKET = 'shares'
@@ -69,6 +71,17 @@ export function cleanShareText(title, note) {
   return { title: t, note: n }
 }
 
+/** The name shown beside a share's note: one line, ≤ SHARE_NAME_MAX, '' for none. */
+export function cleanSharerName(name) {
+  return String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, SHARE_NAME_MAX)
+}
+
+/** The capital a name's avatar shows, or '' for no name. */
+export function sharerInitial(name) {
+  const first = cleanSharerName(name).match(/\p{L}|\p{N}/u)
+  return first ? first[0].toUpperCase() : ''
+}
+
 /** A share's default title from the file name: no extension. */
 export function defaultShareTitle(fileName) {
   const base = String(fileName ?? '').replace(/\.[A-Za-z0-9]{1,5}$/, '').trim()
@@ -91,6 +104,7 @@ export function normalizeShareRow(row) {
     id: row.id,
     title,
     note,
+    sharerName: cleanSharerName(row.sharer_name),
     chain: { slots },
     seconds,
     levelDb: { off: num(row.level_off_db), on: num(row.level_on_db) },

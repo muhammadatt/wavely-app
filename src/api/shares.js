@@ -31,7 +31,7 @@ export function createShareApi(client, { newId = newShareId } = {}) {
   }
 
   /**
-   * @param {{ title, note, chain, seconds, levelDb: { off, on }, off: Blob, on: Blob }} share
+   * @param {{ title, note, sharerName?, chain, seconds, levelDb: { off, on }, off: Blob, on: Blob }} share
    * @param {{ onStage?: (stage: 'record'|'upload'|'finish') => void }} [opts]
    * @returns {Promise<string>} the new share's id
    */
@@ -42,6 +42,7 @@ export function createShareApi(client, { newId = newShareId } = {}) {
       id,
       title: share.title,
       note: share.note,
+      sharer_name: share.sharerName ?? '',
       chain: share.chain,
       seconds: share.seconds,
       level_off_db: Number.isFinite(share.levelDb?.off) ? share.levelDb.off : null,

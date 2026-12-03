@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import {
   newShareId, isShareId, sharePaths, listenUrl, openInEditorUrl, shareIdFromLocation,
   listenIdFromSearch, cleanShareText, defaultShareTitle, normalizeShareRow, gatedRmsDb,
-  shareMp3Rate, SHARE_TITLE_MAX, SHARE_NOTE_MAX,
+  shareMp3Rate, SHARE_TITLE_MAX, SHARE_NOTE_MAX, cleanSharerName, sharerInitial,
 } from '../../src/audio/shareRecord.js'
 import { createShareApi } from '../../src/api/shares.js'
 import { ENTITLED_STATUSES, PAID_PLANS } from '../../server/lib/plans.js'
@@ -68,6 +68,8 @@ test('a row is normalised, and a bad one refused', () => {
   assert.deepEqual(row.levelDb, { off: -20.1, on: null })
   assert.equal(row.title, 'Take 3')
   assert.equal(row.chain.slots.length, 1)
+  assert.equal(row.sharerName, '')
+  assert.equal(normalizeShareRow({ id: 'abcdefABCDEF', title: 't', seconds: 1, sharer_name: '  Mika \n Rose ' }).sharerName, 'Mika Rose')
   assert.equal(normalizeShareRow({ id: 'bad', title: 'x', seconds: 1 }), null)
   assert.equal(normalizeShareRow({ id: 'abcdefABCDEF', title: '', seconds: 1 }), null)
   assert.deepEqual(normalizeShareRow({ id: 'abcdefABCDEF', title: 't', seconds: 1, chain: 'junk' }).chain, { slots: [] })
@@ -163,4 +165,31 @@ test('the migration’s paid-plan check matches the server’s', () => {
   // Unlisted: anon may call get_share and nothing else.
   assert.match(sql, /grant execute on function public\.get_share\(text\) to anon, authenticated/)
   assert.doesNotMatch(sql, /for select\s+to anon/)
+})
+
+test('the sharer’s name: one line, capped, and its avatar initial', () => {
+  assert.equal(cleanSharerName(`  a\n${'b'.repeat(80)}`).length, 60)
+  assert.equal(cleanSharerName(null), '')
+  assert.equal(sharerInitial('mika'), 'M')
+  assert.equal(sharerInitial('  @éva'), 'É')
+  assert.equal(sharerInitial(''), '')
+})
+
+test('the name migration adds the column, lets the owner insert it and returns it to anyone with the id', () => {
+  const sql = readFileSync(new URL('../../supabase/migrations/20261203000000_share_sharer_name.sql', import.meta.url), 'utf8')
+  assert.match(sql, /add column sharer_name text not null default ''/)
+  assert.match(sql, /check \(char_length\(sharer_name\) <= 60\)/)
+  assert.match(sql, /grant insert \(sharer_name\) on public\.shares to authenticated/)
+  assert.match(sql, /drop function public\.get_share\(text\)/)
+  assert.match(sql, /s\.sharer_name/)
+  assert.match(sql, /grant execute on function public\.get_share\(text\) to anon, authenticated/)
+})
+
+test('create sends the sharer’s name', async () => {
+  const sent = []
+  const client = fakeClient()
+  const from = client.from.bind(client)
+  client.from = (t) => { const q = from(t); const ins = q.insert; q.insert = (row) => { sent.push(row); return ins(row) }; return q }
+  await createShareApi(client, { newId: () => 'abcdefABCDEF' }).create({ ...SHARE, sharerName: 'Mika' })
+  assert.equal(sent[0].sharer_name, 'Mika')
 })

@@ -45,7 +45,7 @@ Every existing feature works signed out, with or without accounts configured.
 1. Create a project at supabase.com (one per environment is simplest: e.g.
    `wavely-staging`, `wavely-prod`).
 2. Apply the schema — every file in `supabase/migrations/`, in name order
-   (`…_accounts.sql`, `…_user_presets.sql`, … `…_shares.sql`) — via the Supabase CLI
+   (`…_accounts.sql`, `…_user_presets.sql`, … `…_shares.sql`, `…_share_sharer_name.sql`) — via the Supabase CLI
    (`supabase link` then `supabase db push`) or by pasting each into the SQL
    editor.
 3. **Authentication → URL Configuration**
@@ -329,6 +329,7 @@ through the live chain, uploads both as MP3 and gives a `/s/<id>` link
 - **Takedown**: delete the row and its folder from the dashboard. Set
   `ABUSE_CONTACT_EMAIL` in `src/content/legal/contact.js` to show a "Report
   this page" link on every listen page.
+- **Name line**: `…_share_sharer_name.sql` adds `sharer_name` (≤ 60, may be empty) — what the sharer typed in the dialog (prefilled from the display name, never the email), stored on the share, never looked up from the profile. Apply it after `…_shares.sql`.
 - **Hosting**: `/s/<id>` needs the rewrite in `vercel.json`.
 
 ## Billing (Stripe)

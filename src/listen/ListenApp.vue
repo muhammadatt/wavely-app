@@ -3,25 +3,36 @@
  * A shared before / after (`/s/<id>`, made in the editor by the chain window's
  * Share…, useShareListen.js).
  *
- * ⚠ IT IS MEANT TO LOOK LIKE AN ORDINARY SHARED FILE, NOT A PRODUCT PAGE
- * (owner, November 2026): people arrive from a Reddit comment expecting a
- * recording, and the effect pages' teal-on-black marketing styling read as an
- * advert. So: a light, neutral page (dark only if the visitor's system is),
- * system fonts, a small text wordmark, the recording in a plain card with its
- * player and downloads, and the app mentioned once, quietly, underneath —
- * what processed it, "Open in crisp.fm", and the chain alone for the visitor's
- * own audio (a `#share=` link, audio/shareLink.js).
+ * Laid out as design E, "Neutral file viewer", with the note on a COMMENT NAME
+ * LINE above the player (owner, December 2026; canvas "Crisp.fm share page
+ * variations", boards "E · Neutral file viewer", "E · Comment: name line" and
+ * "E · Neutral viewer on a phone"). It reads as a file someone shared, not a
+ * product page — people arrive from a Reddit comment:
  *
- * Read through `get_share(id)` (supabase/migrations/20261125000000_shares.sql):
- * one share for one id, nothing listed. The page imports nothing from the editor.
+ *   header   the logo, a hairline, a file chip (icon, title, length · MP3 ·
+ *            date) and a Download menu (Processed / Original). On a phone the
+ *            logo goes and Download is an icon button.
+ *   main     the sharer's name line + note (only what the sharer chose to
+ *            show: the name they typed in the Share dialog, never their
+ *            account), the player card (SharePlayer.vue), and ONE quiet line,
+ *            "Made with crisp.fm · Try it on your audio": crisp.fm opens this
+ *            recording in the editor with its chain (`/?listen=<id>`), the
+ *            teal link puts the chain alone on the visitor's own audio (a
+ *            `#share=` link, audio/shareLink.js).
+ *   footer   "Processed in the browser with" the effects (linked to their
+ *            pages), Terms, Privacy, and Report once ABUSE_CONTACT_EMAIL is set.
+ *
+ * Dark only, the design's own palette. Read through `get_share(id)`
+ * (supabase/migrations/…_shares.sql): one share for one id, nothing listed.
+ * The page imports nothing from the editor.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import SharePlayer from './SharePlayer.vue'
 import { formatClock } from '../marketing/abPlayback.js'
 import { AUTH_ENABLED, SUPABASE_URL, SUPABASE_KEY } from '../auth/config.js'
 import { getSupabase } from '../auth/supabaseClient.js'
 import { createShareApi } from '../api/shares.js'
-import { openInEditorUrl, shareIdFromLocation } from '../audio/shareRecord.js'
+import { openInEditorUrl, shareIdFromLocation, sharerInitial } from '../audio/shareRecord.js'
 import { encodeShare, shareUrl } from '../audio/shareLink.js'
 import { HELP_META } from '../content/help/meta.js'
 import { MARKETING, marketingUrl } from '../content/marketing/index.js'
@@ -46,10 +57,15 @@ const plugins = computed(() => (share.value?.chain.slots ?? [])
 
 const clip = computed(() => (share.value ? { id: share.value.id, audio: share.value.audio } : null))
 
-const created = computed(() => {
+const createdAt = computed(() => {
   const t = share.value?.createdAt ? new Date(share.value.createdAt) : null
-  return t && !Number.isNaN(t.getTime()) ? t.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : ''
+  return t && !Number.isNaN(t.getTime()) ? t : null
 })
+const createdLong = computed(() => createdAt.value?.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) ?? '')
+const createdShort = computed(() => createdAt.value?.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) ?? '')
+
+const initial = computed(() => sharerInitial(share.value?.sharerName))
+const hasComment = computed(() => !!(share.value?.sharerName || share.value?.note))
 
 /** A public storage URL that downloads under a readable name (Supabase's `?download=`). */
 function downloadUrl(url, suffix) {
@@ -62,7 +78,19 @@ const reportHref = computed(() => (/^\S+@\S+$/.test(ABUSE_CONTACT_EMAIL)
   ? `mailto:${ABUSE_CONTACT_EMAIL}?subject=${encodeURIComponent(`Report: shared page ${id}`)}`
   : null))
 
+// ── The Download menu ───────────────────────────────────────────────────────
+const menuOpen = ref(false)
+const menuRoot = ref(null)
+function onDocPointer(e) {
+  if (menuOpen.value && !menuRoot.value?.contains(e.target)) menuOpen.value = false
+}
+function onDocKey(e) {
+  if (e.key === 'Escape' && menuOpen.value) menuOpen.value = false
+}
+
 onMounted(async () => {
+  document.addEventListener('pointerdown', onDocPointer)
+  document.addEventListener('keydown', onDocKey)
   if (!id) { status.value = 'missing'; return }
   if (!AUTH_ENABLED) { status.value = 'unavailable'; return }
   try {
@@ -80,18 +108,48 @@ onMounted(async () => {
     status.value = 'failed'
   }
 })
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocPointer)
+  document.removeEventListener('keydown', onDocKey)
+})
 </script>
 
 <template>
   <div class="ls">
     <header class="ls-top">
-      <a href="/" class="ls-mark" aria-label="crisp.fm">crisp<span class="ls-mark-fm">•fm</span></a>
+      <a href="/" class="ls-logo-link"><img src="/crisp-fm-logo.png" alt="crisp.fm" class="ls-logo" draggable="false" /></a>
+      <template v-if="status === 'ready'">
+        <span class="ls-rule" aria-hidden="true"></span>
+        <div class="ls-file">
+          <span class="ls-file-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12" /><circle cx="6" cy="18" r="3" /><circle cx="16" cy="16" r="3" /></svg>
+          </span>
+          <div class="ls-file-text">
+            <h1 class="ls-title">{{ share.title }}</h1>
+            <p class="ls-meta"><span class="ls-mono">{{ formatClock(share.seconds) }}</span> · MP3<template v-if="createdLong"> · <span class="ls-shared">Shared </span>{{ createdLong }}</template></p>
+          </div>
+        </div>
+        <div ref="menuRoot" class="ls-dl">
+          <button
+            type="button" class="ls-dl-btn" aria-haspopup="menu" :aria-expanded="String(menuOpen)" aria-label="Download"
+            data-testid="download-menu" @click="menuOpen = !menuOpen"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+            <span class="ls-dl-word">Download</span>
+            <svg class="ls-dl-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+          </button>
+          <div v-if="menuOpen" class="ls-dl-menu" role="menu">
+            <a role="menuitem" class="ls-dl-item" :href="downloadUrl(share.audio.on, 'processed')" data-testid="download-processed" @click="menuOpen = false">Processed <span class="ls-mono ls-dim">MP3</span></a>
+            <a role="menuitem" class="ls-dl-item" :href="downloadUrl(share.audio.off, 'original')" @click="menuOpen = false">Original <span class="ls-mono ls-dim">MP3</span></a>
+          </div>
+        </div>
+      </template>
     </header>
 
     <main class="ls-main">
-      <div v-if="status === 'loading'" class="ls-card ls-card--empty">Loading…</div>
+      <p v-if="status === 'loading'" class="ls-empty">Loading…</p>
 
-      <div v-else-if="status !== 'ready'" class="ls-card ls-card--empty">
+      <div v-else-if="status !== 'ready'" class="ls-empty">
         <p class="ls-empty-title">{{ status === 'failed' ? 'This page didn’t load' : 'This recording isn’t available' }}</p>
         <p class="ls-empty-text">
           <template v-if="status === 'failed'">Check your connection and reload the page.</template>
@@ -101,74 +159,40 @@ onMounted(async () => {
       </div>
 
       <template v-else>
-        <article class="ls-card">
-          <h1 class="ls-title">{{ share.title }}</h1>
-          <p class="ls-meta">
-            <span>{{ formatClock(share.seconds) }}</span>
-            <span v-if="created"> · Shared {{ created }}</span>
-          </p>
-          <p v-if="share.note" class="ls-note">{{ share.note }}</p>
-
-          <SharePlayer class="ls-player" :clip="clip" />
-
-          <div class="ls-downloads">
-            <a :href="downloadUrl(share.audio.on, 'processed')" class="ls-btn ls-btn--primary" data-testid="download-processed">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
-              Download processed
-            </a>
-            <a :href="downloadUrl(share.audio.off, 'original')" class="ls-btn">Download original</a>
-            <span class="ls-format">MP3</span>
+        <div class="ls-stack">
+          <div v-if="hasComment" class="ls-comment" data-testid="share-comment">
+            <span v-if="initial" class="ls-avatar" aria-hidden="true">{{ initial }}</span>
+            <div class="ls-comment-body">
+              <p v-if="share.sharerName" class="ls-name-line"><span class="ls-name">{{ share.sharerName }}</span><span v-if="createdShort" class="ls-dim"> · {{ createdShort }}</span></p>
+              <p v-if="share.note" class="ls-note">{{ share.note }}</p>
+            </div>
           </div>
-        </article>
+          <SharePlayer :clip="clip" />
+        </div>
 
-        <p class="ls-made" data-testid="made-with">
-          Processed in the browser with
-          <a href="/" class="ls-link">crisp.fm</a><template v-if="plugins.length">
-            using <template v-for="(p, i) in plugins" :key="i"><a v-if="p.href" :href="p.href" class="ls-link">{{ p.name }}</a><span v-else>{{ p.name }}</span><template v-if="i < plugins.length - 2">, </template><template v-else-if="i === plugins.length - 2"> and </template></template></template>.
-          <br>
-          <a :href="editorHref" class="ls-link" data-testid="open-in-editor">Open it in the editor</a>
-          <template v-if="chainLink"> · <a :href="chainLink" class="ls-link">Try these settings on your own audio</a></template>
+        <p class="ls-made">
+          Made with <a :href="editorHref" class="ls-link" title="Open this recording in crisp.fm with the same effects" data-testid="open-in-editor">crisp.fm</a><template v-if="chainLink"> · <a :href="chainLink" class="ls-link ls-link--accent" title="The same effects, on a recording of your own">Try it on your audio</a></template>
         </p>
       </template>
     </main>
 
     <footer class="ls-footer">
-      <a href="/terms/">Terms</a>
-      <a href="/privacy/">Privacy</a>
-      <a v-if="reportHref" :href="reportHref">Report</a>
+      <span class="ls-dim">
+        Processed in the browser with
+        <template v-if="plugins.length"><template v-for="(p, i) in plugins" :key="i"><a v-if="p.href" :href="p.href" class="ls-link">{{ p.name }}</a><span v-else>{{ p.name }}</span><template v-if="i < plugins.length - 2">, </template><template v-else-if="i === plugins.length - 2"> and </template></template></template>
+        <a v-else href="/" class="ls-link">crisp.fm</a>
+      </span>
+      <span class="ls-legal">
+        <a href="/terms/">Terms</a>
+        <a href="/privacy/">Privacy</a>
+        <a v-if="reportHref" :href="reportHref">Report</a>
+      </span>
     </footer>
   </div>
 </template>
 
 <style>
-:root {
-  --ls-bg: #f6f6f4;
-  --ls-card: #ffffff;
-  --ls-line: #e2e2de;
-  --ls-hover: #efefec;
-  --ls-ink: #1f1f1e;
-  --ls-soft: #55554f;
-  --ls-muted: #8a8a83;
-  --ls-wave: #c9c9c3;
-  --ls-focus: #4a7fd6;
-  --ls-brand: #f47629;
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ls-bg: #161616;
-    --ls-card: #1f1f1f;
-    --ls-line: #333331;
-    --ls-hover: #2a2a29;
-    --ls-ink: #ececea;
-    --ls-soft: #b4b4ae;
-    --ls-muted: #85857f;
-    --ls-wave: #4a4a47;
-    --ls-focus: #7aa5ec;
-    color-scheme: dark;
-  }
-}
-html, body { margin: 0; background: var(--ls-bg); }
+html, body { margin: 0; background: #161A1F; color-scheme: dark; }
 </style>
 
 <style scoped>
@@ -176,54 +200,99 @@ html, body { margin: 0; background: var(--ls-bg); }
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background: var(--ls-bg);
-  color: var(--ls-ink);
-  font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  background: #161A1F;
+  color: #eaf6f8;
+  font: 15px/1.5 'Inter', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-a { color: inherit; }
-.ls-top { padding: 18px 24px; }
-.ls-mark { font-size: 17px; font-weight: 600; letter-spacing: -.01em; color: var(--ls-soft); text-decoration: none; }
-.ls-mark-fm { color: var(--ls-brand); margin-left: 1px; }
-.ls-main { flex: 1; width: 100%; max-width: 640px; box-sizing: border-box; margin: 0 auto; padding: 24px 16px 40px; }
-.ls-card {
-  background: var(--ls-card);
-  border: 1px solid var(--ls-line);
-  border-radius: 12px;
-  padding: 24px;
+.ls :is(a, button):focus-visible { outline: 2px solid #7fe9f6; outline-offset: 2px; border-radius: 6px; }
+.ls-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; }
+.ls-dim { color: rgba(255, 255, 255, 0.5); }
+
+/* ── Header ── */
+.ls-top {
+  display: flex; align-items: center; gap: 16px; padding: 12px 20px; min-height: 40px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
-.ls-card--empty { text-align: center; color: var(--ls-muted); padding: 40px 24px; }
-.ls-empty-title { margin: 0; font-size: 17px; font-weight: 600; color: var(--ls-ink); }
+.ls-logo-link { display: block; flex: none; }
+.ls-logo { height: 16px; width: auto; display: block; opacity: 0.85; }
+.ls-rule { flex: none; width: 1px; height: 24px; background: rgba(255, 255, 255, 0.1); }
+.ls-file { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+.ls-file-icon {
+  flex: none; width: 32px; height: 32px; border-radius: 8px; background: rgba(255, 255, 255, 0.06);
+  display: flex; align-items: center; justify-content: center; color: rgba(255, 255, 255, 0.85);
+}
+.ls-file-icon svg { width: 16px; height: 16px; }
+.ls-file-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ls-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ls-meta { margin: 0; font-size: 12px; line-height: 1.3; color: rgba(255, 255, 255, 0.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ls-dl { position: relative; flex: none; }
+.ls-dl-btn {
+  border: 0; border-radius: 10px; padding: 10px 12px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.85); font: 700 12.5px 'Inter', system-ui, sans-serif; letter-spacing: 0.02em;
+  display: flex; align-items: center; gap: 8px;
+}
+.ls-dl-btn:hover { background: rgba(255, 255, 255, 0.07); }
+.ls-dl-btn svg { width: 16px; height: 16px; }
+.ls-dl-btn .ls-dl-caret { width: 14px; height: 14px; }
+.ls-dl-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; width: 200px; padding: 6px; border-radius: 12px;
+  background: #1a2129; display: flex; flex-direction: column;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.6), 0 12px 24px -8px rgba(0, 0, 0, 0.8);
+}
+.ls-dl-item {
+  padding: 10px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #eaf6f8; text-decoration: none;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.ls-dl-item:hover { background: rgba(255, 255, 255, 0.06); }
+
+/* ── Main ── */
+.ls-main {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 32px; padding: 56px 0; background: #1B232D;
+}
+.ls-stack { width: calc(100% - 40px); max-width: 720px; display: flex; flex-direction: column; gap: 16px; }
+.ls-comment { display: flex; gap: 12px; align-items: flex-start; padding: 0 4px; }
+.ls-avatar {
+  flex: none; width: 32px; height: 32px; border-radius: 999px; background: rgba(255, 255, 255, 0.1);
+  font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; color: rgba(255, 255, 255, 0.85);
+}
+.ls-comment-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ls-name-line { margin: 0; font-size: 12.5px; line-height: 1.3; }
+.ls-name { font-weight: 600; color: rgba(255, 255, 255, 0.85); }
+.ls-note { margin: 0; font-size: 15px; line-height: 1.5; color: rgba(255, 255, 255, 0.85); white-space: pre-line; overflow-wrap: anywhere; }
+.ls-made { margin: 0; font-size: 12px; color: rgba(255, 255, 255, 0.5); text-align: center; }
+.ls-link { color: rgba(255, 255, 255, 0.65); }
+.ls-link:hover { color: #eaf6f8; }
+.ls-link--accent { color: #7fe9f6; }
+.ls-link--accent:hover { color: #b5f3fa; }
+.ls-empty { margin: 0 20px; text-align: center; color: rgba(255, 255, 255, 0.5); font-size: 14px; }
+.ls-empty-title { margin: 0; font-size: 17px; font-weight: 600; color: #eaf6f8; }
 .ls-empty-text { margin: 6px 0 0; }
-.ls-title { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
-.ls-meta { margin: 4px 0 0; font-size: 13px; color: var(--ls-muted); }
-.ls-note { margin: 14px 0 0; color: var(--ls-soft); white-space: pre-line; overflow-wrap: anywhere; }
-.ls-player { margin-top: 20px; }
-.ls-downloads {
-  margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--ls-line);
-  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+
+/* ── Footer ── */
+.ls-footer {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 14px 20px; font-size: 12px; border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
-.ls-btn {
-  display: inline-flex; align-items: center; gap: 7px;
-  height: 36px; padding: 0 14px; border-radius: 8px;
-  border: 1px solid var(--ls-line); background: var(--ls-card); color: var(--ls-ink);
-  font-size: 14px; font-weight: 500; text-decoration: none;
-}
-.ls-btn:hover { background: var(--ls-hover); }
-.ls-btn svg { width: 16px; height: 16px; }
-.ls-btn--primary { background: var(--ls-ink); border-color: var(--ls-ink); color: var(--ls-card); }
-.ls-btn--primary:hover { background: var(--ls-ink); opacity: .88; }
-.ls-format { font-size: 12.5px; color: var(--ls-muted); }
-.ls-made { margin: 18px 4px 0; font-size: 13.5px; line-height: 1.7; color: var(--ls-muted); text-align: center; }
-.ls-link { color: var(--ls-soft); text-decoration: underline; text-decoration-color: var(--ls-line); text-underline-offset: 3px; }
-.ls-link:hover { color: var(--ls-ink); text-decoration-color: currentColor; }
-.ls-footer { display: flex; justify-content: center; gap: 18px; padding: 20px 16px 28px; font-size: 12.5px; }
-.ls-footer a { color: var(--ls-muted); text-decoration: none; }
-.ls-footer a:hover { color: var(--ls-soft); text-decoration: underline; }
-a:focus-visible, button:focus-visible { outline: 2px solid var(--ls-focus); outline-offset: 2px; border-radius: 4px; }
-@media (max-width: 480px) {
-  .ls-top { padding: 14px 16px; }
-  .ls-main { padding: 12px 12px 32px; }
-  .ls-card { padding: 18px 16px; }
+.ls-legal { display: flex; gap: 20px; }
+.ls-legal a { color: rgba(255, 255, 255, 0.5); text-decoration: none; }
+.ls-legal a:hover { color: #eaf6f8; text-decoration: underline; }
+
+/* The design's phone board: no logo in the header, Download an icon button,
+   the comment and card full width. */
+@media (max-width: 640px) {
+  .ls-top { padding: 12px 16px; gap: 12px; }
+  .ls-logo-link, .ls-rule { display: none; }
+  .ls-top:not(:has(.ls-file)) .ls-logo-link { display: block; }
+  .ls-shared { display: none; }
+  .ls-dl-btn { width: 44px; height: 44px; padding: 0; justify-content: center; }
+  .ls-dl-btn svg { width: 18px; height: 18px; }
+  .ls-dl-word, .ls-dl-btn .ls-dl-caret { display: none; }
+  .ls-main { justify-content: center; gap: 20px; padding: 24px 0; }
+  .ls-stack { width: calc(100% - 32px); }
+  .ls-footer { padding: 14px 20px 24px; }
 }
 </style>

@@ -3,6 +3,7 @@ import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { usePluginChain } from './usePluginChain.js'
 import { captureChain } from './useChainPresets.js'
 import { useEntitlements } from './useEntitlements.js'
+import { useAuth } from './useAuth.js'
 import { AUTH_ENABLED, SUPABASE_URL, SUPABASE_KEY } from '../auth/config.js'
 import { getSupabase } from '../auth/supabaseClient.js'
 import { createShareApi } from '../api/shares.js'
@@ -10,7 +11,7 @@ import { renderRegionToBuffer } from '../audio/processing.js'
 import { getTimelineDuration } from '../audio/operations.js'
 import { encodeInWorker } from '../audio/export.js'
 import {
-  SHARE_MAX_SECONDS, SHARE_MP3_BITRATE, cleanShareText, defaultShareTitle,
+  SHARE_MAX_SECONDS, SHARE_MP3_BITRATE, cleanShareText, cleanSharerName, defaultShareTitle,
   gatedRmsDb, listenUrl, shareMp3Rate,
 } from '../audio/shareRecord.js'
 
@@ -103,9 +104,15 @@ export function useShareListen() {
   }
 
   const defaultTitle = () => defaultShareTitle(editor.currentFile?.name)
+  /**
+   * The name a share shows by its note, to start the dialog's field with: the
+   * account's display name, NEVER its email (a share is public to anyone with
+   * the link). The sharer can change it or clear it.
+   */
+  const defaultName = () => cleanSharerName(useAuth().state.account?.user?.displayName)
 
   /** Render, encode, upload. Resolves to the share's URL, or null. */
-  async function create({ title, note }) {
+  async function create({ title, note, sharerName }) {
     if (state.busy) return null
     const why = blocker()
     if (why) { state.error = why; return null }
@@ -141,6 +148,7 @@ export function useShareListen() {
 
       const id = await shareApi().create({
         ...text,
+        sharerName: cleanSharerName(sharerName),
         chain: chainParams,
         seconds: n / rate,
         levelDb,
@@ -193,7 +201,7 @@ export function useShareListen() {
   }
 
   return {
-    state, span, blocker, open, close, create, listMine, remove, copy, defaultTitle,
+    state, span, blocker, open, close, create, listMine, remove, copy, defaultTitle, defaultName,
     stageText: () => STAGE_TEXT[state.stage] ?? '',
     available: AUTH_ENABLED,
   }
