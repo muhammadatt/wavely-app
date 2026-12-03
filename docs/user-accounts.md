@@ -313,7 +313,7 @@ features are actually enforced.
 
 `supabase/migrations/20261125000000_shares.sql` adds `public.shares` and a
 public `shares` storage bucket (MP3 only, 25 MB a file). The chain window's
-**Share…** (`src/composables/useShareListen.js`) renders the selection dry and
+share icon, bottom right (`src/composables/useShareListen.js`), renders the selection dry and
 through the live chain, uploads both as MP3 and gives a `/s/<id>` link
 (`src/listen/`); the page's "Open in crisp.fm" goes to `/?listen=<id>`.
 

@@ -1,7 +1,7 @@
 <script setup>
 /**
  * A shared before / after (`/s/<id>`, made in the editor by the chain window's
- * Share…, useShareListen.js).
+ * share icon, useShareListen.js).
  *
  * Laid out as design E, "Neutral file viewer", with the note on a COMMENT NAME
  * LINE above the player (owner, December 2026; canvas "Crisp.fm share page

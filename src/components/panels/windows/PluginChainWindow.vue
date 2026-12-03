@@ -125,13 +125,6 @@ function onDragEnd() {
         <span class="pc-caption">SIGNAL FLOW · TOP RUNS FIRST</span>
         <span class="pc-head-actions">
           <button
-            v-if="share.available && slots.length"
-            type="button" class="pc-text-btn"
-            data-testid="chain-share"
-            title="Share a before / after of the selection (or the whole file) through this chain"
-            @click="share.open()"
-          >Share…</button>
-          <button
             v-if="slots.length"
             type="button" class="pc-text-btn"
             title="Take every plugin out of the chain"
@@ -205,13 +198,28 @@ function onDragEnd() {
         <span>{{ slots.length ? 'Add effect' : 'Add your first effect' }}</span>
       </button>
 
-      <p v-if="slots.length" class="pc-note">
-        <template v-if="bypassed">Chain bypassed — you are hearing the file as it is</template>
-        <template v-else-if="liveSlots.length">
-          {{ liveSlots.length }} of {{ slots.length }} live · Apply renders them in this order as one undo step
-        </template>
-        <template v-else>Every slot is bypassed</template>
-      </p>
+      <div v-if="slots.length" class="pc-foot">
+        <p class="pc-note">
+          <template v-if="bypassed">Chain bypassed — you are hearing the file as it is</template>
+          <template v-else-if="liveSlots.length">
+            {{ liveSlots.length }} of {{ slots.length }} live · Apply renders them in this order as one undo step
+          </template>
+          <template v-else>Every slot is bypassed</template>
+        </p>
+        <!-- Quiet on purpose (owner): a small icon at the bottom right, not a header button. -->
+        <button
+          v-if="share.available"
+          type="button" class="pc-share"
+          data-testid="chain-share"
+          aria-label="Share a before / after"
+          title="Share a before / after of the selection (or the whole file) through this chain"
+          @click="share.open()"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7" />
+          </svg>
+        </button>
+      </div>
     </div>
   </FloatingWindow>
 
@@ -359,6 +367,28 @@ function onDragEnd() {
   font: 500 10.5px/1.5 var(--m-font-ui);
   color: var(--m-ink-4);
 }
+.pc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pc-share {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: -4px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--m-ink-4);
+  cursor: pointer;
+}
+.pc-share svg { width: 14px; height: 14px; }
+.pc-share:hover { color: var(--m-ink); background: rgba(255, 255, 255, .06); }
+.pc-share:focus-visible { outline: 2px solid var(--m-accent, #35d3e6); outline-offset: 1px; color: var(--m-ink); }
 .pc-empty {
   padding: 18px 8px;
   text-align: center;
