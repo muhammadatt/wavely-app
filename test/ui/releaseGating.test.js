@@ -47,10 +47,8 @@ test('the work-in-progress plugins are hidden from production builds', () => {
   assert.deepEqual(hidden, [
     'clip-gain-deesser',
     'modula-kit',
-    'plosive',
     'saturation-bench',
     'scheps-parallel',
-    'spectral-denoise',
     'split',
     'vocal-saturation',
     'voicerx',
