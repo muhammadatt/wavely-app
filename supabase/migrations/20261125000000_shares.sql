@@ -2,7 +2,8 @@
 --
 -- A share is two MP3s of the same span — the dry audio and the audio through
 -- the sender's Plugin Chain — plus the chain itself (the saved-chain JSON,
--- src/audio/pluginPresets/pluginChain.js), a title and a note. Anyone with the
+-- src/audio/pluginPresets/pluginChain.js), a title, a note and the name the
+-- sharer chose to show beside it (the page's name line, "Mika · Nov 25"). Anyone with the
 -- link can listen and open it in the editor; nobody can LIST shares.
 --
 -- How the link stays unlisted:
@@ -52,6 +53,11 @@ create table public.shares (
   user_id       uuid not null default auth.uid() references auth.users (id) on delete cascade,
   title         text not null check (char_length(btrim(title)) between 1 and 80),
   note          text not null default '' check (char_length(note) <= 500),
+  -- What the SHARER typed in the Share dialog (prefilled from their display
+  -- name, never their email; may be empty), stored here and never looked up
+  -- from the profile: renaming the account does not rename old shares, and a
+  -- share shows nothing about the account beyond what its sharer chose.
+  sharer_name   text not null default '' check (char_length(sharer_name) <= 60),
   -- The saved-chain params ({ slots: [...] }). Re-checked by every plugin's
   -- own whitelist when the editor loads it, like a saved preset.
   chain         jsonb not null check (jsonb_typeof(chain) = 'object' and pg_column_size(chain) <= 65536),
@@ -91,7 +97,7 @@ create policy "shares: delete own"
 
 revoke all on public.shares from anon, authenticated;
 grant select, delete on public.shares to authenticated;
-grant insert (id, title, note, chain, seconds, level_off_db, level_on_db) on public.shares to authenticated;
+grant insert (id, title, note, sharer_name, chain, seconds, level_off_db, level_on_db) on public.shares to authenticated;
 grant update (ready) on public.shares to authenticated;
 
 -- A ceiling so one account cannot fill the bucket: 50 shares per user
@@ -116,7 +122,7 @@ create trigger shares_limit before insert on public.shares
 -- "Open in crisp.fm"). Never the owner's id.
 create function public.get_share(share_id text)
 returns table (
-  id text, title text, note text, chain jsonb, seconds real,
+  id text, title text, note text, sharer_name text, chain jsonb, seconds real,
   level_off_db real, level_on_db real, created_at timestamptz
 )
 language sql
@@ -124,7 +130,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select s.id, s.title, s.note, s.chain, s.seconds, s.level_off_db, s.level_on_db, s.created_at
+  select s.id, s.title, s.note, s.sharer_name, s.chain, s.seconds, s.level_off_db, s.level_on_db, s.created_at
   from public.shares s
   where s.id = share_id and s.ready;
 $$;

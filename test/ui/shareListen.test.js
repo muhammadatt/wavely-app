@@ -175,14 +175,12 @@ test('the sharer’s name: one line, capped, and its avatar initial', () => {
   assert.equal(sharerInitial(''), '')
 })
 
-test('the name migration adds the column, lets the owner insert it and returns it to anyone with the id', () => {
-  const sql = readFileSync(new URL('../../supabase/migrations/20261203000000_share_sharer_name.sql', import.meta.url), 'utf8')
-  assert.match(sql, /add column sharer_name text not null default ''/)
-  assert.match(sql, /check \(char_length\(sharer_name\) <= 60\)/)
-  assert.match(sql, /grant insert \(sharer_name\) on public\.shares to authenticated/)
-  assert.match(sql, /drop function public\.get_share\(text\)/)
-  assert.match(sql, /s\.sharer_name/)
-  assert.match(sql, /grant execute on function public\.get_share\(text\) to anon, authenticated/)
+test('the migration stores the sharer’s name, lets the owner insert it and returns it to anyone with the id', () => {
+  const sql = readFileSync(new URL('../../supabase/migrations/20261125000000_shares.sql', import.meta.url), 'utf8')
+  assert.match(sql, /sharer_name\s+text not null default '' check \(char_length\(sharer_name\) <= 60\)/)
+  assert.match(sql, /grant insert \([^)]*\bsharer_name\b[^)]*\) on public\.shares to authenticated/)
+  assert.match(sql, /returns table \([^)]*sharer_name text/)
+  assert.match(sql, /select s\.id, s\.title, s\.note, s\.sharer_name/)
 })
 
 test('create sends the sharer’s name', async () => {
