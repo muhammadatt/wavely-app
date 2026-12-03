@@ -13,7 +13,7 @@ import {
   listenIdFromSearch, cleanShareText, defaultShareTitle, normalizeShareRow, gatedRmsDb,
   shareMp3Rate, SHARE_TITLE_MAX, SHARE_NOTE_MAX, cleanSharerName, sharerInitial,
 } from '../../src/audio/shareRecord.js'
-import { createShareApi } from '../../src/api/shares.js'
+import { createShareApi, shareError } from '../../src/api/shares.js'
 import { ENTITLED_STATUSES, PAID_PLANS } from '../../server/lib/plans.js'
 import { hasFeature } from '../../src/auth/plans.js'
 
@@ -190,4 +190,47 @@ test('create sends the sharer’s name', async () => {
   client.from = (t) => { const q = from(t); const ins = q.insert; q.insert = (row) => { sent.push(row); return ins(row) }; return q }
   await createShareApi(client, { newId: () => 'abcdefABCDEF' }).create({ ...SHARE, sharerName: 'Mika' })
   assert.equal(sent[0].sharer_name, 'Mika')
+})
+
+test('storage lets the owner READ their share objects, or remove() silently deletes nothing', () => {
+  const sql = readFileSync(new URL('../../supabase/migrations/20261125000000_shares.sql', import.meta.url), 'utf8')
+  const select = /create policy "shares bucket: owner reads"\s+on storage\.objects for select\s+to authenticated\s+using \(([\s\S]*?)\n  \);/.exec(sql)
+  assert.ok(select, 'an owner-only select policy on storage.objects')
+  assert.match(select[1], /bucket_id = 'shares'/)
+  assert.match(select[1], /s\.user_id = \(select auth\.uid\(\)\)/)
+  // Never readable (listable) by anon through the API.
+  assert.doesNotMatch(sql, /on storage\.objects for select\s+to (anon|public)/)
+})
+
+test('errors: only an RLS refusal reads as a plan problem', () => {
+  assert.match(shareError({ code: '42501', message: 'new row violates row-level security policy' }).message, /needs Pro/)
+  assert.match(shareError({ code: '23514', message: 'new row violates check constraint "shares_note_check"' }).message, /too long/)
+  assert.doesNotMatch(shareError({ code: '23514', message: 'violates check constraint' }).message, /Pro/)
+  assert.match(shareError({ code: '23514', message: 'Share limit reached (50). Delete an old share first.' }).message, /Share limit/)
+  assert.match(shareError({ code: '23505', message: 'duplicate key value violates unique constraint' }).message, /try again/)
+  assert.equal(shareError(null, 'fallback').message, 'fallback')
+})
+
+test('deleting a ready share whose audio was not removed keeps the row and says so', async () => {
+  const client = fakeClient()
+  client.rows.set('abcdefABCDEF', { id: 'abcdefABCDEF', ready: true })
+  client.storage.from = () => ({ remove: () => Promise.resolve({ data: [], error: null }) })
+  const api = createShareApi(client)
+  await assert.rejects(api.remove('abcdefABCDEF', { requireAudio: true }), /share was kept/)
+  assert.ok(client.rows.has('abcdefABCDEF'))
+  // A half-made share may have no audio: its row goes anyway.
+  await api.remove('abcdefABCDEF')
+  assert.equal(client.rows.has('abcdefABCDEF'), false)
+})
+
+test('the user\u2019s list includes half-made shares, so they can be deleted', async () => {
+  const client = fakeClient()
+  client.rows.set('abcdefABCDEF', { id: 'abcdefABCDEF', title: 't', seconds: 2, ready: false })
+  const rows = await createShareApi(client).listOwn()
+  assert.deepEqual(rows.map(r => [r.id, r.ready]), [['abcdefABCDEF', false]])
+})
+
+test('uploads are cached for an hour, not a year: a deleted share stops playing soon', () => {
+  const src = readFileSync(new URL('../../src/api/shares.js', import.meta.url), 'utf8')
+  assert.match(src, /cacheControl: '3600'/)
 })

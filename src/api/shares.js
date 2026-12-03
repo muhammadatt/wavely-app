@@ -6,17 +6,29 @@
  *   get      one ready share by id (the `get_share` RPC: anyone with the link)
  *   listOwn  the signed-in user's shares, newest first
  *   remove   both takes, then the row
+ *
+ * The takes are served by exact public path with a ONE-HOUR cache, so a deleted
+ * share stops playing within the hour wherever it was cached.
  */
 import { SHARE_BUCKET, newShareId, normalizeShareRow, sharePaths } from '../audio/shareRecord.js'
 
-/** Supabase's error, as an Error whose message a toast can show. */
-function fail(error, fallback) {
+/** Supabase's error, as an Error whose message the share dialog can show. */
+export function shareError(error, fallback) {
   const message = error?.message || fallback
-  // The limit trigger and the paid-plan policy are the two refusals a user can hit.
+  const code = error?.code
+  // The limit trigger raises a check_violation with its own message: say it as is.
   if (/Share limit/i.test(message)) return new Error(message)
-  if (/row-level security|violates/i.test(message)) return new Error('Sharing needs Pro — your plan may have changed. Reload and try again.')
+  // Only a row-level-security refusal is the paid-plan policy (or the owner check).
+  if (code === '42501' || /row-level security/i.test(message)) {
+    return new Error('Sharing needs Pro — your plan may have changed. Reload and try again.')
+  }
+  if (code === '23514' || /violates check constraint/i.test(message)) {
+    return new Error('The share couldn’t be saved: the title, note or name may be too long, or the recording longer than 10 minutes.')
+  }
+  if (code === '23505' || /duplicate key/i.test(message)) return new Error('The share couldn’t be saved. Please try again.')
   return new Error(message)
 }
+const fail = shareError
 
 export function createShareApi(client, { newId = newShareId } = {}) {
   const bucket = () => client.storage.from(SHARE_BUCKET)
@@ -55,7 +67,7 @@ export function createShareApi(client, { newId = newShareId } = {}) {
       const paths = sharePaths(id)
       for (const side of ['off', 'on']) {
         const { error } = await bucket().upload(paths[side], share[side], {
-          contentType: 'audio/mpeg', cacheControl: '31536000', upsert: false,
+          contentType: 'audio/mpeg', cacheControl: '3600', upsert: false,
         })
         if (error) throw fail(error, 'Could not upload the audio')
       }
@@ -78,6 +90,7 @@ export function createShareApi(client, { newId = newShareId } = {}) {
     return row ? { ...row, audio: audioUrls(row.id) } : null
   }
 
+  /** The user's shares, ready or not: a half-made one still counts toward the limit, so it must be deletable. */
   async function listOwn() {
     const { data, error } = await client.from('shares')
       .select('id, title, seconds, ready, created_at')
@@ -86,10 +99,19 @@ export function createShareApi(client, { newId = newShareId } = {}) {
     return (data ?? []).map(r => ({ id: r.id, title: r.title, seconds: Number(r.seconds), ready: r.ready, createdAt: r.created_at }))
   }
 
-  async function remove(id) {
+  /**
+   * Delete a share: both takes, then the row (the storage policies check the row).
+   * `requireAudio`: the share was ready, so its takes exist and a remove that
+   * deleted none of them failed silently (a missing storage permission returns
+   * no error) — refuse rather than delete the row and leave the audio up.
+   */
+  async function remove(id, { requireAudio = false } = {}) {
     const p = sharePaths(id)
-    const { error: storageError } = await bucket().remove([p.off, p.on])
+    const { data: removed, error: storageError } = await bucket().remove([p.off, p.on])
     if (storageError) throw fail(storageError, 'Could not delete the audio')
+    if (requireAudio && Array.isArray(removed) && removed.length === 0) {
+      throw new Error('The audio could not be deleted, so the share was kept. Please try again.')
+    }
     const { error } = await client.from('shares').delete().eq('id', id)
     if (error) throw fail(error, 'Could not delete the share')
   }

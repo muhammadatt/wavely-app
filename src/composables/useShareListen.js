@@ -38,9 +38,11 @@ const state = reactive({
   error: '',
   /** The last share made in this dialog: { id, url, title } */
   made: null,
-  /** The user's shares, when listed: [{ id, title, seconds, createdAt, url }] */
+  /** The user's shares, when listed: [{ id, title, seconds, ready, createdAt, url }] */
   mine: null,
   mineError: '',
+  /** A short line under the dialog's actions: { text, tone: 'ok' | 'warn' } — copy and delete report here, not in toasts the dialog would cover. */
+  notice: null,
 })
 
 let api = null
@@ -64,7 +66,7 @@ const STAGE_TEXT = {
 }
 
 export function useShareListen() {
-  const { state: editor, showToast, pinActiveDocument } = useEditorState()
+  const { state: editor, pinActiveDocument } = useEditorState()
   const chain = usePluginChain()
   const entitlements = useEntitlements()
 
@@ -96,6 +98,7 @@ export function useShareListen() {
     state.error = ''
     state.made = null
     state.stage = ''
+    state.notice = null
   }
 
   function close() {
@@ -174,27 +177,31 @@ export function useShareListen() {
     state.mineError = ''
     try {
       const rows = await shareApi().listOwn()
-      state.mine = rows.filter(r => r.ready).map(r => ({ ...r, url: listenUrl(r.id, window.location.origin) }))
+      // Not-ready rows too: a share left half-made by a failed upload still
+      // counts toward the limit, so the user must be able to see and delete it.
+      state.mine = rows.map(r => ({ ...r, url: r.ready ? listenUrl(r.id, window.location.origin) : null }))
     } catch (err) {
       state.mineError = err?.message || 'Could not list your shares'
     }
   }
 
-  async function remove(id) {
+  /** Delete a share. `ready`: it was complete, so its audio must actually go. */
+  async function remove(id, { ready = true } = {}) {
+    state.notice = null
     try {
-      await shareApi().remove(id)
+      await shareApi().remove(id, { requireAudio: ready })
       if (state.mine) state.mine = state.mine.filter(r => r.id !== id)
       if (state.made?.id === id) state.made = null
-      showToast('Share deleted — its link no longer works')
+      state.notice = { text: 'Share deleted — its link no longer works (copies already cached may play for up to an hour).', tone: 'ok' }
     } catch (err) {
-      showToast(err?.message || 'Could not delete the share', 5000)
+      state.notice = { text: err?.message || 'Could not delete the share', tone: 'warn' }
     }
   }
 
   async function copy(url) {
     try {
       await navigator.clipboard.writeText(url)
-      showToast('Link copied')
+      state.notice = { text: 'Link copied', tone: 'ok' }
     } catch {
       window.prompt('Copy this link:', url)
     }

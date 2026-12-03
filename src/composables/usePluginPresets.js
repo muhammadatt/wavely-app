@@ -181,19 +181,40 @@ export function usePluginPresets(pluginId, { read, write }) {
       return null
     }
     const name = activePreset.value && !dirty.value ? activePreset.value.name : undefined
+    const payload = isChain
+      ? { v: 1, kind: 'chain', name, params }
+      : { v: 1, kind: 'preset', preset: pluginId, name, params }
+    // Started now; the compression is async.
+    const urlPromise = encodeShare(payload).then(code => shareUrl(code, window.location.origin))
+    urlPromise.catch(() => {}) // reported below, once
+    const copied = isChain ? 'Link to this chain copied' : 'Link to these settings copied'
+
+    // ⚠ THE CLIPBOARD WRITE MUST START INSIDE THE CLICK. Safari refuses a write
+    // made after an unrelated await (the compression above), so the link goes to
+    // the clipboard as a PROMISE in a ClipboardItem, handed over synchronously;
+    // writeText after the await is the fallback where ClipboardItem is missing.
+    let written = null
+    if (typeof ClipboardItem === 'function' && navigator.clipboard?.write) {
+      try {
+        written = navigator.clipboard.write([new ClipboardItem({
+          'text/plain': urlPromise.then(url => new Blob([url], { type: 'text/plain' })),
+        })])
+      } catch {
+        written = null
+      }
+    }
+
     let url
     try {
-      const payload = isChain
-        ? { v: 1, kind: 'chain', name, params }
-        : { v: 1, kind: 'preset', preset: pluginId, name, params }
-      url = shareUrl(await encodeShare(payload), window.location.origin)
+      url = await urlPromise
     } catch (err) {
       showToast(err?.message ?? 'Could not make a link for these settings', 5000)
       return null
     }
     try {
-      await navigator.clipboard.writeText(url)
-      showToast(isChain ? 'Link to this chain copied' : 'Link to these settings copied')
+      if (written) await written
+      else await navigator.clipboard.writeText(url)
+      showToast(copied)
     } catch {
       // No clipboard (an insecure origin, or the permission refused): show it.
       window.prompt('Copy this link:', url)

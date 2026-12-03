@@ -52,7 +52,7 @@ function toggleMine() {
 }
 
 function confirmRemove(item) {
-  if (window.confirm(`Delete “${item.title}”? Its link will stop working.`)) share.remove(item.id)
+  if (window.confirm(`Delete “${item.title}”? Its link will stop working.`)) share.remove(item.id, { ready: item.ready !== false })
 }
 
 function onKey(e) {
@@ -118,9 +118,12 @@ function onKey(e) {
           </div>
           <div class="sd-actions">
             <a :href="st.made.url" target="_blank" rel="noopener" class="sd-link">Open the page</a>
-            <button type="button" class="sd-link" @click="confirmRemove({ id: st.made.id, title: st.made.title })">Delete this share</button>
+            <button type="button" class="sd-link" @click="confirmRemove({ id: st.made.id, title: st.made.title, ready: true })">Delete this share</button>
           </div>
         </template>
+
+        <!-- Copy and delete report here: a toast would sit under this dialog. -->
+        <p v-if="st.notice" class="sd-notice" :class="{ 'sd-notice--warn': st.notice.tone === 'warn' }" role="status" data-testid="share-notice">{{ st.notice.text }}</p>
 
         <div class="sd-mine">
           <button type="button" class="sd-link" @click="toggleMine">{{ showMine ? 'Hide your shares' : 'Your shares…' }}</button>
@@ -130,9 +133,10 @@ function onKey(e) {
             <p v-else-if="!st.mine.length" class="sd-stage">You haven’t shared anything yet.</p>
             <ul v-else class="sd-list">
               <li v-for="item in st.mine" :key="item.id">
-                <a :href="item.url" target="_blank" rel="noopener" class="sd-item-name">{{ item.title }}</a>
+                <a v-if="item.ready" :href="item.url" target="_blank" rel="noopener" class="sd-item-name">{{ item.title }}</a>
+                <span v-else class="sd-item-name sd-item-incomplete" title="The upload didn’t finish, so this share has no page. It still counts toward your 50, so delete it.">{{ item.title }} · incomplete</span>
                 <span class="sd-item-len">{{ clock(item.seconds) }}</span>
-                <button type="button" class="sd-link" @click="share.copy(item.url)">Copy</button>
+                <button v-if="item.ready" type="button" class="sd-link" @click="share.copy(item.url)">Copy</button>
                 <button type="button" class="sd-link" @click="confirmRemove(item)">Delete</button>
               </li>
             </ul>
@@ -145,7 +149,9 @@ function onKey(e) {
 
 <style scoped>
 .sd-backdrop {
-  position: fixed; inset: 0; z-index: 5000;
+  /* Above plugin windows (500+) and the account screen (600), BELOW the sign-in
+     and upgrade dialogs (690): Create link can open either, and they must show. */
+  position: fixed; inset: 0; z-index: 650;
   display: grid; place-items: center;
   padding: 16px;
   background: rgba(4, 6, 9, .6);
@@ -202,5 +208,8 @@ function onKey(e) {
 .sd-list li { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
 .sd-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #eaf6f8; text-decoration: none; }
 .sd-item-name:hover { text-decoration: underline; }
+.sd-item-incomplete { color: rgba(255,255,255,.5); font-style: italic; }
+.sd-notice { margin: 12px 0 0; font-size: 12.5px; line-height: 1.45; color: #7fe9f6; }
+.sd-notice--warn { color: #e0b84a; }
 .sd-item-len { color: rgba(255,255,255,.45); font-variant-numeric: tabular-nums; }
 </style>

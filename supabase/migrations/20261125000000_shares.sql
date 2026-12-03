@@ -161,6 +161,22 @@ create policy "shares bucket: owner uploads before ready"
     )
   );
 
+-- Read through the API: the share's owner only. Storage's remove needs SELECT
+-- as well as DELETE on storage.objects — without this a delete returns no
+-- error and removes nothing, leaving the audio downloadable. Anyone else still
+-- reads only by exact public path (the bucket is public); nobody else can list.
+create policy "shares bucket: owner reads"
+  on storage.objects for select
+  to authenticated
+  using (
+    bucket_id = 'shares'
+    and exists (
+      select 1 from public.shares s
+      where s.id = (storage.foldername(name))[1]
+        and s.user_id = (select auth.uid())
+    )
+  );
+
 -- Delete: the share's owner, while the row still exists (objects go first).
 create policy "shares bucket: owner deletes"
   on storage.objects for delete

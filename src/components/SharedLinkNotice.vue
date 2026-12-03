@@ -15,7 +15,8 @@ const offer = computed(() => state.offer)
 const EYEBROW = { chain: 'Shared chain', project: 'Shared before / after' }
 const eyebrow = computed(() => EYEBROW[offer.value?.kind] ?? `Shared ${offer.value?.pluginLabel} preset`)
 const hasChain = computed(() => offer.value?.kind === 'chain' || offer.value?.kind === 'project')
-const replaces = computed(() => hasChain.value && slots.value.length > 0)
+// A project whose effects this build lacks leaves the rack alone (useSharedLink.loadProject).
+const replaces = computed(() => hasChain.value && slots.value.length > 0 && offer.value.plugins.some(p => p.available))
 const savable = computed(() => offer.value?.kind !== 'project' || offer.value.plugins.some(p => p.available))
 </script>
 
@@ -57,7 +58,8 @@ const savable = computed(() => offer.value?.kind !== 'project' || offer.value.pl
   /* Below the header, the category row and the tab row, clear of the toolbar. */
   top: 168px;
   transform: translateX(-50%);
-  z-index: 46;
+  /* Above plugin windows (500+), below the account screen (600) and dialogs (690). */
+  z-index: 590;
   width: min(360px, calc(100vw - 32px));
   box-sizing: border-box;
   padding: 14px 16px;

@@ -155,8 +155,14 @@ export function useSharedLink() {
       const [docId] = await importFiles([new File([blob], `${safe}.mp3`, { type: 'audio/mpeg' })])
       if (!docId) throw new Error('the recording did not decode')
       selectAll()
-      loadChain(offer.params)
-      openWindow(CHAIN_WINDOW_ID)
+      // Nothing in the chain this build can load: open the audio and leave the
+      // user's own rack as it is, rather than clearing it for nothing.
+      if (offer.plugins.some(p => p.available)) {
+        loadChain(offer.params)
+        openWindow(CHAIN_WINDOW_ID)
+      } else {
+        showToast('Opened the recording — its effects aren’t available in this version', 6000)
+      }
       state.offer = null
       projectAudio = null
       await nextTick()
