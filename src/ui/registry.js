@@ -573,7 +573,6 @@ const ALL_OPERATIONS = [
     // above for steady noise (hiss, fans, room tone). In the chain a slot
     // learns its noise from what the slots ahead of it produce.
     id: 'spectral-denoise',
-    release: 'dev',
     label: 'Spectral Denoise',
     desc: 'Remove steady hiss',
     category: 'clean',
