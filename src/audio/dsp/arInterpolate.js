@@ -185,14 +185,18 @@ export function lsarInterpolate(x, gap, n, ctx, ws, noise = null) {
   }
   // Backward: Lᵀ x = y  (plus σ·z for the posterior draw — Lᵀ is linear, so
   // the two solves share one pass).
-  let sigma = 0
+  //
+  // The draw's level RAMPS from the left context's to the right's across the
+  // gap. One σ from both sides' mean put a loud side's level all the way across:
+  // a click just before a phrase was refilled at the phrase's level, 6 dB over
+  // the quiet it replaced.
   if (noise) {
-    const v = 0.5 * (residualVariance(x, gap - ctx, ctx, c, P) + residualVariance(x, gap + n, ctx, c, P))
-    sigma = Math.sqrt(Math.max(0, v))
-    for (let j = 0; j < n; j++) z[j] = noise()
+    const sL = Math.sqrt(Math.max(0, residualVariance(x, gap - ctx, ctx, c, P)))
+    const sR = Math.sqrt(Math.max(0, residualVariance(x, gap + n, ctx, c, P)))
+    for (let j = 0; j < n; j++) z[j] = (sL + ((sR - sL) * (j + 0.5)) / n) * noise()
   }
   for (let j = n - 1; j >= 0; j--) {
-    let s = out[j] + (noise ? sigma * z[j] : 0)
+    let s = out[j] + (noise ? z[j] : 0)
     const mTo = Math.min(n - 1, j + P)
     for (let m = j + 1; m <= mTo; m++) s -= chol[m * W + (m - j)] * out[m]
     out[j] = s / chol[j * W]

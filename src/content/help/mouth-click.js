@@ -75,7 +75,7 @@ export default {
         'It changes only how a click is repaired, not which clicks are found.',
       ],
       range: '1 to 6 kHz',
-      default: '2.5 kHz',
+      default: '1.5 kHz',
     },
     {
       label: 'DELTA',
@@ -90,7 +90,7 @@ export default {
   ],
 
   notes: [
-    'The plugin runs 44 ms behind the input so it can look ahead at each click. Apply takes the delay out.',
+    'The plugin runs 50 ms behind the input so it can look ahead at each click. Apply takes the delay out.',
     'It is made for short clicks. For thumps from P and B sounds use the Plosive Tamer, and for steady crackle or noise use Spectral Denoise.',
   ],
 }

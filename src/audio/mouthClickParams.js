@@ -15,7 +15,7 @@
 
 export const MOUTH_CLICK_DEFAULTS = {
   sensitivity: 50, // 0–100
-  frequency: 2500, // Hz — the repair split
+  frequency: 1500, // Hz — the repair split. Clicks on real narration carry energy well under 2.5 kHz (the first default), which a 2.5 kHz split left in
 }
 
 export const FREQUENCY_MIN_HZ = 1000
@@ -48,7 +48,7 @@ export function toKernelParams(params) {
 }
 
 /** Plugin latency, ms — see MOUTH_CLICK_TUNING and `mouthClickLatencySamples`. */
-export const MOUTH_CLICK_LATENCY_MS = 44
+export const MOUTH_CLICK_LATENCY_MS = 50
 
 /**
  * Plugin latency, samples. CONSTANT: the lookahead a click's detection and

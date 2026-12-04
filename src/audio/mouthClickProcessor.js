@@ -44,11 +44,17 @@
  * left alone. Plosive RELEASES are not periodic and are still caught.
  *
  * Above-threshold frames within GAP (6 ms) of each other form one event,
- * capped at MAX_EVENT (8 ms). Its span: from the event's sample peak, back
- * while |h| is over twice the level 1–8 ms before it (at most 2 ms) and on
- * until |h| has stayed under three times that for 0.7 ms (at most 8 ms), then
- * 0.3 ms either side.
- *
+ * capped at MAX_EVENT (8 ms). Its span: back from the event's FIRST frame
+ * until |h| has stayed under twice the FLOOR — the quietest 1 ms of the 12 ms
+ * before the event — for 0.3 ms (at most 4 ms), and on from its sample peak
+ * until |h| has stayed under three times the floor for 1.5 ms (at most 8 ms),
+ * then 0.3 ms either side. ⚠ The first build searched back from the PEAK
+ * against the rms 1–8 ms before it and stopped on ONE quiet sample: it stopped
+ * at the click's first zero crossing, and a click in two bursts put its first
+ * burst into the level it was measured against. On the owner's narration the
+ * band above 5 kHz kept a median 16.6 dB over its surroundings after repair
+ * (14.7 with the noise ramp below); now 10.1, against 11.8 at click-free spots.
+
  * ── Repair (per channel) ────────────────────────────────────────────────────
  *
  *   high = y − LP(y)    y = the input with earlier repairs applied, over the
@@ -60,7 +66,10 @@
  *   12 ms of context either side (order 24), plus a posterior noise draw
  *   (dsp/arInterpolate.js — without the draw every repair was a short HF
  *   dropout). The noise is seeded from the input samples before the gap, so
- *   the same audio draws the same fill whatever sample the kernel started on.
+ *   the same audio draws the same fill whatever sample the kernel started on,
+ *   and its level ramps from the left context's to the right's.
+ *   A repair only REMOVES (`_capFill`): per 0.5 ms the fill is held to the
+ *   original's level and to the context's, whichever is lower.
  *
  * ⚠ THE SPLIT MUST BE ZERO-PHASE. The first port split causally, high =
  * x − LP(x), which is NOT a high-pass: the low-pass's phase lag leaves the
@@ -81,12 +90,12 @@
  * ── Latency ─────────────────────────────────────────────────────────────────
  *
  * A frame is decided once the background AFTER it is known (W + G − 1 frames
- * later, ~20 ms); an event is finalised at most MAX_EVENT after it started;
- * its repair needs 12 ms of context after the span, which ends ≤ 8.3 ms after
- * the peak, and the split's settling pad after that. The decision delay is the
- * longer of the background's (~20 ms) and two of the longest voice period the
- * veto checks (25 ms + 3 frames). Worst case the repair runs ~37 ms after the
- * span's first sample, so the audio runs MOUTH_CLICK_LATENCY_MS (44) late — a constant, trimmed by
+ * later, ~20 ms) and the periodicity veto can see two of the longest voice
+ * period (25 ms + 3 frames) — so an event is finalised ~32 ms after its last
+ * frame, GAP and the decision delay. Its span can start 8 ms (MAX_EVENT) + 4 ms
+ * (the onset search) + the pad before that frame, so the repair runs up to
+ * ~44 ms after the span's first sample; the audio runs MOUTH_CLICK_LATENCY_MS
+ * (50) late, a constant, trimmed by
  * the apply path. A span the output has already passed is clamped to what is
  * still ahead (`late` counts them; the tests require none).
  *
@@ -122,11 +131,19 @@ export const MOUTH_CLICK_TUNING = {
   periodRatioDb: -6,
   gapMs: 6,
   maxEventMs: 8,
-  spanPreMs: 8, // the level a click is measured against: 1–8 ms before its peak
+  spanPreMs: 8, // 'rms' level: 1–8 ms before its peak
   spanPreGapMs: 1,
-  spanBackMs: 2,
+  spanLevel: 'floor', // what a span's edges are measured against: 'floor' or 'rms' (the first build)
+  spanFloorMs: 12, // 'floor': the quietest block of the 12 ms before the click's first frame
+  spanFloorBlockMs: 1,
+  fillCap: true, // a fill is never louder than what it replaces, nor than its context
+  fillCapBlockMs: 0.5,
+  fillCapCtxMs: 4,
+  fillCapCtxDb: 3,
+  spanBackMs: 4,
   spanForwardMs: 8,
-  spanQuietMs: 0.7,
+  spanQuietMs: 1.5, // a brief dip inside a click (≤ 1.5 ms) does not end it
+  spanQuietBackMs: 0.3, // the onset search stops on a run this long under the start level, not on one sample
   spanPadMs: 0.3,
   spanStartRatio: 2,
   spanEndRatio: 3,
@@ -215,9 +232,15 @@ export class MouthClickKernel {
     // ── span / repair sizes ──
     this.preS = ms(T.spanPreMs)
     this.preGapS = ms(T.spanPreGapMs)
+    this.floorS = ms(T.spanFloorMs)
+    this.floorBlockS = ms(T.spanFloorBlockMs)
+    this.capBlockS = ms(T.fillCapBlockMs)
+    this.capCtxS = ms(T.fillCapCtxMs)
+    this.capCtxLin = Math.pow(10, T.fillCapCtxDb / 20)
     this.backS = ms(T.spanBackMs)
     this.fwdS = ms(T.spanForwardMs)
     this.quietS = ms(T.spanQuietMs)
+    this.quietBackS = ms(T.spanQuietBackMs)
     this.padS = ms(T.spanPadMs)
     this.ctx = Math.max(2 * T.order + 2, ms(T.contextMs))
     this.splitPad = ms(T.splitPadMs)
@@ -226,10 +249,11 @@ export class MouthClickKernel {
     this.win = new Float64Array(this.maxGap + 2 * (this.ctx + this.splitPad)) // y over the split window
     this.lo = new Float64Array(this.win.length)
     this.buf = new Float64Array(this.maxGap + 2 * this.ctx)
+    this.capGain = new Float64Array(Math.ceil(this.maxGap / this.capBlockS) + 1)
     this.split = [new Biquad(lowpass(sampleRate, 2500, BUTTER4_Q[0])), new Biquad(lowpass(sampleRate, 2500, BUTTER4_Q[1]))]
 
     this.latencySamples = Math.round((MOUTH_CLICK_LATENCY_MS / 1000) * sampleRate)
-    this.N = nextPow2(this.latencySamples + this.ctx + this.splitPad + this.maxGap + this.preS + 4096)
+    this.N = nextPow2(this.latencySamples + this.ctx + this.splitPad + this.maxGap + Math.max(this.preS, this.floorS + this.backS) + 4096)
     this.mask = this.N - 1
     this.h = new Float64Array(this.N) // detection band, mono
 
@@ -417,16 +441,46 @@ export class MouthClickKernel {
         pk = n
       }
     }
-    // The level before the click: rms of h 1–8 ms before its peak.
-    let s2 = 0
-    let cnt = 0
-    for (let n = pk - this.preS; n < pk - this.preGapS; n++) {
-      s2 += h[n & M] * h[n & M]
-      cnt++
+    // The level the span's edges are measured against.
+    let pre
+    let from = pk // where the onset search starts
+    if (this.T.spanLevel === 'floor') {
+      // The quietest 1 ms block of the 12 ms before the click's first frame.
+      // ⚠ NOT THE RMS JUST BEFORE THE PEAK (the first build): a click in two
+      // bursts put its first burst in that window, the level came out at the
+      // click's own, and the search stopped at once — 3 ms of click left in.
+      from = ev.a * D
+      const B = this.floorBlockS
+      let best2 = Infinity
+      for (let b0 = from - this.floorS; b0 + B <= from; b0 += B) {
+        let e = 0
+        for (let n = b0; n < b0 + B; n++) e += h[n & M] * h[n & M]
+        if (e < best2) best2 = e
+      }
+      pre = Math.sqrt(best2 / B) + 1e-6
+    } else {
+      // The first build: rms of h 1–8 ms before its peak.
+      let s2 = 0
+      let cnt = 0
+      for (let n = pk - this.preS; n < pk - this.preGapS; n++) {
+        s2 += h[n & M] * h[n & M]
+        cnt++
+      }
+      pre = Math.sqrt(cnt ? s2 / cnt : 0) + 1e-6
     }
-    const pre = Math.sqrt(cnt ? s2 / cnt : 0) + 1e-6
-    let st = pk
-    while (st > pk - this.backS && Math.abs(h[st & M]) > this.T.spanStartRatio * pre) st--
+    // Back to where the click starts: the first sample of the quiet run that
+    // stops the search. ⚠ A RUN, NOT ONE SAMPLE: the click rings, and a search
+    // that stopped on the first small sample stopped at its first zero crossing,
+    // leaving the onset outside the repair.
+    const startLevel = this.T.spanStartRatio * pre
+    let st = from
+    let quietBack = 0
+    while (st > from - this.backS) {
+      st--
+      quietBack = Math.abs(h[st & M]) < startLevel ? quietBack + 1 : 0
+      if (quietBack > this.quietBackS) break
+    }
+    st += quietBack
     let en = pk
     let quiet = 0
     const lim = pk + this.fwdS
@@ -443,6 +497,54 @@ export class MouthClickKernel {
     job.st = st
     job.en = en
     job.ready = en + this.ctx + this.splitPad
+  }
+
+  /**
+   * A repair only ever REMOVES. Per block, the fill is held to the original's
+   * level and to its context's (the two sides' levels next to the gap,
+   * interpolated in dB across it, + fillCapCtxDb), whichever is lower; the block
+   * gains are interpolated sample by sample so the cap adds no edges of its own.
+   * ⚠ WITHOUT IT A LONG GAP CAME BACK LOUDER: over 15–18 ms the posterior draw
+   * of a peaky averaged model climbed to −40 dB where the click's tail was −60.
+   * `buf` is the original high band with `ctx` samples either side of the gap.
+   */
+  _capFill(out, buf, ctx, n) {
+    const C = Math.min(this.capCtxS, ctx)
+    let eL = 0
+    let eR = 0
+    for (let i = 0; i < C; i++) {
+      eL += buf[ctx - 1 - i] * buf[ctx - 1 - i]
+      eR += buf[ctx + n + i] * buf[ctx + n + i]
+    }
+    const lL = Math.log(Math.sqrt(eL / C) + 1e-9)
+    const lR = Math.log(Math.sqrt(eR / C) + 1e-9)
+    const B = this.capBlockS
+    const nb = Math.ceil(n / B)
+    const g = this.capGain
+    for (let b = 0; b < nb; b++) {
+      const a = b * B
+      const e = Math.min(n, a + B)
+      let eo = 0
+      let ef = 0
+      for (let j = a; j < e; j++) {
+        eo += buf[ctx + j] * buf[ctx + j]
+        ef += out[j] * out[j]
+      }
+      const len = e - a
+      const u = (a + e) / 2 / n
+      const ctxLvl = Math.exp(lL + (lR - lL) * u) * this.capCtxLin
+      const target = Math.min(Math.sqrt(eo / len), ctxLvl)
+      const have = Math.sqrt(ef / len)
+      g[b] = have > target ? target / have : 1
+    }
+    // Interpolate between block centres (held flat beyond the first and last).
+    for (let j = 0; j < n; j++) {
+      const pos = (j + 0.5) / B - 0.5
+      const b0 = Math.max(0, Math.min(nb - 1, Math.floor(pos)))
+      const b1 = Math.min(nb - 1, b0 + 1)
+      const f = Math.max(0, Math.min(1, pos - b0))
+      out[j] *= g[b0] + (g[b1] - g[b0]) * f
+    }
   }
 
   _repair(job) {
@@ -477,6 +579,7 @@ export class MouthClickKernel {
       const seed = (h0 + 16 <= this.N ? hashSamples(s.x, h0, 16) : 0x5bd1e995) ^ Math.imul(n, 0x9e3779b1)
       if (!lsarInterpolate(buf, ctx, n, ctx, this.ws, this.noise.reseed(seed).next)) continue
       const out = this.ws.out
+      if (this.T.fillCap) this._capFill(out, buf, ctx, n)
       for (let j = 0; j < n; j++) {
         // repaired high − original high
         s.corr[(st + j) & M] = out[j] - buf[ctx + j]

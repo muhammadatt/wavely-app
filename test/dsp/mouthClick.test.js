@@ -252,7 +252,7 @@ test('clicks inside a vowel are found and removed; the vowel under them is not t
   assert.equal(kernel.clicks, at.length)
   assert.equal(kernel.late, 0)
   const hp = highpass(SR, 4000)
-  const lp = lowpass(SR, 1000)
+  const lp = lowpass(SR, 500) // over an octave below the default split (1.5 kHz)
   const hfIn = filter(hp, x)
   const hfOut = filter(hp, out[0])
   const hfClean = filter(hp, clean)
@@ -262,14 +262,69 @@ test('clicks inside a vowel are found and removed; the vowel under them is not t
     const w = [a - 50, a + 400]
     const clickBefore = rms(hfIn.map((v, i) => v - hfClean[i]), ...w)
     const clickAfter = rms(hfOut.map((v, i) => v - hfClean[i]), ...w)
-    assert.ok(db(clickAfter) < db(clickBefore) - 12, `click at ${a}: ${db(clickBefore).toFixed(1)} → ${db(clickAfter).toFixed(1)} dB`)
-    // Below 1 kHz the repair changes nothing audible.
+    // 10 dB, not more: this measures the output against the CLEAN vowel, so it
+    // also counts how far the fill differs from the vowel it replaced — which
+    // grows with the span, and the spans now (rightly) take in the whole onset.
+    assert.ok(db(clickAfter) < db(clickBefore) - 10, `click at ${a}: ${db(clickBefore).toFixed(1)} → ${db(clickAfter).toFixed(1)} dB`)
+    // Well below the split the repair changes nothing audible.
     const loErr = rms(loOut.map((v, i) => v - loIn[i]), ...w)
     assert.ok(db(loErr) < db(rms(loIn, ...w)) - 40, `low band at ${a}: ${db(loErr).toFixed(1)} dB`)
   }
   // Away from the clicks the output is the input, bit for bit.
   const near = i => at.some(a => i > a - 0.004 * SR && i < a + 0.014 * SR)
   for (let i = 0; i < x.length; i++) if (!near(i) && out[0][i] !== x[i]) assert.fail(`sample ${i} changed`)
+})
+
+test('a click in two bursts is repaired from its first burst', () => {
+  // The first build measured the span's edges against the rms just before the
+  // PEAK; a softer first burst sat in that window, raised the level, and the
+  // onset search stopped at once — leaving the first burst in. It also stopped
+  // at the click's first zero crossing.
+  const clean = vowel(1, { amp: 0.02 })
+  const x = Float32Array.from(clean)
+  const at = [12000, 30000]
+  for (const a of at) {
+    addClick(x, a, { amp: 0.03 })
+    addClick(x, a + 120, { amp: 0.08 })
+  }
+  const { out } = run([x])
+  const hp = highpass(SR, 4000)
+  const hfIn = filter(hp, x)
+  const hfOut = filter(hp, out[0])
+  const hfClean = filter(hp, clean)
+  for (const a of at) {
+    const w = [a - 20, a + 110] // the first burst only
+    const before = rms(hfIn.map((v, i) => v - hfClean[i]), ...w)
+    const after = rms(hfOut.map((v, i) => v - hfClean[i]), ...w)
+    // The first build took 0.0 dB off it; this one 8–9 (the rest is the fill
+    // differing from the clean vowel, as above).
+    assert.ok(db(after) < db(before) - 6, `first burst at ${a}: ${db(before).toFixed(1)} → ${db(after).toFixed(1)} dB`)
+  }
+})
+
+test('a repair only removes: the top band never comes out louder than it went in', () => {
+  // A long smack with a hiss 10 ms after it, on a quiet floor. Without the cap
+  // the fill came out 9.7 dB over the input in the worst 2 ms; the first build's
+  // posterior draw over long gaps climbed to −40 dB where a click's tail was −60.
+  const n = SR
+  const r = lcg(5)
+  const x = new Float32Array(n)
+  for (let i = 0; i < n; i++) x[i] = 1e-4 * r()
+  const at = [8000, 20000, 33000]
+  for (const a of at) {
+    addClick(x, a, { amp: 0.05, tauMs: 2.5, hz: 5000 })
+    for (let i = a + 500; i < a + 1900; i++) x[i] += 0.01 * r()
+  }
+  const { out, kernel } = run([x], { sensitivity: 80 })
+  assert.equal(kernel.clicks, at.length)
+  const hp = highpass(SR, 3000)
+  const hin = filter(hp, x)
+  const hout = filter(hp, out[0])
+  const B = 96 // 2 ms
+  for (let a = 0; a + B <= n; a += B) {
+    const gain = db(rms(hout, a, a + B)) - db(rms(hin, a, a + B))
+    assert.ok(gain < 0.5, `block at ${a}: +${gain.toFixed(2)} dB`)
+  }
 })
 
 test('Sensitivity decides: quieter clicks are caught only higher up the knob', () => {
