@@ -56,6 +56,7 @@ const FIXTURES = {
   },
   'voicerx': {},
   'spectral-denoise': { reduction: 20, threshold: 6, smoothing: 30, noiseMode: 'adaptive', learnFrom: 'selection' },
+  'mouth-click': { sensitivity: 70, frequency: 3200 },
 }
 
 const roundTrip = v => JSON.parse(JSON.stringify(v))

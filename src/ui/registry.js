@@ -20,6 +20,7 @@ import SibilanceEditorModal from '../components/panels/SibilanceEditorModal.vue'
 import DeEsserModal from '../components/panels/DeEsserModal.vue'
 import HFLimiterModal from '../components/panels/HFLimiterModal.vue'
 import PlosiveModal from '../components/panels/PlosiveModal.vue'
+import MouthClickModal from '../components/panels/MouthClickModal.vue'
 import PhatassModal from '../components/panels/PhatassModal.vue'
 import AutoLevelModal from '../components/panels/AutoLevelModal.vue'
 import EqModal from '../components/panels/EqModal.vue'
@@ -647,6 +648,24 @@ const ALL_OPERATIONS = [
     chain: true,
     surface: 'window',
     component: PlosiveModal,
+  },
+  {
+    // Mouth clicks and lip smacks: short top-end bursts found against their
+    // own neighbourhood, the band above Frequency rebuilt over each by AR
+    // interpolation. Not auditioned in the app yet.
+    id: 'mouth-click',
+    label: 'Mouth De-Click',
+    desc: 'Remove mouth clicks',
+    category: 'clean',
+    group: 'Pops & Hum',
+    icon: 'mouthclick',
+    keywords: ['mouth click', 'click', 'declick', 'de-click', 'mouth noise', 'lip smack', 'smack', 'saliva', 'tick', 'crackle'],
+    requires: 'selection',
+    // Runs live in the playback chain, so it can take a slot — see chainPlugins().
+    chain: true,
+    surface: 'window',
+    component: MouthClickModal,
+    release: 'dev',
   },
   {
     id: 'hum-remover',

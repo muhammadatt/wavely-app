@@ -47,6 +47,7 @@ test('the work-in-progress plugins are hidden from production builds', () => {
   assert.deepEqual(hidden, [
     'clip-gain-deesser',
     'modula-kit',
+    'mouth-click',
     'saturation-bench',
     'scheps-parallel',
     'split',

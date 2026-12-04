@@ -1,0 +1,66 @@
+/**
+ * Mouth De-Click — UI params, their mapping to the kernel, and the latency.
+ *
+ * Lives apart from the worklet and the effect wrapper so the apply path, the
+ * composable and the tests can all read it without pulling either in.
+ *
+ * Two controls, both live:
+ *   Sensitivity  how far a high-band burst must stand over its surroundings to
+ *                be taken for a click (50 = 12 dB, the prototype's threshold).
+ *   Frequency    the repair's split: only the band ABOVE it is rebuilt over a
+ *                click, so the vowel underneath is never touched.
+ *
+ * The design and its measurements are in mouthClickProcessor.js.
+ */
+
+export const MOUTH_CLICK_DEFAULTS = {
+  sensitivity: 50, // 0–100
+  frequency: 2500, // Hz — the repair split
+}
+
+export const FREQUENCY_MIN_HZ = 1000
+export const FREQUENCY_MAX_HZ = 6000
+
+function clamp(v, lo, hi, fallback) {
+  const n = Number(v)
+  if (!Number.isFinite(n)) return fallback
+  return n < lo ? lo : n > hi ? hi : n
+}
+
+/**
+ * Sensitivity → detection threshold, dB of a burst's peak over its
+ * neighbourhood. Two straight lines, 0 = 24 dB, 50 = 12 dB (the prototype's, the
+ * one the owner auditioned on "The War of the Worlds"), 100 = 6 dB.
+ */
+export function thresholdDb(sensitivity) {
+  const s = clamp(sensitivity, 0, 100, MOUTH_CLICK_DEFAULTS.sensitivity)
+  return s <= 50 ? 24 - 0.24 * s : 12 - 0.12 * (s - 50)
+}
+
+/** Map UI param names to kernel param names. */
+export function toKernelParams(params) {
+  const d = MOUTH_CLICK_DEFAULTS
+  const p = { ...d, ...params }
+  return {
+    thresholdDb: thresholdDb(p.sensitivity),
+    splitHz: clamp(p.frequency, FREQUENCY_MIN_HZ, FREQUENCY_MAX_HZ, d.frequency),
+  }
+}
+
+/** Plugin latency, ms — see MOUTH_CLICK_TUNING and `mouthClickLatencySamples`. */
+export const MOUTH_CLICK_LATENCY_MS = 44
+
+/**
+ * Plugin latency, samples. CONSTANT: the lookahead a click's detection and
+ * repair need (the kernel's header derives it), whatever the settings.
+ */
+export function mouthClickLatencySamples(sampleRate) {
+  return Math.round((MOUTH_CLICK_LATENCY_MS / 1000) * sampleRate)
+}
+
+/**
+ * Pre-roll for apply, seconds. The detector's longest memory is its 18 ms
+ * background window plus the filters' settling; half a second is many times
+ * that, so an applied region starts on the state a playing preview would have.
+ */
+export const MOUTH_CLICK_PREROLL_S = 0.5

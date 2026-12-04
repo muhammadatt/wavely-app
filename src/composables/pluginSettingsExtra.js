@@ -28,6 +28,8 @@ import { useSibilanceEditor } from './useSibilanceEditor.js'
 import { useVocalSaturation } from './useVocalSaturation.js'
 import { useVoiceRx } from './useVoiceRx.js'
 import { useDenoiser } from './useDenoiser.js'
+import { useMouthClick } from './useMouthClick.js'
+import { FREQUENCY_MIN_HZ, FREQUENCY_MAX_HZ } from '../audio/mouthClickParams.js'
 import { LIMITER_MODES } from '../audio/effects/softClipperParams.js'
 import { CEILING_PRESETS } from '../audio/ceilingPresets.js'
 import {
@@ -308,6 +310,21 @@ export function denoiserSettings(api) {
   }
 }
 
+// ── Mouth De-Click ──────────────────────────────────────────────────────────
+
+/** Stored: Sensitivity and Frequency. The click counter and DELTA are monitors. */
+export function mouthClickSettings(api) {
+  return {
+    read: () => ({ sensitivity: api.mcParams.sensitivity, frequency: api.mcParams.frequency }),
+    write: (raw) => {
+      writeFields(asObject(raw), [
+        ['sensitivity', [0, 100], v => api.syncParam('sensitivity', v)],
+        ['frequency', [FREQUENCY_MIN_HZ, FREQUENCY_MAX_HZ], v => api.syncParam('frequency', v)],
+      ])
+    },
+  }
+}
+
 /** Keyed by the plugin's registry id (its solo window id, src/ui/registry.js). */
 export const EXTRA_PLUGIN_SETTINGS = {
   'soft-clipper': { use: useSoftClipper, io: softClipperSettings },
@@ -317,4 +334,5 @@ export const EXTRA_PLUGIN_SETTINGS = {
   'vocal-saturation': { use: useVocalSaturation, io: vocalSaturationSettings },
   'voicerx': { use: useVoiceRx, io: voiceRxSettings },
   'spectral-denoise': { use: useDenoiser, io: denoiserSettings },
+  'mouth-click': { use: useMouthClick, io: mouthClickSettings },
 }

@@ -1,0 +1,149 @@
+{
+  "panel": {
+    "src": "/help/shots/mouth-de-click/panel.jpg",
+    "w": 640,
+    "h": 541,
+    "radius": 22
+  },
+  "controls": {
+    "in-meter": {
+      "src": "/help/shots/mouth-de-click/in-meter.png",
+      "w": 68,
+      "h": 244,
+      "at": {
+        "x": 24,
+        "y": 84,
+        "w": 56,
+        "h": 232
+      }
+    },
+    "scope": {
+      "src": "/help/shots/mouth-de-click/scope.png",
+      "w": 436,
+      "h": 178,
+      "at": {
+        "x": 108,
+        "y": 86,
+        "w": 424,
+        "h": 166
+      }
+    },
+    "clicks-count": {
+      "src": "/help/shots/mouth-de-click/clicks-count.png",
+      "w": 101,
+      "h": 22,
+      "at": {
+        "x": 108,
+        "y": 266,
+        "w": 89,
+        "h": 10
+      }
+    },
+    "removed": {
+      "src": "/help/shots/mouth-de-click/removed.png",
+      "w": 131,
+      "h": 22,
+      "at": {
+        "x": 215,
+        "y": 266,
+        "w": 119,
+        "h": 10
+      }
+    },
+    "reset": {
+      "src": "/help/shots/mouth-de-click/reset.png",
+      "w": 64,
+      "h": 30,
+      "at": {
+        "x": 480,
+        "y": 262,
+        "w": 52,
+        "h": 18
+      }
+    },
+    "out-meter": {
+      "src": "/help/shots/mouth-de-click/out-meter.png",
+      "w": 68,
+      "h": 244,
+      "at": {
+        "x": 561,
+        "y": 84,
+        "w": 56,
+        "h": 232
+      }
+    },
+    "sensitivity": {
+      "src": "/help/shots/mouth-de-click/sensitivity.png",
+      "w": 90,
+      "h": 115,
+      "at": {
+        "x": 133,
+        "y": 352,
+        "w": 78,
+        "h": 103
+      }
+    },
+    "frequency": {
+      "src": "/help/shots/mouth-de-click/frequency.png",
+      "w": 86,
+      "h": 115,
+      "at": {
+        "x": 247,
+        "y": 352,
+        "w": 74,
+        "h": 103
+      }
+    },
+    "delta": {
+      "src": "/help/shots/mouth-de-click/delta.png",
+      "w": 91,
+      "h": 42,
+      "at": {
+        "x": 380,
+        "y": 15,
+        "w": 79,
+        "h": 30
+      }
+    },
+    "bypass": {
+      "src": "/help/shots/mouth-de-click/bypass.png",
+      "w": 71,
+      "h": 42,
+      "at": {
+        "x": 506,
+        "y": 15,
+        "w": 59,
+        "h": 30
+      }
+    },
+    "preview": {
+      "src": "/help/shots/mouth-de-click/preview.png",
+      "w": 84,
+      "h": 44,
+      "at": {
+        "x": 390,
+        "y": 496,
+        "w": 72,
+        "h": 32
+      }
+    },
+    "apply": {
+      "src": "/help/shots/mouth-de-click/apply.png",
+      "w": 166,
+      "h": 44,
+      "at": {
+        "x": 470,
+        "y": 496,
+        "w": 154,
+        "h": 32
+      }
+    }
+  },
+  "face": {
+    "src": "/help/shots/mouth-de-click/face.jpg",
+    "w": 640,
+    "h": 423,
+    "x": 0,
+    "y": 58
+  }
+}

@@ -99,6 +99,7 @@ import normalize from './normalize.js'
 import optoSmooth from './opto-smooth.js'
 import phatass from './phatass.js'
 import pluginChain from './plugin-chain.js'
+import mouthClick from './mouth-click.js'
 import plosive from './plosive.js'
 import resonanceSuppressor from './resonance-suppressor.js'
 import saturationBench from './saturation-bench.js'
@@ -126,6 +127,7 @@ export const HELP = {
   normalize,
   'opto-smooth': optoSmooth,
   phatass,
+  'mouth-click': mouthClick,
   plosive,
   'resonance-suppressor': resonanceSuppressor,
   'saturation-bench': saturationBench,
