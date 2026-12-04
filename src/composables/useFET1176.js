@@ -5,15 +5,18 @@ import { useWindows } from './useWindows.js'
 import { registerChainPlugin } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import { fet1176TuningState } from '../audio/effects/fet1176Tuning.js'
-import { applyFET1176Region, computeFET1176AutoMakeup, computePeakCache } from '../audio/processing.js'
+import { applyFET1176Region, computeFET1176AutoMakeup, computePeakCache, computeVoiceProfileSampled } from '../audio/processing.js'
+import { createVoiceProfileCache } from '../audio/voiceProfileCache.js'
 import { getEffectChain, getEffectChainIfExists } from '../audio/effectChain.js'
 import { fet1176Effect as soloFet1176Effect, FET1176_DEFAULTS } from '../audio/effects/fet1176Compressor.js'
-import { fetDriveFor } from '../audio/effects/fet1176Params.js'
+import { fetDriveFor, releaseFloorSFor } from '../audio/effects/fet1176Params.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
 import { regionAlignDb } from '../audio/analysisWindow.js'
 import { INPUT_TRIM_MAX_DB } from '../audio/dsp/inputAlign.js'
+import { getSegmentDuration } from '../audio/operations.js'
 import {
   FET1176_OUTPUT_MIN_DB, FET1176_OUTPUT_MAX_DB, attackSecondsForDial, releaseSecondsForDial,
+  effectiveReleaseSeconds, releaseDialForSeconds,
 } from '../audio/fet1176Processor.js'
 
 // Registry id of this plugin's window. Must match the entry in src/ui/registry.js.
@@ -37,6 +40,26 @@ const copies = pluginCopies((copy, life) => {
   const fetAnalog = ref(FET1176_DEFAULTS.analog)
   const fetScHpf = ref(FET1176_DEFAULTS.scHpf)
   const fetMix = ref(FET1176_DEFAULTS.mix)
+  const fetVoice = ref(FET1176_DEFAULTS.voice)
+  /**
+   * The voice's median F0, Hz, that VOICE's release floor is set from — or null
+   * (unmeasured, or no pitched material: the floor falls back to dial 4's time).
+   *
+   * ⚠ MEASURED STATE, NOT A PRESET KEY: it describes the speaker on this FILE,
+   * the argument that keeps `inputAlignDb` out of presets. Measured once per
+   * file version on VoxPressor's spread excerpt (`computeVoiceProfileSampled`),
+   * and only while VOICE is on.
+   */
+  const fetVoiceF0Hz = ref(null)
+  const voiceProfiles = createVoiceProfileCache()
+  /**
+   * The F0 measured on a chain's RUNNING segments for the render in progress
+   * (undefined = none: use the document's). Set by `prepareApply`, cleared when
+   * the chain render ends, so a chain apply measures what reaches this slot —
+   * as applying the plugins one at a time would — without touching the file's.
+   */
+  let chainF0 = undefined
+  const renderF0 = () => (chainF0 !== undefined ? chainF0 : fetVoiceF0Hz.value)
 
   // Auto makeup: on by default, and load-bearing here in a way it isn't on the
   // OptoSmooth — Input drives the audio path as well as the detector, so a
@@ -145,6 +168,8 @@ const copies = pluginCopies((copy, life) => {
       analog: fetAnalog.value,
       scHpf: fetScHpf.value,
       mix: fetMix.value,
+      voice: fetVoice.value,
+      voiceF0Hz: renderF0(),
       inputAlignDb: fetInputAlignDb.value,
       /**
        * ⚠ ONLY WHILE AUTO OWNS THE KNOB. The ceiling is the other half of the
@@ -180,6 +205,8 @@ const copies = pluginCopies((copy, life) => {
       fetDrive: fetDriveFor({ analog: fetAnalog.value, fetDrive: fetDrive.value }),
       scHpfHz: fetScHpf.value,
       mix: fetMix.value,
+      // The VOICE floor changes the release, so the solve has to render with it.
+      releaseFloorS: releaseFloorSFor({ voice: fetVoice.value, voiceF0Hz: renderF0() }),
       /**
        * \u26a0 THE OFFSET HAS TO REACH THE MAKEUP SOLVE. It decides how much reduction
        * the cell applies, so a solve run without it solves for a compressor doing
@@ -338,6 +365,47 @@ const copies = pluginCopies((copy, life) => {
       scheduleAutoMakeup()
     }
 
+    /**
+     * Measure the voice's median F0 for `segments` (VOICE's release floor) and
+     * resolve it; null while VOICE is off — nothing reads it then.
+     *
+     * Cached per file version, shared while in flight (`createVoiceProfileCache`,
+     * VoxPressor's). A chain's running segments are measured every time and
+     * never replace the cached entry, as their alignment is. On the document's
+     * own timeline the result goes straight to the live node and re-solves the
+     * makeup, which was solved at the fallback floor until it landed.
+     */
+    function ensureVoiceF0(segments = state.segments) {
+      if (!fetVoice.value || !state.currentFile) return Promise.resolve(null)
+      const own = segments === state.segments
+      const key = own ? timelineKey() : `${appState.activeDocumentId}:chain`
+      const { sampleRate, channels } = state.currentFile
+      const measure = () => {
+        const end = own ? totalDuration.value : segments.reduce((t, seg) => Math.max(t, seg.outputStart + getSegmentDuration(seg)), 0)
+        return end > 0
+          ? computeVoiceProfileSampled(segments, 0, end, sampleRate, channels).then(p => p.voiceF0Hz)
+          : null
+      }
+      const promise = voiceProfiles.get(key, measure, own)
+      return promise.then((f0) => {
+        if (own && voiceProfiles.holds(promise) && timelineKey() === key && fetVoiceF0Hz.value !== f0) {
+          fetVoiceF0Hz.value = f0
+          pushParam('voiceF0Hz', f0)
+          resetLiveMakeup()
+          scheduleAutoMakeup()
+        }
+        return f0
+      }, (err) => {
+        console.error('LA Classic 76 voice pitch measurement failed:', err)
+        return null
+      })
+    }
+
+    function syncVoice(v) {
+      syncCompressionParam('voice', fetVoice, v !== false)
+      if (fetVoice.value && (fetPreview.value || useWindows().isOpen(windowId))) ensureVoiceF0()
+    }
+
     function pushAllParams(chain) {
       for (const [name, value] of Object.entries(currentParams())) {
         chain.updateParam(fet1176Effect.id, name, value)
@@ -356,6 +424,7 @@ const copies = pluginCopies((copy, life) => {
         pushAllParams(chain)
         startMeters(chain)
         refreshAutoMakeup()
+        ensureVoiceF0()
       } else {
         stopMeters()
       }
@@ -551,6 +620,14 @@ const copies = pluginCopies((copy, life) => {
     /** What apply re-measures first, so it renders with exact rather than live values. */
     async function prepareApply(segments = state.segments) {
       refreshInputAlign(segments)
+      /**
+       * ⚠ THE F0 BEFORE THE MAKEUP, AND THE CHAIN'S OWN. Apply renders at the
+       * floor this sets, so the solve must too; a chain's running segments carry
+       * their own pitch measurement (never cached) and the render reads it from
+       * `chainF0` rather than the document's.
+       */
+      const f0 = await ensureVoiceF0(segments)
+      chainF0 = segments === state.segments ? undefined : f0
       if (fetAutoMakeup.value) await refreshAutoMakeup(segments)
     }
 
@@ -640,6 +717,10 @@ const copies = pluginCopies((copy, life) => {
           // the old region, so they are cleared before the measurement re-runs.
           if (fetPreview.value || isOpen(windowId)) { resetLiveMakeup(); refreshAutoMakeup() }
         }, { deep: true })
+        // A new file or file version may be another voice: VOICE's floor follows it.
+        watch(timelineKey, () => {
+          if (fetPreview.value || isOpen(windowId)) ensureVoiceF0()
+        })
       })
     }
 
@@ -651,8 +732,12 @@ const copies = pluginCopies((copy, life) => {
       isActive: () => fetPreview.value,
       setActive: (on) => { if (fetPreview.value !== on) togglePreview() },
       render: async (segments, start, end) => {
-        await prepareApply(segments)
-        return (await renderRegion(segments, start, end)).buffer
+        try {
+          await prepareApply(segments)
+          return (await renderRegion(segments, start, end)).buffer
+        } finally {
+          chainF0 = undefined
+        }
       },
       resume: () => startMeters(initChain()),
       suspend: teardown,
@@ -681,12 +766,25 @@ const copies = pluginCopies((copy, life) => {
     /** The Attack and Release dials as the time constants they set, seconds. */
     const fetAttackSeconds = computed(() => attackSecondsForDial(fetAttack.value))
     const fetReleaseSeconds = computed(() => releaseSecondsForDial(fetRelease.value))
+    /** The release the kernel RUNS (the VOICE floor when the dial is faster), and whether it is the floor. */
+    const fetReleaseFloorS = computed(() => releaseFloorSFor({ voice: fetVoice.value, voiceF0Hz: fetVoiceF0Hz.value }))
+    const fetEffectiveReleaseSeconds = computed(() => effectiveReleaseSeconds(fetRelease.value, fetReleaseFloorS.value))
+    const fetReleaseFloored = computed(() => fetReleaseFloorS.value > fetReleaseSeconds.value)
+    /** Where the floor sits on the Release dial (fractional 1–7), or null with VOICE off. */
+    const fetReleaseFloorDial = computed(() => (fetReleaseFloorS.value > 0 ? releaseDialForSeconds(fetReleaseFloorS.value) : null))
 
     return {
       fetInputAlignDb,
       setInputAlignAuto,
       fetAttackSeconds,
       fetReleaseSeconds,
+      fetReleaseFloorS,
+      fetEffectiveReleaseSeconds,
+      fetReleaseFloored,
+      fetReleaseFloorDial,
+      fetVoice,
+      fetVoiceF0Hz,
+      syncVoice,
       fetInputAuto,
       syncInputAlign,
       enableInputAuto,

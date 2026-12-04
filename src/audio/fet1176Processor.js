@@ -826,6 +826,14 @@ export const FET1176_KERNEL_DEFAULTS = {
   outputGainDb: 0, // makeup (hardware Output knob)
   attack: 4, // dial 1-7, 7 = fastest (hardware markings)
   release: 4, // dial 1-7, 7 = fastest (hardware markings)
+  /**
+   * Slowest the release may be made fast, seconds; 0 = no floor (the dial's
+   * time always, bit-identical to the kernel before the floor existed). The
+   * panel's VOICE switch sets it to `voiceReleaseFloorS(F0)`. It floors the
+   * BASE constant, so the depth schedule and the tail scale from it exactly as
+   * they do from a slower dial.
+   */
+  releaseFloorS: 0,
   ratio: '4', // '4' | '8' | '12' | '20' | 'all'
   /**
    * Release-time schedule.
@@ -1127,6 +1135,53 @@ export function releaseSecondsForDial(dial) {
 }
 
 /**
+ * VOICE release floor: this many pitch periods of the voice's median F0.
+ *
+ * A fast release recovers BETWEEN the voice's own glottal pulses, so the gain
+ * ripples at the pitch rate and multiplies the voice — distortion on the low
+ * end and intermodulation sidebands on everything above it. Measured on a
+ * 89.5 Hz narrator (War of the Worlds clip, Input 50 / Attack 4 / 4:1), the
+ * median per-vowel ripple product runs −48.6 dB at release dial 1 to −17.4 at
+ * dial 7; Attack moves it ±1.5 dB. At EQUAL gain reduction the sidechain HPF
+ * does nothing for it (glottal pulses keep the detector pulsing at F0 with the
+ * bass filtered out), and a one-period detector hold is only 0–1 dB better
+ * than a slower release at equal syllable-rate gain motion — so the lever is
+ * the release time itself. 16 cycles is VoxPressor's AUTO rule
+ * (`PEAKS_AUTO_RELEASE_CYCLES`); 179 ms on that voice, between dials 3 and 4,
+ * −28 to −32 dB of steady ripple. Scripts and tables: the PR / dev log.
+ */
+export const VOICE_RELEASE_FLOOR_CYCLES = 16
+/** The floor when no pitch could be measured: dial 4's time. */
+export const VOICE_RELEASE_FLOOR_FALLBACK_DIAL = 4
+
+/**
+ * The release floor, seconds, for a voice of median F0 `voiceF0Hz` (null /
+ * non-positive = unmeasured → dial 4's time), clamped to the dial's travel.
+ */
+export function voiceReleaseFloorS(voiceF0Hz) {
+  const s = voiceF0Hz > 0
+    ? VOICE_RELEASE_FLOOR_CYCLES / voiceF0Hz
+    : releaseSecondsForDial(VOICE_RELEASE_FLOOR_FALLBACK_DIAL)
+  return clamp(s, RELEASE_FASTEST_S, RELEASE_SLOWEST_S)
+}
+
+/** The (fractional) release dial whose time is `seconds`, clamped to 1–7: where the floor sits on the knob. */
+export function releaseDialForSeconds(seconds) {
+  const t = Math.log(seconds / RELEASE_SLOWEST_S) / Math.log(RELEASE_FASTEST_S / RELEASE_SLOWEST_S)
+  return clamp(1 + 6 * t, 1, 7)
+}
+
+/**
+ * The release time the kernel runs: the dial's, or the floor when the dial is
+ * faster. `floorS` 0 / null = no floor. Exported so the panel's readout and
+ * the kernel cannot disagree.
+ */
+export function effectiveReleaseSeconds(dial, floorS) {
+  const s = releaseSecondsForDial(dial)
+  return floorS > 0 && floorS > s ? floorS : s
+}
+
+/**
  * Stateful block processor. Feed it consecutive blocks of any length and it
  * behaves identically to processing the concatenation in one pass (block size
  * affects nothing — every coefficient is fixed at setParams time).
@@ -1307,7 +1362,7 @@ export class FET1176Kernel {
     let attackS = attackSecondsForDial(p.attack, p.attackRange)
     if (this.isAllButtons) attackS *= this.allAttackLag
     if (this.feedback) attackS *= FB_ATTACK_SCALE
-    const releaseS = dialToSeconds(p.release, RELEASE_SLOWEST_S, RELEASE_FASTEST_S)
+    const releaseS = effectiveReleaseSeconds(p.release, p.releaseFloorS)
 
     this.attackCoef = 1 - Math.exp(-1 / (sr * attackS))
     this.releaseCoef = 1 - Math.exp(-1 / (sr * releaseS))

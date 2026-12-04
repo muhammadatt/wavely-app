@@ -109,10 +109,22 @@ export default {
       text: 'How quickly it recovers after a peak.',
       details: [
         '1 is the slowest and 7 the fastest. The time at each position is 0.73 s, 435 ms, 260 ms, 156 ms, 93 ms, 56 ms and 33 ms.',
-        'Fast settings add density and energy but can pump or ripple on a low voice; slower ones are smoother.',
+        'Fast settings add density and energy but can pump or ripple on a low voice; slower ones are smoother. With Voice on, the release never goes faster than the voice allows (see Voice).',
       ],
       range: 'Dial 1 (0.73 s) to Dial 7 (33 ms)',
       default: 'Dial 4 (156 ms)',
+    },
+    {
+      label: 'Voice',
+      shot: 'voice',
+      text: 'Keeps a fast release from buzzing on low voices.',
+      details: [
+        'A very fast release recovers between the individual cycles of a low voice, so the gain flutters at the voice’s pitch. That flutter is distortion: a growl on the low end and a gritty edge on everything above it. It can suit a bass pluck; on a voice it rarely does.',
+        'With Voice on, the release can be no faster than sixteen cycles of the voice’s own pitch, measured from the file — about 180 ms for a deep voice at 90 Hz, about 80 ms for a voice at 200 Hz. The Release knob stays where you set it: slower settings are untouched, and faster ones run at that limit. An amber mark on the dial shows where it sits, the Voice label turns amber while it is holding the release back, and hovering the knob shows the time you asked for and the time in use.',
+        'Turn it off for the 1176’s fast-release growl. Parallel Thickener and All Buttons In turn it off for that reason, and presets saved before it existed load with it off so they sound as they did.',
+      ],
+      range: 'On or off',
+      default: 'On',
     },
     {
       label: 'Auto Makeup',

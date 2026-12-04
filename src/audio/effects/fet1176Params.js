@@ -18,6 +18,7 @@
 
 import { fet1176TuningState } from './fet1176Tuning.js'
 import { OVERSAMPLE_LATENCY_SAMPLES } from '../dsp/oversample.js'
+import { voiceReleaseFloorS } from '../fet1176Processor.js'
 
 /**
  * The gain cell and FET stage run oversampled, and the halfband filters that
@@ -55,6 +56,16 @@ export const FET1176_DEFAULTS = {
   analog: true,
   scHpf: 0, // sidechain high-pass corner in Hz, 0 = off (stock)
   mix: 1, // wet/dry blend for parallel compression
+  /**
+   * VOICE: the release can be no faster than 16 periods of the voice's median
+   * F0 (`voiceReleaseFloorS`), so a fast release cannot ripple the gain at the
+   * pitch rate and buzz on low voices. A FLOOR, not a takeover: the dial is
+   * untouched above it and every faster position renders at it; off = the
+   * kernel without the floor, bit for bit. On for a new instance; a preset
+   * stores it (the character presets that want the fast-release growl store
+   * it off).
+   */
+  voice: true,
 }
 
 /**
@@ -78,6 +89,11 @@ export function fetDriveFor(params) {
   return params.analog === false ? 0 : params.fetDrive
 }
 
+/** The release floor the kernel runs, seconds: 0 with VOICE off. */
+export function releaseFloorSFor(params) {
+  return params.voice === false ? 0 : voiceReleaseFloorS(params.voiceF0Hz ?? null)
+}
+
 export function toKernelParams(params) {
   return {
     ...fet1176TuningState(),
@@ -89,6 +105,11 @@ export function toKernelParams(params) {
     fetDrive: fetDriveFor(params),
     scHpfHz: params.scHpf,
     mix: params.mix,
+    /**
+     * The VOICE floor, from the file's MEASURED median F0 (`voiceF0Hz`, never a
+     * preset value; null until measured → dial 4's time).
+     */
+    releaseFloorS: releaseFloorSFor(params),
     inputAlignDb: params.inputAlignDb ?? 0,
     /**
      * Pass-through, not defaulted: null IS the value that means "no ceiling",

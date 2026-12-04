@@ -55,6 +55,11 @@ const props = defineProps({
    * For faces that print no readout under the knob.
    */
   tip: { type: String, default: null },
+  /**
+   * One coloured tick on the dial at `marker.angle` (degrees, as `dots`), or
+   * null. LA Classic 76 marks its VOICE release floor with it.
+   */
+  marker: { type: Object, default: null },
 })
 
 const emit = defineEmits(['update:modelValue'])
@@ -187,6 +192,12 @@ function onKeyDown(e) {
       />
     </template>
     <div
+      v-if="marker"
+      class="hw-marker"
+      :title="marker.title || null"
+      :style="{ background: marker.color || '#e8a33d', transform: `translate(-50%,-50%) rotate(${marker.angle}deg) translateY(-${dotR}px)` }"
+    />
+    <div
       v-for="(l, i) in placedLabels" :key="'l' + i"
       class="hw-numeral"
       :style="{ left: l.left, top: l.top, transform: l.transform, fontSize: labelPx + 'px', fontWeight: labelWeight }"
@@ -275,6 +286,10 @@ function onKeyDown(e) {
   background: var(--hw-mark, #f0eee9); box-shadow: var(--hw-mark-shadow, 0 1px 0 rgba(0,0,0,.8));
 }
 .hw-line--short { height: 5px; box-shadow: none; }
+.hw-marker {
+  position: absolute; left: 50%; top: 50%; width: 3px; height: 9px; border-radius: 1.5px;
+  box-shadow: 0 0 4px rgba(232,163,61,.55), 0 1px 0 rgba(0,0,0,.8);
+}
 .hw-numeral {
   position: absolute;
   font-family: Oswald, 'Inter', system-ui, sans-serif; line-height: 1;

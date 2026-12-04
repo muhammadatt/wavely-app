@@ -90,12 +90,16 @@ function normalize(params) {
     analog: params.analog !== false,
     scHpf: clamp(params.scHpf ?? 0, 0, 500),
     mix: clamp(params.mix ?? 1, 0, 1),
+    // ⚠ Absent means OFF — the opposite of `analog`, for the same reason: a
+    // preset saved before VOICE existed was auditioned WITHOUT the release
+    // floor, and turning it on would slow its release on low voices.
+    voice: params.voice === true,
     autoMakeup,
   }
 }
 
 export const FET_PUNCH_PARAM_KEYS = [
-  'inputDrive', 'output', 'attack', 'release', 'ratio', 'fetDrive', 'analog', 'scHpf', 'mix', 'autoMakeup',
+  'inputDrive', 'output', 'attack', 'release', 'ratio', 'fetDrive', 'analog', 'scHpf', 'mix', 'voice', 'autoMakeup',
 ]
 
 /**
@@ -151,6 +155,7 @@ export const FET_PUNCH_PRESETS = [
       fetDrive: 0.35,
       analog: true,
       scHpf: 0,
+      voice: true,
       mix: 1,
       autoMakeup: true,
     },
@@ -177,6 +182,7 @@ export const FET_PUNCH_PRESETS = [
       fetDrive: 0.3,
       analog: true,
       scHpf: 120,
+      voice: true,
       mix: 1,
       autoMakeup: true,
     },
@@ -206,6 +212,7 @@ export const FET_PUNCH_PRESETS = [
       fetDrive: 0.2,
       analog: true,
       scHpf: 80,
+      voice: true,
       mix: 1,
       autoMakeup: true,
     },
@@ -231,6 +238,7 @@ export const FET_PUNCH_PRESETS = [
       fetDrive: 0.5,
       analog: true,
       scHpf: 100,
+      voice: false, // the fast-release growl is the point
       mix: 0.4,
       autoMakeup: true,
     },
@@ -259,6 +267,7 @@ export const FET_PUNCH_PRESETS = [
       fetDrive: 0.6,
       analog: true,
       scHpf: 0,
+      voice: false, // the fast-release growl is the point
       // Half wet. All-buttons-in is a distortion and ballistics effect more
       // than a compressor, and at Mix 1 it is a texture rather than a
       // treatment — which is not what a narration plugin should default to

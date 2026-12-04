@@ -7551,3 +7551,21 @@ PR 70, <1 kHz band, sibilants peaking −11 / −5 / −1 dBFS: shipping −24.6
 **The caches are kept per copy** (`p.owner`, the copy's window id; the six most recent owners). Module-wide, two VoxPressor copies measuring in turn evicted each other's entries between a measurement and its guides.
 
 **The marketing renderer now measures the profile** as the panel does (`voiceProfileExcerpt`): it passed VOX_DEFAULTS' null, so its takes had no voice corner on the detectors and AUTO at NORMAL. The takes were NOT re-rendered (the shipped clips are placeholders).
+
+## LA Classic 76 — VOICE release floor (December 2026)
+
+**Report (owner).** LA Classic 76 distorts at fast attack/release on material with a lot of low end — musical on a bass pluck, rarely on a voice with weight — and users do not know to slow the release. Wanted something simpler than a warning: a toggle.
+
+**Measurement** (owner's "The War of the Worlds" narration, 102 s mono 48 kHz, median F0 89.5 Hz, −5.8 dB of energy under 150 Hz; scripts kept outside the repo). Gain curve g(t) taken exactly as VoxPressor's `peaksRippleDb` does (kernel on a constant, the voice as its sidechain), ripple = x·(g / g₂₀Hz-zero-phase − 1). Two readings: the MEAN over the clip (VoxPressor's) and the MEDIAN over voiced 20 ms blocks (the steady ripple through vowels). Input 50, Attack 4, 4:1, release dial 1 → 7 (729 → 33 ms):
+
+    median per-vowel  −48.6 −38.8 −32.5 −27.9 −24.0 −20.6 −17.4 dB
+    mean              −21.1 −19.5 −17.8 −16.3 −15.3 −14.4 −13.3 dB
+    avg GR (voiced)     9.9   9.0   8.1   7.2   6.4   5.7   5.0 dB
+
+- Attack 1 / 4 / 7 moves the median ±1.5 dB; harder Input raises everything.
+- ⚠ The MEAN is dominated by the attack's catch on syllable onsets: −21 dB at the slowest release. VoxPressor's −22 dB warning would fire at every dial on this clip.
+- **SC HPF, GR-matched** (drive trimmed by bisection to the reference's average voiced GR): 90 / 150 Hz read 0.5–1 dB WORSE than off at every dial. In the plain sweep 150 Hz looked 2–8 dB better — all of it compressing less. Voiced speech is a pulse train at F0, so the rectified detector pulses at the pitch rate with the bass filtered out.
+- **Detector hold** (emulated as a running max of |x| over one / two pitch periods into the sidechain, GR-matched): the median ripple falls 6–8 dB at fast dials (dial 7: −17.4 → −25.4 at 11.2 ms) — but the syllable-rate gain motion falls with it (std of the 20 Hz-smoothed gain on voiced blocks 3.36 → 3.08 dB, step 1.26 → 1.21), the same as ~1.5 dials slower. At equal motion the hold is 0–1 dB better than a slower release: a slower release in disguise, not built.
+
+**What shipped.** A VOICE lamp under Release: `releaseFloorS = 16 / F0` (VoxPressor's `PEAKS_AUTO_RELEASE_CYCLES`; 179 ms here, between dials 3 and 4, −28 to −32 dB median), clamped to the dial's travel, dial 4 when no pitch is measured. The kernel runs `max(dial time, floor)` on the base constant, so the depth schedule and tail scale from it as from a slower dial. A floor, not an AUTO release: an AUTO that lets go when the knob is touched would let go exactly when a user reaches for dial 7 — the moment the protection is needed. Presets carry it (absent = off); Parallel Thickener and All Buttons In store it off. The 16 cycles are VoxPressor's, NOT auditioned on this plugin.
+

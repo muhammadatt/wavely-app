@@ -53,22 +53,22 @@
     "output": {
       "src": "/help/shots/la-classic-76/output.png",
       "w": 184,
-      "h": 199,
+      "h": 202,
       "at": {
         "x": 664,
         "y": 80,
         "w": 172,
-        "h": 187
+        "h": 190
       }
     },
     "pre-gain": {
       "src": "/help/shots/la-classic-76/pre-gain.png",
-      "w": 98,
+      "w": 99,
       "h": 27,
       "at": {
         "x": 75,
         "y": 330,
-        "w": 86,
+        "w": 87,
         "h": 15
       }
     },
@@ -97,12 +97,23 @@
     "release": {
       "src": "/help/shots/la-classic-76/release.png",
       "w": 112,
-      "h": 127,
+      "h": 150,
       "at": {
         "x": 445,
-        "y": 330,
+        "y": 328,
         "w": 100,
-        "h": 115
+        "h": 138
+      }
+    },
+    "voice": {
+      "src": "/help/shots/la-classic-76/voice.png",
+      "w": 62,
+      "h": 28,
+      "at": {
+        "x": 471,
+        "y": 450,
+        "w": 50,
+        "h": 16
       }
     },
     "auto-makeup": {
