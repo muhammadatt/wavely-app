@@ -60,7 +60,7 @@ export function createMouthClick(audioContext) {
       worklet.connect(preOutput)
     })
     .catch((err) => {
-      console.error('Mouth De-Click worklet failed to load, running bypassed:', err)
+      console.error('ClickTame Mouth De-click worklet failed to load, running bypassed:', err)
     })
 
   const inputMonitor = audioContext.createGain()
@@ -141,7 +141,7 @@ export function createMouthClick(audioContext) {
 
 export const mouthClickEffect = {
   id: 'mouth-click',
-  name: 'Mouth De-Click',
+  name: 'ClickTame Mouth De-click',
   createNodes(audioContext) {
     return createMouthClick(audioContext)
   },

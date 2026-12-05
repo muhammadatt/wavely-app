@@ -8,7 +8,7 @@ export default {
   overviewTitle: 'Clean narration, click by click',
   overview: [
     'Mouth clicks are the small wet ticks and lip smacks a close microphone hears between and inside words. In an audiobook or a voice-over they are the noise listeners notice first, and cutting them out by hand takes hours a chapter.',
-    'Mouth De-Click listens for short bursts of top end that stand out from the sound around them and repairs each one, rebuilding the high band over the click from the audio just before and after it. Between clicks the audio passes through untouched, and the voice’s own pulses, which repeat with its pitch, are recognised and left alone.',
+    'ClickTame Mouth De-click listens for short bursts of top end that stand out from the sound around them and repairs each one, rebuilding the high band over the click from the audio just before and after it. Between clicks the audio passes through untouched, and the voice’s own pulses, which repeat with its pitch, are recognised and left alone.',
   ],
   features: [
     { title: 'Clicks and smacks gone', text: 'the wet ticks between words taken out one by one' },

@@ -53,7 +53,7 @@ export const HELP_META = {
   'hf-limiter': { title: 'Hi-Freq Limiter', category: 'clean' },
   'resonance-suppressor': { title: 'Reso Tame', category: 'tone', oldSlugs: ['reso-soothe'] },
   plosive: { title: 'Plosive Tamer', category: 'clean' },
-  'mouth-click': { title: 'Mouth De-Click', category: 'clean', release: 'dev' },
+  'mouth-click': { title: 'ClickTame Mouth De-click', category: 'clean', release: 'dev', oldSlugs: ['mouth-de-click'] },
   'spectral-denoise': { title: 'Spectral Denoise', category: 'clean' },
   'hum-remover': { title: 'Hum Remover', category: 'clean' },
   'spectrum-analyzer': { title: 'Spectrum Analyzer', category: 'clean' },

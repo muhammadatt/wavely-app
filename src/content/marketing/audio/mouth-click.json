@@ -1,8 +1,8 @@
 {
   "samples": {
     "narration": {
-      "off": "/effects/mouth-de-click/audio/narration-off.mp3",
-      "on": "/effects/mouth-de-click/audio/narration-on.mp3",
+      "off": "/effects/clicktame-mouth-de-click/audio/narration-off.mp3",
+      "on": "/effects/clicktame-mouth-de-click/audio/narration-on.mp3",
       "seconds": 27.6,
       "channels": 1,
       "levelDb": {

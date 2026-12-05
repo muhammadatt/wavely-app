@@ -157,8 +157,8 @@ const copies = pluginCopies((copy, life) => {
       // The shared render-and-commit (pin, processing overlay, peak cache,
       // refusal on a tab switch): CLAUDE.md, "Pin every apply to its document".
       const out = await applyToRegion({
-        what: 'Mouth De-Click',
-        label: 'Mouth De-Click',
+        what: 'ClickTame Mouth De-click',
+        label: 'ClickTame Mouth De-click',
         busy: 'Removing mouth clicks...',
         start,
         end,
@@ -187,7 +187,7 @@ const copies = pluginCopies((copy, life) => {
     registerChainPlugin({
       id: mouthClickEffect.id,
       windowId,
-      label: 'Mouth De-Click',
+      label: 'ClickTame Mouth De-click',
       dispose: life.dispose,
       isActive: () => mcPreview.value,
       setActive: (on) => { if (mcPreview.value !== on) togglePreview() },

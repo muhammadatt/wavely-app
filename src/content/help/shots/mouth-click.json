@@ -1,13 +1,13 @@
 {
   "panel": {
-    "src": "/help/shots/mouth-de-click/panel.jpg",
+    "src": "/help/shots/clicktame-mouth-de-click/panel.jpg",
     "w": 600,
     "h": 584,
     "radius": 22
   },
   "controls": {
     "scope": {
-      "src": "/help/shots/mouth-de-click/scope.png",
+      "src": "/help/shots/clicktame-mouth-de-click/scope.png",
       "w": 556,
       "h": 188,
       "at": {
@@ -18,7 +18,7 @@
       }
     },
     "clicks-count": {
-      "src": "/help/shots/mouth-de-click/clicks-count.png",
+      "src": "/help/shots/clicktame-mouth-de-click/clicks-count.png",
       "w": 155,
       "h": 25,
       "at": {
@@ -29,7 +29,7 @@
       }
     },
     "reset": {
-      "src": "/help/shots/mouth-de-click/reset.png",
+      "src": "/help/shots/clicktame-mouth-de-click/reset.png",
       "w": 66,
       "h": 34,
       "at": {
@@ -40,7 +40,7 @@
       }
     },
     "listen": {
-      "src": "/help/shots/mouth-de-click/listen.png",
+      "src": "/help/shots/clicktame-mouth-de-click/listen.png",
       "w": 161,
       "h": 34,
       "at": {
@@ -51,7 +51,7 @@
       }
     },
     "sensitivity": {
-      "src": "/help/shots/mouth-de-click/sensitivity.png",
+      "src": "/help/shots/clicktame-mouth-de-click/sensitivity.png",
       "w": 172,
       "h": 119,
       "at": {
@@ -62,7 +62,7 @@
       }
     },
     "depth": {
-      "src": "/help/shots/mouth-de-click/depth.png",
+      "src": "/help/shots/clicktame-mouth-de-click/depth.png",
       "w": 172,
       "h": 119,
       "at": {
@@ -73,7 +73,7 @@
       }
     },
     "click-type": {
-      "src": "/help/shots/mouth-de-click/click-type.png",
+      "src": "/help/shots/clicktame-mouth-de-click/click-type.png",
       "w": 141,
       "h": 57,
       "at": {
@@ -84,29 +84,29 @@
       }
     },
     "delta": {
-      "src": "/help/shots/mouth-de-click/delta.png",
+      "src": "/help/shots/clicktame-mouth-de-click/delta.png",
       "w": 91,
       "h": 42,
       "at": {
-        "x": 340,
+        "x": 348,
         "y": 15,
         "w": 79,
         "h": 30
       }
     },
     "bypass": {
-      "src": "/help/shots/mouth-de-click/bypass.png",
+      "src": "/help/shots/clicktame-mouth-de-click/bypass.png",
       "w": 71,
       "h": 42,
       "at": {
-        "x": 466,
+        "x": 474,
         "y": 15,
         "w": 59,
         "h": 30
       }
     },
     "preview": {
-      "src": "/help/shots/mouth-de-click/preview.png",
+      "src": "/help/shots/clicktame-mouth-de-click/preview.png",
       "w": 84,
       "h": 44,
       "at": {
@@ -117,7 +117,7 @@
       }
     },
     "apply": {
-      "src": "/help/shots/mouth-de-click/apply.png",
+      "src": "/help/shots/clicktame-mouth-de-click/apply.png",
       "w": 166,
       "h": 44,
       "at": {
@@ -129,7 +129,7 @@
     }
   },
   "face": {
-    "src": "/help/shots/mouth-de-click/face.jpg",
+    "src": "/help/shots/clicktame-mouth-de-click/face.jpg",
     "w": 600,
     "h": 466,
     "x": 0,

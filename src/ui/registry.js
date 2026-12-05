@@ -654,7 +654,7 @@ const ALL_OPERATIONS = [
     // own neighbourhood, the band above Frequency rebuilt over each by AR
     // interpolation. Not auditioned in the app yet.
     id: 'mouth-click',
-    label: 'Mouth De-Click',
+    label: 'ClickTame Mouth De-click',
     desc: 'Remove mouth clicks',
     category: 'clean',
     group: 'Pops & Hum',

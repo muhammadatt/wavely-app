@@ -1,6 +1,6 @@
 <script setup>
 /**
- * Mouth De-Click.
+ * ClickTame Mouth De-click (display name; files and ids keep mouth-click).
  *
  * Laid out as the job is done (owner, December 2026: the first face named the
  * kernel's parameters and read as opaque):
@@ -95,8 +95,8 @@ function parseDepth(t) {
     :width="600"
     :accent="ACCENT"
     design="modula"
-    brand-lead="MOUTH"
-    brand-tail="DE-CLICK"
+    brand-lead="CLICKTAME"
+    brand-tail="MOUTH DE-CLICK"
     :engaged="mcPreview"
     show-delta
     :delta="mcDelta"
@@ -107,7 +107,7 @@ function parseDepth(t) {
     :previewing="isPlaying"
     show-apply
     :apply-disabled="!mcPreview"
-    apply-disabled-hint="Turn Mouth De-Click on to apply it"
+    apply-disabled-hint="Turn ClickTame Mouth De-click on to apply it"
     @toggle-engaged="togglePreview"
     @toggle-delta="toggleDelta"
     @toggle-preview="togglePlayback"

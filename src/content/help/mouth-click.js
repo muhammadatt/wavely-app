@@ -2,7 +2,7 @@ export default {
   summary: 'Finds mouth clicks and lip smacks one by one and rebuilds the top end over each, leaving the rest of the voice exactly as it was.',
 
   intro: [
-    'Mouth De-Click removes the small ticks, clicks and lip smacks that a close microphone picks up from the mouth. It listens for short bursts of top end that stand out from the sound around them, and over each one it rebuilds the high band from the audio just before and after.',
+    'ClickTame Mouth De-click removes the small ticks, clicks and lip smacks that a close microphone picks up from the mouth. It listens for short bursts of top end that stand out from the sound around them, and over each one it rebuilds the high band from the audio just before and after.',
     'Only the moments it catches are touched, and only as deep as DEPTH reaches: everywhere else the output is the input, sample for sample. The voice’s own pulses repeat every period of its pitch, so they are recognised and left alone.',
   ],
 
