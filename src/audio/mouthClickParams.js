@@ -26,6 +26,31 @@ export const FREQUENCY_MIN_HZ = 1000
 export const FREQUENCY_MAX_HZ = 6000
 
 /**
+ * The panel's DEPTH knob is Frequency turned round: 0 = GENTLE (the split at
+ * 6 kHz, only the very top rebuilt), 100 = DEEP (1 kHz, most of the click's
+ * body). Log in frequency. The stored setting stays `frequency` in Hz, so
+ * presets, saved chains and the kernel never see the knob's scale.
+ */
+export function depthOfFrequency(hz) {
+  const f = clamp(hz, FREQUENCY_MIN_HZ, FREQUENCY_MAX_HZ, MOUTH_CLICK_DEFAULTS.frequency)
+  return (100 * Math.log(FREQUENCY_MAX_HZ / f)) / Math.log(FREQUENCY_MAX_HZ / FREQUENCY_MIN_HZ)
+}
+
+/** Depth 0–100 → the repair split, Hz, to the nearest 10 Hz. */
+export function frequencyOfDepth(depth) {
+  const d = clamp(depth, 0, 100, depthOfFrequency(MOUTH_CLICK_DEFAULTS.frequency))
+  const hz = FREQUENCY_MAX_HZ * Math.pow(FREQUENCY_MIN_HZ / FREQUENCY_MAX_HZ, d / 100)
+  return Math.round(hz / 10) * 10
+}
+
+/**
+ * How far under the threshold a burst may score and still be drawn on the
+ * scope as a NEAR MISS — about what Sensitivity's upper half adds (50 → 100 =
+ * 12 → 6 dB), so a marked click is one turning Sensitivity up would catch.
+ */
+export const NEAR_MISS_DB = 6
+
+/**
  * Click length → how far a span may reach past the click's peak, ms
  * (`spanForwardMs`). The span still ends sooner wherever the top band has been
  * quiet for 1.5 ms; this is only the cap.

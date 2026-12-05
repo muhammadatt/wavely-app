@@ -112,7 +112,7 @@ import {
   createArWorkspace, lsarInterpolate, seededNormal, hashSamples, NormalSource,
 } from './dsp/arInterpolate.js'
 import {
-  toKernelParams, MOUTH_CLICK_DEFAULTS, MOUTH_CLICK_LATENCY_MS, CLICK_LENGTHS,
+  toKernelParams, MOUTH_CLICK_DEFAULTS, MOUTH_CLICK_LATENCY_MS, CLICK_LENGTHS, NEAR_MISS_DB, thresholdDb,
 } from './mouthClickParams.js'
 
 export const MOUTH_CLICK_KERNEL_DEFAULTS = toKernelParams(MOUTH_CLICK_DEFAULTS)
@@ -227,6 +227,15 @@ export class MouthClickKernel {
     this.frameMax = 0
     this.frameFill = 0
     this.frame = -1 // index of the last completed frame
+    // NEAR MISSES, for the scope: frames that would be caught at a higher
+    // Sensitivity (within NEAR_MISS_DB under the threshold, no lower than the
+    // threshold at Sensitivity 100, and not one of the voice's own pulses).
+    // Kept per frame until the output passes them, so the ring spans the
+    // latency plus the decision delay.
+    this.nearFloorDb = thresholdDb(100)
+    this.NR = nextPow2(Math.ceil(MOUTH_CLICK_LATENCY_MS / 1000 * sampleRate / this.D) + this.R + 16)
+    this.nearMask = this.NR - 1
+    this.near = new Uint8Array(this.NR)
     this.hp = [new Biquad(highpass(sampleRate, T.detectHz, BUTTER4_Q[0])), new Biquad(highpass(sampleRate, T.detectHz, BUTTER4_Q[1]))]
 
     // ── span / repair sizes ──
@@ -278,6 +287,8 @@ export class MouthClickKernel {
     this.scopeIn = 0
     this.scopeOut = 0
     this.scopeMark = 0
+    this.scopeNear = 0
+    this.nearMisses = 0
     this.removedPeak = 0
 
     this.params = { ...MOUTH_CLICK_KERNEL_DEFAULTS }
@@ -396,6 +407,7 @@ export class MouthClickKernel {
   /** One completed frame f: update the background and decide frame f − R. */
   _onFrame(f, value) {
     const m = this.frMask
+    this.near[f & this.nearMask] = 0 // a new frame's slot, read long ago
     const leaving = this._env(f - this.W)
     this.env[f & m] = value
     this._slide(value, leaving)
@@ -410,10 +422,14 @@ export class MouthClickKernel {
       0.5 * (this._p(i - this.halfW - this.G) + this._p(i + this.halfW + this.G)),
       this.T.bgFloor,
     )
-    let above = pk > this.T.peakFloor && 20 * Math.log10(pk / bg) > this.thr
+    const score = pk > this.T.peakFloor ? 20 * Math.log10(pk / bg) : -Infinity
+    let above = score > this.thr
     if (above && this._periodic(i, pk)) {
       above = false
       this.vetoed++
+    } else if (!above && score > Math.max(this.nearFloorDb, this.thr - NEAR_MISS_DB) && !this._periodic(i, pk)) {
+      this.near[i & this.nearMask] = 1
+      if (!this.near[(i - 1) & this.nearMask]) this.nearMisses++
     }
 
     const ev = this.event
@@ -611,6 +627,7 @@ export class MouthClickKernel {
     let scIn = 0
     let scOut = 0
     let mark = 0
+    let nearQ = 0
     let removed = 0
     let repaired = false
 
@@ -648,6 +665,7 @@ export class MouthClickKernel {
 
       // Output: the sample L behind.
       const o = (t - L) & M
+      if (t >= L && this.near[Math.floor((t - L) / D) & this.nearMask]) nearQ = 1
       for (let ch = 0; ch < nOut; ch++) {
         const s = chans[ch]
         const x = t - L < 0 ? 0 : s.x[o]
@@ -675,6 +693,7 @@ export class MouthClickKernel {
     this.scopeIn = scIn
     this.scopeOut = mark ? Math.min(scOut, scIn * 0.891) : scOut
     this.scopeMark = mark
+    this.scopeNear = nearQ
     if (removed > this.removedPeak) this.removedPeak = removed
     this.meterCount += n
   }
@@ -716,7 +735,11 @@ export function processMouthClickBuffer(channelData, sampleRate, kernelParams = 
   return { channelData: output, latencySamples: kernel.latencySamples, kernel }
 }
 
-/** Activity-scope points per meter message: the De-Esser's four floats. */
+/**
+ * Activity-scope points per meter message: the De-Esser's four floats — input
+ * peak, output peak, 1 where a NEAR MISS passed (a click a higher Sensitivity
+ * would catch; the De-Esser's guard slot) and 1 where a click was repaired.
+ */
 export const MOUTH_CLICK_SCOPE_STRIDE = 4
 export const MOUTH_CLICK_SCOPE_BATCH_MAX = 64
 
@@ -754,13 +777,14 @@ if (typeof registerProcessor === 'function') {
         const o = this.scopeCount * MOUTH_CLICK_SCOPE_STRIDE
         sc[o] = k.scopeIn
         sc[o + 1] = k.scopeOut
-        sc[o + 2] = 0
+        sc[o + 2] = k.scopeNear
         sc[o + 3] = k.scopeMark
         this.scopeCount++
       } else {
         const o = (MOUTH_CLICK_SCOPE_BATCH_MAX - 1) * MOUTH_CLICK_SCOPE_STRIDE
         sc[o] = Math.max(sc[o], k.scopeIn)
         sc[o + 1] = Math.max(sc[o + 1], k.scopeOut)
+        sc[o + 2] = Math.max(sc[o + 2], k.scopeNear)
         sc[o + 3] = Math.max(sc[o + 3], k.scopeMark)
       }
       const m = k.takeMeters()

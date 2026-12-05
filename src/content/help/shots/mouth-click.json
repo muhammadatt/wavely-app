@@ -1,107 +1,85 @@
 {
   "panel": {
     "src": "/help/shots/mouth-de-click/panel.jpg",
-    "w": 640,
-    "h": 541,
+    "w": 600,
+    "h": 584,
     "radius": 22
   },
   "controls": {
-    "in-meter": {
-      "src": "/help/shots/mouth-de-click/in-meter.png",
-      "w": 68,
-      "h": 244,
-      "at": {
-        "x": 24,
-        "y": 84,
-        "w": 56,
-        "h": 232
-      }
-    },
     "scope": {
       "src": "/help/shots/mouth-de-click/scope.png",
-      "w": 436,
-      "h": 178,
+      "w": 556,
+      "h": 188,
       "at": {
-        "x": 108,
+        "x": 28,
         "y": 86,
-        "w": 424,
-        "h": 166
+        "w": 544,
+        "h": 176
       }
     },
     "clicks-count": {
       "src": "/help/shots/mouth-de-click/clicks-count.png",
-      "w": 101,
-      "h": 22,
+      "w": 155,
+      "h": 25,
       "at": {
-        "x": 108,
-        "y": 266,
-        "w": 89,
-        "h": 10
-      }
-    },
-    "removed": {
-      "src": "/help/shots/mouth-de-click/removed.png",
-      "w": 131,
-      "h": 22,
-      "at": {
-        "x": 215,
-        "y": 266,
-        "w": 119,
-        "h": 10
+        "x": 28,
+        "y": 277,
+        "w": 143,
+        "h": 13
       }
     },
     "reset": {
       "src": "/help/shots/mouth-de-click/reset.png",
-      "w": 64,
-      "h": 30,
+      "w": 66,
+      "h": 34,
       "at": {
-        "x": 480,
-        "y": 262,
-        "w": 52,
-        "h": 18
+        "x": 359,
+        "y": 272,
+        "w": 54,
+        "h": 22
       }
     },
-    "out-meter": {
-      "src": "/help/shots/mouth-de-click/out-meter.png",
-      "w": 68,
-      "h": 244,
+    "listen": {
+      "src": "/help/shots/mouth-de-click/listen.png",
+      "w": 161,
+      "h": 34,
       "at": {
-        "x": 561,
-        "y": 84,
-        "w": 56,
-        "h": 232
+        "x": 423,
+        "y": 272,
+        "w": 149,
+        "h": 22
       }
     },
     "sensitivity": {
       "src": "/help/shots/mouth-de-click/sensitivity.png",
-      "w": 90,
-      "h": 115,
+      "w": 172,
+      "h": 119,
       "at": {
-        "x": 57,
+        "x": 34,
         "y": 352,
-        "w": 78,
-        "h": 103
+        "w": 160,
+        "h": 107
       }
     },
-    "frequency": {
-      "src": "/help/shots/mouth-de-click/frequency.png",
-      "w": 86,
-      "h": 115,
+    "depth": {
+      "src": "/help/shots/mouth-de-click/depth.png",
+      "w": 172,
+      "h": 119,
       "at": {
-        "x": 171,
+        "x": 246,
         "y": 352,
-        "w": 74,
-        "h": 103
+        "w": 160,
+        "h": 107
       }
     },
-    "length": {
-      "src": "/help/shots/mouth-de-click/length.png",
-      "w": 128,
+    "click-type": {
+      "src": "/help/shots/mouth-de-click/click-type.png",
+      "w": 141,
       "h": 57,
       "at": {
-        "x": 281,
-        "y": 380,
-        "w": 116,
+        "x": 430,
+        "y": 370,
+        "w": 129,
         "h": 45
       }
     },
@@ -110,7 +88,7 @@
       "w": 91,
       "h": 42,
       "at": {
-        "x": 380,
+        "x": 340,
         "y": 15,
         "w": 79,
         "h": 30
@@ -121,7 +99,7 @@
       "w": 71,
       "h": 42,
       "at": {
-        "x": 506,
+        "x": 466,
         "y": 15,
         "w": 59,
         "h": 30
@@ -132,8 +110,8 @@
       "w": 84,
       "h": 44,
       "at": {
-        "x": 390,
-        "y": 496,
+        "x": 350,
+        "y": 538,
         "w": 72,
         "h": 32
       }
@@ -143,8 +121,8 @@
       "w": 166,
       "h": 44,
       "at": {
-        "x": 470,
-        "y": 496,
+        "x": 430,
+        "y": 538,
         "w": 154,
         "h": 32
       }
@@ -152,8 +130,8 @@
   },
   "face": {
     "src": "/help/shots/mouth-de-click/face.jpg",
-    "w": 640,
-    "h": 423,
+    "w": 600,
+    "h": 466,
     "x": 0,
     "y": 58
   }

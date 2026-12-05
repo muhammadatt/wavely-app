@@ -16,6 +16,7 @@ import {
 import { MouthClickKernel, processMouthClickBuffer } from '../../src/audio/mouthClickProcessor.js'
 import {
   MOUTH_CLICK_DEFAULTS, toKernelParams, thresholdDb, mouthClickLatencySamples, CLICK_LENGTHS,
+  depthOfFrequency, frequencyOfDepth, FREQUENCY_MIN_HZ, FREQUENCY_MAX_HZ,
 } from '../../src/audio/mouthClickParams.js'
 import { highpass, lowpass } from '../../src/audio/dsp/biquad.js'
 
@@ -388,6 +389,64 @@ test('Sensitivity decides: quieter clicks are caught only higher up the knob', (
   const counts = [0, 50, 100].map(sensitivity => run([x], { sensitivity }).kernel.clicks)
   assert.ok(counts[0] <= counts[1] && counts[1] <= counts[2], `${counts}`)
   assert.ok(counts[2] > counts[0], `${counts}`)
+})
+
+test('DEPTH is Frequency turned round: Gentle = 6 kHz, Deep = 1 kHz, the default lands on 1.5 kHz', () => {
+  assert.equal(frequencyOfDepth(0), FREQUENCY_MAX_HZ)
+  assert.equal(frequencyOfDepth(100), FREQUENCY_MIN_HZ)
+  assert.equal(frequencyOfDepth(depthOfFrequency(MOUTH_CLICK_DEFAULTS.frequency)), MOUTH_CLICK_DEFAULTS.frequency)
+  for (const hz of [1000, 1230, 2500, 3200, 6000]) assert.ok(Math.abs(frequencyOfDepth(depthOfFrequency(hz)) - hz) <= 10, `${hz}`)
+  let last = Infinity
+  for (let d = 0; d <= 100; d += 5) {
+    const hz = frequencyOfDepth(d)
+    assert.ok(hz < last, `depth ${d}`)
+    last = hz
+  }
+})
+
+/** Render quantum by quantum, keeping the scope's near-miss flag per output sample. */
+function runScope(x, params) {
+  const L = mouthClickLatencySamples(SR)
+  const k = new MouthClickKernel(SR)
+  k.setParams(toKernelParams({ ...MOUTH_CLICK_DEFAULTS, ...params }))
+  const xin = new Float32Array(x.length + L)
+  xin.set(x)
+  const out = new Float32Array(xin.length)
+  const near = new Uint8Array(x.length)
+  for (let off = 0; off < xin.length; off += 128) {
+    const n = Math.min(128, xin.length - off)
+    k.process([xin.subarray(off, off + n)], [out.subarray(off, off + n)], n)
+    for (let i = off; i < off + n; i++) if (i - L >= 0 && i - L < x.length) near[i - L] = k.scopeNear
+  }
+  return { kernel: k, near, out: out.subarray(L, L + x.length) }
+}
+
+test('NEAR MISSES: a click just under the threshold is reported where it plays, and a higher Sensitivity catches it', () => {
+  const at = 40000
+  let found = null
+  for (const amp of [0.011, 0.013, 0.015, 0.017, 0.019]) {
+    const x = vowel(1.5)
+    addClick(x, at, { amp })
+    const mid = run([x], { sensitivity: 50 }).kernel
+    const high = run([x], { sensitivity: 100 }).kernel
+    if (mid.clicks === 0 && high.clicks >= 1) { found = { x, amp }; break }
+  }
+  assert.ok(found, 'some click amplitude is missed at 50 and caught at 100')
+  const { kernel, near, out } = runScope(found.x, { sensitivity: 50 })
+  assert.ok(kernel.nearMisses >= 1, `near ${kernel.nearMisses}`)
+  // Marked where the click plays (a quantum either way), and nowhere far from it.
+  let first = -1
+  let last = -1
+  for (let i = 0; i < near.length; i++) if (near[i]) { if (first < 0) first = i; last = i }
+  assert.ok(first >= at - 1000 && last <= at + 1000, `near at ${first}–${last}, click at ${at}`)
+  // Reporting changes nothing: the audio is untouched where nothing was repaired.
+  for (let i = 0; i < out.length; i++) if (out[i] !== found.x[i]) assert.fail(`sample ${i} moved`)
+  // At the top of the knob there is nothing left to miss.
+  assert.equal(runScope(found.x, { sensitivity: 100 }).kernel.nearMisses, 0)
+})
+
+test('NEAR MISSES: a clean vowel reports none (its pulses are voice, not missed clicks)', () => {
+  for (const s of [0, 50, 90]) assert.equal(run([vowel(1.5)], { sensitivity: s }).kernel.nearMisses, 0, `sensitivity ${s}`)
 })
 
 test('dense clicks: every repair lands before its audio is output', () => {
