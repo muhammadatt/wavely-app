@@ -1,0 +1,53 @@
+export default {
+  eyebrow: 'Mouth click remover',
+  headline: 'Lose the clicks and lip smacks — keep every word.',
+  pitch: [
+    'Finds each tick, click and smack a close mic picks up from the mouth and rebuilds the sound over it from the audio either side, so the voice runs on clean.',
+  ],
+  description: 'Remove mouth clicks and lip smacks from narration in your browser. Each click is found and repaired on its own; the rest of the voice is untouched.',
+  overviewTitle: 'Clean narration, click by click',
+  overview: [
+    'Mouth clicks are the small wet ticks and lip smacks a close microphone hears between and inside words. In an audiobook or a voice-over they are the noise listeners notice first, and cutting them out by hand takes hours a chapter.',
+    'Mouth De-Click listens for short bursts of top end that stand out from the sound around them and repairs each one, rebuilding the high band over the click from the audio just before and after it. Between clicks the audio passes through untouched, and the voice’s own pulses, which repeat with its pitch, are recognised and left alone.',
+  ],
+  features: [
+    { title: 'Clicks and smacks gone', text: 'the wet ticks between words taken out one by one' },
+    { title: 'Voice untouched', text: 'only the moments it repairs are changed, and only their top end' },
+    { title: 'Seamless repairs', text: 'each click rebuilt from the audio either side, with its own texture' },
+    { title: 'Never adds noise', text: 'a repair can only take sound away, never make a spot louder' },
+    { title: 'Knows the voice', text: 'the pulses of the voice’s own pitch are recognised and left alone' },
+    { title: 'Sensitivity', text: 'catch only the obvious clicks, or the faint ones too' },
+    { title: 'Frequency', text: 'choose how much of each click’s body is rebuilt' },
+    { title: 'Short or long', text: 'a longer reach for wet lip smacks' },
+    { title: 'Hear what it removes', text: 'Delta plays only the clicks it takes out' },
+    { title: 'See every repair', text: 'a scope marks each click, and a counter adds them up' },
+    { title: 'Real-time preview', text: 'hear the result as it plays' },
+  ],
+  samples: [
+    {
+      id: 'narration',
+      title: 'Male narration with mouth clicks',
+      text: 'Listen for the ticks between and inside the words: they go, and the voice stays as it was.',
+      settings: {},
+      setting: 'Factory default (Sensitivity 50, Frequency 1.5 kHz, Short)',
+      brief: '20–30 s of close-miked narration with audible mouth clicks and lip smacks, unprocessed.',
+    },
+  ],
+  hotspots: [
+    { shot: 'in-meter' },
+    { shot: 'scope' },
+    { shot: 'clicks-count' },
+    { shot: 'out-meter' },
+    { shot: 'sensitivity' },
+    { shot: 'frequency' },
+    { shot: 'length' },
+  ],
+  specs: [
+    { label: 'Detection', value: 'Each click against the sound around it' },
+    { label: 'Repair', value: 'The top band rebuilt over each click' },
+    { label: 'Controls', value: 'Sensitivity, Frequency, Length' },
+    { label: 'Latency', value: '50 ms, removed on Apply' },
+    { label: 'Preview', value: 'Real time, while you play' },
+    { label: 'Works with', value: 'WAV, FLAC, MP3, AIFF, M4A — mono or stereo' },
+  ],
+}

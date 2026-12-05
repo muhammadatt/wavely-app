@@ -1,0 +1,18 @@
+{
+  "samples": {
+    "narration": {
+      "off": "/effects/mouth-de-click/audio/narration-off.mp3",
+      "on": "/effects/mouth-de-click/audio/narration-on.mp3",
+      "seconds": 27.6,
+      "channels": 1,
+      "levelDb": {
+        "off": -18.01,
+        "on": -17.98
+      },
+      "peakDb": {
+        "off": -0.17,
+        "on": -0.17
+      }
+    }
+  }
+}

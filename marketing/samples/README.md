@@ -62,3 +62,8 @@ gone), but most clips are still synthetic. Three kinds of source:
   source is skipped).
 
 Real recordings still beat any of them: drop one in and re-render.
+
+- **Mouth De-Click** (December 2026): `mouth-de-click/narration.wav` is the
+  owner's own upload, a War of the Worlds narration, cut to 0.75–28.35 s (at
+  pauses), its densest run of mouth clicks (~78 caught at the default), kept at
+  24 bits. The same excerpt is the help screenshots' `scripts/help-shots-audio/clicks.wav`.
