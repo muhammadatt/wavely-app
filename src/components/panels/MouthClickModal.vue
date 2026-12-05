@@ -2,9 +2,10 @@
 /**
  * Mouth De-Click.
  *
- * Two live controls: SENSITIVITY (how far a top-band burst must stand over its
- * surroundings to be taken for a click) and FREQUENCY (the repair's split —
- * only the band above it is rebuilt over a click). Read mouthClickProcessor.js
+ * Three live controls: SENSITIVITY (how far a top-band burst must stand over its
+ * surroundings to be taken for a click), FREQUENCY (the repair's split — only
+ * the band above it is rebuilt over a click) and LENGTH (SHORT / LONG, how far
+ * past its peak a repair may reach). Read mouthClickProcessor.js
  * for the design.
  *
  * The scope is the De-Esser's: the waveform around the playhead, shaded
@@ -19,6 +20,7 @@ import {
 } from '../../audio/mouthClickParams.js'
 import { HF_SCOPE_SECONDS } from '../../audio/deEsserScope.js'
 import ModulaKnob from '../modula/ModulaKnob.vue'
+import ModulaSegmented from '../modula/ModulaSegmented.vue'
 import LevelMeter from '../meters/LevelMeter.vue'
 import DeEsserScope from '../meters/DeEsserScope.vue'
 import FloatingWindow from './FloatingWindow.vue'
@@ -70,6 +72,11 @@ const lampStyle = computed(() => ({
 }))
 
 const removedText = computed(() => (removedShown.value > 0.05 ? `${(removedShown.value - 60).toFixed(0)} dBFS` : '—'))
+
+const LENGTH_OPTIONS = [
+  { value: 'short', label: 'SHORT', title: 'Ticks and short clicks: a repair reaches at most 8 ms past the click' },
+  { value: 'long', label: 'LONG', title: 'Wet lip smacks: a repair reaches up to 16 ms past the click, and can take a little of the sound after it' },
+]
 
 const fmtHz = v => (v >= 1000 ? `${(v / 1000).toFixed(2)}k Hz` : `${Math.round(v)} Hz`)
 const fmtPct = v => `${Math.round(v)}`
@@ -166,6 +173,14 @@ function parseHz(t) {
         title="Only the band above this is rebuilt over a click; everything below is left exactly as it was. Lower takes more of a click's body, higher leaves more of the voice untouched. Double-click to reset"
         @update:model-value="v => syncParam('frequency', v)"
       />
+      <div class="mc-length" data-help="length">
+        <ModulaSegmented
+          :model-value="mcParams.length" :options="LENGTH_OPTIONS"
+          aria-label="Click length" :color="ACCENT" :disabled="!mcPreview"
+          @update:model-value="v => syncParam('length', v)"
+        />
+        <span class="m-caption">Length</span>
+      </div>
       <p class="mc-note">Runs {{ MOUTH_CLICK_LATENCY_MS }} ms behind to look ahead at each click.</p>
     </div>
   </FloatingWindow>
@@ -244,6 +259,12 @@ function parseHz(t) {
   border-radius: 16px;
   background: var(--m-panel);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .5);
+}
+.mc-length {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 .mc-note {
   margin: 0;

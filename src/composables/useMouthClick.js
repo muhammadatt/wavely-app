@@ -7,7 +7,7 @@ import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import { applyMouthClickRegion } from '../audio/processing.js'
 import { getEffectChain, getEffectChainIfExists } from '../audio/effectChain.js'
 import { mouthClickEffect as soloMouthClickEffect, MOUTH_CLICK_DEFAULTS } from '../audio/effects/mouthClick.js'
-import { FREQUENCY_MIN_HZ, FREQUENCY_MAX_HZ } from '../audio/mouthClickParams.js'
+import { FREQUENCY_MIN_HZ, FREQUENCY_MAX_HZ, CLICK_LENGTH_IDS } from '../audio/mouthClickParams.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
 
 // Registry id of this plugin's window. Must match the entry in src/ui/registry.js.
@@ -106,6 +106,12 @@ const copies = pluginCopies((copy, life) => {
 
     /** Set one user-facing param, clamped to its travel. */
     function syncParam(name, value) {
+      if (name === 'length') {
+        if (!CLICK_LENGTH_IDS.includes(value)) return
+        mcParams.length = value
+        pushParam('length', value)
+        return
+      }
       const range = RANGES[name]
       const v = Number(value)
       if (!range || !Number.isFinite(v)) return

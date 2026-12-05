@@ -11,6 +11,7 @@ export default {
     'Turn on DELTA: you should hear a string of short ticks, never words.',
     'Raise SENSITIVITY until the clicks you can hear are caught, watching the CLICKS counter.',
     'If a click still leaves a dull knock behind, lower FREQUENCY so more of it is rebuilt.',
+    'If wet lip smacks leave a tail behind, switch LENGTH to LONG.',
     'Turn DELTA off, compare against bypass and apply.',
   ],
 
@@ -76,6 +77,17 @@ export default {
       ],
       range: '1 to 6 kHz',
       default: '1.5 kHz',
+    },
+    {
+      label: 'LENGTH',
+      shot: 'length',
+      text: 'How far past a click its repair may reach.',
+      details: [
+        'SHORT reaches up to 8 ms past the click and suits ticks and short clicks. LONG reaches up to 16 ms, for wet lip smacks whose tail SHORT leaves behind.',
+        'A repair always stops sooner once the top end has gone quiet, but in running speech that is rare, so LONG usually takes a little of the sound just after each click as well. Use it where the smacks need it.',
+      ],
+      range: 'SHORT, LONG',
+      default: 'SHORT',
     },
     {
       label: 'DELTA',

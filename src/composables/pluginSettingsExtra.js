@@ -29,7 +29,7 @@ import { useVocalSaturation } from './useVocalSaturation.js'
 import { useVoiceRx } from './useVoiceRx.js'
 import { useDenoiser } from './useDenoiser.js'
 import { useMouthClick } from './useMouthClick.js'
-import { FREQUENCY_MIN_HZ, FREQUENCY_MAX_HZ } from '../audio/mouthClickParams.js'
+import { FREQUENCY_MIN_HZ, FREQUENCY_MAX_HZ, CLICK_LENGTH_IDS } from '../audio/mouthClickParams.js'
 import { LIMITER_MODES } from '../audio/effects/softClipperParams.js'
 import { CEILING_PRESETS } from '../audio/ceilingPresets.js'
 import {
@@ -315,11 +315,12 @@ export function denoiserSettings(api) {
 /** Stored: Sensitivity and Frequency. The click counter and DELTA are monitors. */
 export function mouthClickSettings(api) {
   return {
-    read: () => ({ sensitivity: api.mcParams.sensitivity, frequency: api.mcParams.frequency }),
+    read: () => ({ sensitivity: api.mcParams.sensitivity, frequency: api.mcParams.frequency, length: api.mcParams.length }),
     write: (raw) => {
       writeFields(asObject(raw), [
         ['sensitivity', [0, 100], v => api.syncParam('sensitivity', v)],
         ['frequency', [FREQUENCY_MIN_HZ, FREQUENCY_MAX_HZ], v => api.syncParam('frequency', v)],
+        ['length', CLICK_LENGTH_IDS, v => api.syncParam('length', v)],
       ])
     },
   }

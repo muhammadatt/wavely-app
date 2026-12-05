@@ -15,7 +15,7 @@ import {
 } from '../../src/audio/dsp/arInterpolate.js'
 import { MouthClickKernel, processMouthClickBuffer } from '../../src/audio/mouthClickProcessor.js'
 import {
-  MOUTH_CLICK_DEFAULTS, toKernelParams, thresholdDb, mouthClickLatencySamples,
+  MOUTH_CLICK_DEFAULTS, toKernelParams, thresholdDb, mouthClickLatencySamples, CLICK_LENGTHS,
 } from '../../src/audio/mouthClickParams.js'
 import { highpass, lowpass } from '../../src/audio/dsp/biquad.js'
 
@@ -219,6 +219,10 @@ test('params: Sensitivity 50 is the prototype\'s 12 dB; Frequency clamps', () =>
   assert.equal(toKernelParams({ frequency: 50 }).splitHz, 1000)
   assert.equal(toKernelParams({ frequency: 99999 }).splitHz, 6000)
   assert.equal(toKernelParams({ frequency: 'x' }).splitHz, MOUTH_CLICK_DEFAULTS.frequency)
+  assert.equal(MOUTH_CLICK_DEFAULTS.length, 'short')
+  assert.equal(toKernelParams({}).spanForwardMs, CLICK_LENGTHS.short)
+  assert.equal(toKernelParams({ length: 'long' }).spanForwardMs, CLICK_LENGTHS.long)
+  assert.equal(toKernelParams({ length: 'nope' }).spanForwardMs, CLICK_LENGTHS.short)
 })
 
 test('a clean vowel passes bit for bit: its glottal pulses are not clicks', () => {
@@ -325,6 +329,56 @@ test('a repair only removes: the top band never comes out louder than it went in
     const gain = db(rms(hout, a, a + B)) - db(rms(hin, a, a + B))
     assert.ok(gain < 0.5, `block at ${a}: +${gain.toFixed(2)} dB`)
   }
+})
+
+test('LENGTH: LONG takes a smack\'s tail that SHORT leaves; the time before each click is never touched', () => {
+  // Long, slowly decaying smacks with no quiet after them for 15 ms (a wet lip
+  // tail over breath): SHORT stops 8 ms past the peak, LONG runs on to 16.
+  const n = SR
+  const r = lcg(11)
+  const x = new Float32Array(n)
+  for (let i = 0; i < n; i++) x[i] = 1e-4 * r()
+  const at = [8000, 22000, 36000]
+  for (const a of at) addClick(x, a, { amp: 0.05, tauMs: 5, hz: 5000 })
+  const hp = highpass(SR, 3000)
+  const hin = filter(hp, x)
+  const tail = a => [a + Math.round(0.009 * SR), a + Math.round(0.015 * SR)] // 9–15 ms after the click
+  const res = {}
+  for (const length of ['short', 'long']) {
+    const { out, kernel } = run([x], { sensitivity: 80, length })
+    assert.equal(kernel.clicks, at.length, length)
+    assert.equal(kernel.late, 0, length)
+    const hout = filter(hp, out[0])
+    res[length] = at.map(a => db(rms(hout, ...tail(a))) - db(rms(hin, ...tail(a))))
+    for (const a of at) {
+      const pre = Math.round(0.006 * SR) // well before the span's search could reach
+      for (let i = a - 2 * pre; i < a - pre; i++) assert.equal(out[0][i], x[i], `${length} @${a}`)
+    }
+  }
+  for (let k = 0; k < at.length; k++) {
+    assert.ok(res.short[k] > -3, `SHORT reached the tail of click ${k}: ${res.short[k].toFixed(1)} dB`)
+    assert.ok(res.long[k] < -10, `LONG left the tail of click ${k}: ${res.long[k].toFixed(1)} dB`)
+  }
+})
+
+test('LENGTH switched mid-play: no allocation, every repair still on time', () => {
+  const x = vowel(1.5)
+  const r = lcg(3)
+  for (let a = 4000; a < x.length - 4000; a += Math.round((0.02 + 0.01 * r()) * SR)) addClick(x, a, { amp: 0.06, tauMs: 3 })
+  const k = new MouthClickKernel(SR)
+  k.setParams(toKernelParams({ sensitivity: 100 }))
+  const buffers = [k.win, k.buf, k.lo, k.capGain]
+  const pad = new Float32Array(x.length + k.latencySamples)
+  pad.set(x)
+  const out = new Float32Array(pad.length)
+  for (let off = 0, flip = 0; off < pad.length; off += 128, flip++) {
+    if (flip % 40 === 0) k.setParams(toKernelParams({ sensitivity: 100, length: (flip / 40) % 2 ? 'long' : 'short' }))
+    const len = Math.min(128, pad.length - off)
+    k.process([pad.subarray(off, off + len)], [out.subarray(off, off + len)], len)
+  }
+  assert.ok(k.clicks > 20)
+  assert.equal(k.late, 0)
+  assert.deepEqual([k.win, k.buf, k.lo, k.capGain], buffers)
 })
 
 test('Sensitivity decides: quieter clicks are caught only higher up the knob', () => {

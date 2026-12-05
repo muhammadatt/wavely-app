@@ -112,7 +112,7 @@ import {
   createArWorkspace, lsarInterpolate, seededNormal, hashSamples, NormalSource,
 } from './dsp/arInterpolate.js'
 import {
-  toKernelParams, MOUTH_CLICK_DEFAULTS, MOUTH_CLICK_LATENCY_MS,
+  toKernelParams, MOUTH_CLICK_DEFAULTS, MOUTH_CLICK_LATENCY_MS, CLICK_LENGTHS,
 } from './mouthClickParams.js'
 
 export const MOUTH_CLICK_KERNEL_DEFAULTS = toKernelParams(MOUTH_CLICK_DEFAULTS)
@@ -141,7 +141,7 @@ export const MOUTH_CLICK_TUNING = {
   fillCapCtxMs: 4,
   fillCapCtxDb: 3,
   spanBackMs: 4,
-  spanForwardMs: 8,
+  spanForwardMs: 8, // the default only: the Length switch sets it per call (CLICK_LENGTHS)
   spanQuietMs: 1.5, // a brief dip inside a click (≤ 1.5 ms) does not end it
   spanQuietBackMs: 0.3, // the onset search stops on a run this long under the start level, not on one sample
   spanPadMs: 0.3,
@@ -238,13 +238,16 @@ export class MouthClickKernel {
     this.capCtxS = ms(T.fillCapCtxMs)
     this.capCtxLin = Math.pow(10, T.fillCapCtxDb / 20)
     this.backS = ms(T.spanBackMs)
+    // Buffers are sized for the LONGEST reach the Length switch offers, so a
+    // switch never allocates on the audio thread.
+    this.maxFwdS = ms(Math.max(T.spanForwardMs, ...Object.values(CLICK_LENGTHS)))
     this.fwdS = ms(T.spanForwardMs)
     this.quietS = ms(T.spanQuietMs)
     this.quietBackS = ms(T.spanQuietBackMs)
     this.padS = ms(T.spanPadMs)
     this.ctx = Math.max(2 * T.order + 2, ms(T.contextMs))
     this.splitPad = ms(T.splitPadMs)
-    this.maxGap = this.backS + this.fwdS + 2 * this.padS + this.maxEventFrames * this.D + 2 * this.D
+    this.maxGap = this.backS + this.maxFwdS + 2 * this.padS + this.maxEventFrames * this.D + 2 * this.D
     this.ws = createArWorkspace(this.maxGap, this.ctx, T.order)
     this.win = new Float64Array(this.maxGap + 2 * (this.ctx + this.splitPad)) // y over the split window
     this.lo = new Float64Array(this.win.length)
@@ -303,6 +306,8 @@ export class MouthClickKernel {
     Object.assign(this.params, p)
     this.thr = this.params.thresholdDb
     if (this.params.splitHz !== this.splitHz) this._setSplit(this.params.splitHz)
+    const fwd = Number(this.params.spanForwardMs)
+    if (Number.isFinite(fwd)) this.fwdS = Math.min(this.maxFwdS, Math.max(1, Math.round((fwd / 1000) * this.sampleRate)))
   }
 
   setListen(mode) {

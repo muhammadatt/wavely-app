@@ -9,17 +9,35 @@
  *                be taken for a click (50 = 12 dB, the prototype's threshold).
  *   Frequency    the repair's split: only the band ABOVE it is rebuilt over a
  *                click, so the vowel underneath is never touched.
+ *   Length       SHORT / LONG: how far past its peak a click's repair may
+ *                reach (8 / 16 ms). LONG takes the tails of wet lip smacks,
+ *                at the price of reaching into the sound after them.
  *
  * The design and its measurements are in mouthClickProcessor.js.
  */
 
 export const MOUTH_CLICK_DEFAULTS = {
   sensitivity: 50, // 0–100
+  length: 'short', // 'short' | 'long' — see CLICK_LENGTHS
   frequency: 1500, // Hz — the repair split. Clicks on real narration carry energy well under 2.5 kHz (the first default), which a 2.5 kHz split left in
 }
 
 export const FREQUENCY_MIN_HZ = 1000
 export const FREQUENCY_MAX_HZ = 6000
+
+/**
+ * Click length → how far a span may reach past the click's peak, ms
+ * (`spanForwardMs`). The span still ends sooner wherever the top band has been
+ * quiet for 1.5 ms; this is only the cap.
+ * ⚠ ON THE OWNER'S NARRATION A SPAN RARELY FINDS THAT QUIET inside speech, so
+ * LONG mostly runs to its cap (median span 10.9 → 17.6 ms) and its gain there
+ * was small (band > 5 kHz, median excess after repair 10.4 → 10.0 dB, against
+ * 11.8 at click-free spots); the extra reach took the top band of what follows
+ * a median 2.3 dB down, up to 15 dB on a few spans. A choice for smacky
+ * recordings, not a default.
+ */
+export const CLICK_LENGTHS = { short: 8, long: 16 }
+export const CLICK_LENGTH_IDS = Object.keys(CLICK_LENGTHS)
 
 function clamp(v, lo, hi, fallback) {
   const n = Number(v)
@@ -44,6 +62,7 @@ export function toKernelParams(params) {
   return {
     thresholdDb: thresholdDb(p.sensitivity),
     splitHz: clamp(p.frequency, FREQUENCY_MIN_HZ, FREQUENCY_MAX_HZ, d.frequency),
+    spanForwardMs: CLICK_LENGTHS[p.length] ?? CLICK_LENGTHS[d.length],
   }
 }
 
