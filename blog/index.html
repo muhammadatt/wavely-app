@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Blog | crisp.fm</title>
+    <meta name="description" content="Guides, comparisons and practical advice for making voice recordings sound better, from the makers of the crisp.fm browser audio editor." />
+    <!-- blog-head -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+      :root { color-scheme: dark; --bl-bg: #0b0e12; --bl-card: #12171e; --bl-line: rgba(255,255,255,.08); --bl-text: #c3cad4; --bl-soft: #8b95a3; --bl-accent: #35d3e6; --bl-amber: #e8a33d; }
+      body { margin: 0; background: var(--bl-bg); color: var(--bl-text); font: 17px/1.7 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+      a { color: var(--bl-accent); }
+      .bl-top, .bl-main, .bl-foot { max-width: 760px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
+      .bl-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 18px; padding-bottom: 18px; }
+      .bl-top img { height: 26px; display: block; }
+      .bl-nav { display: flex; align-items: center; gap: 20px; font-size: 14px; }
+      .bl-nav a { color: #9aa4b2; text-decoration: none; }
+      .bl-nav a:hover, .bl-nav a[aria-current="page"] { color: #fff; }
+      .bl-nav .bl-nav-cta { color: #06181b; background: var(--bl-accent); font-weight: 700; padding: 7px 14px; border-radius: 10px; }
+      .bl-nav .bl-nav-cta:hover { color: #06181b; filter: brightness(1.08); }
+      .bl-main { padding-top: 8px; padding-bottom: 72px; overflow-wrap: anywhere; }
+
+      .bl-crumbs { font-size: 13px; font-weight: 600; color: var(--bl-soft); display: flex; gap: 8px; margin: 16px 0 0; }
+      .bl-crumbs span:last-child { color: var(--bl-amber); }
+      .bl-crumbs a { color: var(--bl-soft); text-decoration: none; }
+      .bl-crumbs a:hover { color: #fff; }
+      .bl-head { margin: 20px 0 28px; }
+      .bl-head h1 { font-size: 42px; line-height: 1.15; letter-spacing: -.02em; color: #fff; margin: 6px 0 14px; }
+      .bl-head--index h1 { margin-top: 24px; }
+      .bl-eyebrow { display: block; margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--bl-amber); }
+      .bl-lead { font-size: 20px; line-height: 1.55; color: #dfe4ea; margin: 0 0 16px; }
+      .bl-meta { font-size: 14px; color: var(--bl-soft); margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+      .bl-dot { opacity: .6; }
+
+      .bl-toc { margin: 0 0 36px; padding: 18px 22px; background: var(--bl-card); border: 1px solid var(--bl-line); border-radius: 14px; }
+      .bl-toc-title { margin: 0 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--bl-soft); }
+      .bl-toc ul { margin: 0; padding-left: 0; list-style: none; font-size: 15px; line-height: 1.6; }
+      .bl-toc li { margin: 3px 0; }
+      .bl-toc a { color: #dfe4ea; text-decoration: none; }
+      .bl-toc a:hover { color: var(--bl-accent); }
+
+      .bl-body h2 { font-size: 28px; line-height: 1.25; letter-spacing: -.01em; color: #fff; margin: 52px 0 12px; scroll-margin-top: 16px; }
+      .bl-body h3 { font-size: 20px; line-height: 1.35; color: #fff; margin: 36px 0 8px; scroll-margin-top: 16px; }
+      .bl-body h4 { font-size: 16px; color: #fff; margin: 22px 0 4px; }
+      .bl-body p, .bl-body li { color: var(--bl-text); }
+      .bl-body ul, .bl-body ol { padding-left: 22px; }
+      .bl-body li { margin: 6px 0; }
+      .bl-body strong { color: #fff; }
+      .bl-body code { font: 14px ui-monospace, Menlo, monospace; background: rgba(255,255,255,.06); padding: 1px 5px; border-radius: 4px; }
+      .bl-body hr { border: 0; border-top: 1px solid var(--bl-line); margin: 40px 0; }
+      .bl-body blockquote { margin: 24px 0; padding: 14px 18px; border-left: 3px solid var(--bl-accent); background: rgba(53,211,230,.06); border-radius: 0 10px 10px 0; }
+      .bl-body blockquote p { margin: 0; color: #dfe4ea; }
+      .table-wrap { overflow-x: auto; margin: 24px 0; border: 1px solid var(--bl-line); border-radius: 12px; }
+      .table-wrap table { border-collapse: collapse; width: 100%; font-size: 14.5px; line-height: 1.45; }
+      .table-wrap th, .table-wrap td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--bl-line); }
+      .table-wrap th { color: #fff; background: var(--bl-card); font-weight: 600; white-space: nowrap; }
+      .table-wrap tr:last-child td { border-bottom: 0; }
+      .table-wrap tbody tr:first-child td { background: rgba(53,211,230,.05); }
+
+      .bl-cta { margin: 56px 0 0; padding: 28px; border-radius: 16px; background: linear-gradient(160deg, rgba(53,211,230,.12), rgba(53,211,230,.03)); border: 1px solid rgba(53,211,230,.25); }
+      .bl-cta h2 { margin: 0 0 8px; font-size: 24px; color: #fff; }
+      .bl-cta p { margin: 0; }
+      .bl-cta-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px !important; }
+      .bl-btn { display: inline-block; padding: 11px 20px; border-radius: 12px; background: var(--bl-accent); color: #06181b; font-weight: 700; font-size: 15px; text-decoration: none; }
+      .bl-btn:hover { filter: brightness(1.08); }
+      .bl-btn--ghost { background: transparent; color: #dfe4ea; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
+
+      .bl-more { margin-top: 64px; }
+      .bl-more h2 { font-size: 20px; color: #fff; margin: 0 0 16px; }
+      .bl-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+      .bl-card a { display: block; padding: 20px 22px; background: var(--bl-card); border: 1px solid var(--bl-line); border-radius: 14px; text-decoration: none; transition: border-color 150ms ease; }
+      .bl-card a:hover { border-color: rgba(53,211,230,.4); }
+      .bl-card-title { display: block; margin: 4px 0 6px; font-size: 21px; font-weight: 700; line-height: 1.3; color: #fff; }
+      .bl-card-text { display: block; color: var(--bl-text); font-size: 15.5px; line-height: 1.55; margin-bottom: 10px; }
+
+      .bl-foot { padding-top: 22px; padding-bottom: 40px; border-top: 1px solid var(--bl-line); font-size: 13px; color: #7d8795; display: flex; gap: 18px; flex-wrap: wrap; }
+      .bl-foot a { color: #9aa4b2; }
+      @media (max-width: 640px) {
+        body { font-size: 16px; }
+        .bl-top, .bl-main, .bl-foot { padding-left: 16px; padding-right: 16px; }
+        .bl-nav { gap: 14px; }
+        .bl-nav .bl-nav-hide { display: none; }
+        .bl-head h1 { font-size: 31px; }
+        .bl-lead { font-size: 18px; }
+        .bl-body h2 { font-size: 24px; }
+        .bl-cta { padding: 22px; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="bl-top">
+      <a href="/"><img src="/crisp-fm-logo.png" alt="crisp.fm" /></a>
+      <nav class="bl-nav">
+        <a href="/effects/" class="bl-nav-hide">Effects</a>
+        <a href="/tools/" class="bl-nav-hide">Enhance audio</a>
+        <a href="/blog/" aria-current="page">Blog</a>
+        <a href="/" class="bl-nav-cta">Open the editor</a>
+      </nav>
+    </header>
+    <main id="blog" class="bl-main"><!-- blog-body --></main>
+    <footer class="bl-foot">
+      <a href="/">Open the editor</a>
+      <a href="/effects/">Effects</a>
+      <a href="/tools/">Enhance audio</a>
+      <a href="/blog/">Blog</a>
+      <a href="/terms/">Terms of Service</a>
+      <a href="/privacy/">Privacy Policy</a>
+    </footer>
+    <script type="module" src="/src/blog/main.js"></script>
+  </body>
+</html>

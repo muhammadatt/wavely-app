@@ -9,6 +9,7 @@
  *   - / * / 1.      bullet and numbered lists (one level)
  *   > …             a callout
  *   ---             a rule
+ *   | a | b |       a table: a header row, a `|---|:---:|` row, then body rows
  *   **bold**, _italic_ / *italic*, `code`, [text](url), bare https:// links
  *   <!-- … -->      comments — notes for editors, never shown
  *
@@ -56,6 +57,7 @@ export function renderMarkdown(source) {
   let para = []
   let list = null // { tag, items: [] }
   let quote = []
+  let table = null // { head: [], align: [], rows: [] }, or { pending: line }
 
   const flushPara = () => {
     if (para.length) out.push(`<p>${inline(para.join(' '))}</p>`)
@@ -69,12 +71,37 @@ export function renderMarkdown(source) {
     if (quote.length) out.push(`<blockquote><p>${inline(quote.join(' '))}</p></blockquote>`)
     quote = []
   }
-  const flushAll = () => { flushPara(); flushList(); flushQuote() }
+  const cells = row => row.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim())
+  const flushTable = () => {
+    if (table?.pending) para.push(table.pending)
+    else if (table) {
+      const td = (tag, c, i) => `<${tag}${table.align[i] ? ` style="text-align:${table.align[i]}"` : ''}>${inline(c)}</${tag}>`
+      out.push(`<div class="table-wrap"><table><thead><tr>${table.head.map((c, i) => td('th', c, i)).join('')}</tr></thead>`
+        + `<tbody>${table.rows.map(r => `<tr>${table.head.map((_, i) => td('td', r[i] ?? '', i)).join('')}</tr>`).join('')}</tbody></table></div>`)
+    }
+    table = null
+  }
+  const flushAll = () => { flushTable(); flushPara(); flushList(); flushQuote() }
 
   for (const line of lines) {
     const t = line.trim()
     let m
     if (!t) { flushAll(); continue }
+    // A table: a `|` row is held until the next line shows whether it is a
+    // header (followed by `|---|`) or just text that starts with a bar.
+    if (table?.pending) {
+      if (/^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/.test(t)) {
+        const head = cells(table.pending)
+        const align = cells(t).map(c => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : ''))
+        table = { head, align, rows: [] }
+        continue
+      }
+      flushTable()
+    } else if (table) {
+      if (t.startsWith('|')) { table.rows.push(cells(t)); continue }
+      flushTable()
+    }
+    if (t.startsWith('|') && !para.length && !list && !quote.length) { table = { pending: t }; continue }
     if ((m = /^(#{1,4})\s+(.*)$/.exec(t))) {
       flushAll()
       const level = m[1].length

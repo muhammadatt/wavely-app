@@ -344,6 +344,7 @@ onMounted(() => {
       <div class="lp-foot-in">
         <img src="/crisp-fm-logo.png" alt="crisp.fm" class="lp-logo lp-logo--foot" draggable="false" />
         <a href="/effects/">All effects</a>
+        <a href="/blog/">Blog</a>
         <a href="/terms/">Terms of Service</a>
         <a href="/privacy/">Privacy Policy</a>
       </div>

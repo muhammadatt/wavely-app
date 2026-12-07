@@ -214,7 +214,7 @@ onMounted(() => {
 
     <footer class="mk-footer">
       <p>All product names are trademarks of their respective owners and are used only to identify the products whose sound was studied in developing these effects. crisp.fm is not affiliated with or endorsed by them.</p>
-      <p class="mk-legal"><a href="/terms/">Terms of Service</a> · <a href="/privacy/">Privacy Policy</a></p>
+      <p class="mk-legal"><a href="/blog/">Blog</a> · <a href="/terms/">Terms of Service</a> · <a href="/privacy/">Privacy Policy</a></p>
     </footer>
   </div>
 </template>
