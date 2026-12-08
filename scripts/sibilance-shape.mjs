@@ -60,6 +60,8 @@ import renderVox from './marketing-renderers/vox-pressor.mjs'
 import { splitAmount } from '../src/audio/deEsserParams.js'
 import { decideClipGains } from '../src/audio/dsp/clipGainDecision.js'
 import { buildClipGainEnvelope } from '../src/audio/dsp/clipGainEnvelope.js'
+import { processEventDeEsserBuffer } from '../src/audio/dsp/eventDeEsser.js'
+import { ALIGN_TARGET_DBFS, inputAlignDbFor } from '../src/audio/dsp/inputAlign.js'
 
 const ROOT = resolve(import.meta.dirname, '..')
 
@@ -70,6 +72,7 @@ const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 ? args[
 const TARGET_CUT_DB = -Math.abs(Number(opt('--target', 4)))
 const JSON_OUT = opt('--json', null)
 const ONLY = opt('--only', null) // comma list of processor ids
+const WRITE_DIR = opt('--write', null) // write each render as <clip>.<processor>.mp3 to listen to
 const clipArgs = args.flatMap((a, i) => (a === '--clip' ? [args[i + 1]] : []))
 
 const DEFAULT_CLIPS = [
@@ -92,6 +95,11 @@ function decodeMono(path) {
   const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-f', 'f32le', '-ac', '1', '-ar', String(SR), '-'],
     { maxBuffer: 1 << 30 })
   return new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4).slice()
+}
+
+function writeMp3(x, path) {
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'f32le', '-ar', String(SR), '-ac', '1', '-i', '-', '-b:a', '192k', path],
+    { input: Buffer.from(x.buffer, x.byteOffset, x.byteLength) })
 }
 
 /** RBJ biquad, applied in place on a copy. */
@@ -186,7 +194,7 @@ const median = (v) => { const s = v.filter(Number.isFinite).sort((a, b) => a - b
 const mean = v => v.reduce((a, b) => a + b, 0) / v.length
 const std = (v) => { const m = mean(v); return Math.sqrt(mean(v.map(x => (x - m) ** 2))) }
 
-function eventMetrics(Ain, Aout, ev, ctxIn, ctxOut) {
+function eventMetrics(Ain, Aout, ev, ctxIn, ctxOut, sibAt) {
   const [a, b] = ev
   let pk = 0
   for (let f = a; f < b; f++) pk = Math.max(pk, Ain.s[f])
@@ -221,10 +229,21 @@ function eventMetrics(Ain, Aout, ev, ctxIn, ctxOut) {
   let fi = 0, fo = 0
   for (let f = a; f < b; f++) { fi += Ain.full[f]; fo += Aout.full[f] }
   const prom = ctxIn && ctxOut ? (db(fo / len) - db(ctxOut)) - (db(fi / len) - db(ctxIn)) : NaN
-  return { cut, wobble: std(d), chatter, ratio, edges, tilt: mean(t), tiltVar: std(t), prom }
+  // spill: full-band gain on the 30 ms either side of the event, frames of no
+  // other event — what fades and releases do to the vowel next door
+  const side = (f0, f1) => {
+    let si = 0, so = 0, k = 0
+    for (let f = Math.max(0, f0); f < Math.min(Ain.full.length, f1); f++) {
+      if (sibAt && sibAt[f] && (f < a - 10 || f >= b + 10)) continue
+      si += Ain.full[f]; so += Aout.full[f]; k++
+    }
+    return k >= 10 && si > 0 ? db(so) - db(si) : NaN
+  }
+  const spillPre = side(a - 30, a), spillPost = side(b, b + 30)
+  return { cut, wobble: std(d), chatter, ratio, edges, tilt: mean(t), tiltVar: std(t), prom, spillPre, spillPost }
 }
 
-const KEYS = ['cut', 'wobble', 'chatter', 'ratio', 'edges', 'tilt', 'tiltVar', 'prom']
+const KEYS = ['cut', 'wobble', 'chatter', 'ratio', 'edges', 'tilt', 'tiltVar', 'prom', 'spillPre', 'spillPost']
 
 function score(clip, y) {
   const Aout = analyse(y)
@@ -232,7 +251,7 @@ function score(clip, y) {
   for (const ev of clip.events) {
     const ctxOut = contextEnergy(Aout, clip.sib, ev[0], ev[1], clip.voiceFloorOut(Aout))
     const ctxIn = clip.ctx.get(ev)
-    const m = eventMetrics(clip.A, Aout, ev, ctxIn, ctxOut)
+    const m = eventMetrics(clip.A, Aout, ev, ctxIn, ctxOut, clip.sibOnly)
     if (m) rows.push(m)
   }
   return rows
@@ -240,6 +259,11 @@ function score(clip, y) {
 const summarise = rows => Object.fromEntries(KEYS.map(k => [k, median(rows.map(r => r[k]))]))
 
 // ---- processors ---------------------------------------------------------------
+
+/** The prototype lookahead event de-esser (src/audio/dsp/eventDeEsser.js), its ratio tuned. */
+const eventDeEss = (extra = {}) => (clip, ratio) => processEventDeEsserBuffer([clip.x], SR, {
+  voiceLevelDb: ALIGN_TARGET_DBFS - inputAlignDbFor([clip.x], SR), ratio, maxCutDb: 24, ...extra,
+}).channelData[0]
 
 const deEss = (total, split) => (x) => renderDeEsser([x], splitAmount(total, split)).channels[0]
 
@@ -276,6 +300,10 @@ const PROCESSORS = [
   // The Sibilance Editor's fades sit INSIDE the event, so its first and last
   // few ms ramp; padded, the whole detected event gets the flat body.
   { id: 'clipgainPad', label: 'Clip gain, fades outside the event (8 ms)', tune: [0, 1], make: (clip, r) => clipGain(clip, r, 8) },
+  { id: 'event', label: 'Event de-esser WIDE (lookahead 250 ms)', tune: [0, 1], make: eventDeEss() },
+  { id: 'eventSplit', label: 'Event de-esser SPLIT 2.5 kHz', tune: [0, 1], make: eventDeEss({ mode: 'split', splitHz: 2500 }) },
+  { id: 'event100', label: 'Event de-esser WIDE (lookahead 100 ms)', tune: [0, 1], make: eventDeEss({ lookaheadMs: 100 }) },
+  { id: 'fetEvent', label: 'LA Classic 76 hard → Event de-esser WIDE 0.5', make: clip => eventDeEss()({ x: renderFET([clip.x], FET_HARD).channels[0] }, 0.5) },
   { id: 'fet', label: 'LA Classic 76 narration (4:1)', make: clip => renderFET([clip.x], FET_NARRATION).channels[0] },
   { id: 'fetHard', label: 'LA Classic 76 hard (8:1, In 75)', make: clip => renderFET([clip.x], FET_HARD).channels[0] },
   { id: 'fetWide', label: 'LA Classic 76 hard → De-Esser default 60', make: clip => deEss(60, 33)(renderFET([clip.x], FET_HARD).channels[0]) },
@@ -311,7 +339,7 @@ for (const path of clips) {
   // voice floor: 30 dB under the clip's loud frames (95th percentile of full-band energy)
   const floorOf = (An) => { const s = [...An.full].sort((p, q) => p - q); return s[Math.floor(s.length * 0.95)] * 1e-3 }
   const ctx = new Map(events.map(ev => [ev, contextEnergy(A, sib, ev[0], ev[1], floorOf(A))]))
-  const clip = { name: basename(path), x, A, events, sib, ctx, voiceFloorOut: floorOf }
+  const clip = { name: basename(path), x, A, events, sib, sibOnly: sib, ctx, voiceFloorOut: floorOf }
   const dur = (x.length / SR).toFixed(1)
   console.log(`\n${path.replace(ROOT + '/', '')}  ${dur} s, ${events.length} events`)
 
@@ -325,6 +353,7 @@ for (const path of clips) {
       short = !!r.short
       note = `amount ${r.a.toFixed(p.tune[1] > 1 ? 1 : 3)}${r.short ? ' (max, short of target)' : ''}`
     } else y = p.make(clip)
+    if (WRITE_DIR) writeMp3(y, resolve(WRITE_DIR, `${clip.name.replace(/\.[^.]+$/, '')}.${p.id}.mp3`))
     const rows = score(clip, y)
     // A tuned processor that cannot reach the target cut on this clip mostly
     // leaves its events alone and would pull the pooled medians toward "no
@@ -339,7 +368,7 @@ for (const path of clips) {
 
 function fmt(s) {
   const f = (v, d = 2, w = 6) => (Number.isFinite(v) ? v.toFixed(d) : '—').padStart(w)
-  return `cut ${f(s.cut, 1)} wob ${f(s.wobble)} chat ${f(s.chatter)} ratio ${f(s.ratio)} edges ${f(s.edges)} tilt ${f(s.tilt)} tiltVar ${f(s.tiltVar)} prom ${f(s.prom)}`
+  return `cut ${f(s.cut, 1)} wob ${f(s.wobble)} chat ${f(s.chatter)} ratio ${f(s.ratio)} edges ${f(s.edges)} tilt ${f(s.tilt)} tiltVar ${f(s.tiltVar)} prom ${f(s.prom)} spill ${f(s.spillPre)}/${f(s.spillPost, 2, 5)}`
 }
 
 console.log(`\nPOOLED (median over every event, ${clips.length} clips; de-essers matched to a ${TARGET_CUT_DB} dB median cut, pooled only on clips where they reached it)`)
