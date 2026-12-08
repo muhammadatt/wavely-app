@@ -427,3 +427,38 @@ test('adaptive kernel: a knob move keeps the tracked noise; dropping the seed an
   k.reset()
   assert.equal(k.tracker.started, false, 'tracks from nothing, not the old seed or estimate')
 })
+
+import { xiMinFor, XI_MIN } from '../../src/audio/dsp/spectralDenoise.js'
+
+test('xiMin follows Reduction: unchanged where the old floor reached it, lower past it', () => {
+  // Default Reduction 12 / Threshold +3: the old −25 dB.
+  assert.equal(xiMinFor(10 ** (-12 / 20), 10 ** (3 / 10)), XI_MIN)
+  const deep = xiMinFor(10 ** (-40 / 20), 10 ** (6 / 10))
+  assert.ok(deep < XI_MIN / 100, `ξmin ${10 * Math.log10(deep)} dB`)
+  // …and the median noise bin then gets a gain under the floor.
+  assert.ok(lsaGain(deep, Math.LN2 / 10 ** (6 / 10)) < 10 ** (-40 / 20))
+})
+
+test('deep Reduction reaches deeper than the old ξmin allowed, the voice untouched', () => {
+  const n = SR * 8
+  const v = phrases(n)
+  const nz = noise(n, 0.01, 7)
+  const x = new Float32Array(n)
+  for (let i = 0; i < n; i++) x[i] = v[i] + nz[i]
+  const { profile } = learnNoiseProfile(x)
+  const L = DENOISER_LATENCY_SAMPLES
+  const a = Math.round(5.9 * SR), b = Math.round(6.3 * SR)
+  const c = Math.round(4.9 * SR), d = Math.round(5.5 * SR)
+  const run = (p) => processDenoiserBuffer([x], SR, { profile, thresholdDb: 6, ...p }).channelData[0].subarray(L)
+  const drop = y => rmsDb(x, a, b) - rmsDb(y, a, b)
+  const oldY = run({ reductionDb: 40, xiRule: 'fixed' })
+  const newY = run({ reductionDb: 40 })
+  // Measured: 18.1 dB before, 31.1 now.
+  assert.ok(drop(oldY) < 20, `old drop ${drop(oldY).toFixed(2)}`)
+  assert.ok(drop(newY) > 28, `new drop ${drop(newY).toFixed(2)}`)
+  assert.ok(Math.abs(rmsDb(x, c, d) - rmsDb(newY, c, d)) < 0.5)
+  // Where the old floor was already reached the render is bit-identical.
+  const same = run({ reductionDb: 12, thresholdDb: 3 })
+  const sameOld = run({ reductionDb: 12, thresholdDb: 3, xiRule: 'fixed' })
+  assert.deepEqual(same, sameOld)
+})

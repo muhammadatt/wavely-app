@@ -8,6 +8,7 @@
  *
  *   γ  = |X|² / (N · threshold)                     a posteriori SNR
  *   ξ  = α·Â²_prev/N' + (1−α)·max(γ−1, 0), ≥ ξmin   decision-directed a priori
+ *        (ξmin follows Reduction: xiMinFor in dsp/spectralDenoise.js)
  *   G  = MMSE-LSA(ξ, γ)                              Ephraim–Malah 1985
  *   G  → smoothed across frequency and time, but only where a LOCAL SNR
  *        (±~350 Hz) says noise dominates                         Smoothing
@@ -28,7 +29,7 @@
 import { StftProcessor } from './dsp/stft.js'
 import { rfftBinCount } from './dsp/fft.js'
 import {
-  DENOISE_FFT_SIZE, DENOISE_HOP_SIZE, DD_ALPHA, XI_MIN, lsaGain,
+  DENOISE_FFT_SIZE, DENOISE_HOP_SIZE, DD_ALPHA, XI_MIN, lsaGain, xiMinFor,
   DENOISE_DISPLAY_BANDS, displayBandMap, NoiseTracker, powerToRmsDb, SILENCE_FLOOR_DB,
 } from './dsp/spectralDenoise.js'
 
@@ -71,6 +72,9 @@ export const DENOISER_KERNEL_DEFAULTS = {
   reductionDb: 12, // depth of the gain floor
   thresholdDb: 3, // the profile is scaled by this before the gain rule
   smoothing: 50, // 0–100
+  // 'floor' (ships): ξmin follows Reduction (xiMinFor), so Reduction past ~20 dB
+  // cuts deeper. 'fixed': the old −25 dB ξmin, where 25 / 30 / 40 sounded alike.
+  xiRule: 'floor',
 }
 
 function clamp(v, lo, hi) {
@@ -178,6 +182,7 @@ export class DenoiserKernel {
       this.gain.fill(1)
     }
     this.floor = 10 ** (-clamp(p.reductionDb, 0, 60) / 20)
+    this.xiMin = p.xiRule === 'fixed' ? XI_MIN : xiMinFor(this.floor, t)
 
     // Smoothing: across frequency, a box of ±h bins that widens above 1 / 4 kHz
     // (where musical noise lives and the ear resolves least); across time, a
@@ -264,7 +269,7 @@ export class DenoiserKernel {
       return
     }
 
-    const { prevClean, smoothGain, gain, prefix, halfWidth, floor, timeCoef, noisePrefix } = this
+    const { prevClean, smoothGain, gain, prefix, halfWidth, floor, timeCoef, noisePrefix, xiMin } = this
     const amount = this.smoothAmount
     const powers = this._powers || (this._powers = new Float64Array(bins))
     const powerPrefix = this._powerPrefix || (this._powerPrefix = new Float64Array(bins + 1))
@@ -277,7 +282,7 @@ export class DenoiserKernel {
       const n = noise[k]
       const gamma = powers[k] / n
       let xi = DD_ALPHA * (prevClean[k] / n) + (1 - DD_ALPHA) * Math.max(gamma - 1, 0)
-      if (xi < XI_MIN) xi = XI_MIN
+      if (xi < xiMin) xi = xiMin
       const g = lsaGain(xi, gamma)
       P[k] = g
       prevClean[k] = g * g * powers[k]

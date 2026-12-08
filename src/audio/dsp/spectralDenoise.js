@@ -56,6 +56,34 @@ export function lsaGain(xi, gamma) {
   return g > 1 ? 1 : g
 }
 
+/**
+ * The ξ floor for a Reduction: the default XI_MIN, or lower once Reduction asks
+ * for more than the gain rule can give at it.
+ *
+ * ⚠ At ξ = XI_MIN (−25 dB) the LSA gain on a noise-only bin bottoms out near
+ * −21 to −28 dB (−21.5 at γ −6 dB, a +6 dB Threshold), and the kernel's gain is
+ * floor + (1 − floor)·G, so Reduction past ~20 dB did almost nothing: 25, 30
+ * and 40 measured alike. Here ξmin is lowered until the MEDIAN noise bin
+ * (γ = ln 2 / threshold — |X|² of noise is exponential) gets a gain
+ * `XI_FLOOR_MARGIN_DB` under the floor, so the floor term decides and the cut
+ * reaches the knob. Never above XI_MIN, so where the old floor already
+ * reached the knob nothing changes, bit for bit.
+ */
+export const XI_FLOOR_MARGIN_DB = 6
+export function xiMinFor(floorLin, thresholdLin, marginDb = XI_FLOOR_MARGIN_DB) {
+  const gammaT = Math.LN2 / thresholdLin
+  const target = floorLin * 10 ** (-marginDb / 20)
+  if (lsaGain(XI_MIN, gammaT) <= target) return XI_MIN
+  // lsaGain rises with ξ at fixed γ: bisect log ξ in [−150, −25] dB.
+  let lo = -150, hi = -25
+  for (let i = 0; i < 40; i++) {
+    const mid = 0.5 * (lo + hi)
+    if (lsaGain(10 ** (mid / 10), gammaT) > target) hi = mid
+    else lo = mid
+  }
+  return 10 ** (hi / 10)
+}
+
 // ── Noise profile ───────────────────────────────────────────────────────────
 
 /** Frames under this RMS are digital silence (edits, padding, a stopped transport), never room tone. */
