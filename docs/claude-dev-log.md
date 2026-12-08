@@ -7551,3 +7551,25 @@ PR 70, <1 kHz band, sibilants peaking −11 / −5 / −1 dBFS: shipping −24.6
 **The caches are kept per copy** (`p.owner`, the copy's window id; the six most recent owners). Module-wide, two VoxPressor copies measuring in turn evicted each other's entries between a measurement and its guides.
 
 **The marketing renderer now measures the profile** as the panel does (`voiceProfileExcerpt`): it passed VOX_DEFAULTS' null, so its takes had no voice corner on the detectors and AUTO at NORMAL. The takes were NOT re-rendered (the shipped clips are placeholders).
+
+---
+
+## Sibilance shape fidelity (December 2026)
+
+`scripts/sibilance-shape.mjs` scores how much a processor changes the SHAPE and TONE of each "s", not just its level. The owner's question: the De-Esser's artifacts (wide band "cutting in and out", split band darkening while it cuts, and "s" sounds flatter and louder at the edges after a compressor) all look like the gain moving INSIDE the "s", which a constant gain per event (clip gain) would not do. Per event, from d(t) = out − in of the > 3 kHz envelope at a 1 ms hop: `wobble` (std of d), `chatter` (d minus its 10 ms average), `ratio` (the "s" envelope's own compression ratio, from the slope of d against the input envelope), `edges` (first / last 20 % of the event minus the middle 60 %; > 0 = onsets and tails lifted against the body), `tilt` / `tiltVar` (the change of dB(4.5–12 k) − dB(2–4.5 k), its mean and its movement over the event) and `prom` (the event against the voice ±300 ms). De-essers are bisected to a matched −4 dB median cut, since doing nothing scores perfectly. Events come from the script's own HF-ratio detector on the dry clip. Clips: the marketing players' seven dry voice takes (MP3; mostly TTS, the De-Esser's two with sibilance lifted by `sib-boost.mjs`).
+
+Pooled medians (De-Esser rows on the 3 clips where every variant reached −4 dB, 136 events; the other four have so little sibilance that the De-Esser cannot reach −4 dB even at Amount 100):
+
+| | wobble | chatter | ratio | edges | tilt | tiltVar | prom |
+|---|---|---|---|---|---|---|---|
+| De-Esser WIDE | 1.31 | 0.17 | 1.10 | +1.02 | 0.00 | 0.04 | −3.90 |
+| De-Esser split 33 (default) | 1.38 | 0.16 | 1.13 | +1.31 | −0.35 | 0.26 | −3.94 |
+| De-Esser SPLIT | 1.44 | 0.18 | 1.14 | +1.44 | −0.94 | 0.61 | −3.99 |
+| Clip gain (Sibilance Editor fades, inside the event) | 0.56 | 0.38 | 1.05 | +0.34 | 0.00 | 0.08 | −4.00 |
+| Clip gain, fades 8 ms outside the event | 0.00 | 0.00 | 1.00 | 0.00 | 0.00 | 0.00 | −4.05 |
+| LA Classic 76, 4:1 In 46 (no de-esser) | 0.96 | 0.07 | 1.10 | 0.00 | 0.00 | 0.02 | +2.65 |
+| LA Classic 76, 8:1 In 75 | 2.28 | 0.24 | 1.38 | +1.18 | 0.00 | 0.06 | +5.19 |
+| LA Classic 76 8:1 → De-Esser 60 / 33 | 3.10 | 0.44 | 1.72 | +3.31 | −0.86 | 0.51 | −0.48 |
+| VoxPressor defaults | 1.29 | 0.20 | 1.16 | +1.26 | −0.43 | 0.26 | −1.67 |
+
+Readings: (1) the De-Esser's damage is mostly EDGES (+1.0 to +1.4 dB: the attack and release let the start and end of each "s" through uncut) plus ~1.3 dB of slow gain movement over the event; fast flicker is small (0.16–0.18 dB), so the "cutting in and out" heard in WIDE mode is likely the gain swinging once per "s" with its edges left loud, not millisecond chatter (not auditioned). (2) The split band's darkening is measured: −0.94 dB of tilt that MOVES by 0.61 dB over the event, against 0.04 for WIDE. (3) A compressor makes the "s" stick out (+2.7 / +5.2 dB against the voice) and flatter (ratio 1.38, edges +1.18 at 8:1), and a De-Esser after it COMPOUNDS the shape damage (ratio 1.72, edges +3.31) while fixing the level. (4) Clip gain keeps the shape within the event; with the Sibilance Editor's fades INSIDE the event its first and last few ms ramp (edges +0.34, chatter 0.38). ⚠ The padded row's zeros are partly CIRCULAR: its gain is flat over exactly the frames the metric scores, because the metric and the gain use the same detector, and its fades land on the neighbouring 8 ms, which nothing here scores. A real detector's boundaries will not match the true "s", so this row is a ceiling, not a prediction.
