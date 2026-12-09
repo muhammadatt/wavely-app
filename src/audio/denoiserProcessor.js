@@ -88,6 +88,11 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v
 }
 
+/** A cell counts as voice 10 dB over the noise's mean power (exponential: P(noise) ≈ e^−10). */
+export const VOICE_MARGIN = 10
+/** …with a neighbouring bin at least this far over its own noise (4.8 dB). */
+export const VOICE_NEIGHBOUR = 3
+
 export class DenoiserKernel {
   constructor(sampleRate) {
     this.sampleRate = sampleRate
@@ -136,6 +141,10 @@ export class DenoiserKernel {
     this.meterNoise = 0 // Σ tracked noise level, dBFS (ADAPTIVE only)
     this.meterNoiseFrames = 0
     this.meterNoiseBands = new Float64Array(DENOISE_DISPLAY_BANDS)
+
+    // Voice-loss tally (denoiserVoiceLoss.js), offline only: null in the
+    // worklet, so the live path does no extra work.
+    this.voiceTally = null
 
     this._decideAndApply = (re, im, n) => { this._decide(re, im, n); this._apply(re, im, n) }
     this._decideOnly = (re, im, n) => this._decide(re, im, n)
@@ -328,7 +337,40 @@ export class DenoiserKernel {
       gain[k] = floor + (1 - floor) * sm
     }
 
+    if (this.voiceTally) this._tallyVoice(powers, noise)
     this._meter(powers)
+  }
+
+  /**
+   * Where this frame's sound stands well above the noise (VOICE_MARGIN over
+   * the noise MEAN, before Sensitivity — a cell a steady noise reaches with
+   * probability ~e^−10), count it as voice and add up its cut in dB, per
+   * display band.
+   */
+  _tallyVoice(powers, noise) {
+    const t = this.voiceTally
+    if (t.skip > 0) { t.skip--; return }
+    const { gain, bandMap } = this
+    const inv = 1 / this.thresholdLin
+    for (let k = 0; k < powers.length; k++) {
+      const b = bandMap[k]
+      if (b < 0) continue
+      t.cells++
+      const base = noise[k] * inv
+      const p = powers[k]
+      if (p <= base * VOICE_MARGIN) continue
+      // And a neighbour over VOICE_NEIGHBOUR: a partial or a fricative
+      // spreads over bins (Hann's main lobe), a noise outlier stands alone —
+      // alone, ~30 of them in 10 s of pure noise read as a 14 dB "cut".
+      const lo = k > 0 ? powers[k - 1] / (noise[k - 1] * inv) : 0
+      const hi = k + 1 < powers.length ? powers[k + 1] / (noise[k + 1] * inv) : 0
+      if (lo <= VOICE_NEIGHBOUR && hi <= VOICE_NEIGHBOUR) continue
+      // Each voice cell counts once, as its cut in dB: power weighting let
+      // the loud vowels (gain 1) hide every quiet detail cut away.
+      const g = gain[k]
+      t.in[b] += 1
+      t.out[b] += g < 1 ? -20 * Math.log10(g) : 0
+    }
   }
 
   _meter(powers) {

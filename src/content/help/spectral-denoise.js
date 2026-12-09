@@ -11,7 +11,7 @@ export default {
     'Select the part of the file to clean, or the whole file.',
     'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
     'Play, and raise the REDUCTION fader until the noise in the pauses is low enough.',
-    'If the voice turns watery, lower REDUCTION or SENS. If the noise will not go down as far as REDUCTION asks (under RESULT, "36 of 50 dB reached" turns amber), raise SENS.',
+    'Raise SENS until the amber NOISE LEFT IN on the display is (nearly) gone, and watch the red VOICE LOST at its top and the voice figure under RESULT: stop before the voice figure turns amber, or lower SENS or REDUCTION if it does. If the noise will not go down as far as REDUCTION asks ("36 of 50 dB reached" turns amber), raise SENS.',
     'To learn the noise again or from somewhere else, press NOISE PROFILE to go back.',
     'Apply.',
   ],
@@ -20,11 +20,12 @@ export default {
     {
       label: 'Spectrum',
       shot: 'spectrum',
-      text: 'While the file plays: the input as a grey area, the output as the amber line over it, and what is being removed hatched between them.',
+      text: 'Both sides of the trade-off in one picture: the noise and how much of it is left in, around the dashed line, and in red along the top, how much of the voice the settings cut into.',
       details: [
         'The dashed line is the noise the plugin works from with SENSITIVITY added: anything below it counts as noise. Drag it up or down, or use the SENS fader beside the plot: both move the same line.',
-        'Around the line, a grey band shows how far the noise wobbles from moment to moment. The part of it above the line, in amber (NOISE LEFT IN), is noise loud enough to pass for sound, so it is kept. Raise the line until the amber is (nearly) gone. The NOISE / LIVE switch above the display picks what it shows: NOISE is this band and the line (while playing, the OUT line is drawn faintly over it, so you can watch a Sensitivity move as you hear it); LIVE is what comes in, what goes out and what is removed, while it plays. It stays on the one you chose.',
-        'When nothing is playing, the plot says what to do next.',
+        'Around the line, a grey band shows how far the noise wobbles from moment to moment. The part of it above the line, in amber (NOISE LEFT IN), is noise loud enough to pass for sound, so it is kept. Raise the line until the amber is (nearly) gone.',
+        'VOICE LOST hangs from the top of the display: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. Its depth runs to 12 dB at the dotted line. Raising SENS or REDUCTION grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
+        'While the file plays, the output is drawn as a faint amber line over the picture.',
       ],
     },
     {
@@ -69,6 +70,14 @@ export default {
       label: 'Noise strip',
       shot: 'strip',
       text: 'The whole file, showing where the noise was heard: the quietest moments on AUTO, the learned stretch on SELECTION, and on ADAPTIVE the noise level it tracked wherever the file has played.',
+    },
+    {
+      label: 'Voice',
+      shot: 'voice-loss',
+      text: 'Under RESULT: the average cut on the voice at these settings, the figure the red VOICE LOST area shows by frequency. Green while the voice is left alone, amber from 0.5 dB, red from 1.5 dB.',
+      details: [
+        'Measured by running the plugin over up to ten seconds of the selection (or the whole file, with nothing selected). Anything well above the noise counts as voice, so a loud breath does too.',
+      ],
     },
     {
       label: 'REDUCTION',

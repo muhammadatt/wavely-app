@@ -21,7 +21,7 @@
  * file draws.
  */
 import { computed, ref, watch } from 'vue'
-import { useDenoiser } from '../../composables/useDenoiser.js'
+import { useDenoiser, VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB } from '../../composables/useDenoiser.js'
 import { DENOISER_DEFAULTS } from '../../audio/effects/denoiser.js'
 import { useEditorState } from '../../composables/useEditorState.js'
 import ModulaKnob from '../modula/ModulaKnob.vue'
@@ -35,7 +35,7 @@ import { usePluginWindow } from '../../composables/usePluginWindow.js'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, noiseDrop, depthLimited, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
+  reduction, threshold, smoothing, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
   profile, profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb,
   toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseSource,
@@ -236,25 +236,6 @@ const noiseLevel = computed(() => {
  * second, unrelated number. Amber, with a pointer to Sensitivity, when it
  * falls well short of the knob (depthLimited).
  */
-/**
- * Which picture the spectrum draws — the user's choice, never switched for
- * them (owner, December 2026: switching by itself confused more than it
- * helped). Kept per browser.
- */
-const VIEW_KEY = 'wavely:denoise-view'
-const VIEWS = [
-  { value: 'spread', label: 'NOISE', title: 'The noise and how much of it is left in. Drag the line to set Sensitivity' },
-  { value: 'live', label: 'LIVE', title: 'What comes in, what goes out and what is removed, while it plays' },
-]
-function readView() {
-  try { return localStorage.getItem(VIEW_KEY) === 'live' ? 'live' : 'spread' } catch { return 'spread' }
-}
-const spectrumView = ref(readView())
-function setSpectrumView(v) {
-  spectrumView.value = v
-  try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ }
-}
-
 const reductionResult = computed(() => {
   const drop = noiseDrop.value
   if (drop == null) return null
@@ -273,13 +254,32 @@ const reductionResult = computed(() => {
   }
 })
 
-/** What the spectrum says while it has nothing live to draw. */
+/**
+ * The other half of the trade-off: the settings' mean cut on the voice
+ * (useDenoiser's voiceLoss), green / amber / red at VOICE_LOSS_TOUCH_DB and
+ * VOICE_LOSS_WARN_DB (reasoned). Dimmed while a newer measurement runs.
+ */
+const voiceResult = computed(() => {
+  const v = voiceLoss.value
+  if (!v || v.totalDb == null) {
+    return { text: voiceLossBusy.value ? 'voice: measuring…' : 'voice —', level: 'quiet', title: 'How much the settings cut into the voice' }
+  }
+  const d = v.totalDb
+  const shown = d < 0.05 ? '0.0' : `−${d.toFixed(1)}`
+  return {
+    text: `voice ${shown} dB`,
+    level: d >= VOICE_LOSS_WARN_DB ? 'warn' : d >= VOICE_LOSS_TOUCH_DB ? 'touch' : 'ok',
+    busy: voiceLossBusy.value,
+    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Lower SENS or REDUCTION to cut less.`,
+  }
+})
+
+/** What the spectrum says while it has nothing to draw. */
 const spectrumMessage = computed(() => {
   if (!engaged.value) return 'Turn the plugin on to see what is removed'
   if (needsProfile.value) return noiseSource.value === 'selection'
     ? 'Select a stretch of room tone and press Learn from selection'
     : 'No noise learned yet'
-  if (spectrumView.value === 'live' && !isPlaying.value) return 'Press Preview to see what is removed'
   return ''
 })
 
@@ -392,25 +392,11 @@ const fmtPct = v => `${Math.round(v)}`
       <template v-else>
       <div class="dn-scope">
         <div class="dn-legend">
-          <div class="dn-views" role="radiogroup" aria-label="Spectrum view">
-            <button
-              v-for="v in VIEWS" :key="v.value" type="button" role="radio"
-              class="dn-view" :class="{ 'is-on': spectrumView === v.value }"
-              :aria-checked="spectrumView === v.value" :title="v.title"
-              @click="setSpectrumView(v.value)"
-            >{{ v.label }}</button>
-          </div>
           <div class="dn-keys">
-            <template v-if="spectrumView === 'live'">
-              <span><i class="dn-key is-in" />IN</span>
-              <span><i class="dn-key is-out" />OUT</span>
-              <span><i class="dn-key is-removed" />REMOVED</span>
-            </template>
-            <template v-else>
-              <span v-if="engaged && isPlaying"><i class="dn-key is-out is-dim" />OUT</span>
-              <span><i class="dn-key is-spread" />NOISE</span>
-              <span><i class="dn-key is-leak" />NOISE LEFT IN</span>
-            </template>
+            <span v-if="engaged && isPlaying"><i class="dn-key is-out is-dim" />OUT</span>
+            <span><i class="dn-key is-spread" />NOISE</span>
+            <span><i class="dn-key is-leak" />NOISE LEFT IN</span>
+            <span><i class="dn-key is-voice" />VOICE LOST</span>
           </div>
           <div class="dn-floor" data-help="floor" title="The level of the noise the plugin is working from">
             <span class="dn-floor-label">NOISE</span>
@@ -451,7 +437,8 @@ const fmtPct = v => `${Math.round(v)}`
             :accent="ACCENT"
             :height="160"
             :message="spectrumMessage"
-            :threshold="threshold" :interactive="engaged" :view="spectrumView"
+            :threshold="threshold" :interactive="engaged"
+            :voice-loss-db="voiceLoss?.bandsDb ?? null" :voice-busy="voiceLossBusy"
             @update:threshold="setThreshold"
           />
         </div>
@@ -463,6 +450,10 @@ const fmtPct = v => `${Math.round(v)}`
           <span class="dn-caption">RESULT</span>
           <p class="dn-knob-note" :class="{ 'is-limited': reductionResult?.limited }">{{ reductionResult?.text ?? '—' }}</p>
           <p class="dn-knob-note is-sub" :class="reductionResult?.limited ? 'is-limited' : 'is-quiet'">{{ reductionResult?.depth ?? ' ' }}</p>
+          <p
+            data-help="voice-loss" class="dn-knob-note dn-voice" :class="[`is-${voiceResult.level}`, { 'is-busy': voiceResult.busy }]"
+            :title="voiceResult.title"
+          >{{ voiceResult.text }}</p>
         </div>
         <div class="dn-profile">
           <div class="dn-status" data-help="status" :class="{ 'is-warn': status.warn }">
@@ -526,24 +517,6 @@ const fmtPct = v => `${Math.round(v)}`
   letter-spacing: .14em;
   color: rgba(255, 255, 255, .65);
 }
-.dn-views {
-  display: flex;
-  padding: 2px;
-  border-radius: 7px;
-  background: rgba(0, 0, 0, .28);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07);
-}
-.dn-view {
-  padding: 4px 9px;
-  border-radius: 5px;
-  font: inherit;
-  letter-spacing: inherit;
-  color: rgba(255, 255, 255, .5);
-  cursor: pointer;
-}
-.dn-view:hover { color: rgba(255, 255, 255, .8); }
-.dn-view.is-on { background: rgba(255, 255, 255, .1); color: #fff; }
-.dn-view:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 1px; }
 .dn-keys { margin-right: auto; display: flex; align-items: center; gap: 14px; }
 .dn-keys > span { display: flex; align-items: center; gap: 6px; }
 .dn-key { display: inline-block; width: 14px; height: 2px; }
@@ -551,6 +524,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
 .dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
 .dn-key.is-out.is-dim { opacity: .5; }
+.dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
 .dn-key.is-spread { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .14); }
 .dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: linear-gradient(180deg, color-mix(in srgb, var(--m-accent) 55%, transparent) 0 45%, rgba(255, 255, 255, .1) 45%); box-shadow: inset 0 -1px 0 transparent; }
 .dn-floor { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
@@ -664,6 +638,11 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-knob-note.is-quiet { color: rgba(255, 255, 255, .42); font-weight: 500; }
 .dn-knob-note.is-limited { color: #e8a33d; }
 .dn-knob-note.is-sub { margin-top: 2px; font-weight: 500; font-size: 10px; }
+.dn-voice { margin-top: 6px; }
+.dn-voice.is-ok { color: #7fd99a; }
+.dn-voice.is-touch { color: #e8a33d; }
+.dn-voice.is-warn { color: #ff6b5f; }
+.dn-voice.is-busy { opacity: .55; }
 .dn-profile { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 9px; }
 /* Here the status line may take two lines rather than cut a warning short. */
 .dn-profile .dn-status { align-items: flex-start; }

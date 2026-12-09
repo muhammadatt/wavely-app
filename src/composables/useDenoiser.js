@@ -7,16 +7,24 @@ import {
 } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import {
-  applyDenoiserRegion, learnNoiseProfileRegion, NOISE_PROFILE_MAX_S,
+  applyDenoiserRegion, learnNoiseProfileRegion, NOISE_PROFILE_MAX_S, renderRegionToBuffer,
 } from '../audio/processing.js'
+import { voiceProfileSpans } from '../audio/analysisWindow.js'
 import { getEffectChain } from '../audio/effectChain.js'
-import { denoiserEffect as soloDenoiserEffect, DENOISER_DEFAULTS } from '../audio/effects/denoiser.js'
+import { denoiserEffect as soloDenoiserEffect, DENOISER_DEFAULTS, toKernelParams as toDenoiserKernelParams } from '../audio/effects/denoiser.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
 import {
   DENOISE_DISPLAY_BANDS, binPowerToDb, displayBandMap, powerToBandsDb,
 } from '../audio/dsp/spectralDenoise.js'
 import { peakColumns } from '../audio/renderer.js'
 import { noiseDropDb, cachedNoiseDropDb } from '../audio/denoiserNoiseDrop.js'
+import { VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB } from '../audio/denoiserVoiceLoss.js'
+
+export { VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB }
+
+/** The voice-loss sample: this much of the region, in this many spread blocks. */
+const VOICE_SAMPLE_S = 10
+const VOICE_SAMPLE_BLOCKS = 5
 
 /**
  * How far short of Reduction the measured drop may fall before the panel
@@ -89,6 +97,15 @@ const copies = pluginCopies((copy, life) => {
    * than DEPTH_LIMIT_HINT_DB): the panel then says Threshold is what limits
    * it. null when Reduction is (near enough) what happens.
    */
+  /**
+   * What the settings take off the VOICE (denoiserVoiceLoss.js), measured on
+   * a sample of the selection (or the file) in a worker:
+   * { totalDb, bandsDb } — the mean cut on voice cells, overall and per
+   * display band (NaN where a band holds too little voice). null until there
+   * is something to measure; `voiceLossBusy` while a newer one runs.
+   */
+  const voiceLoss = shallowRef(null)
+  const voiceLossBusy = ref(false)
   const depthLimited = computed(() => {
     const d = noiseDrop.value
     return d != null && reduction.value - d > DEPTH_LIMIT_HINT_DB ? d : null
@@ -637,6 +654,72 @@ const copies = pluginCopies((copy, life) => {
         }, { immediate: true })
         life.onDispose(() => clearTimeout(timer))
       })
+
+      // What the settings take off the voice: the other half of the trade-off.
+      life.scope.run(() => {
+        let worker = null
+        let sampleKey = ''
+        let seq = 0
+        let timer = null
+        const region = () => {
+          const sel = state.selection
+          const dur = totalDuration.value || state.currentFile?.duration || 0
+          return sel ? { start: Math.max(0, sel.start), end: Math.min(dur, sel.end) } : { start: 0, end: dur }
+        }
+        function ensureWorker() {
+          if (worker) return worker
+          worker = new Worker(new URL('../workers/voiceLossWorker.js', import.meta.url), { type: 'module' })
+          worker.onmessage = (e) => {
+            if (e.data.seq !== seq) return
+            voiceLossBusy.value = false
+            if (e.data.type === 'done') voiceLoss.value = e.data.result
+            else console.error('Voice-loss measurement failed:', e.data.message)
+          }
+          return worker
+        }
+        function measure() {
+          const file = state.currentFile
+          const p = currentParams()
+          if (!engaged.value || !file || (p.noiseMode !== 'adaptive' && !p.profile)) {
+            seq++
+            voiceLoss.value = null
+            voiceLossBusy.value = false
+            return
+          }
+          const { start, end } = region()
+          if (!(end > start)) { voiceLoss.value = null; return }
+          const docId = appState.activeDocumentId
+          const key = `${docId}|${getDocument(docId)?.revision}|${start}|${end}`
+          const w = ensureWorker()
+          if (key !== sampleKey) {
+            const parts = voiceProfileSpans(start, end, VOICE_SAMPLE_S, VOICE_SAMPLE_BLOCKS)
+              .map(sp => renderRegionToBuffer(state.segments, sp.start, sp.end, file.sampleRate, file.channels))
+            const n = parts.reduce((a, pt) => a + (pt[0]?.length ?? 0), 0)
+            const mono = new Float32Array(n)
+            let at = 0
+            for (const pt of parts) {
+              const len = pt[0]?.length ?? 0
+              for (const ch of pt) for (let i = 0; i < len; i++) mono[at + i] += ch[i] / pt.length
+              at += len
+            }
+            w.postMessage({ type: 'sample', samples: mono, sampleRate: file.sampleRate }, [mono.buffer])
+            sampleKey = key
+          }
+          voiceLossBusy.value = true
+          w.postMessage({ type: 'measure', seq: ++seq, params: toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }) })
+        }
+        watch(
+          [reduction, threshold, smoothing, noiseMode, profile, engaged,
+            () => state.selection?.start, () => state.selection?.end,
+            () => appState.activeDocumentId, () => getDocument(appState.activeDocumentId)?.revision],
+          () => {
+            clearTimeout(timer)
+            timer = setTimeout(measure, voiceLoss.value == null ? 0 : 150)
+          },
+          { immediate: true },
+        )
+        life.onDispose(() => { clearTimeout(timer); worker?.terminate(); worker = null })
+      })
     }
 
     registerChainPlugin({
@@ -662,6 +745,7 @@ const copies = pluginCopies((copy, life) => {
       engaged, delta, learning, learningStep,
       profile, profileInfo, profileStatus, profileBandsDb,
       inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb, noiseDrop, depthLimited,
+      voiceLoss, voiceLossBusy,
       hasSelection,
       toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseMode,
       setLearnFrom, setNoiseSource,

@@ -16,16 +16,15 @@
  *   on the line itself) is seen to swallow the leak.
  *   The dashed line DRAGS (`threshold` + `update:threshold`): 1 dB of the
  *   plot's scale per dB of Sensitivity, so it follows the pointer.
- * ONE PICTURE AT A TIME, CHOSEN BY THE USER (`view`: 'spread' | 'live';
- * owner, December 2026: the live spectrum and the spread together were too
- * busy, and switching between them by itself — on playback, on touching
- * Sensitivity — was more confusing still). The spread while playing keeps a
- * dimmed OUT line, so a Sensitivity move is seen as well as heard. The two
- * cross-fade over `SPREAD_FADE_MS`; the line drags in both.
- * ⚠ OUT WAS A FILLED AREA DRAWN OVER A THIN IN LINE, so wherever the voice
- * passed through the input could not be seen and the display needed its
- * legend explained. With nothing live a `message` says why. Draws only —
- * every curve is handed in.
+ * VOICE LOST (owner, December 2026: what sets Sensitivity is the trade-off —
+ * noise left in against voice eaten into — and a live IN / OUT / REMOVED view
+ * showed neither, so it was removed): a red lane HANGING FROM THE TOP of the
+ * plot, per display band, as deep as the settings' mean cut on the voice
+ * there (`voiceLossDb`, measured offline by denoiserVoiceLoss.js; 0 to
+ * VOICE_LANE_MAX_DB over LANE_H). Raising the line shrinks the amber and grows
+ * the red in one picture. While playing, the OUT line is drawn faint over it.
+ * With nothing to draw a `message` says why. Draws only — every curve is
+ * handed in.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -45,13 +44,17 @@ const props = defineProps({
   thresholdMax: { type: Number, default: 12 },
   /** The dashed line can be dragged. */
   interactive: { type: Boolean, default: false },
-  /** Which picture: 'spread' (the noise and what is left in) or 'live' (IN / OUT / REMOVED). */
-  view: { type: String, default: 'spread' },
+  /** Mean cut on the voice per display band, dB (NaN = too little voice to say), or null. */
+  voiceLossDb: { type: Object, default: null },
+  /** A newer voice measurement is running: the lane is drawn faded. */
+  voiceBusy: { type: Boolean, default: false },
 })
 const emit = defineEmits(['update:threshold'])
 
-/** Cross-fade between the two pictures, ms. */
-const SPREAD_FADE_MS = 160
+/** The voice-lost lane: this deep (px) at this cut (dB) and over. */
+const LANE_H = 36
+const VOICE_LANE_MAX_DB = 12
+const VOICE_RED = '#ff5f57'
 
 /** Percentiles of one bin's noise power about its mean (exponential): 5th and 99th. */
 const SPREAD_LO_DB = 10 * Math.log10(-Math.log(0.95))
@@ -80,9 +83,6 @@ const hover = ref(false)
 const dragging = ref(false)
 let dragStartY = 0
 let dragStartT = 0
-/** 1 = the spread, 0 = the live view; eased toward its target each frame. */
-let mix = 1
-let lastFrame = 0
 
 /** The line's y at a canvas x, px (null without a line). */
 function lineYAt(x) {
@@ -146,13 +146,6 @@ function onPointerLeave() {
 
 function draw(now = performance.now()) {
   raf = 0
-  const target = props.view === 'live' ? 0 : 1
-  const dt = lastFrame ? Math.min(100, now - lastFrame) : 1000
-  lastFrame = now
-  mix = target > mix ? Math.min(target, mix + dt / SPREAD_FADE_MS) : Math.max(target, mix - dt / SPREAD_FADE_MS)
-  // Keep animating while fading; at rest the next frame starts a fresh fade.
-  if (mix !== target) schedule()
-  else lastFrame = 0
   const el = canvas.value
   const box = wrap.value
   if (!el || !box) return
@@ -215,35 +208,8 @@ function draw(now = performance.now()) {
     for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), yOfDb(arr[b]))
   }
 
-  const liveA = 1 - mix
-  if (props.live && liveA > 0) {
-    // Input, filled to the floor.
-    g.beginPath(); trace(props.inDb)
-    g.lineTo(xOfBand(props.inDb.length - 1, props.inDb.length), base)
-    g.lineTo(xOfBand(0, props.inDb.length), base)
-    g.closePath()
-    g.fillStyle = `rgba(255,255,255,${0.09 * liveA})`
-    g.fill()
-    // What was removed: between the input and the output, hatched.
-    g.beginPath(); trace(props.inDb); traceBack(props.outDb); g.closePath()
-    g.save()
-    g.clip()
-    g.strokeStyle = withAlpha(props.accent, 0.6 * liveA)
-    g.lineWidth = 1.2
-    for (let x = GL - ph; x < GL + pw; x += 4) {
-      g.beginPath(); g.moveTo(x, base); g.lineTo(x + ph, GT); g.stroke()
-    }
-    g.restore()
-    // Input's edge
-    g.beginPath(); trace(props.inDb)
-    g.strokeStyle = `rgba(255,255,255,${0.32 * liveA})`
-    g.lineWidth = 1
-    g.lineJoin = 'round'
-    g.stroke()
-  }
-
   // The noise's spread, and the part of it above the line (leaks through).
-  if (props.profileDb && mix > 0) {
+  if (props.profileDb) {
     const line = props.profileDb
     const n = line.length
     const t = props.threshold
@@ -251,14 +217,14 @@ function draw(now = performance.now()) {
     for (let b = 0; b < n; b++) { const y = yOfDb(Math.min(line[b], line[b] - t + SPREAD_HI_DB)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
     for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), yOfDb(line[b] - t + SPREAD_LO_DB))
     g.closePath()
-    g.fillStyle = `rgba(255,255,255,${0.08 * mix})`
+    g.fillStyle = 'rgba(255,255,255,.08)'
     g.fill()
     if (t < SPREAD_HI_DB) {
       g.beginPath()
       for (let b = 0; b < n; b++) { const y = yOfDb(line[b] - t + SPREAD_HI_DB); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
       for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), yOfDb(line[b]))
       g.closePath()
-      g.fillStyle = withAlpha(props.accent, 0.42 * mix)
+      g.fillStyle = withAlpha(props.accent, 0.42)
       g.fill()
     }
   }
@@ -289,12 +255,58 @@ function draw(now = performance.now()) {
   }
 
   if (props.live) {
-    // Dimmed, not gone, while the spread is up: what is heard still shows.
+    // Faint: what is heard, while it plays.
     g.beginPath(); trace(props.outDb)
-    g.strokeStyle = withAlpha(props.accent, 1 - 0.5 * mix)
-    g.lineWidth = 2 - 0.6 * mix
+    g.strokeStyle = withAlpha(props.accent, 0.5)
+    g.lineWidth = 1.4
     g.lineJoin = 'round'
     g.stroke()
+  }
+
+  // VOICE LOST: hanging from the top, as deep as the cut on the voice per band.
+  const loss = props.voiceLossDb
+  if (loss) {
+    const n = loss.length
+    const depth = db => (Math.min(VOICE_LANE_MAX_DB, Math.max(0, db)) / VOICE_LANE_MAX_DB) * LANE_H
+    const a = props.voiceBusy ? 0.45 : 1
+    // One closed run per stretch of bands that have a reading.
+    let b = 0
+    while (b < n) {
+      while (b < n && !(loss[b] === loss[b])) b++
+      if (b >= n) break
+      const from = b
+      while (b < n && loss[b] === loss[b]) b++
+      const to = b - 1
+      const x0 = from === 0 ? GL : xOfBand(from - 0.5, n)
+      const x1 = to === n - 1 ? GL + pw : xOfBand(to + 0.5, n)
+      g.beginPath()
+      g.moveTo(x0, GT)
+      for (let k = from; k <= to; k++) g.lineTo(xOfBand(k, n), GT + depth(loss[k]))
+      g.lineTo(x1, GT + depth(loss[to]))
+      g.lineTo(x1, GT)
+      g.closePath()
+      g.fillStyle = withAlpha(VOICE_RED, 0.42 * a)
+      g.fill()
+      g.beginPath()
+      for (let k = from; k <= to; k++) {
+        const y = GT + depth(loss[k])
+        k === from ? g.moveTo(xOfBand(k, n), y) : g.lineTo(xOfBand(k, n), y)
+      }
+      g.strokeStyle = withAlpha(VOICE_RED, 0.9 * a)
+      g.lineWidth = 1.2
+      g.stroke()
+    }
+    // The lane's scale: its floor, and its name at the left.
+    g.setLineDash([1, 3])
+    g.strokeStyle = withAlpha(VOICE_RED, 0.35)
+    g.lineWidth = 1
+    g.beginPath(); g.moveTo(GL, GT + LANE_H + 0.5); g.lineTo(GL + pw, GT + LANE_H + 0.5); g.stroke()
+    g.setLineDash([])
+    g.font = "600 8.5px 'JetBrains Mono', ui-monospace, monospace"
+    g.textAlign = 'left'
+    g.textBaseline = 'bottom'
+    g.fillStyle = withAlpha(VOICE_RED, 0.75)
+    g.fillText(`VOICE −${VOICE_LANE_MAX_DB} dB`, GL + 4, GT + LANE_H - 2)
   }
 }
 
@@ -302,7 +314,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.inDb, props.outDb, props.live, props.sampleRate, props.view, props.threshold], schedule)
+watch(() => [props.profileDb, props.inDb, props.outDb, props.live, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy], schedule)
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)
