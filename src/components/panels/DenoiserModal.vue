@@ -246,13 +246,14 @@ const reductionResult = computed(() => {
   const n = noiseLevel.value
   // Before and after on one line: the level worked from sat on its own in the
   // corner above the spectrum and read as a second, unrelated number.
-  const text = n == null ? `noise −${Math.round(drop)} dB` : `noise ${Math.round(n)} → ${Math.round(n - drop)} dBFS`
+  const dbfs = v => `${v < 0 ? '−' : ''}${Math.abs(Math.round(v))}`
+  const text = n == null ? `−${Math.round(drop)} dB` : `${dbfs(n)} → ${dbfs(n - drop)} dBFS`
   const limited = depthLimited.value != null
   return {
     text,
     // Always shown once measured, so the line never pops in and out: how much
     // of the Reduction asked for the noise actually gets. Amber when well short.
-    depth: `${Math.round(drop)} of ${Math.round(reduction.value)} dB reached`,
+    depth: `${Math.round(drop)} of ${Math.round(reduction.value)} dB`,
     limited,
     title: limited
       ? `The noise goes down ${Math.round(drop)} dB of the ${Math.round(reduction.value)} asked for. Raise Sensitivity to go deeper.`
@@ -268,17 +269,30 @@ const reductionResult = computed(() => {
 const voiceResult = computed(() => {
   const v = voiceLoss.value
   if (!v || v.totalDb == null) {
-    return { text: voiceLossBusy.value ? 'voice: measuring…' : 'voice —', level: 'quiet', title: 'How much the settings cut into the voice' }
+    return { value: voiceLossBusy.value ? 'measuring…' : '—', level: 'quiet', title: 'How much the settings cut into the voice' }
   }
   const d = v.totalDb
   const shown = d < 0.05 ? '0.0' : `−${d.toFixed(1)}`
   return {
-    text: `voice ${shown} dB`,
+    value: `${shown} dB`,
     level: d >= VOICE_LOSS_WARN_DB ? 'warn' : d >= VOICE_LOSS_TOUCH_DB ? 'touch' : 'ok',
     busy: voiceLossBusy.value,
     title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Lower SENS or REDUCTION to cut less.`,
   }
 })
+
+/**
+ * The window is resizable: a drag's extra height goes to the spectrum and the
+ * faders beside it (one height, so the fader's travel stays level with the plot).
+ */
+const PLOT_H = 160
+/** Both screens' height (the reduce screen's, bench hidden), so Preview / Apply never jump. */
+const BODY_MIN_H = 336
+const heightDelta = ref(0)
+const plotH = computed(() => PLOT_H + heightDelta.value)
+
+/** The NOISE PROFILE card's chip: where the noise comes from. */
+const sourceLabel = computed(() => TILES.find(t => t.value === noiseSource.value)?.label ?? '')
 
 /** What the spectrum says while it has nothing to draw. */
 const spectrumMessage = computed(() => {
@@ -314,6 +328,9 @@ const fmtPct = v => `${Math.round(v)}`
     window-id="spectral-denoise"
     :z="z"
     :width="760"
+    resizable
+    :max-height-delta="320"
+    @update:height-delta="heightDelta = $event"
     :accent="ACCENT"
     design="modula"
     brand-lead="SPECTRAL"
@@ -338,7 +355,7 @@ const fmtPct = v => `${Math.round(v)}`
     @close="close"
   >
 
-    <div class="dn-body">
+    <div class="dn-body" :style="{ minHeight: `${BODY_MIN_H + heightDelta}px` }">
       <template v-if="setupOpen">
       <div class="dn-setup-head">
         <span class="dn-caption">FIND THE NOISE</span>
@@ -403,7 +420,7 @@ const fmtPct = v => `${Math.round(v)}`
             caption="REDUCTION" aria-label="Reduction"
             :model-value="reduction" :min="0" :max="60" :step="1"
             :default-value="D.reduction" :format-value="fmtDb"
-            :marks="REDUCTION_MARKS" :height="160" :accent="ACCENT"
+            :marks="REDUCTION_MARKS" :height="plotH" :accent="ACCENT"
             :disabled="!engaged"
             title="Reduction: how far the noise is turned down. Double-click to reset"
             @update:model-value="setReduction"
@@ -413,7 +430,7 @@ const fmtPct = v => `${Math.round(v)}`
           <SensitivityFader
             :model-value="threshold" :min="-6" :max="12" :step="1"
             :default-value="D.threshold" :format-value="fmtSignedDb"
-            :marks="FADER_MARKS" :height="160" :accent="ACCENT"
+            :marks="FADER_MARKS" :height="plotH" :accent="ACCENT"
             :disabled="!engaged"
             title="Sensitivity: raises and lowers the dashed noise line. Double-click to reset"
             @update:model-value="setThreshold"
@@ -440,7 +457,7 @@ const fmtPct = v => `${Math.round(v)}`
             :live="engaged && isPlaying"
             :sample-rate="sampleRate"
             :accent="ACCENT"
-            :height="160"
+            :height="plotH"
             :message="spectrumMessage"
             :threshold="threshold" :interactive="engaged"
             :voice-loss-db="voiceLoss?.bandsDb ?? null" :voice-busy="voiceLossBusy"
@@ -452,35 +469,54 @@ const fmtPct = v => `${Math.round(v)}`
         </div>
       </div>
 
+      <!-- Three cards: what the settings do, the noise they work from (and the
+           way back to it), the levels. -->
       <div class="dn-controls">
-        <div class="dn-result" :title="reductionResult?.title" role="status">
-          <span class="dn-caption">RESULT</span>
-          <p data-help="floor" class="dn-knob-note" :class="{ 'is-limited': reductionResult?.limited }">{{ reductionResult?.text ?? '—' }}</p>
-          <p class="dn-knob-note is-sub" :class="reductionResult?.limited ? 'is-limited' : 'is-quiet'">{{ reductionResult?.depth ?? ' ' }}</p>
-          <p
-            data-help="voice-loss" class="dn-knob-note dn-voice" :class="[`is-${voiceResult.level}`, { 'is-busy': voiceResult.busy }]"
-            :title="voiceResult.title"
-          >{{ voiceResult.text }}</p>
-        </div>
-        <div class="dn-profile">
+        <section class="dn-card dn-result" :title="reductionResult?.title" role="status">
+          <header class="dn-card-head"><span class="dn-caption">RESULT</span></header>
+          <dl class="dn-rows">
+            <div class="dn-row" data-help="floor" :class="{ 'is-limited': reductionResult?.limited }">
+              <dt>Noise</dt>
+              <dd>{{ reductionResult?.text ?? '—' }}</dd>
+            </div>
+            <div class="dn-row is-sub" :class="{ 'is-limited': reductionResult?.limited }">
+              <dt>Reached</dt>
+              <dd>{{ reductionResult?.depth ?? '—' }}</dd>
+            </div>
+            <div
+              class="dn-row dn-voice" data-help="voice-loss"
+              :class="[`is-${voiceResult.level}`, { 'is-busy': voiceResult.busy }]" :title="voiceResult.title"
+            >
+              <dt>Voice</dt>
+              <dd>{{ voiceResult.value }}</dd>
+            </div>
+          </dl>
+        </section>
+        <section class="dn-card dn-profile">
+          <header class="dn-card-head">
+            <span class="dn-caption">NOISE PROFILE</span>
+            <span class="dn-source-chip">{{ sourceLabel }}</span>
+            <span class="dn-spacer" />
+            <button
+              data-help="noise-profile" type="button" class="dn-back" :class="{ 'is-warn': status.warn }"
+              title="Go back to where the noise is learned: change the source, or learn it again"
+              @click="openSetup"
+            >CHANGE</button>
+          </header>
           <div class="dn-status" data-help="status" :class="{ 'is-warn': status.warn }">
             <span class="dn-status-led" :class="{ 'is-on': status.ready, 'is-warn': status.warn }" />
             <span class="dn-status-text" :title="status.sub ? `${status.title}: ${status.sub}` : status.title"><b>{{ status.title }}</b></span>
           </div>
-          <button
-            data-help="noise-profile" type="button" class="dn-back" :class="{ 'is-warn': status.warn }"
-            title="Go back to where the noise is learned: change the source, or learn it again"
-            @click="openSetup"
-          >← NOISE PROFILE</button>
-        </div>
-        <div class="dn-io">
+        </section>
+        <section class="dn-card dn-io">
+          <header class="dn-card-head"><span class="dn-caption">LEVELS</span></header>
           <div data-help="in-meter">
             <LevelMeter variant="modula" slim label="IN" label-side="start" orientation="horizontal" :levels="inputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
           </div>
           <div data-help="out-meter">
             <LevelMeter variant="modula" slim label="OUT" label-side="start" orientation="horizontal" :levels="outputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
           </div>
-        </div>
+        </section>
       </div>
       <div v-if="showBench" class="dn-bench-wrap" data-bench>
         <button
@@ -511,7 +547,7 @@ const fmtPct = v => `${Math.round(v)}`
   display: flex; flex-direction: column; gap: 16px; padding: 4px 8px;
   /* Both screens the same height, so Preview / Apply never jump when one
      gives way to the other (the reduction screen's height without the bench). */
-  min-height: 306px;
+  min-height: 336px;
 }
 
 /* Spectrum: legend and noise floor over the display. */
@@ -641,53 +677,53 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-status-text b { font-weight: 600; color: #eaf6f8; }
 .dn-status.is-warn .dn-status-text b { color: var(--dn-warn); }
 
-/* Bottom row of the REDUCE screen: what Reduction did, the noise it works
-   from (and the way back to it) and the meters. */
-.dn-controls {
-  display: flex;
-  align-items: flex-start;
-  gap: 22px;
-  padding: 4px 4px 0;
+/* Bottom row of the REDUCE screen: three cards of one height — what the
+   settings do (RESULT), the noise they work from with the way back to it
+   (NOISE PROFILE), and the IN / OUT levels. They were three loose columns
+   with a divider, a warning-coloured "← NOISE PROFILE" button and unlabelled
+   figures (owner, December 2026). */
+.dn-controls { display: grid; grid-template-columns: 220px minmax(0, 1fr) auto; gap: 10px; }
+.dn-card {
+  display: flex; flex-direction: column; gap: 9px; min-width: 0;
+  padding: 10px 12px 11px; border-radius: 12px; background: var(--m-panel);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .5);
 }
-.dn-result { flex: none; width: 170px; display: flex; flex-direction: column; gap: 0; }
-.dn-profile { padding-left: 22px; border-left: 1px solid rgba(0, 0, 0, .32); box-shadow: -1px 0 0 rgba(255, 255, 255, .04); }
-.dn-result .dn-caption { margin-bottom: 7px; }
-/* Fixed height, so a second (amber) line never moves the row. */
-.dn-knob-note {
-  margin: 0; height: 15px; white-space: nowrap;
-  font: 600 11.5px/15px var(--m-font-mono); letter-spacing: .03em;
-  color: var(--m-ink-1, #eaf6f8); font-variant-numeric: tabular-nums;
+.dn-card-head { display: flex; align-items: center; gap: 8px; height: 20px; }
+.dn-rows { margin: 0; display: flex; flex-direction: column; gap: 3px; }
+/* Fixed row height, so a colour change never moves the card. */
+.dn-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px; height: 16px;
+  font: 600 11.5px/16px var(--m-font-mono); letter-spacing: .03em; font-variant-numeric: tabular-nums;
+  color: var(--m-ink-1, #eaf6f8);
 }
-.dn-knob-note.is-quiet { color: rgba(255, 255, 255, .62); font-weight: 500; }
-.dn-knob-note.is-limited { color: #e8a33d; }
-.dn-knob-note.is-sub { margin-top: 2px; font-weight: 500; font-size: 10px; }
-.dn-voice { margin-top: 6px; }
-.dn-voice.is-ok { color: #7fd99a; }
-.dn-voice.is-touch { color: #e8d45c; }
-.dn-voice.is-warn { color: #ff6b5f; }
-.dn-voice.is-busy { opacity: .55; }
-.dn-profile { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 9px; }
+.dn-row dt { font: 600 9.5px/16px var(--m-font-ui); letter-spacing: .12em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
+.dn-row dd { margin: 0; white-space: nowrap; }
+.dn-row.is-sub dd { font-weight: 500; font-size: 10.5px; color: rgba(255, 255, 255, .62); }
+.dn-row.is-limited dd { color: #e8a33d; }
+.dn-voice.is-ok dd { color: #7fd99a; }
+.dn-voice.is-touch dd { color: #e8d45c; }
+.dn-voice.is-warn dd { color: #ff6b5f; }
+.dn-voice.is-busy dd { opacity: .55; }
+.dn-source-chip {
+  padding: 3px 7px; border-radius: 5px; white-space: nowrap;
+  font: 700 9px/1 var(--m-font-ui); letter-spacing: .12em;
+  color: color-mix(in srgb, var(--m-accent) 75%, #ffffff);
+  background: color-mix(in srgb, var(--m-accent) 14%, transparent);
+}
 /* Here the status line may take two lines rather than cut a warning short. */
 .dn-profile .dn-status { align-items: flex-start; }
 .dn-profile .dn-status-led { margin-top: 5px; }
-.dn-profile .dn-status-text { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.35; }
+.dn-profile .dn-status-text { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.4; }
 .dn-back {
-  height: 24px; padding: 0 10px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+  height: 22px; padding: 0 10px; border: 0; border-radius: 6px; cursor: pointer; white-space: nowrap;
   font: 700 9.5px/1 var(--m-font-ui); letter-spacing: .1em;
-  color: rgba(255, 255, 255, .62); background: rgba(255, 255, 255, .03);
+  color: rgba(255, 255, 255, .72); background: rgba(255, 255, 255, .04);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
 }
-.dn-back:hover { color: #fff; background: rgba(255, 255, 255, .07); }
+.dn-back:hover { color: #fff; background: rgba(255, 255, 255, .08); }
 .dn-back.is-warn { color: var(--dn-warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dn-warn) 50%, transparent); }
 .dn-back:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 1px; }
-/* The IN / OUT pair, stacked at the bottom row's right end. It sat at the
-   legend row's right end for a while and crowded the legend (owner,
-   December 2026). */
-.dn-io {
-  flex: none; margin-left: auto; display: flex; flex-direction: column; gap: 8px;
-  padding: 8px 10px; border-radius: 9px; background: #1a1c20;
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, .8), 0 1px 0 rgba(255, 255, 255, .05);
-}
+.dn-io { gap: 8px; }
 .dn-bench-wrap { border-top: 1px dashed rgba(127, 127, 127, .3); padding-top: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .dn-bench-toggle {
   border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer;
