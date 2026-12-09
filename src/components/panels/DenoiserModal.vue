@@ -398,7 +398,10 @@ const fmtPct = v => `${Math.round(v)}`
       <div class="dn-scope">
         <div class="dn-legend">
           <div class="dn-keys">
-            <span :class="{ 'is-hidden': !(engaged && isPlaying) }"><i class="dn-key is-out is-dim" />OUT</span>
+            <!-- Always there, dimmed while nothing plays: hidden, it left a hole at
+                 the start of the legend, and shown only while playing, it moved the
+                 rest of the keys. -->
+            <span :class="{ 'is-idle': !(engaged && isPlaying) }" title="The output, drawn over the display while it plays"><i class="dn-key is-out is-dim" />OUT</span>
             <span title="Noise under the line: counts as noise and is turned down by REDUCTION"><i class="dn-key is-spread" />NOISE REMOVED</span>
             <span title="Noise over the line: loud enough to pass for sound, so it is kept"><i class="dn-key is-leak" />NOISE REMAINING</span>
             <span><i class="dn-key is-voice" />VOICE LOST</span>
@@ -530,7 +533,7 @@ const fmtPct = v => `${Math.round(v)}`
 }
 .dn-keys { margin-right: auto; display: flex; align-items: center; gap: 12px; }
 .dn-keys > span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.dn-keys > span.is-hidden { visibility: hidden; }
+.dn-keys > span.is-idle { opacity: .4; }
 .dn-key { display: inline-block; width: 14px; height: 2px; }
 .dn-key.is-out { background: var(--m-accent); }
 .dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
