@@ -77,7 +77,12 @@ export function createDeEsser(audioContext) {
   // softener (which then runs Air alone). In the chain only in EVENT mode; it
   // brings EVENT_LOOKAHEAD_MS of latency, so the preview plays that much late.
   let eventNode = null
-  const postDelay = audioContext.createDelay(0.1)
+  // ⚠ The delay must hold EVERY post-stage's latency at once: it was made with
+  // a 0.1 s maximum, EVENT's 200 ms was clamped to it, and DELTA played the
+  // input and the output 100 ms apart — the voice twice instead of what was cut.
+  const postDelayMaxS = (eventLatencySamples(audioContext.sampleRate) + HF_RESO_LATENCY_SAMPLES
+    + softenLatencySamples(audioContext.sampleRate)) / audioContext.sampleRate + 0.05
+  const postDelay = audioContext.createDelay(postDelayMaxS)
   const invert = audioContext.createGain()
   invert.gain.value = -1
 
