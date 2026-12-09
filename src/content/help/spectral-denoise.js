@@ -9,9 +9,10 @@ export default {
 
   quickStart: [
     'Select the part of the file to clean, or the whole file.',
-    'Turn the plugin on. On AUTO it learns the noise from the quietest moments of the whole file.',
-    'Play, and raise REDUCTION until the noise in the pauses is low enough.',
-    'If the voice turns watery, lower REDUCTION or SENSITIVITY. If the noise will not go down as far as REDUCTION asks (under the knob, "36 of 50 dB reached" turns amber), raise SENSITIVITY.',
+    'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
+    'Play, and raise the REDUCTION fader until the noise in the pauses is low enough.',
+    'If the voice turns watery, lower REDUCTION or SENS. If the noise will not go down as far as REDUCTION asks (under RESULT, "36 of 50 dB reached" turns amber), raise SENS.',
+    'To learn the noise again or from somewhere else, press NOISE PROFILE to go back.',
     'Apply.',
   ],
 
@@ -21,7 +22,7 @@ export default {
       shot: 'spectrum',
       text: 'While the file plays: the input as a grey area, the output as the amber line over it, and what is being removed hatched between them.',
       details: [
-        'The dashed line is the noise the plugin works from with SENSITIVITY added: anything below it counts as noise. Drag it up or down, or use the SENS fader beside the plot or the SENSITIVITY knob: all three move the same line.',
+        'The dashed line is the noise the plugin works from with SENSITIVITY added: anything below it counts as noise. Drag it up or down, or use the SENS fader beside the plot: both move the same line.',
         'Around the line, a grey band shows how far the noise wobbles from moment to moment. The part of it above the line, in amber (NOISE LEFT IN), is noise loud enough to pass for sound, so it is kept. Raise the line until the amber is (nearly) gone. The NOISE / LIVE switch above the display picks what it shows: NOISE is this band and the line (while playing, the OUT line is drawn faintly over it, so you can watch a Sensitivity move as you hear it); LIVE is what comes in, what goes out and what is removed, while it plays. It stays on the one you chose.',
         'When nothing is playing, the plot says what to do next.',
       ],
@@ -34,7 +35,7 @@ export default {
     {
       label: 'NOISE FROM',
       shot: 'noise-from',
-      text: 'Where the noise comes from: SELECTION learns it from a stretch you select; AUTO (FROM PAUSES) from the quietest tenth of the file, which on speech is the pauses; ADAPTIVE follows it while the audio plays.',
+      text: 'On the FIND THE NOISE screen, which the window opens on while there is no noise to work from. Where the noise comes from: SELECTION learns it from a stretch you select; AUTO (FROM PAUSES) from the quietest tenth of the file, which on speech is the pauses; ADAPTIVE follows it while the audio plays.',
       details: [
         'On SELECTION, select a second or two of room tone with no voice in it and press Learn from selection. Before you press it, the status line turns amber if the selection seems to hold speech or is longer than five seconds. In the Effect Chain, once the effects before this one have changed, the button reads Relearn.',
         'SELECTION and AUTO each keep their own profile for each file, so switching between them throws nothing away.',
@@ -48,11 +49,21 @@ export default {
     {
       label: 'Status line',
       shot: 'status',
-      text: 'One line saying where the noise was learned. Hover it for the details: how much was learned, how loud the noise is, how far it sits under the speech and, in the Effect Chain, the effects it was heard through.',
+      text: 'One line saying where the noise was learned, on both screens. Hover it for the details: how much was learned, how loud the noise is, how far it sits under the speech and, in the Effect Chain, the effects it was heard through.',
       details: [
         'It turns amber when the noise it learned looks doubtful: when the quiet moments AUTO found are not steady noise (on a file with few clean pauses they take in breaths and quiet syllables, or the noise changes level), when the noise comes within 12 dB of the voice in one part of the spectrum, or when a SELECTION holds more than room tone. Try SELECTION with a stretch of pure room tone, or ADAPTIVE.',
         'In the Effect Chain, it turns amber when the effects before this one have changed since the noise was learned.',
       ],
+    },
+    {
+      label: 'Continue',
+      shot: 'continue',
+      text: 'Leaves FIND THE NOISE for the reduction controls, once there is noise to work from: learned, or ADAPTIVE.',
+    },
+    {
+      label: 'NOISE PROFILE',
+      shot: 'noise-profile',
+      text: 'Goes back to FIND THE NOISE, to change where the noise comes from or learn it again. It turns amber when the status line warns.',
     },
     {
       label: 'Noise strip',
@@ -62,10 +73,10 @@ export default {
     {
       label: 'REDUCTION',
       shot: 'reduction',
-      text: 'How far the noise is turned down. The line under the knob shows where the noise actually ends up at these settings.',
+      text: 'The fader beside SENS: how far the noise is turned down. RESULT, under the faders, shows where the noise actually ends up at these settings.',
       details: [
         'Higher removes more noise. Past about 20 dB the voice can start to sound thin or watery.',
-        'The two lines under the knob are measured, not worked out from the knob: where the noise ends up, and how much of the REDUCTION asked for it actually got ("36 of 50 dB reached"). REDUCTION is how deep the noise may go; SENSITIVITY decides how much of the sound counts as noise. At a low SENSITIVITY the louder noise is left alone, so a deep REDUCTION is not reached and the second line turns amber; raise SENSITIVITY to go deeper.',
+        'The two RESULT lines are measured, not worked out from the fader: where the noise ends up, and how much of the REDUCTION asked for it actually got ("36 of 50 dB reached"). REDUCTION is how deep the noise may go; SENSITIVITY decides how much of the sound counts as noise. At a low SENSITIVITY the louder noise is left alone, so a deep REDUCTION is not reached and the second line turns amber; raise SENSITIVITY to go deeper.',
       ],
       range: '0 to 60 dB',
       default: '12 dB',

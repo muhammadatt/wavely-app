@@ -2,14 +2,17 @@
 /**
  * Spectral Denoise (prototype) — a browser-only noise-profile denoiser.
  *
- * Laid out after the design rework (C4, "Noise from", December 2026): the
- * spectrum display on top (threshold, in, out and what was removed), then the
- * NOISE FROM card — SELECTION / AUTO / ADAPTIVE tiles, the Learn button, a
- * status line and a strip of the whole file showing where the noise was heard —
- * then the large Reduction knob (Sensitivity is the fader beside the
- * spectrum and the draggable line; its knob was removed, owner, December
- * 2026), and beside it Leftover
- * noise (Smoothing) over a slim IN / OUT pair in a well. The meters were tall
+ * TWO SCREENS (owner, December 2026, after VoiceRx's analyse-then-results):
+ * the NOISE screen — the NOISE FROM card: SELECTION / AUTO / ADAPTIVE tiles,
+ * the Learn button, a status line and a strip of the whole file showing where
+ * the noise was heard — shows while there is no noise to work from (no
+ * profile, not ADAPTIVE) and whenever the user goes back to it ("Noise
+ * profile" on the other screen); it is left by Continue, never by itself. The
+ * REDUCE screen: the spectrum, with REDUCTION and SENS as two faders together
+ * beside it (the big Reduction knob stood apart from the Sensitivity fader it
+ * works with; owner, December 2026), under it what Reduction measurably does,
+ * the status line with the button back, and Leftover noise (Smoothing) beside
+ * a slim IN / OUT pair in a well. The meters were tall
  * ladders at both ends of the row and could not show what this plugin does —
  * its work sits at −50 to −90 dBFS and both read the speech's level — so they
  * are small, and read down to −90 so a pause shows its drop. DELTA stays in
@@ -17,7 +20,7 @@
  * Everything it measures or renders is the composable's (useDenoiser.js); this
  * file draws.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useDenoiser } from '../../composables/useDenoiser.js'
 import { DENOISER_DEFAULTS } from '../../audio/effects/denoiser.js'
 import { useEditorState } from '../../composables/useEditorState.js'
@@ -49,11 +52,12 @@ const { isPlaying, togglePlayback, close, applyAndClose } = usePluginWindow({
 })
 
 const ACCENT = '#e8a33d'
-const METER_LEN = 132
+const METER_LEN = 96
 const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
 /** Engraved beside the Sensitivity fader. */
 const FADER_MARKS = [{ value: 12, label: '+12' }, { value: 6, label: '+6' }, { value: 0, label: '0' }, { value: -6, label: '−6' }]
+const REDUCTION_MARKS = [{ value: 60, label: '60' }, { value: 40, label: '40' }, { value: 20, label: '20' }, { value: 0, label: '0' }]
 
 const TILES = [
   { value: 'selection', label: 'SELECTION', hint: '', title: 'Learn the noise from a stretch you select that has no speech in it' },
@@ -225,7 +229,7 @@ const noiseLevel = computed(() => {
 })
 
 /**
- * WHAT REDUCTION DOES, under its knob: where the noise ends up, MEASURED at
+ * WHAT REDUCTION DOES, the RESULT under the faders: where the noise ends up, MEASURED at
  * these settings (noiseDrop) — never noise − Reduction, which the gain rule
  * may not reach (Sensitivity 0 / Reduction 60 ≈ 39 dB). It sat in the corner
  * over the spectrum as "−61 → −71 dBFS", far from the knob and read as a
@@ -282,6 +286,18 @@ const spectrumMessage = computed(() => {
 /** Learned with no profile: nothing to apply yet. */
 const needsProfile = computed(() => noiseSource.value !== 'adaptive' && !profile.value && !learning.value)
 
+/**
+ * Which screen: the NOISE screen while there is nothing to work from, and
+ * whenever the user goes back to it; left only by Continue (an AUTO learn
+ * runs by itself on turn-on, and its result — where the pauses were, a
+ * warning — is worth a look before reducing).
+ */
+const hasNoise = computed(() => noiseSource.value === 'adaptive' || (!!profile.value && !learning.value))
+const setupOpen = ref(!hasNoise.value)
+watch(hasNoise, (ok) => { if (!ok) setupOpen.value = true })
+const openSetup = () => { setupOpen.value = true }
+const closeSetup = () => { if (hasNoise.value) setupOpen.value = false }
+
 const fmtDb = v => `${v.toFixed(0)} dB`
 const fmtSignedDb = v => `${v > 0 ? '+' : ''}${v.toFixed(0)} dB`
 const fmtPct = v => `${Math.round(v)}`
@@ -320,61 +336,11 @@ const fmtPct = v => `${Math.round(v)}`
     </template>
 
     <div class="dn-body">
-      <div class="dn-scope">
-        <div class="dn-legend">
-          <div class="dn-views" role="radiogroup" aria-label="Spectrum view">
-            <button
-              v-for="v in VIEWS" :key="v.value" type="button" role="radio"
-              class="dn-view" :class="{ 'is-on': spectrumView === v.value }"
-              :aria-checked="spectrumView === v.value" :title="v.title"
-              @click="setSpectrumView(v.value)"
-            >{{ v.label }}</button>
-          </div>
-          <div class="dn-keys">
-            <template v-if="spectrumView === 'live'">
-              <span><i class="dn-key is-in" />IN</span>
-              <span><i class="dn-key is-out" />OUT</span>
-              <span><i class="dn-key is-removed" />REMOVED</span>
-            </template>
-            <template v-else>
-              <span v-if="engaged && isPlaying"><i class="dn-key is-out is-dim" />OUT</span>
-              <span><i class="dn-key is-spread" />NOISE</span>
-              <span><i class="dn-key is-leak" />NOISE LEFT IN</span>
-            </template>
-          </div>
-          <div class="dn-floor" data-help="floor" title="The level of the noise the plugin is working from">
-            <span class="dn-floor-label">NOISE</span>
-            <span class="dn-floor-value">{{ noiseLevel == null ? '—' : `${Math.round(noiseLevel)} dBFS` }}</span>
-          </div>
-        </div>
-        <div class="dn-spectrum-row">
-        <div data-help="threshold">
-          <SensitivityFader
-            :model-value="threshold" :min="-6" :max="12" :step="1"
-            :default-value="D.threshold" :format-value="fmtSignedDb"
-            :marks="FADER_MARKS" :height="160" :accent="ACCENT"
-            :disabled="!engaged"
-            title="Sensitivity: raises and lowers the dashed noise line. Double-click to reset"
-            @update:model-value="setThreshold"
-          />
-        </div>
-        <div class="dn-spectrum" data-help="spectrum">
-          <DenoiseSpectrum
-            :profile-db="profileBandsDb"
-            :in-db="inBandsDb"
-            :out-db="outBandsDb"
-            :live="engaged && isPlaying"
-            :sample-rate="sampleRate"
-            :accent="ACCENT"
-            :height="160"
-            :message="spectrumMessage"
-            :threshold="threshold" :interactive="engaged" :view="spectrumView"
-            @update:threshold="setThreshold"
-          />
-        </div>
-        </div>
+      <template v-if="setupOpen">
+      <div class="dn-setup-head">
+        <span class="dn-caption">FIND THE NOISE</span>
+        <span class="dn-setup-text">Choose where the plugin learns your background noise. Then set how far to turn it down.</span>
       </div>
-
       <div class="dn-source">
         <div class="dn-source-row">
           <span class="dn-caption">NOISE FROM</span>
@@ -414,26 +380,100 @@ const fmtPct = v => `${Math.round(v)}`
         </div>
       </div>
 
-      <div class="dn-controls">
-        <div class="dn-knobs">
-          <div class="dn-knob-col" data-help="reduction">
-          <ModulaKnob
-            variant="ticks" :size="140" hover-tip
+      <div class="dn-setup-foot">
+        <button
+          data-help="continue" type="button" class="dn-learn is-primary"
+          :disabled="!hasNoise"
+          :title="hasNoise ? 'Set how far the noise is turned down' : 'Learn the noise first'"
+          @click="closeSetup"
+        >Continue →</button>
+      </div>
+      </template>
+      <template v-else>
+      <div class="dn-scope">
+        <div class="dn-legend">
+          <div class="dn-views" role="radiogroup" aria-label="Spectrum view">
+            <button
+              v-for="v in VIEWS" :key="v.value" type="button" role="radio"
+              class="dn-view" :class="{ 'is-on': spectrumView === v.value }"
+              :aria-checked="spectrumView === v.value" :title="v.title"
+              @click="setSpectrumView(v.value)"
+            >{{ v.label }}</button>
+          </div>
+          <div class="dn-keys">
+            <template v-if="spectrumView === 'live'">
+              <span><i class="dn-key is-in" />IN</span>
+              <span><i class="dn-key is-out" />OUT</span>
+              <span><i class="dn-key is-removed" />REMOVED</span>
+            </template>
+            <template v-else>
+              <span v-if="engaged && isPlaying"><i class="dn-key is-out is-dim" />OUT</span>
+              <span><i class="dn-key is-spread" />NOISE</span>
+              <span><i class="dn-key is-leak" />NOISE LEFT IN</span>
+            </template>
+          </div>
+          <div class="dn-floor" data-help="floor" title="The level of the noise the plugin is working from">
+            <span class="dn-floor-label">NOISE</span>
+            <span class="dn-floor-value">{{ noiseLevel == null ? '—' : `${Math.round(noiseLevel)} dBFS` }}</span>
+          </div>
+        </div>
+        <div class="dn-spectrum-row">
+        <div class="dn-faders">
+        <div data-help="reduction">
+          <SensitivityFader
+            caption="REDUCTION" aria-label="Reduction"
             :model-value="reduction" :min="0" :max="60" :step="1"
-            :default-value="D.reduction" label="Reduction" :color="ACCENT" :format-value="fmtDb"
+            :default-value="D.reduction" :format-value="fmtDb"
+            :marks="REDUCTION_MARKS" :height="160" :accent="ACCENT"
             :disabled="!engaged"
-            title="How far the noise is turned down. Double-click to reset"
+            title="Reduction: how far the noise is turned down. Double-click to reset"
             @update:model-value="setReduction"
           />
-          <p
-            class="dn-knob-note" :class="{ 'is-limited': reductionResult?.limited }"
-            :title="reductionResult?.title" role="status"
-          >{{ reductionResult?.text ?? ' ' }}</p>
-          <p
-            class="dn-knob-note is-sub" :class="reductionResult?.limited ? 'is-limited' : 'is-quiet'"
-            :title="reductionResult?.title"
-          >{{ reductionResult?.depth ?? ' ' }}</p>
+        </div>
+        <div data-help="threshold">
+          <SensitivityFader
+            :model-value="threshold" :min="-6" :max="12" :step="1"
+            :default-value="D.threshold" :format-value="fmtSignedDb"
+            :marks="FADER_MARKS" :height="160" :accent="ACCENT"
+            :disabled="!engaged"
+            title="Sensitivity: raises and lowers the dashed noise line. Double-click to reset"
+            @update:model-value="setThreshold"
+          />
+        </div>
+        </div>
+        <div class="dn-spectrum" data-help="spectrum">
+          <DenoiseSpectrum
+            :profile-db="profileBandsDb"
+            :in-db="inBandsDb"
+            :out-db="outBandsDb"
+            :live="engaged && isPlaying"
+            :sample-rate="sampleRate"
+            :accent="ACCENT"
+            :height="160"
+            :message="spectrumMessage"
+            :threshold="threshold" :interactive="engaged" :view="spectrumView"
+            @update:threshold="setThreshold"
+          />
+        </div>
+        </div>
+      </div>
+
+      <div class="dn-controls">
+        <div class="dn-result" :title="reductionResult?.title" role="status">
+          <span class="dn-caption">RESULT</span>
+          <p class="dn-knob-note" :class="{ 'is-limited': reductionResult?.limited }">{{ reductionResult?.text ?? '—' }}</p>
+          <p class="dn-knob-note is-sub" :class="reductionResult?.limited ? 'is-limited' : 'is-quiet'">{{ reductionResult?.depth ?? ' ' }}</p>
+        </div>
+        <div class="dn-profile">
+          <div class="dn-status" data-help="status" :class="{ 'is-warn': status.warn }">
+            <span class="dn-status-led" :class="{ 'is-on': status.ready, 'is-warn': status.warn }" />
+            <span class="dn-status-text" :title="status.sub ? `${status.title}: ${status.sub}` : status.title"><b>{{ status.title }}</b></span>
           </div>
+          <button
+            data-help="noise-profile" type="button" class="dn-back" :class="{ 'is-warn': status.warn }"
+            title="Go back to where the noise is learned: change the source, or learn it again"
+            @click="openSetup"
+          >← NOISE PROFILE</button>
         </div>
         <div class="dn-side">
           <div class="dn-knob-col">
@@ -458,6 +498,7 @@ const fmtPct = v => `${Math.round(v)}`
           </div>
         </div>
       </div>
+      </template>
     </div>
   </FloatingWindow>
 </template>
@@ -468,6 +509,13 @@ const fmtPct = v => `${Math.round(v)}`
 /* Spectrum: legend and noise floor over the display. */
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
 .dn-spectrum-row { display: flex; align-items: flex-start; gap: 6px; }
+/* REDUCTION and SENS together, left of the plot (SENS nearest its line). */
+.dn-faders { flex: none; display: flex; gap: 14px; padding: 0 4px 0 6px; }
+
+/* NOISE screen */
+.dn-setup-head { display: flex; flex-direction: column; gap: 7px; padding: 4px 2px 0; }
+.dn-setup-text { font: 500 12.5px/1.45 var(--m-font-ui); color: #aeb6bd; }
+.dn-setup-foot { display: flex; justify-content: flex-end; }
 .dn-spectrum { position: relative; flex: 1; min-width: 0; }
 .dn-legend {
   display: flex;
@@ -596,36 +644,47 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-status-text b { font-weight: 600; color: #eaf6f8; }
 .dn-status.is-warn .dn-status-text b { color: #ffb27a; }
 
-/* Meters and knobs */
+/* Bottom row of the REDUCE screen: what Reduction did, the noise it works
+   from (and the way back to it), Leftover noise and the meters. */
 .dn-controls {
   display: flex;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 10px 4px 0;
+  align-items: center;
+  gap: 20px;
+  padding: 4px 4px 0;
 }
-.dn-knobs { flex: 1; display: flex; align-items: flex-start; justify-content: center; gap: 40px; }
-/* A big knob with a line under its label: what it does to the noise. Fixed
-   height, so a second (amber) line never moves the row. */
+.dn-result { flex: none; width: 150px; display: flex; flex-direction: column; gap: 0; }
+.dn-result .dn-caption { margin-bottom: 7px; }
+/* Fixed height, so a second (amber) line never moves the row. */
 .dn-knob-col { display: flex; flex-direction: column; align-items: center; min-height: 0; }
 .dn-knob-note {
-  margin: 6px 0 0; height: 13px; white-space: nowrap;
-  font: 600 10.5px/13px var(--m-font-mono); letter-spacing: .03em;
+  margin: 0; height: 15px; white-space: nowrap;
+  font: 600 11.5px/15px var(--m-font-mono); letter-spacing: .03em;
   color: var(--m-ink-1, #eaf6f8); font-variant-numeric: tabular-nums;
 }
 .dn-knob-note.is-quiet { color: rgba(255, 255, 255, .42); font-weight: 500; }
 .dn-knob-note.is-limited { color: #e8a33d; }
-.dn-knob-note.is-sub { margin-top: 2px; font-weight: 500; font-size: 9.5px; }
-.dn-knobs .dn-knob-col:not(:has(.is-sub)) { padding-bottom: 15px; }
-/* Leftover noise over the IN / OUT pair: the secondary column. */
+.dn-knob-note.is-sub { margin-top: 2px; font-weight: 500; font-size: 10px; }
+.dn-profile { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 9px; }
+/* Here the status line may take two lines rather than cut a warning short. */
+.dn-profile .dn-status { align-items: flex-start; }
+.dn-profile .dn-status-led { margin-top: 5px; }
+.dn-profile .dn-status-text { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.35; }
+.dn-back {
+  height: 24px; padding: 0 10px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+  font: 700 9.5px/1 var(--m-font-ui); letter-spacing: .1em;
+  color: rgba(255, 255, 255, .62); background: rgba(255, 255, 255, .03);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
+}
+.dn-back:hover { color: #fff; background: rgba(255, 255, 255, .07); }
+.dn-back.is-warn { color: #ffb27a; box-shadow: inset 0 0 0 1px rgba(255, 178, 122, .5); }
+.dn-back:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 1px; }
+/* Leftover noise beside the IN / OUT pair: the secondary column. */
 .dn-side {
   flex: none;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding-left: 22px;
+  gap: 18px;
+  padding-left: 20px;
   border-left: 1px solid rgba(0, 0, 0, .32);
   box-shadow: -1px 0 0 rgba(255, 255, 255, .04);
 }

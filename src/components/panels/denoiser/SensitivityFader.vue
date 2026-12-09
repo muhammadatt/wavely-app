@@ -1,6 +1,6 @@
 <script setup>
 /**
- * Spectral Denoise's SENSITIVITY fader, standing beside the spectrum: a slim
+ * Spectral Denoise's faders (SENSITIVITY, and REDUCTION beside it — `caption`), standing beside the spectrum: a slim
  * vertical slot whose cap moves the dashed noise line on the plot the same
  * way — up raises the line and more counts as noise (owner, December 2026:
  * the knob alone did not say which way the line went). Its travel is the
@@ -17,6 +17,8 @@ const props = defineProps({
   height: { type: Number, default: 160 },
   marks: { type: Array, default: () => [] },
   accent: { type: String, default: '#e8a33d' },
+  /** Engraved under the slot. */
+  caption: { type: String, default: 'SENS' },
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -71,7 +73,7 @@ const aria = computed(() => ({
         <ModulaValueTip :text="text" :show="tipOn" size="sm" :offset="30" />
       </span>
     </div>
-    <div class="sf-caption">SENS</div>
+    <div class="sf-caption">{{ caption }}</div>
   </div>
 </template>
 
@@ -101,5 +103,5 @@ const aria = computed(() => ({
   background: var(--sf-accent); box-shadow: 0 0 5px var(--sf-accent);
 }
 .sf-cap.is-dragging { cursor: grabbing; }
-.sf-caption { height: 18px; width: 46px; display: flex; align-items: flex-end; justify-content: center; font: 700 8.5px/1 var(--m-font-mono, ui-monospace, monospace); letter-spacing: .12em; color: rgba(255, 255, 255, .55); }
+.sf-caption { height: 18px; width: 46px; display: flex; align-items: flex-end; justify-content: center; white-space: nowrap; font: 700 8.5px/1 var(--m-font-mono, ui-monospace, monospace); letter-spacing: .12em; color: rgba(255, 255, 255, .55); }
 </style>
