@@ -15,7 +15,7 @@
  * Everything it measures or renders is the composable's (useDenoiser.js); this
  * file draws.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useDenoiser } from '../../composables/useDenoiser.js'
 import { DENOISER_DEFAULTS } from '../../audio/effects/denoiser.js'
 import { useEditorState } from '../../composables/useEditorState.js'
@@ -230,6 +230,23 @@ const noiseLevel = computed(() => {
  * second, unrelated number. Amber, with a pointer to Sensitivity, when it
  * falls well short of the knob (depthLimited).
  */
+/**
+ * Which picture the spectrum draws ('spread' | 'live'), for the legend; and
+ * whether Sensitivity's fader or knob is under the pointer or focused, which
+ * brings the spread up while playing (the spectrum holds it ~1 s after).
+ */
+const spectrumView = ref('spread')
+const sensHover = ref(false)
+const sensFocus = ref(false)
+const sensAdjusting = computed(() => engaged.value && (sensHover.value || sensFocus.value))
+const sensTouch = {
+  pointerenter: () => { sensHover.value = true },
+  pointerleave: () => { sensHover.value = false },
+  // Keyboard focus only: a click leaves focus behind and would pin the spread.
+  focusin: (e) => { sensFocus.value = !!e.target?.matches?.(':focus-visible') },
+  focusout: () => { sensFocus.value = false },
+}
+
 const reductionResult = computed(() => {
   const drop = noiseDrop.value
   if (drop == null) return null
@@ -302,10 +319,16 @@ const fmtPct = v => `${Math.round(v)}`
       <div class="dn-scope">
         <div class="dn-legend">
           <div class="dn-keys">
-            <span><i class="dn-key is-in" />IN</span>
-            <span><i class="dn-key is-out" />OUT</span>
-            <span><i class="dn-key is-removed" />REMOVED</span>
-            <span><i class="dn-key is-leak" />NOISE LEFT IN</span>
+            <template v-if="spectrumView === 'live'">
+              <span><i class="dn-key is-in" />IN</span>
+              <span><i class="dn-key is-out" />OUT</span>
+              <span><i class="dn-key is-removed" />REMOVED</span>
+            </template>
+            <template v-else>
+              <span v-if="engaged && isPlaying"><i class="dn-key is-out is-dim" />OUT</span>
+              <span><i class="dn-key is-spread" />NOISE</span>
+              <span><i class="dn-key is-leak" />NOISE LEFT IN</span>
+            </template>
           </div>
           <div class="dn-floor" data-help="floor" title="The level of the noise the plugin is working from">
             <span class="dn-floor-label">NOISE</span>
@@ -313,7 +336,7 @@ const fmtPct = v => `${Math.round(v)}`
           </div>
         </div>
         <div class="dn-spectrum-row">
-        <div data-help="sensitivity-fader">
+        <div data-help="sensitivity-fader" v-on="sensTouch">
           <SensitivityFader
             :model-value="threshold" :min="-6" :max="12" :step="1"
             :default-value="D.threshold" :format-value="fmtSignedDb"
@@ -333,8 +356,8 @@ const fmtPct = v => `${Math.round(v)}`
             :accent="ACCENT"
             :height="160"
             :message="spectrumMessage"
-            :threshold="threshold" :interactive="engaged"
-            @update:threshold="setThreshold"
+            :threshold="threshold" :interactive="engaged" :adjusting="sensAdjusting"
+            @update:threshold="setThreshold" @view="spectrumView = $event"
           />
         </div>
         </div>
@@ -399,7 +422,7 @@ const fmtPct = v => `${Math.round(v)}`
             :title="reductionResult?.title"
           >{{ reductionResult?.depth ?? ' ' }}</p>
           </div>
-          <div class="dn-knob-col" data-help="threshold">
+          <div class="dn-knob-col" data-help="threshold" v-on="sensTouch">
           <ModulaKnob
             variant="ticks" :size="140" hover-tip bipolar
             :model-value="threshold" :min="-6" :max="12" :step="1"
@@ -460,6 +483,8 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-out { background: var(--m-accent); }
 .dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
 .dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
+.dn-key.is-out.is-dim { opacity: .5; }
+.dn-key.is-spread { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .14); }
 .dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: linear-gradient(180deg, color-mix(in srgb, var(--m-accent) 55%, transparent) 0 45%, rgba(255, 255, 255, .1) 45%); box-shadow: inset 0 -1px 0 transparent; }
 .dn-floor { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
 .dn-floor-label { color: rgba(255, 255, 255, .5); }

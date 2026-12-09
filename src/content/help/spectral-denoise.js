@@ -22,7 +22,7 @@ export default {
       text: 'While the file plays: the input as a grey area, the output as the amber line over it, and what is being removed hatched between them.',
       details: [
         'The dashed line is the noise the plugin works from with SENSITIVITY added: anything below it counts as noise. Drag it up or down, or use the SENS fader beside the plot or the SENSITIVITY knob: all three move the same line.',
-        'Around the line, a grey band shows how far the noise wobbles from moment to moment. The part of it above the line, in amber (NOISE LEFT IN), is noise loud enough to pass for sound, so it is kept. Raise the line until the amber is (nearly) gone; it shows without playing.',
+        'Around the line, a grey band shows how far the noise wobbles from moment to moment. The part of it above the line, in amber (NOISE LEFT IN), is noise loud enough to pass for sound, so it is kept. Raise the line until the amber is (nearly) gone. The display shows one picture at a time: the noise band while stopped, the live IN / OUT / REMOVED view while playing — and while playing, touching Sensitivity (pointing at the fader, the knob or the line) brings the noise band back over a dimmed OUT line, so you can watch it and hear it together; it fades back a second after you let go.',
         'When nothing is playing, the plot says what to do next.',
       ],
     },

@@ -16,6 +16,14 @@
  *   on the line itself) is seen to swallow the leak.
  *   The dashed line DRAGS (`threshold` + `update:threshold`): 1 dB of the
  *   plot's scale per dB of Sensitivity, so it follows the pointer.
+ * ONE PICTURE AT A TIME (owner, December 2026: the live spectrum and the
+ * spread together were too busy; Sensitivity is set while LISTENING): with
+ * nothing playing the spread is drawn; playing, the live IN / OUT / REMOVED
+ * view — until Sensitivity is touched (the line hovered or dragged, the
+ * fader or knob hovered / focused via `adjusting`, or the value changing),
+ * when the spread fades in over a dimmed OUT line and the hatch goes, held
+ * `SPREAD_HOLD_MS` after the last touch. Emits `view` ('spread' | 'live') so
+ * the legend shows only what is drawn.
  * ⚠ OUT WAS A FILLED AREA DRAWN OVER A THIN IN LINE, so wherever the voice
  * passed through the input could not be seen and the display needed its
  * legend explained. With nothing live a `message` says why. Draws only —
@@ -39,8 +47,15 @@ const props = defineProps({
   thresholdMax: { type: Number, default: 12 },
   /** The dashed line can be dragged. */
   interactive: { type: Boolean, default: false },
+  /** Sensitivity is being handled elsewhere (fader / knob hovered or focused): show the spread. */
+  adjusting: { type: Boolean, default: false },
 })
-const emit = defineEmits(['update:threshold'])
+const emit = defineEmits(['update:threshold', 'view'])
+
+/** How long the spread stays up after the last Sensitivity touch while playing, ms. */
+const SPREAD_HOLD_MS = 1200
+/** Cross-fade between the two pictures, ms. */
+const SPREAD_FADE_MS = 160
 
 /** Percentiles of one bin's noise power about its mean (exponential): 5th and 99th. */
 const SPREAD_LO_DB = 10 * Math.log10(-Math.log(0.95))
@@ -69,6 +84,17 @@ const hover = ref(false)
 const dragging = ref(false)
 let dragStartY = 0
 let dragStartT = 0
+/** 1 = the spread, 0 = the live view; eased toward its target each frame. */
+let mix = 1
+let lastFrame = 0
+let lastTouch = -Infinity
+let view = null
+let holdTimer = 0
+
+function spreadWanted(now) {
+  if (!props.live) return true
+  return props.adjusting || lineHot || dragging.value || now - lastTouch < SPREAD_HOLD_MS
+}
 
 /** The line's y at a canvas x, px (null without a line). */
 function lineYAt(x) {
@@ -93,7 +119,7 @@ function nearLine(e) {
   return ly != null && Math.abs(y - ly) <= 8
 }
 function setHot(v) {
-  if (lineHot !== v) { lineHot = v; schedule() }
+  if (lineHot !== v) { lineHot = v; if (!v) lastTouch = performance.now(); schedule() }
 }
 function onPointerDown(e) {
   if (e.button > 0 || !nearLine(e)) return
@@ -130,8 +156,22 @@ function onPointerLeave() {
   setHot(false)
 }
 
-function draw() {
+function draw(now = performance.now()) {
   raf = 0
+  const want = spreadWanted(now)
+  const target = want ? 1 : 0
+  const dt = lastFrame ? Math.min(100, now - lastFrame) : 1000
+  lastFrame = now
+  mix = target > mix ? Math.min(target, mix + dt / SPREAD_FADE_MS) : Math.max(target, mix - dt / SPREAD_FADE_MS)
+  const v = want ? 'spread' : 'live'
+  if (v !== view) { view = v; emit('view', v) }
+  // Keep animating while fading, and wake when the hold runs out.
+  if (mix !== target) schedule()
+  else if (want && props.live && !props.adjusting && !lineHot && !dragging.value) {
+    clearTimeout(holdTimer)
+    holdTimer = setTimeout(schedule, Math.max(16, SPREAD_HOLD_MS - (now - lastTouch) + 5))
+  }
+  if (mix === target && mix === 1 && !props.live) lastFrame = 0
   const el = canvas.value
   const box = wrap.value
   if (!el || !box) return
@@ -194,19 +234,20 @@ function draw() {
     for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), yOfDb(arr[b]))
   }
 
-  if (props.live) {
+  const liveA = 1 - mix
+  if (props.live && liveA > 0) {
     // Input, filled to the floor.
     g.beginPath(); trace(props.inDb)
     g.lineTo(xOfBand(props.inDb.length - 1, props.inDb.length), base)
     g.lineTo(xOfBand(0, props.inDb.length), base)
     g.closePath()
-    g.fillStyle = 'rgba(255,255,255,.09)'
+    g.fillStyle = `rgba(255,255,255,${0.09 * liveA})`
     g.fill()
     // What was removed: between the input and the output, hatched.
     g.beginPath(); trace(props.inDb); traceBack(props.outDb); g.closePath()
     g.save()
     g.clip()
-    g.strokeStyle = withAlpha(props.accent, 0.6)
+    g.strokeStyle = withAlpha(props.accent, 0.6 * liveA)
     g.lineWidth = 1.2
     for (let x = GL - ph; x < GL + pw; x += 4) {
       g.beginPath(); g.moveTo(x, base); g.lineTo(x + ph, GT); g.stroke()
@@ -214,14 +255,14 @@ function draw() {
     g.restore()
     // Input's edge
     g.beginPath(); trace(props.inDb)
-    g.strokeStyle = 'rgba(255,255,255,.32)'
+    g.strokeStyle = `rgba(255,255,255,${0.32 * liveA})`
     g.lineWidth = 1
     g.lineJoin = 'round'
     g.stroke()
   }
 
   // The noise's spread, and the part of it above the line (leaks through).
-  if (props.profileDb) {
+  if (props.profileDb && mix > 0) {
     const line = props.profileDb
     const n = line.length
     const t = props.threshold
@@ -229,14 +270,14 @@ function draw() {
     for (let b = 0; b < n; b++) { const y = yOfDb(Math.min(line[b], line[b] - t + SPREAD_HI_DB)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
     for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), yOfDb(line[b] - t + SPREAD_LO_DB))
     g.closePath()
-    g.fillStyle = 'rgba(255,255,255,.08)'
+    g.fillStyle = `rgba(255,255,255,${0.08 * mix})`
     g.fill()
     if (t < SPREAD_HI_DB) {
       g.beginPath()
       for (let b = 0; b < n; b++) { const y = yOfDb(line[b] - t + SPREAD_HI_DB); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
       for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), yOfDb(line[b]))
       g.closePath()
-      g.fillStyle = withAlpha(props.accent, 0.42)
+      g.fillStyle = withAlpha(props.accent, 0.42 * mix)
       g.fill()
     }
   }
@@ -267,19 +308,22 @@ function draw() {
   }
 
   if (props.live) {
+    // Dimmed, not gone, while the spread is up: what is heard still shows.
     g.beginPath(); trace(props.outDb)
-    g.strokeStyle = props.accent
-    g.lineWidth = 2
+    g.strokeStyle = withAlpha(props.accent, 1 - 0.5 * mix)
+    g.lineWidth = 2 - 0.6 * mix
     g.lineJoin = 'round'
     g.stroke()
   }
 }
 
 function schedule() {
-  if (!raf) raf = requestAnimationFrame(draw)
+  if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.inDb, props.outDb, props.live, props.sampleRate, props.threshold], schedule)
+watch(() => [props.profileDb, props.inDb, props.outDb, props.live, props.sampleRate], schedule)
+watch(() => props.adjusting, (on) => { if (!on) lastTouch = performance.now(); schedule() })
+watch(() => props.threshold, () => { lastTouch = performance.now(); schedule() })
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)
@@ -289,6 +333,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   ro?.disconnect()
   if (raf) cancelAnimationFrame(raf)
+  clearTimeout(holdTimer)
 })
 </script>
 
