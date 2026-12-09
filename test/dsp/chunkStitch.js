@@ -28,8 +28,9 @@ import { SATURATION_BENCH_DEFAULTS, toKernelParams as toSatBenchKernelParams } f
 import { SAT_BENCH_LATENCY_SAMPLES, SAT_BENCH_PREROLL_S } from '../../src/audio/saturationBenchProcessor.js'
 import {
   DE_ESSER_DEFAULTS, toKernelParams as toDeEsserKernelParams,
-  resoKernelParams, softenStageKernelParams,
+  resoKernelParams, softenStageKernelParams, eventOn, eventKernelParams,
 } from '../../src/audio/deEsserParams.js'
+import { eventLatencySamples } from '../../src/audio/dsp/eventDeEsser.js'
 import { HF_RESO_FRAME_SIZE, HF_RESO_LATENCY_SAMPLES } from '../../src/audio/deEsserResoStage.js'
 import { softenLatencySamples } from '../../src/audio/deEsserSoftenStage.js'
 import { DE_ESSER_PREROLL_S } from '../../src/audio/deEsserProcessor.js'
@@ -147,6 +148,10 @@ function deEsser(extra) {
     const merged = { ...DE_ESSER_DEFAULTS, ...extra }
     const stages = [{ renderer: 'deEsser', kernelParams: toDeEsserKernelParams(merged) }]
     let latency = 0
+    if (eventOn(merged)) {
+      stages.push({ renderer: 'eventDeEsser', kernelParams: eventKernelParams(merged) })
+      latency += eventLatencySamples(SR)
+    }
     if (merged.resoAmount > 0) {
       stages.push({ renderer: 'resonance', kernelParams: resoKernelParams(merged), options: { frameSize: HF_RESO_FRAME_SIZE } })
       latency += HF_RESO_LATENCY_SAMPLES
@@ -199,6 +204,8 @@ export const PLUGINS = [
   ['De-Esser, defaults', deEsser({})],
   ['De-Esser, Soften 6', deEsser({ soften: 6 })],
   ['De-Esser, Reso and Soften', deEsser({ soften: 6, resoAmount: 50 })],
+  ['De-Esser, EVENT', deEsser({ mode: 'event' })],
+  ['De-Esser, EVENT split and Soften', deEsser({ mode: 'event', eventSplit: 50, soften: 6 })],
   ['LA Classic 76 at Input 70', () => ({
     stages: [{ renderer: 'fet1176', kernelParams: toFETKernelParams({ ...FET1176_DEFAULTS, input: 70 }) }],
     latency: FET1176_LATENCY_SAMPLES, preRollS: FET1176_PREROLL_S,

@@ -26,6 +26,7 @@
 import { processDeEsserBuffer, AIR_MAKEUP_MAX_DB } from './deEsserProcessor.js'
 import { processResonanceBuffer } from './resonanceProcessor.js'
 import { BiquadCascade, highpass } from './dsp/biquad.js'
+import { renderEventDeEsserAligned } from './dsp/eventDeEsser.js'
 
 export const AIR_AUTO_FRACTION = 0.5
 export const AIR_AUTO_BAND_HZ = 5000
@@ -51,10 +52,12 @@ function topEnergy(channels, sampleRate) {
  * @param {object} kernelParams softener kernel params (Air is forced to 0)
  * @param {object|null} resoParams ResoTame kernel params for the Reso stage (after the softener), or null
  * @param {number} resoFrameSize
+ * @param {object|null} eventParams the EVENT stage's kernel params (EVENT mode, after the softener), or null
  */
-export function measureTopLossDb(channelData, sampleRate, kernelParams, resoParams = null, resoFrameSize = 512) {
-  // The chain's order: the softener (Air forced 0), then Reso when it is in.
+export function measureTopLossDb(channelData, sampleRate, kernelParams, resoParams = null, resoFrameSize = 512, eventParams = null) {
+  // The chain's order: the softener (Air forced 0), then EVENT, then Reso when they are in.
   let y = processDeEsserBuffer(channelData, sampleRate, { ...kernelParams, airDb: 0 }).channelData
+  if (eventParams) y = renderEventDeEsserAligned(y, sampleRate, eventParams).channelData
   if (resoParams) {
     // ⚠ RENDERED LATENCY SAMPLES LONG, then trimmed back — as the apply path
     // does. Rendered at the input's length and shifted, the last `latency`

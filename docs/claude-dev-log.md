@@ -7592,3 +7592,21 @@ Measured with the shape script (its detector is NOT the kernel's, so the result 
 | LA Classic 76 8:1 → Event WIDE | 2.32 | 0.28 | 1.41 | +1.44 | 0.00 | 0.07 | — |
 
 `spill` (new): full-band gain on the 30 ms either side of the event, frames of no other event. At −6 dB on the female narration the gap widens: De-Esser WIDE edges +1.86 / ratio 1.19, SPLIT tilt −1.62 moving 1.00; event 0 / 1.00 and SPLIT −0.60 / 0.63. Readings: (1) inside the "s" the event de-esser does what it set out to — the shape is kept, on a detector the measurement does not share. (2) Its cost is next door: WIDE's fades and 3 ms pad take ~0.4 dB off the 30 ms after an "s" (the De-Esser's release takes 1.1), SPLIT almost nothing. (3) Its SPLIT `tiltVar` is not 0 because the measurement's lower band (2–4.5 kHz) straddles the 2.5 kHz crossover, so the band balance follows how much of the "s" lies below 2.5 kHz frame to frame; above the crossover the "s" is a scaled copy. (4) After a compressor it ADDS NOTHING to the shape damage (ratio 1.38 → 1.41, edges 1.18 → 1.44, against 1.72 / 3.31 for the De-Esser), but it cannot UNDO what the compressor did: that still needs the compressor to hold its gain through an "s", or a reference restore. (5) Event lengths on the clips: median 63–122 ms, 90th percentile 118–191, longest 239; at 250 ms of lookahead one event in ~250 is forced, at 100 ms ~10–40 % — and a forced event keeps its shape (wobble 0 either way), only its cut is decided on part of its peak. NOT AUDITIONED. Renders to listen to: `node scripts/sibilance-shape.mjs --target 6 --clip <file> --only identity,wide,split,event,eventSplit --write <dir>`.
+
+## De-Esser EVENT mode (December 2026)
+
+The event prototype is wired into the De-Esser as `mode: 'event'`. DYNAMIC stays the default.
+- **Kernel** (`src/audio/dsp/eventDeEsser.js`): `EventDeEsserKernel` with live `setParams`; a worklet (`eventDeEsserProcessor.js`) posting the cut and scope ~30×/s; the chunk renderer `eventDeEsser`.
+- **Defaults from the sweep:** Threshold 6 dB / Amount 60 % gives a median cut of −2.7 to −5.3 dB on the sibilant clips and ~0 on ordinary ones.
+- **Guard:** the panel's Guard maps to the kernel floor (0 = off). It rarely engages at these settings.
+- **Voice level:** −20 dBFS nominal plus the file's `levelOffset`.
+- **Chain:** in EVENT the base softener keeps only Air (Duck and EQ forced to 0 in `toKernelParams`); the EVENT stage runs straight after it, before Reso and Soften.
+- **Auto Air:** it measures through the EVENT stage too (`measureTopLossDb`'s `eventParams`).
+- **Chunked apply:** it stitches to the floor on all three materials (`chunkStitch.js`: EVENT, and EVENT + split + Soften).
+- **Marketing renderer:** mirrors the apply path.
+
+Known gaps:
+- Preview is 200 ms late and a bypass toggle jumps in time, because EffectChain compensates no latency.
+- The detector has no voicing check, so a bright vowel onset can register as an S.
+- NOT AUDITIONED.
+

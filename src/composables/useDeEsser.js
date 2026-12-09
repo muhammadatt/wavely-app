@@ -59,6 +59,13 @@ const copies = pluginCopies((copy, life) => {
   const hfSplit = ref(amountSplitOf(DE_ESSER_DEFAULTS.duck, DE_ESSER_DEFAULTS.amount).split)
   const hfTotal = computed(() => amountSplitOf(hfDuck.value, hfAmount.value).total)
   const hfBroadband = ref(0)
+  // DYNAMIC (Duck + EQ) or EVENT (one gain per "s", with lookahead) — see
+  // DE_ESSER_MODES. EVENT has its own Amount, Threshold and Split.
+  const hfMode = ref(DE_ESSER_DEFAULTS.mode)
+  const hfEventAmount = ref(DE_ESSER_DEFAULTS.eventAmount)
+  const hfEventThreshold = ref(DE_ESSER_DEFAULTS.eventThreshold)
+  const hfEventSplit = ref(DE_ESSER_DEFAULTS.eventSplit)
+  const hfEventCut = ref(0)
   // The file's gated RMS and the offset it puts on every detector level. A
   // property of the audio, measured, never a user setting.
   const hfFileLevelDb = ref(null)
@@ -87,6 +94,7 @@ const copies = pluginCopies((copy, life) => {
    * and Soften only while they are in (their meters hold a last value).
    */
   const hfTotalReduction = computed(() => hfReduction.value + hfBroadband.value
+    + (hfMode.value === 'event' ? hfEventCut.value : 0)
     + (hfResoAmount.value > 0 ? hfReso.value : 0) + (hfSoften.value > 0 ? hfSoftenCut.value : 0))
   /** The deepest cut the Soften knob allows on one attack, dB (0 = off). */
   const hfSoftenDepthDb = computed(() => softenLaw(hfSoften.value).depthDb)
@@ -114,6 +122,10 @@ const copies = pluginCopies((copy, life) => {
       detect: hfDetect.value,
       detectHigh: hfDetectHigh.value,
       levelOffset: hfLevelOffset.value,
+      mode: hfMode.value,
+      eventAmount: hfEventAmount.value,
+      eventThreshold: hfEventThreshold.value,
+      eventSplit: hfEventSplit.value,
     }
   }
 
@@ -161,6 +173,7 @@ const copies = pluginCopies((copy, life) => {
           hfBroadband.value = nodes.getBroadband?.() ?? 0
           hfReso.value = nodes.getReso?.() ?? 0
           hfSoftenCut.value = nodes.getSoften?.() ?? 0
+          hfEventCut.value = nodes.getEvent?.() ?? 0
           const lamps = nodes.getLamps?.()
           hfAirLamp.value = lamps?.air ?? 0
         }
@@ -207,6 +220,7 @@ const copies = pluginCopies((copy, life) => {
       hfBroadband.value = 0
       hfReso.value = 0
       hfSoftenCut.value = 0
+      hfEventCut.value = 0
       hfAirLamp.value = 0
     }
 
@@ -390,6 +404,32 @@ const copies = pluginCopies((copy, life) => {
       scheduleAutoAir()
     }
 
+    /** DYNAMIC or EVENT. Moves the cut, so AUTO's measurement follows. */
+    function syncMode(v) {
+      if (v !== 'dynamic' && v !== 'event') return
+      hfMode.value = v
+      pushParam('mode', v)
+      scheduleAutoAir()
+    }
+
+    function syncEventAmount(v) {
+      hfEventAmount.value = v
+      pushParam('eventAmount', v)
+      scheduleAutoAir()
+    }
+
+    function syncEventThreshold(v) {
+      hfEventThreshold.value = v
+      pushParam('eventThreshold', v)
+      scheduleAutoAir()
+    }
+
+    function syncEventSplit(v) {
+      hfEventSplit.value = v
+      pushParam('eventSplit', v)
+      scheduleAutoAir()
+    }
+
     /** Spread an Amount over the two stages by the Split (the % that goes to the EQ). */
     function spread(total, split) {
       const { duck, amount } = splitAmount(total, split)
@@ -424,6 +464,10 @@ const copies = pluginCopies((copy, life) => {
       set('comp', hfComp, syncComp)
       if (!hfComp.value) set('air', hfAir, syncAir)
       set('soften', hfSoften, syncSoften)
+      set('mode', hfMode, syncMode)
+      set('eventAmount', hfEventAmount, syncEventAmount)
+      set('eventThreshold', hfEventThreshold, syncEventThreshold)
+      set('eventSplit', hfEventSplit, syncEventSplit)
       // The Split follows what the preset put in the two stages (kept when both are 0).
       const { split } = amountSplitOf(hfDuck.value, hfAmount.value)
       if (split !== null) hfSplit.value = split
@@ -559,6 +603,15 @@ const copies = pluginCopies((copy, life) => {
       hfAirMode,
       hfDuck,
       hfBroadband,
+      hfMode,
+      hfEventAmount,
+      hfEventThreshold,
+      hfEventSplit,
+      hfEventCut,
+      syncMode,
+      syncEventAmount,
+      syncEventThreshold,
+      syncEventSplit,
       hfSplit,
       hfTotal,
       hfGuard,

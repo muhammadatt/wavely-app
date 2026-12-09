@@ -14,13 +14,18 @@
 import { ensureDeEsserWorklet } from '../deEsserWorkletLoader.js'
 import { ensureResonanceWorklet } from '../resonanceWorkletLoader.js'
 import { ensureHFLimiterWorklet } from '../hfLimiterWorkletLoader.js'
+import { ensureEventDeEsserWorklet } from '../eventDeEsserWorkletLoader.js'
+import { eventLatencySamples } from '../dsp/eventDeEsser.js'
 import { softenLatencySamples } from '../deEsserSoftenStage.js'
 import { HF_RESO_FRAME_SIZE, HF_RESO_LATENCY_SAMPLES } from '../deEsserResoStage.js'
 import { createLevelTap, createSpectrumTap } from './levelTap.js'
 import { createScopeRing } from '../deEsserScope.js'
-import { DE_ESSER_DEFAULTS, toKernelParams, resoOn, resoKernelParams, softenOn, softenStageKernelParams } from '../deEsserParams.js'
+import { DE_ESSER_DEFAULTS, toKernelParams, resoOn, resoKernelParams, softenOn, softenStageKernelParams, eventOn, eventKernelParams } from '../deEsserParams.js'
 
-export { DE_ESSER_DEFAULTS, toKernelParams, resoOn, resoKernelParams, softenOn, softenStageKernelParams } from '../deEsserParams.js'
+export { DE_ESSER_DEFAULTS, toKernelParams, resoOn, resoKernelParams, softenOn, softenStageKernelParams, eventOn, eventKernelParams } from '../deEsserParams.js'
+
+/** The params the EVENT stage reads (eventKernelParams). */
+const EVENT_KEYS = new Set(['eventAmount', 'eventThreshold', 'eventSplit', 'guard', 'lispGuard', 'detect', 'detectHigh', 'levelOffset', 'mode'])
 
 export function createDeEsser(audioContext) {
   const input = audioContext.createGain()
@@ -36,6 +41,8 @@ export function createDeEsser(audioContext) {
   let broadbandDb = 0
   let resoDb = 0
   let softenDb = 0
+  // EVENT mode's cut, the deepest since its last meter post.
+  let eventDb = 0
   // Lamp: the Air lift, since the last meter post.
   let airLamp = 0
   // Activity scope: one point per kernel quantum, appended as they arrive.
@@ -66,12 +73,16 @@ export function createDeEsser(audioContext) {
   // Soften: the HF Limiter's kernel with the shelf out (deEsserSoftenStage.js),
   // after Reso. Like Reso it is in the chain only while its knob is above 0.
   let softenNode = null
+  // EVENT mode: one gain per "s" (dsp/eventDeEsser.js), right after the
+  // softener (which then runs Air alone). In the chain only in EVENT mode; it
+  // brings EVENT_LOOKAHEAD_MS of latency, so the preview plays that much late.
+  let eventNode = null
   const postDelay = audioContext.createDelay(0.1)
   const invert = audioContext.createGain()
   invert.gain.value = -1
 
   function rewire() {
-    for (const n of [input, resoNode, softenNode, worklet, postDelay, invert]) n?.disconnect()
+    for (const n of [input, eventNode, resoNode, softenNode, worklet, postDelay, invert]) n?.disconnect()
     input.connect(inputMonitor)
     if (!worklet) {
       input.connect(preOutput)
@@ -79,6 +90,7 @@ export function createDeEsser(audioContext) {
     }
     // The post-stages in, in chain order, with their latencies.
     const post = []
+    if (eventOn(params) && eventNode) post.push([eventNode, eventLatencySamples(audioContext.sampleRate)])
     if (resoOn(params) && resoNode) post.push([resoNode, HF_RESO_LATENCY_SAMPLES])
     if (softenOn(params) && softenNode) post.push([softenNode, softenLatencySamples(audioContext.sampleRate)])
     input.connect(worklet)
@@ -123,6 +135,27 @@ export function createDeEsser(audioContext) {
       })
   }
 
+  function ensureEvent() {
+    if (eventNode || !eventOn(params)) return
+    ensureEventDeEsserWorklet(audioContext)
+      .then(() => {
+        if (destroyed || eventNode) return
+        eventNode = new AudioWorkletNode(audioContext, 'event-de-esser-processor', {
+          processorOptions: { params: eventKernelParams(params) },
+        })
+        eventNode.port.onmessage = (e) => {
+          if (e.data?.type !== 'gr') return
+          eventDb = e.data.cutDb ?? 0
+          // In EVENT mode the scope reads the EVENT stage: the softener cuts nothing.
+          if (eventOn(params) && !scopeHeld) scope.push(e.data.scope)
+        }
+        rewire()
+      })
+      .catch((err) => {
+        console.error('De-Esser EVENT stage failed to load, running without it:', err)
+      })
+  }
+
   function ensureSoften() {
     if (softenNode || !softenOn(params)) return
     ensureHFLimiterWorklet(audioContext)
@@ -156,8 +189,9 @@ export function createDeEsser(audioContext) {
         thresholdLiftDb = e.data.thresholdLiftDb
         broadbandDb = e.data.broadbandDb ?? 0
         airLamp = e.data.air ?? 0
-        if (!scopeHeld) scope.push(e.data.scope)
+        if (!scopeHeld && !eventOn(params)) scope.push(e.data.scope)
       }
+      ensureEvent()
       ensureReso()
       ensureSoften()
       rewire()
@@ -180,7 +214,23 @@ export function createDeEsser(audioContext) {
       if (!(name in params)) return
       const wasOn = resoOn(params)
       const wasSoften = softenOn(params)
+      const wasEvent = eventOn(params)
       params[name] = value
+      if (EVENT_KEYS.has(name)) {
+        eventNode?.port.postMessage({ type: 'params', params: eventKernelParams(params) })
+      }
+      if (name === 'mode') {
+        // The mode moves the cut between the softener and the EVENT stage, and
+        // puts the stage (and its latency) in or out of the chain.
+        worklet?.port.postMessage({ type: 'params', params: toKernelParams(params) })
+        if (eventOn(params) !== wasEvent) {
+          scope.clear()
+          ensureEvent()
+          rewire()
+        }
+        return
+      }
+      if (name === 'eventAmount' || name === 'eventThreshold' || name === 'eventSplit') return
       if (name === 'resoAmount' || name === 'guard') {
         resoNode?.port.postMessage({ type: 'params', params: resoKernelParams(params) })
       }
@@ -223,6 +273,11 @@ export function createDeEsser(audioContext) {
     /** The Reso stage's reduction, positive dB; 0 while it is out. */
     getReso() {
       return resoOn(params) && resoNode ? resoDb : 0
+    },
+
+    /** The EVENT stage's deepest cut since its last post, positive dB; 0 outside EVENT mode. */
+    getEvent() {
+      return eventOn(params) && eventNode ? eventDb : 0
     },
 
     /** The Soften stage's deepest onset cut, positive dB; 0 while it is out. */
@@ -280,6 +335,7 @@ export function createDeEsser(audioContext) {
       worklet?.disconnect()
       resoNode?.disconnect()
       softenNode?.disconnect()
+      eventNode?.disconnect()
       postDelay.disconnect()
       invert.disconnect()
       preOutput.disconnect()

@@ -7,6 +7,20 @@
 import { hfResoKernelParams } from './deEsserResoStage.js'
 import { softenKernelParams } from './deEsserSoftenStage.js'
 import { DE_ESSER_TUNING } from './deEsserProcessor.js'
+import { EVENT_KERNEL_DEFAULTS } from './dsp/eventDeEsser.js'
+
+/**
+ * The two ways the De-Esser cuts. DYNAMIC: the Duck and the EQ, a compressor
+ * on the "s" band (the original). EVENT: one gain per "s", decided with
+ * lookahead (dsp/eventDeEsser.js) — the "s" comes out a quieter copy of
+ * itself, at the cost of EVENT_LOOKAHEAD_MS of latency. Each mode keeps its
+ * own Amount / Split (EVENT adds a Threshold); Guard, Detect, Air and Soften
+ * are shared.
+ */
+export const DE_ESSER_MODES = ['dynamic', 'event']
+/** EVENT's Threshold range, dB of the "s" peak over the voice around it. */
+export const EVENT_THRESHOLD_MIN_DB = -6
+export const EVENT_THRESHOLD_MAX_DB = 24
 
 /**
  * Guard (0–100 %) → the lisp guard's floor, dB relative to the held voice.
@@ -74,6 +88,14 @@ export const DE_ESSER_DEFAULTS = {
   airMode: 'voiced',
   // Measured from the whole file, not a user setting — see useDeEsser.
   levelOffset: 0, // dB, file gated RMS minus nominal
+  mode: 'dynamic', // 'dynamic' | 'event' — see DE_ESSER_MODES
+  // EVENT mode: Amount = % of the "s" peak's excess over Threshold taken off
+  // (the decision's ratio), Threshold = dB of that peak over the voice around
+  // it, Split = how much of the cut stays above EVENT_SPLIT_HZ (0 all wide,
+  // 100 the top alone).
+  eventAmount: 60,
+  eventThreshold: 6,
+  eventSplit: 0,
 }
 
 /**
@@ -104,10 +126,36 @@ export function amountSplitOf(duck, amount) {
 export const DE_ESSER_AMOUNT_DEFAULT = amountSplitOf(DE_ESSER_DEFAULTS.duck, DE_ESSER_DEFAULTS.amount).total
 export const DE_ESSER_SPLIT_DEFAULT = amountSplitOf(DE_ESSER_DEFAULTS.duck, DE_ESSER_DEFAULTS.amount).split
 
-/** Map UI param names to kernel param names. */
-export function toKernelParams(params) {
+/** The EVENT stage is in (and the softener's own cut out) in EVENT mode. */
+export function eventOn(params) {
+  return params.mode === 'event'
+}
+
+/** The EVENT stage's kernel params. */
+export function eventKernelParams(params) {
+  const d = DE_ESSER_DEFAULTS
+  const g = guardOf(params)
   return {
-    amount: params.amount / 100,
+    ...EVENT_KERNEL_DEFAULTS,
+    ratio: Math.min(100, Math.max(0, params.eventAmount ?? d.eventAmount)) / 100,
+    thresholdDb: params.eventThreshold ?? d.eventThreshold,
+    split: Math.min(100, Math.max(0, params.eventSplit ?? d.eventSplit)) / 100,
+    detectHz: params.detect ?? d.detect,
+    detectHiHz: params.detectHigh ?? d.detectHigh,
+    guardFloorDb: g > 0 ? guardToFloorDb(g) : null,
+    voiceLevelDb: DE_ESSER_TUNING.nominalLevelDbfs + (params.levelOffset ?? 0),
+  }
+}
+
+/**
+ * Map UI param names to kernel param names. In EVENT mode the softener's own
+ * cutting stages (Duck, EQ) are 0, so it runs only Air; the EVENT stage after
+ * it does the cutting.
+ */
+export function toKernelParams(params) {
+  const ev = eventOn(params)
+  return {
+    amount: ev ? 0 : params.amount / 100,
     context: params.context / 100,
     rotator: params.rotator,
     releaseMs: params.release,
@@ -121,7 +169,7 @@ export function toKernelParams(params) {
     detectHiHz: params.detectHigh ?? DE_ESSER_DEFAULTS.detectHigh,
     airDb: params.air ?? 0,
     airMode: params.airMode,
-    duck: (params.duck ?? 0) / 100,
+    duck: ev ? 0 : (params.duck ?? 0) / 100,
   }
 }
 

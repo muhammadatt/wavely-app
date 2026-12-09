@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { processEventDeEsserBuffer } from '../../src/audio/dsp/eventDeEsser.js'
+import { renderEventDeEsserAligned as processEventDeEsserBuffer, processEventDeEsserBuffer as rawRender, eventLatencySamples } from '../../src/audio/dsp/eventDeEsser.js'
 
 const SR = 44100
 
@@ -38,8 +38,8 @@ function voiceWithS(s0 = 0.5, s1 = 0.62, sLevel = 0.5, dur = 1.2) {
 test('no sibilance: the output is the input, bit for bit (wide and split)', () => {
   const n = SR, x = new Float32Array(n)
   for (let i = 0; i < n; i++) x[i] = 0.1 * Math.sin(2 * Math.PI * 220 * i / SR)
-  for (const mode of ['wide', 'split']) {
-    const { channelData, events } = processEventDeEsserBuffer([x], SR, { mode, voiceLevelDb: -23 })
+  for (const split of [0, 0.5, 1]) {
+    const { channelData, events } = processEventDeEsserBuffer([x], SR, { split, voiceLevelDb: -23 })
     assert.equal(events.length, 0)
     assert.deepEqual(channelData[0], x)
   }
@@ -47,7 +47,7 @@ test('no sibilance: the output is the input, bit for bit (wide and split)', () =
 
 test('one gain across the "s": out / in is constant inside the event', () => {
   const x = voiceWithS()
-  const { channelData, events } = processEventDeEsserBuffer([x], SR, { voiceLevelDb: -25, ratio: 0.5, maxCutDb: 12 })
+  const { channelData, events } = processEventDeEsserBuffer([x], SR, { voiceLevelDb: -25, ratio: 0.5, thresholdDb: 0 })
   assert.equal(events.length, 1)
   const ev = events[0]
   assert.ok(ev.gainDb < -2, `cut ${ev.gainDb}`)
@@ -64,8 +64,8 @@ test('one gain across the "s": out / in is constant inside the event', () => {
 
 test('split: cuts the "s" less than wide (its part under the crossover stays)', () => {
   const x = voiceWithS()
-  const wide = processEventDeEsserBuffer([x], SR, { voiceLevelDb: -25 })
-  const split = processEventDeEsserBuffer([x], SR, { voiceLevelDb: -25, mode: 'split', splitHz: 2500 })
+  const wide = processEventDeEsserBuffer([x], SR, { voiceLevelDb: -25, thresholdDb: 0 })
+  const split = processEventDeEsserBuffer([x], SR, { voiceLevelDb: -25, thresholdDb: 0, split: 1 })
   assert.equal(split.events.length, 1)
   // split takes less energy out of the "s" than wide (its low part stays) but still cuts
   const e = (y) => { let s = 0; for (let i = Math.round(0.5 * SR); i < Math.round(0.62 * SR); i++) s += y[i] ** 2; return s }
@@ -73,8 +73,31 @@ test('split: cuts the "s" less than wide (its part under the crossover stays)', 
 })
 
 test('an event longer than the lookahead is committed early and held', () => {
-  const x = voiceWithS(0.3, 0.75, 0.5, 1.2)
-  const { events, forced } = processEventDeEsserBuffer([x], SR, { voiceLevelDb: -25, lookaheadMs: 100 })
+  const x = voiceWithS(0.3, 0.75, 0.5, 1.2) // 450 ms, longer than the lookahead
+  const { events, forced } = processEventDeEsserBuffer([x], SR, { voiceLevelDb: -25, thresholdDb: 0 })
   assert.equal(forced, 1)
   assert.ok(events[0].end > events[0].start + 0.3 * SR)
+})
+
+test('the lisp guard caps the cut at the event RMS over the context + floor', () => {
+  const x = voiceWithS()
+  const free = processEventDeEsserBuffer([x], SR, { voiceLevelDb: -25, thresholdDb: 0, ratio: 1 }).events[0]
+  const held = processEventDeEsserBuffer([x], SR, { voiceLevelDb: -25, thresholdDb: 0, ratio: 1, guardFloorDb: 0 }).events[0]
+  assert.ok(held.gainDb > free.gainDb, `${held.gainDb} vs ${free.gainDb}`)
+  assert.ok(held.heldDb > 0)
+})
+
+test('the raw stream is the trimmed one delayed by the constant latency', () => {
+  const x = voiceWithS()
+  const D = eventLatencySamples(SR)
+  const raw = rawRender([x], SR, { voiceLevelDb: -25, thresholdDb: 0 }).channelData[0]
+  const aligned = processEventDeEsserBuffer([x], SR, { voiceLevelDb: -25, thresholdDb: 0 }).channelData[0]
+  for (let i = 0; i < x.length - D; i++) assert.equal(raw[i + D], aligned[i])
+})
+
+test('stereo: one linked gain on both channels', () => {
+  const x = voiceWithS()
+  const y = x.map(v => -0.5 * v)
+  const { channelData } = processEventDeEsserBuffer([x, y], SR, { voiceLevelDb: -25, thresholdDb: 0 })
+  for (let i = 0; i < x.length; i++) assert.ok(Math.abs(channelData[1][i] + 0.5 * channelData[0][i]) < 1e-6)
 })

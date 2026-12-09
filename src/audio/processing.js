@@ -43,6 +43,9 @@ import {
   resoOn, resoKernelParams, softenOn, softenStageKernelParams,
 } from './effects/deEsser.js'
 import { softenLatencySamples } from './deEsserSoftenStage.js'
+import { eventOn, eventKernelParams } from './deEsserParams.js'
+import { eventLatencySamples } from './dsp/eventDeEsser.js'
+import { ensureEventDeEsserWorklet } from './eventDeEsserWorkletLoader.js'
 import { ensureHFLimiterWorklet } from './hfLimiterWorkletLoader.js'
 import {
   HF_LIMITER_DEFAULTS,
@@ -1130,6 +1133,7 @@ export function measureDeEsserAutoAir(segments, start, end, params, sampleRate, 
     kernelParams: toDeEsserKernelParams(merged),
     resoParams: resoOn(merged) ? resoKernelParams(merged) : null,
     resoFrameSize: HF_RESO_FRAME_SIZE,
+    eventParams: eventOn(merged) ? eventKernelParams(merged) : null,
   }, sampleRate, channels)
 }
 
@@ -1296,6 +1300,17 @@ export function applyDeEsserPluginRegion(segments, start, end, params, sampleRat
     // match a running preview, so with RESO on apply is close to the preview
     // rather than sample-identical.
     postStages: [
+      // EVENT mode: one gain per "s" (dsp/eventDeEsser.js) right after the
+      // softener, which then runs Air alone. Constant latency (the lookahead),
+      // trimmed with the rest; per-sample, so the render is sample-identical to
+      // a preview that started at the region (pre-roll aside).
+      ...(eventOn(merged) ? [{
+        ensureWorklet: ensureEventDeEsserWorklet,
+        processorName: 'event-de-esser-processor',
+        renderer: 'eventDeEsser',
+        kernelParams: eventKernelParams(merged),
+        latencySamples: eventLatencySamples(sampleRate),
+      }] : []),
       ...(resoOn(merged) ? [{
         ensureWorklet: ensureResonanceWorklet,
         processorName: 'resonance-processor',

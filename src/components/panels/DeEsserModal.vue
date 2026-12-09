@@ -23,6 +23,11 @@
  * (the waveform, shaded full height wherever it de-essed). That is where
  * "when" lives; the strip only says "where and how far".
  * DELTA sits in the header and never reaches the apply path.
+ *
+ * MODE (December 2026): DYNAMIC is the above. EVENT gives each "s" ONE gain,
+ * decided with lookahead (dsp/eventDeEsser.js), so it keeps its shape and tone;
+ * the Amount and Split then drive EVENT's own decision, a Threshold appears,
+ * and the readout shows EVENT's cut. EVENT plays EVENT_LOOKAHEAD_MS late.
  */
 import { computed } from 'vue'
 import { useDeEsser } from '../../composables/useDeEsser.js'
@@ -30,7 +35,12 @@ import {
   AIR_MAKEUP_MAX_DB,
   DETECT_HZ_MIN, DETECT_HZ_MAX, DETECT_HI_MIN, DETECT_HI_MAX, DETECT_MIN_RATIO,
 } from '../../audio/deEsserProcessor.js'
-import { DE_ESSER_DEFAULTS, DE_ESSER_AMOUNT_DEFAULT as AMOUNT_DEFAULT, DE_ESSER_SPLIT_DEFAULT as SPLIT_DEFAULT } from '../../audio/deEsserParams.js'
+import {
+  DE_ESSER_DEFAULTS, DE_ESSER_AMOUNT_DEFAULT as AMOUNT_DEFAULT, DE_ESSER_SPLIT_DEFAULT as SPLIT_DEFAULT,
+  EVENT_THRESHOLD_MIN_DB, EVENT_THRESHOLD_MAX_DB,
+} from '../../audio/deEsserParams.js'
+import { EVENT_LOOKAHEAD_MS } from '../../audio/dsp/eventDeEsser.js'
+import ModulaSegmented from '../modula/ModulaSegmented.vue'
 import { SOFTEN_MAX } from '../../audio/deEsserSoftenStage.js'
 import ModulaKnob from '../modula/ModulaKnob.vue'
 import ModulaFillSlider from '../modula/ModulaFillSlider.vue'
@@ -54,6 +64,8 @@ const {
   hfReduction, hfOutputLevels, hfTotalReduction, hfSoftenDepthDb,
   togglePreview, syncSoften, syncAir, syncComp, syncDetect, syncDetectHigh, scheduleAutoAir, syncTotal, syncSplit, syncGuard, applyParams, toggleDelta, toggleAudition,
   hfAirLamp, getScope, holdScope, clearScope, getInputSpectrum,
+  hfMode, hfEventAmount, hfEventThreshold, hfEventSplit, hfEventCut,
+  syncMode, syncEventAmount, syncEventThreshold, syncEventSplit,
   apply, teardown, closeModal,
 } = pluginApi
 
@@ -96,6 +108,19 @@ const envelope = useTimelineEnvelope()
 // The Amount and its Split are a view over the two stages (useDeEsser): what
 // each stage actually got, as a note under the knob.
 const stageNote = computed(() => `WIDE ${Math.round(hfDuck.value)} · SPLIT ${Math.round(hfAmount.value)}`)
+const isEvent = computed(() => hfMode.value === 'event')
+const MODE_OPTIONS = [
+  { value: 'dynamic', label: 'DYNAMIC', title: 'A fast compressor on the S: the wide band Duck and the split band EQ follow it as it rises and falls' },
+  { value: 'event', label: 'EVENT', title: `One gain for each whole S, decided ${EVENT_LOOKAHEAD_MS} ms ahead: the S comes out a quieter copy of itself, its shape and tone kept. Playback runs ${EVENT_LOOKAHEAD_MS} ms late while it is on` },
+]
+// The Amount knob and the Split slider drive whichever mode is on.
+const amountValue = computed(() => (isEvent.value ? hfEventAmount.value : hfTotal.value))
+const amountDefault = computed(() => (isEvent.value ? D.eventAmount : AMOUNT_DEFAULT))
+const splitValue = computed(() => (isEvent.value ? hfEventSplit.value : hfSplit.value))
+const splitDefault = computed(() => (isEvent.value ? D.eventSplit : SPLIT_DEFAULT))
+function onAmount(v) { if (isEvent.value) syncEventAmount(v); else syncTotal(v) }
+function onSplit(v) { if (isEvent.value) syncEventSplit(v); else syncSplit(v) }
+const formatThreshold = v => `${v > 0 ? '+' : ''}${Number(v).toFixed(1)} dB`
 const formatSplit = v => (v <= 0 ? 'ALL WIDE' : v >= 100 ? 'ALL SPLIT' : `${100 - Math.round(v)} / ${Math.round(v)}`)
 
 // ── Detector strip ──────────────────────────────────────────────────────────
@@ -122,11 +147,12 @@ const shown = useHeldReadings({
   duck: () => hfBroadband.value,
   eq: () => hfReduction.value,
   soft: () => hfSoftenCut.value,
+  event: () => hfEventCut.value,
 }, { holdMs: 1000, fallPerSec: 6, everyMs: 200 })
 // The de-ess lamp: lit by either stage's cut, held a moment so a 30 ms "s" is seen
 // (the cut itself reads once or twice a frame). Full at 3 dB.
 const lampHeld = useHeldReadings({
-  cut: () => Math.max(hfBroadband.value, hfReduction.value),
+  cut: () => Math.max(hfBroadband.value, hfReduction.value, isEvent.value ? hfEventCut.value : 0),
 }, { holdMs: 120, fallPerSec: 20 })
 const deessLamp = computed(() => Math.round(Math.min(1, lampHeld.value.cut / 3) * 20) / 20)
 const formatSoften = v => (v <= 0 ? 'OFF' : v.toFixed(1))
@@ -211,27 +237,50 @@ function formatGuard(v) {
           De-ess
           <span
             class="hs-lamp" :style="lampStyle(deessLamp, ACCENT)"
-            title="Lit while the de-esser is cutting: the wide band Duck or the split band EQ is taking something off"
+            title="Lit while the de-esser is cutting"
           ></span>
         </span>
-        <div class="hs-knob" data-help="amount">
-          <ModulaKnob
-            variant="arc" :size="100" editable
-            :model-value="hfTotal" :min="0" :max="100" :step="1" :default-value="AMOUNT_DEFAULT"
-            label="Amount" :color="ACCENT" :format-value="formatPct" :disabled="!hfPreview"
-            title="How much de-essing, shared between the two stages by the Split below: the wide band Duck (turns the whole S down, keeping its shape and tone) and the split band EQ (a dynamic cut of the top end, on whatever the Duck left hot). Double-click to reset"
-            @update:model-value="syncTotal"
+        <div data-help="mode">
+          <ModulaSegmented
+            :model-value="hfMode" :options="MODE_OPTIONS"
+            aria-label="De-ess mode" :disabled="!hfPreview"
+            @update:model-value="syncMode"
           />
+        </div>
+        <div class="hs-knobs">
+          <div class="hs-knob" data-help="amount">
+            <ModulaKnob
+              variant="arc" :size="100" editable
+              :model-value="amountValue" :min="0" :max="100" :step="1" :default-value="amountDefault"
+              label="Amount" :color="ACCENT" :format-value="formatPct" :disabled="!hfPreview"
+              :title="isEvent
+                ? 'How much of each S peak above the Threshold comes off: 100% brings every S down to the Threshold, 50% halfway. One gain for the whole S. Double-click to reset'
+                : 'How much de-essing, shared between the two stages by the Split below: the wide band Duck (turns the whole S down, keeping its shape and tone) and the split band EQ (a dynamic cut of the top end, on whatever the Duck left hot). Double-click to reset'"
+              @update:model-value="onAmount"
+            />
+          </div>
+          <div v-if="isEvent" class="hs-knob" data-help="event-threshold">
+            <ModulaKnob
+              variant="arc" :size="80" show-value editable
+              :model-value="hfEventThreshold" :min="EVENT_THRESHOLD_MIN_DB" :max="EVENT_THRESHOLD_MAX_DB" :step="0.5"
+              :default-value="D.eventThreshold"
+              label="Threshold" :color="ACCENT" :format-value="formatThreshold" :disabled="!hfPreview"
+              title="How far an S peak may stand above the voice around it before it is turned down. Lower catches more S sounds. Double-click to reset"
+              @update:model-value="syncEventThreshold"
+            />
+          </div>
         </div>
         <ModulaFillSlider
           data-help="split"
           orientation="horizontal" :length="200"
-          :model-value="hfSplit" :min="0" :max="100" :step="1" :default-value="SPLIT_DEFAULT"
+          :model-value="splitValue" :min="0" :max="100" :step="1" :default-value="splitDefault"
           label="" :ends="['WIDE BAND', 'SPLIT BAND']" flat :format-value="formatSplit"
           color="var(--m-accent)" :disabled="!hfPreview"
           aria-label="Split between wide band and split band"
-          title="Where the Amount goes. Left: all to the wide band Duck, which turns the whole S down and keeps its tone. Right: all to the split band EQ, which cuts only the top end. Double-click to reset"
-          @update:model-value="syncSplit"
+          :title="isEvent
+            ? 'Left: the whole S is turned down. Right: only its top end, above 2.5 kHz, with the same one gain for the whole S. Double-click to reset'
+            : 'Where the Amount goes. Left: all to the wide band Duck, which turns the whole S down and keeps its tone. Right: all to the split band EQ, which cuts only the top end. Double-click to reset'"
+          @update:model-value="onSplit"
         />
       </div>
 
@@ -299,8 +348,13 @@ function formatGuard(v) {
         <span class="hs-total-num">{{ fmtCut(shown.total) }}</span>
       </span>
       <span class="hs-split">
-        <span>DUCK {{ fmtCut(shown.duck) }}</span>
-        <span>EQ {{ fmtCut(shown.eq) }}</span>
+        <template v-if="isEvent">
+          <span :title="`EVENT plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard`">EVENT {{ fmtCut(shown.event) }} · +{{ EVENT_LOOKAHEAD_MS }} ms</span>
+        </template>
+        <template v-else>
+          <span>DUCK {{ fmtCut(shown.duck) }}</span>
+          <span>EQ {{ fmtCut(shown.eq) }}</span>
+        </template>
         <span title="Soften's deepest recent onset cut — a few milliseconds at a time, on top of the reduction. Held for a second so it can be read">SOFT <template v-if="hfSoften > 0">{{ fmtCut(shown.soft) }}</template><span v-else class="hs-off">OFF</span></span>
       </span>
     </div>

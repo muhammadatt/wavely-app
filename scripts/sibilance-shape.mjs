@@ -60,7 +60,7 @@ import renderVox from './marketing-renderers/vox-pressor.mjs'
 import { splitAmount } from '../src/audio/deEsserParams.js'
 import { decideClipGains } from '../src/audio/dsp/clipGainDecision.js'
 import { buildClipGainEnvelope } from '../src/audio/dsp/clipGainEnvelope.js'
-import { processEventDeEsserBuffer } from '../src/audio/dsp/eventDeEsser.js'
+import { renderEventDeEsserAligned } from '../src/audio/dsp/eventDeEsser.js'
 import { ALIGN_TARGET_DBFS, inputAlignDbFor } from '../src/audio/dsp/inputAlign.js'
 
 const ROOT = resolve(import.meta.dirname, '..')
@@ -260,9 +260,9 @@ const summarise = rows => Object.fromEntries(KEYS.map(k => [k, median(rows.map(r
 
 // ---- processors ---------------------------------------------------------------
 
-/** The prototype lookahead event de-esser (src/audio/dsp/eventDeEsser.js), its ratio tuned. */
-const eventDeEss = (extra = {}) => (clip, ratio) => processEventDeEsserBuffer([clip.x], SR, {
-  voiceLevelDb: ALIGN_TARGET_DBFS - inputAlignDbFor([clip.x], SR), ratio, maxCutDb: 24, ...extra,
+/** The event de-esser's kernel alone (src/audio/dsp/eventDeEsser.js), threshold 0, its ratio tuned. */
+const eventDeEss = (extra = {}) => (clip, ratio) => renderEventDeEsserAligned([clip.x], SR, {
+  voiceLevelDb: ALIGN_TARGET_DBFS - inputAlignDbFor([clip.x], SR), ratio, thresholdDb: 0, ...extra,
 }).channelData[0]
 
 const deEss = (total, split) => (x) => renderDeEsser([x], splitAmount(total, split)).channels[0]
@@ -300,9 +300,8 @@ const PROCESSORS = [
   // The Sibilance Editor's fades sit INSIDE the event, so its first and last
   // few ms ramp; padded, the whole detected event gets the flat body.
   { id: 'clipgainPad', label: 'Clip gain, fades outside the event (8 ms)', tune: [0, 1], make: (clip, r) => clipGain(clip, r, 8) },
-  { id: 'event', label: 'Event de-esser WIDE (lookahead 250 ms)', tune: [0, 1], make: eventDeEss() },
-  { id: 'eventSplit', label: 'Event de-esser SPLIT 2.5 kHz', tune: [0, 1], make: eventDeEss({ mode: 'split', splitHz: 2500 }) },
-  { id: 'event100', label: 'Event de-esser WIDE (lookahead 100 ms)', tune: [0, 1], make: eventDeEss({ lookaheadMs: 100 }) },
+  { id: 'event', label: 'Event kernel WIDE', tune: [0, 1], make: eventDeEss() },
+  { id: 'eventSplit', label: 'Event kernel SPLIT 2.5 kHz', tune: [0, 1], make: eventDeEss({ split: 1 }) },
   { id: 'fetEvent', label: 'LA Classic 76 hard → Event de-esser WIDE 0.5', make: clip => eventDeEss()({ x: renderFET([clip.x], FET_HARD).channels[0] }, 0.5) },
   { id: 'fet', label: 'LA Classic 76 narration (4:1)', make: clip => renderFET([clip.x], FET_NARRATION).channels[0] },
   { id: 'fetHard', label: 'LA Classic 76 hard (8:1, In 75)', make: clip => renderFET([clip.x], FET_HARD).channels[0] },

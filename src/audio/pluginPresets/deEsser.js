@@ -1,7 +1,8 @@
 /**
  * De-Esser presets.
  *
- * The panel's controls and nothing else: Duck and EQ (the panel's Amount and
+ * The panel's controls and nothing else: the mode (DYNAMIC / EVENT) and
+ * EVENT's Amount, Threshold and Split, Duck and EQ (the panel's Amount and
  * Split are a view over this pair; Shape is pinned to shelf), Guard,
  * Band (no longer on the panel), Detect (low and high), Air, AUTO (stored as
  * `comp`) and Soften. Air Mode is pinned to VOICED and is
@@ -16,7 +17,7 @@
  */
 
 import { definePluginPresets } from './store.js'
-import { DE_ESSER_DEFAULTS } from '../deEsserParams.js'
+import { DE_ESSER_DEFAULTS, DE_ESSER_MODES, EVENT_THRESHOLD_MIN_DB, EVENT_THRESHOLD_MAX_DB } from '../deEsserParams.js'
 import {
   AIR_MAKEUP_MAX_DB, BAND_HZ_MIN, BAND_HZ_MAX, DETECT_HZ_MIN, DETECT_HZ_MAX, DETECT_HI_MIN, DETECT_HI_MAX,
 } from '../deEsserProcessor.js'
@@ -26,6 +27,7 @@ export const DE_ESSER_PRESET_PLUGIN = 'hf-softener'
 
 export const DE_ESSER_PARAM_KEYS = [
   'duck', 'amount', 'guard', 'band', 'detect', 'detectHigh', 'air', 'comp', 'soften',
+  'mode', 'eventAmount', 'eventThreshold', 'eventSplit',
 ]
 
 function clamp(v, lo, hi, fallback) {
@@ -46,6 +48,11 @@ function normalize(p) {
     air: clamp(p.air, 0, AIR_MAKEUP_MAX_DB, d.air),
     comp: p.comp === undefined ? d.comp : !!p.comp,
     soften: clamp(p.soften, 0, SOFTEN_MAX, d.soften),
+    // A preset saved before EVENT mode existed is a DYNAMIC patch.
+    mode: DE_ESSER_MODES.includes(p.mode) ? p.mode : d.mode,
+    eventAmount: clamp(p.eventAmount, 0, 100, d.eventAmount),
+    eventThreshold: clamp(p.eventThreshold, EVENT_THRESHOLD_MIN_DB, EVENT_THRESHOLD_MAX_DB, d.eventThreshold),
+    eventSplit: clamp(p.eventSplit, 0, 100, d.eventSplit),
   }
 }
 
