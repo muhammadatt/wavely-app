@@ -489,7 +489,7 @@ test('over-subtraction: past Reduction 20 the knob sets the depth at the default
   const L = DENOISER_LATENCY_SAMPLES
   const a = Math.round(5.9 * SR), b = Math.round(6.3 * SR)
   const c = Math.round(4.9 * SR), d = Math.round(5.5 * SR)
-  const run = (p) => processDenoiserBuffer([x], SR, { profile, thresholdDb: 3, ...p }).channelData[0].subarray(L)
+  const run = (p) => processDenoiserBuffer([x], SR, { profile, thresholdDb: 3, smoothing: 50, ...p }).channelData[0].subarray(L)
   const drop = y => rmsDb(x, a, b) - rmsDb(y, a, b)
   const off = run({ reductionDb: 40, deepRule: 'off' })
   const on = run({ reductionDb: 40 })

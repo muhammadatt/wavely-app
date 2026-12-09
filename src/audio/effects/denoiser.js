@@ -20,7 +20,7 @@ export const DENOISER_DEFAULTS = {
   noiseMode: 'learned', // 'learned' (the profile, frozen) | 'adaptive' (tracked, seeded from it)
   reduction: 12, // dB
   threshold: 3, // dB above the learned profile
-  smoothing: 50, // 0–100
+  smoothing: 100, // 0–100 (100 since December 2026: lower cut in and out in DELTA)
 }
 
 /** UI param name → kernel param name (toKernelParams). */

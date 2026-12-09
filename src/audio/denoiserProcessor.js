@@ -72,7 +72,7 @@ export const DENOISER_KERNEL_DEFAULTS = {
   noiseMode: 'learned', // 'learned' | 'adaptive'
   reductionDb: 12, // depth of the gain floor
   thresholdDb: 3, // the profile is scaled by this before the gain rule
-  smoothing: 50, // 0–100
+  smoothing: 100, // 0–100 (100 since December 2026: lower cut in and out in DELTA)
   // 'floor' (ships): ξmin follows Reduction (xiMinFor), so Reduction past ~20 dB
   // cuts deeper. 'fixed': the old −25 dB ξmin, where 25 / 30 / 40 sounded alike.
   xiRule: 'floor',
