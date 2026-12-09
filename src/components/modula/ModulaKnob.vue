@@ -50,6 +50,11 @@ const props = defineProps({
   showValue: { type: Boolean, default: false },
   /** Show the drag tip. On by default for every variant but trim. */
   showTip: { type: Boolean, default: null },
+  /**
+   * Show the tip on hover and keyboard focus too, not only while dragging —
+   * the LA Vintage 2A / LA Classic 76 bubble, for a face that prints no values.
+   */
+  hoverTip: { type: Boolean, default: false },
   color: { type: String, default: 'var(--m-accent)' },
   bipolar: { type: Boolean, default: false },
   /** Pixels of drag for the whole travel. */
@@ -141,7 +146,16 @@ const valueClass = computed(() => ({
 }[props.variant]))
 const valueEditable = computed(() => props.editable && !props.readonly && !((props.variant === 'arc' || ringLike.value) && props.note))
 
-const tipOn = computed(() => (props.showTip ?? props.variant !== 'trim') && dragging.value)
+const hovered = ref(false)
+const focused = ref(false)
+const tipOn = computed(() => (props.showTip ?? props.variant !== 'trim')
+  && (dragging.value || (props.hoverTip && !props.disabled && (hovered.value || focused.value))))
+const hoverHandlers = computed(() => props.hoverTip ? {
+  pointerenter: () => { hovered.value = true },
+  pointerleave: () => { hovered.value = false },
+  focusin: () => { focused.value = true },
+  focusout: () => { focused.value = false },
+} : {})
 
 // ── LED ring (led) ──────────────────────────────────────────────────────────
 // The ring box IS the outer size; the LEDs sit 9 px (at the design size) inside
@@ -238,7 +252,7 @@ const aria = computed(() => ({
 </script>
 
 <template>
-  <div class="m-knob" :class="[`m-knob--${variant}`, { 'is-disabled': disabled, 'is-readonly': readonly }]" :style="{ '--k': scaleK }">
+  <div class="m-knob" :class="[`m-knob--${variant}`, { 'is-disabled': disabled, 'is-readonly': readonly }]" :style="{ '--k': scaleK }" v-on="hoverHandlers">
     <!-- The trim's index dot, over the knob. -->
     <div v-if="variant === 'trim'" class="m-trim-dot" aria-hidden="true"></div>
 

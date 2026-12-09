@@ -365,8 +365,7 @@ const fmtPct = v => `${Math.round(v)}`
         <div class="dn-knobs">
           <div class="dn-knob-col" data-help="reduction">
           <ModulaKnob
-            variant="ticks" :size="140" show-value editable
-            :parse-value="t => Math.abs(parseFloat(t))"
+            variant="ticks" :size="140" hover-tip
             :model-value="reduction" :min="0" :max="60" :step="1"
             :default-value="D.reduction" label="Reduction" :color="ACCENT" :format-value="fmtDb"
             :disabled="!engaged"
@@ -384,7 +383,7 @@ const fmtPct = v => `${Math.round(v)}`
           </div>
           <div class="dn-knob-col" data-help="threshold">
           <ModulaKnob
-            variant="ticks" :size="140" show-value editable bipolar
+            variant="ticks" :size="140" hover-tip bipolar
             :model-value="threshold" :min="-6" :max="12" :step="1"
             :default-value="D.threshold" label="Sensitivity" :color="ACCENT" :format-value="fmtSignedDb"
             :disabled="!engaged"
@@ -398,7 +397,7 @@ const fmtPct = v => `${Math.round(v)}`
           <div class="dn-knob-col">
             <ModulaKnob
               data-help="smoothing"
-              variant="small" :size="62" show-value editable
+              variant="small" :size="62" hover-tip
               :model-value="smoothing" :min="0" :max="100" :step="1"
               :default-value="D.smoothing" label="Leftover noise" :color="ACCENT" :format-value="fmtPct"
               :disabled="!engaged"
