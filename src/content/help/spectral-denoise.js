@@ -11,7 +11,7 @@ export default {
     'Select the part of the file to clean, or the whole file.',
     'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
     'Play, and raise the REDUCTION fader until the noise in the pauses is low enough.',
-    'Raise SENS until the amber NOISE REMAINING on the display is (nearly) gone, and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower SENS or REDUCTION if it does. If the noise will not go down as far as REDUCTION asks ("36 of 50 dB reached" turns amber), raise SENS.',
+    'Raise SENS to take the noise further down (the hatched NOISE REMOVED grows and the amber NOISE REMAINING sinks), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower SENS or REDUCTION if it does. If the noise will not go down as far as REDUCTION asks ("36 of 50 dB reached" turns amber), raise SENS.',
     'To learn the noise again or from somewhere else, press NOISE PROFILE to go back.',
     'Apply.',
   ],
@@ -20,10 +20,10 @@ export default {
     {
       label: 'Spectrum',
       shot: 'spectrum',
-      text: 'Both sides of the trade-off in one picture: the noise and how much of it is left in, around the dashed line, and in red along the top, how much of the voice the settings cut into.',
+      text: 'Both sides of the trade-off in one picture: how much of the noise the settings remove and how much is left, and in red along the top, how much of the voice they cut into.',
       details: [
         'The dashed line is the noise the plugin works from with SENSITIVITY added: anything below it counts as noise. Drag it up or down, or use the SENS fader beside the plot: both move the same line.',
-        'Around the line, a band shows how far the noise wobbles from moment to moment. The part under the line, in grey (NOISE REMOVED), counts as noise and is turned down by REDUCTION; the part above it, in amber (NOISE REMAINING), is loud enough to pass for sound, so it is kept. Raise the line until the amber is (nearly) gone.',
+        'The amber area (NOISE REMAINING) is the noise level left at these settings; the hatched band above it (NOISE REMOVED) is how far they take it down, from where the noise started. Both are measured, the same figure RESULT prints: at REDUCTION 0 nothing is removed and the hatched band closes. Raising REDUCTION or SENS widens it.',
         'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Raising SENS or REDUCTION grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
         'While the file plays, the output is drawn as a faint amber line over the picture.',
       ],

@@ -7,13 +7,13 @@
  *   REMOVED  the hatched gap between them
  *   the dashed line, labelled on the plot itself: the noise the kernel decides
  *   against with Sensitivity added — below it counts as noise.
- *   NOISE SPREAD (owner, December 2026: the dashed line's direction was not
- *   obvious) — the range one bin of the noise wobbles over, from its 5th to
- *   its 99th percentile (|X|² of noise is exponential about its mean, the
- *   line at 0 dB: −12.9 / +6.6 dB). The part ABOVE the dashed line is lit in
- *   the accent: noise loud enough to read as sound, so it LEAKS THROUGH. It
- *   needs nothing playing, so raising the line (the fader, the knob or a drag
- *   on the line itself) is seen to swallow the leak.
+ *   NOISE REMAINING / NOISE REMOVED (owner, December 2026: the noise's
+ *   percentile spread split at the dashed line was accurate and unreadable —
+ *   grey stayed at Reduction 0, labelled as removed): the noise level before
+ *   (the profile without Sensitivity) and after (less the MEASURED drop,
+ *   `noiseDropDb`, the RESULT figure). Remaining is the accent area up from
+ *   the floor to the level after; removed is the hatched gap above it, which
+ *   closes at Reduction 0.
  *   The dashed line DRAGS (`threshold` + `update:threshold`): 1 dB of the
  *   plot's scale per dB of Sensitivity, so it follows the pointer.
  * VOICE LOST (owner, December 2026: what sets Sensitivity is the trade-off —
@@ -52,6 +52,8 @@ const props = defineProps({
   voiceLossDb: { type: Object, default: null },
   /** A newer voice measurement is running: the lane is drawn faded. */
   voiceBusy: { type: Boolean, default: false },
+  /** How far these settings measurably lower the noise, dB (RESULT's figure), or null. */
+  noiseDropDb: { type: Number, default: null },
 })
 const emit = defineEmits(['update:threshold'])
 
@@ -64,9 +66,6 @@ const VOICE_LANE_MAX_DB = 12
 const VOICE_LANE_FULL_DB = 6
 const VOICE_RED = '#ff5f57'
 
-/** Percentiles of one bin's noise power about its mean (exponential): 5th and 99th. */
-const SPREAD_LO_DB = 10 * Math.log10(-Math.log(0.95))
-const SPREAD_HI_DB = 10 * Math.log10(Math.log(100))
 
 const MIN_DB = -120
 const MAX_DB = -20
@@ -216,24 +215,47 @@ function draw(now = performance.now()) {
     for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), yOfDb(arr[b]))
   }
 
-  // The noise's spread, and the part of it above the line (leaks through).
+  // NOISE REMAINING and NOISE REMOVED: the noise's level (the profile, without
+  // Sensitivity) and where these settings MEASURABLY put it (noiseDropDb, the
+  // RESULT figure). Remaining is filled up from the floor to the level after;
+  // removed is the hatched gap from there to the level before, so it closes at
+  // Reduction 0 and the two read the same as RESULT.
   if (props.profileDb) {
     const line = props.profileDb
     const n = line.length
     const t = props.threshold
-    g.beginPath()
-    for (let b = 0; b < n; b++) { const y = yOfDb(Math.min(line[b], line[b] - t + SPREAD_HI_DB)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
-    for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), yOfDb(line[b] - t + SPREAD_LO_DB))
-    g.closePath()
-    g.fillStyle = 'rgba(255,255,255,.08)'
-    g.fill()
-    if (t < SPREAD_HI_DB) {
+    const drop = Math.max(0, props.noiseDropDb ?? 0)
+    const before = b => line[b] - t
+    const after = b => line[b] - t - drop
+    const path = (top, bottom) => {
       g.beginPath()
-      for (let b = 0; b < n; b++) { const y = yOfDb(line[b] - t + SPREAD_HI_DB); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
-      for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), yOfDb(line[b]))
+      for (let b = 0; b < n; b++) { const y = yOfDb(top(b)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
+      for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), bottom(b))
       g.closePath()
-      g.fillStyle = withAlpha(props.accent, 0.42)
+    }
+    path(after, () => base)
+    g.fillStyle = withAlpha(props.accent, 0.38)
+    g.fill()
+    g.beginPath(); for (let b = 0; b < n; b++) { const y = yOfDb(after(b)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
+    g.strokeStyle = withAlpha(props.accent, 0.9)
+    g.lineWidth = 1.2
+    g.stroke()
+    if (drop > 0.3) {
+      path(before, b => yOfDb(after(b)))
+      g.fillStyle = 'rgba(255,255,255,.07)'
       g.fill()
+      g.save()
+      g.clip()
+      g.strokeStyle = 'rgba(255,255,255,.22)'
+      g.lineWidth = 1
+      g.beginPath()
+      for (let x = GL - ph; x < GL + pw; x += 5) { g.moveTo(x, base); g.lineTo(x + ph, GT) }
+      g.stroke()
+      g.restore()
+      g.beginPath(); for (let b = 0; b < n; b++) { const y = yOfDb(before(b)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
+      g.strokeStyle = 'rgba(255,255,255,.4)'
+      g.lineWidth = 1
+      g.stroke()
     }
   }
 
@@ -310,7 +332,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.inDb, props.outDb, props.live, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy], schedule)
+watch(() => [props.profileDb, props.inDb, props.outDb, props.live, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb], schedule)
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)

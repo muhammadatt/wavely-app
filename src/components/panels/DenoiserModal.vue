@@ -427,8 +427,8 @@ const fmtPct = v => `${Math.round(v)}`
                    the start of the legend, and shown only while playing, it moved the
                    rest of the keys. -->
               <span :class="{ 'is-idle': !(engaged && isPlaying) }" title="The output, drawn over the display while it plays"><i class="dn-key is-out is-dim" />OUT</span>
-              <span title="Noise under the line: counts as noise and is turned down by REDUCTION"><i class="dn-key is-spread" />NOISE REMOVED</span>
-              <span title="Noise over the line: loud enough to pass for sound, so it is kept"><i class="dn-key is-leak" />NOISE REMAINING</span>
+              <span title="How far these settings lower the noise, measured — the RESULT figure"><i class="dn-key is-removed-noise" />NOISE REMOVED</span>
+              <span title="The noise level left after these settings"><i class="dn-key is-leak" />NOISE REMAINING</span>
               <span><i class="dn-key is-voice" />VOICE LOST</span>
             </div>
           </div>
@@ -444,6 +444,7 @@ const fmtPct = v => `${Math.round(v)}`
             :message="spectrumMessage"
             :threshold="threshold" :interactive="engaged"
             :voice-loss-db="voiceLoss?.bandsDb ?? null" :voice-busy="voiceLossBusy"
+            :noise-drop-db="noiseDrop"
             @update:threshold="setThreshold"
           />
         </div>
@@ -545,7 +546,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
 .dn-key.is-out.is-dim { opacity: .5; }
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
-.dn-key.is-spread { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .14); }
+.dn-key.is-removed-noise { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .45) 0 1px, rgba(255, 255, 255, .08) 1px 4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
 .dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--m-accent) 60%, transparent); }
 
 /* NOISE FROM card */
