@@ -11,7 +11,7 @@ export default {
     'Select the part of the file to clean, or the whole file.',
     'Turn the plugin on. On AUTO it learns the noise from the quietest moments of the whole file.',
     'Play, and raise REDUCTION until the noise in the pauses is low enough.',
-    'If the voice turns watery, lower REDUCTION or SENSITIVITY. If the noise will not go down as far as REDUCTION asks (the line under the knob turns amber), raise SENSITIVITY.',
+    'If the voice turns watery, lower REDUCTION or SENSITIVITY. If the noise will not go down as far as REDUCTION asks (under the knob, "36 of 50 dB reached" turns amber), raise SENSITIVITY.',
     'Apply.',
   ],
 
@@ -64,7 +64,7 @@ export default {
       text: 'How far the noise is turned down. The line under the knob shows where the noise actually ends up at these settings.',
       details: [
         'Higher removes more noise. Past about 20 dB the voice can start to sound thin or watery.',
-        'The line under the knob is measured, not worked out from the knob. It turns amber when the noise goes down well short of what REDUCTION asks for; raise SENSITIVITY to go deeper.',
+        'The two lines under the knob are measured, not worked out from the knob: where the noise ends up, and how much of the REDUCTION asked for it actually got ("36 of 50 dB reached"). REDUCTION is how deep the noise may go; SENSITIVITY decides how much of the sound counts as noise. At a low SENSITIVITY the louder noise is left alone, so a deep REDUCTION is not reached and the second line turns amber; raise SENSITIVITY to go deeper.',
       ],
       range: '0 to 60 dB',
       default: '12 dB',

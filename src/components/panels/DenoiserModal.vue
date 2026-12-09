@@ -235,6 +235,9 @@ const reductionResult = computed(() => {
   const limited = depthLimited.value != null
   return {
     text,
+    // Always shown once measured, so the line never pops in and out: how much
+    // of the Reduction asked for the noise actually gets. Amber when well short.
+    depth: `${Math.round(drop)} of ${Math.round(reduction.value)} dB reached`,
     limited,
     title: limited
       ? `The noise goes down ${Math.round(drop)} dB of the ${Math.round(reduction.value)} asked for. Raise Sensitivity to go deeper.`
@@ -374,7 +377,10 @@ const fmtPct = v => `${Math.round(v)}`
             class="dn-knob-note" :class="{ 'is-limited': reductionResult?.limited }"
             :title="reductionResult?.title" role="status"
           >{{ reductionResult?.text ?? ' ' }}</p>
-          <p v-if="reductionResult?.limited" class="dn-knob-note is-limited is-sub">raise Sensitivity to go deeper</p>
+          <p
+            class="dn-knob-note is-sub" :class="reductionResult?.limited ? 'is-limited' : 'is-quiet'"
+            :title="reductionResult?.title"
+          >{{ reductionResult?.depth ?? ' ' }}</p>
           </div>
           <div class="dn-knob-col" data-help="threshold">
           <ModulaKnob
