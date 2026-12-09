@@ -94,17 +94,6 @@
         "h": 196
       }
     },
-    "smoothing": {
-      "src": "/help/shots/spectral-denoise/smoothing.png",
-      "w": 87,
-      "h": 117,
-      "at": {
-        "x": 516,
-        "y": 534,
-        "w": 75,
-        "h": 105
-      }
-    },
     "out-meter": {
       "src": "/help/shots/spectral-denoise/out-meter.png",
       "w": 68,

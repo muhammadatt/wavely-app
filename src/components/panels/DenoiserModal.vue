@@ -11,8 +11,9 @@
  * REDUCE screen: the spectrum, with REDUCTION and SENS as two faders together
  * beside it (the big Reduction knob stood apart from the Sensitivity fader it
  * works with; owner, December 2026), under it what Reduction measurably does,
- * the status line with the button back, and Leftover noise (Smoothing) beside
- * a slim IN / OUT pair in a well. The meters were tall
+ * the status line with the button back, and a slim IN / OUT pair in a well.
+ * Leftover noise (Smoothing) is off the panel, in a dev-only BENCH under the
+ * faceplate (denoiserBench.js: it did nothing audible at the default Reduction). The meters were tall
  * ladders at both ends of the row and could not show what this plugin does —
  * its work sits at −50 to −90 dBFS and both read the speech's level — so they
  * are small, and read down to −90 so a pause shows its drop. DELTA stays in
@@ -24,7 +25,7 @@ import { computed, ref, watch } from 'vue'
 import { useDenoiser, VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB } from '../../composables/useDenoiser.js'
 import { DENOISER_DEFAULTS } from '../../audio/effects/denoiser.js'
 import { useEditorState } from '../../composables/useEditorState.js'
-import ModulaKnob from '../modula/ModulaKnob.vue'
+import { isDenoiserBenchVisible } from '../../audio/effects/denoiserBench.js'
 import LevelMeter from '../meters/LevelMeter.vue'
 import FloatingWindow from './FloatingWindow.vue'
 import DenoiseSpectrum from './denoiser/DenoiseSpectrum.vue'
@@ -52,6 +53,9 @@ const { isPlaying, togglePlayback, close, applyAndClose } = usePluginWindow({
 })
 
 const ACCENT = '#e8a33d'
+/** The dev-only tuning bench under the faceplate (denoiserBench.js). */
+const showBench = isDenoiserBenchVisible()
+const benchOpen = ref(false)
 const METER_LEN = 96
 const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
@@ -467,18 +471,6 @@ const fmtPct = v => `${Math.round(v)}`
           >← NOISE PROFILE</button>
         </div>
         <div class="dn-side">
-          <div class="dn-knob-col">
-            <ModulaKnob
-              data-help="smoothing"
-              variant="small" :size="62" hover-tip
-              :model-value="smoothing" :min="0" :max="100" :step="1"
-              :default-value="D.smoothing" label="Leftover noise" :color="ACCENT" :format-value="fmtPct"
-              :disabled="!engaged"
-              title="How the noise that is left sounds between words: low keeps its natural texture, high smooths it out. Double-click to reset"
-              @update:model-value="setSmoothing"
-            />
-            <p class="dn-knob-note is-quiet dn-ends"><span>natural</span><span>smooth</span></p>
-          </div>
           <div class="dn-io">
             <div data-help="in-meter">
               <LevelMeter variant="modula" slim label="IN" label-side="start" orientation="horizontal" :levels="inputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
@@ -488,6 +480,21 @@ const fmtPct = v => `${Math.round(v)}`
             </div>
           </div>
         </div>
+      </div>
+      <div v-if="showBench" class="dn-bench-wrap" data-bench>
+        <button
+          type="button" class="dn-bench-toggle" :aria-expanded="benchOpen"
+          title="Dev-only tuning"
+          @click="benchOpen = !benchOpen"
+        >BENCH {{ benchOpen ? '▴' : '▾' }}</button>
+        <label v-if="benchOpen" class="dn-bench-row" title="Leftover noise (smoothing): double-click to reset">
+          <span class="dn-bench-label">Leftover noise</span>
+          <input
+            type="range" min="0" max="100" step="1" :value="smoothing" :disabled="!engaged"
+            @input="setSmoothing(+$event.target.value)" @dblclick="setSmoothing(D.smoothing)"
+          >
+          <span class="dn-bench-value">{{ fmtPct(smoothing) }}</span>
+        </label>
       </div>
       </template>
     </div>
@@ -619,7 +626,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-status.is-warn .dn-status-text b { color: #ffb27a; }
 
 /* Bottom row of the REDUCE screen: what Reduction did, the noise it works
-   from (and the way back to it), Leftover noise and the meters. */
+   from (and the way back to it) and the meters. */
 .dn-controls {
   display: flex;
   align-items: center;
@@ -629,7 +636,6 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-result { flex: none; width: 150px; display: flex; flex-direction: column; gap: 0; }
 .dn-result .dn-caption { margin-bottom: 7px; }
 /* Fixed height, so a second (amber) line never moves the row. */
-.dn-knob-col { display: flex; flex-direction: column; align-items: center; min-height: 0; }
 .dn-knob-note {
   margin: 0; height: 15px; white-space: nowrap;
   font: 600 11.5px/15px var(--m-font-mono); letter-spacing: .03em;
@@ -657,7 +663,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-back:hover { color: #fff; background: rgba(255, 255, 255, .07); }
 .dn-back.is-warn { color: #ffb27a; box-shadow: inset 0 0 0 1px rgba(255, 178, 122, .5); }
 .dn-back:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 1px; }
-/* Leftover noise beside the IN / OUT pair: the secondary column. */
+/* The IN / OUT pair: the secondary column. */
 .dn-side {
   flex: none;
   display: flex;
@@ -667,11 +673,22 @@ const fmtPct = v => `${Math.round(v)}`
   border-left: 1px solid rgba(0, 0, 0, .32);
   box-shadow: -1px 0 0 rgba(255, 255, 255, .04);
 }
-.dn-ends { width: 92px; display: flex; justify-content: space-between; font-size: 9px; margin-top: 2px; }
 .dn-io {
   display: flex; flex-direction: column; gap: 9px;
   padding: 9px 10px; border-radius: 9px; background: #1a1c20;
   box-shadow: inset 0 2px 5px rgba(0, 0, 0, .8), 0 1px 0 rgba(255, 255, 255, .05);
 }
+.dn-bench-wrap { border-top: 1px dashed rgba(127, 127, 127, .3); padding-top: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.dn-bench-toggle {
+  border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer;
+  background: linear-gradient(180deg, #34383e, #25282d);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .1), 0 0 0 1px rgba(0, 0, 0, .5);
+  font: 600 10px/1 var(--m-font-mono); letter-spacing: .1em; color: #8a929a;
+}
+.dn-bench-toggle:hover { color: #c3c9cf; }
+.dn-bench-row { align-self: stretch; display: flex; align-items: center; gap: 12px; padding: 0 8px; }
+.dn-bench-label { flex: none; width: 110px; font: 600 10px/1 var(--m-font-ui); letter-spacing: .08em; color: #aeb6bd; }
+.dn-bench-row input { flex: 1; accent-color: var(--m-accent); }
+.dn-bench-value { flex: none; width: 30px; text-align: right; font: 600 11px/1 var(--m-font-mono); color: #eaf6f8; font-variant-numeric: tabular-nums; }
 .dn-apply-note { font: 600 12px var(--m-font-ui); color: var(--m-accent); padding: 0 6px; }
 </style>

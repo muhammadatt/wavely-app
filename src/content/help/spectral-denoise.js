@@ -103,17 +103,6 @@ export default {
       default: '+3 dB',
     },
     {
-      label: 'LEFTOVER NOISE',
-      shot: 'smoothing',
-      text: 'How the noise that is left sounds between words: low keeps its natural texture, high smooths it into a soft hiss rather than a twinkle.',
-      details: [
-        'It acts only where the noise is louder than the voice, so it leaves the voice alone.',
-        'It changes the texture of what is left, not how much is removed: at a deep REDUCTION the leftover can still flutter a little.',
-      ],
-      range: '0 to 100',
-      default: '50',
-    },
-    {
       label: 'IN',
       shot: 'in-meter',
       text: 'The level going into the denoiser. It reads down to −90 dBFS, so in a pause you can see the noise level.',
