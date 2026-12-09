@@ -254,7 +254,7 @@ function formatGuard(v) {
               :model-value="amountValue" :min="0" :max="100" :step="1" :default-value="amountDefault"
               label="Amount" :color="ACCENT" :format-value="formatPct" :disabled="!hfPreview"
               :title="isEvent
-                ? 'How much of each S peak above the Threshold comes off: 100% brings every S down to the Threshold, 50% halfway. One gain for the whole S. Double-click to reset'
+                ? 'How much de-essing. Like the DYNAMIC Amount it takes more off each S and also lowers the Threshold (up to 6 dB at 100%), so both modes cut about the same at the same setting. One gain for the whole S. Double-click to reset'
                 : 'How much de-essing, shared between the two stages by the Split below: the wide band Duck (turns the whole S down, keeping its shape and tone) and the split band EQ (a dynamic cut of the top end, on whatever the Duck left hot). Double-click to reset'"
               @update:model-value="onAmount"
             />
@@ -265,7 +265,7 @@ function formatGuard(v) {
               :model-value="hfEventThreshold" :min="EVENT_THRESHOLD_MIN_DB" :max="EVENT_THRESHOLD_MAX_DB" :step="0.5"
               :default-value="D.eventThreshold"
               label="Threshold" :color="ACCENT" :format-value="formatThreshold" :disabled="!hfPreview"
-              title="How far an S peak may stand above the voice around it before it is turned down. Lower catches more S sounds. Double-click to reset"
+              title="How far an S peak may stand above the voice around it before it is turned down; Amount lowers it further, by up to 6 dB. Lower catches more S sounds. Double-click to reset"
               @update:model-value="syncEventThreshold"
             />
           </div>

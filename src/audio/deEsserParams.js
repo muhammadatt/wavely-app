@@ -21,6 +21,18 @@ export const DE_ESSER_MODES = ['dynamic', 'event']
 /** EVENT's Threshold range, dB of the "s" peak over the voice around it. */
 export const EVENT_THRESHOLD_MIN_DB = -6
 export const EVENT_THRESHOLD_MAX_DB = 24
+/**
+ * EVENT's Amount lowers its threshold as well as raising its ratio, as
+ * DYNAMIC's Amount does, so the two modes cut about the same at the same
+ * Amount: threshold = Threshold knob − DROP · (Amount/100)^SHAPE. Wired to the
+ * ratio alone, EVENT cut 40–60 % of DYNAMIC's median "s" cut at every Amount
+ * (Amount 60: −2.9 / −5.3 / −3.6 dB against −6.5 / −7.5 / −5.6). Fitted on
+ * three narration clips, `node scripts/sibilance-shape.mjs --fit-event`: rms
+ * 1.0 dB of median cut against DYNAMIC (split 33) from Amount 20 to 100; the
+ * steep start is because DYNAMIC's lowest settings already cut most "s" a little.
+ */
+export const EVENT_AMOUNT_THRESHOLD_DROP_DB = 6
+export const EVENT_AMOUNT_DROP_SHAPE = 0.35
 
 /**
  * Guard (0–100 %) → the lisp guard's floor, dB relative to the held voice.
@@ -135,10 +147,11 @@ export function eventOn(params) {
 export function eventKernelParams(params) {
   const d = DE_ESSER_DEFAULTS
   const g = guardOf(params)
+  const ratio = Math.min(100, Math.max(0, params.eventAmount ?? d.eventAmount)) / 100
   return {
     ...EVENT_KERNEL_DEFAULTS,
-    ratio: Math.min(100, Math.max(0, params.eventAmount ?? d.eventAmount)) / 100,
-    thresholdDb: params.eventThreshold ?? d.eventThreshold,
+    ratio,
+    thresholdDb: (params.eventThreshold ?? d.eventThreshold) - EVENT_AMOUNT_THRESHOLD_DROP_DB * ratio ** EVENT_AMOUNT_DROP_SHAPE,
     split: Math.min(100, Math.max(0, params.eventSplit ?? d.eventSplit)) / 100,
     detectHz: params.detect ?? d.detect,
     detectHiHz: params.detectHigh ?? d.detectHigh,

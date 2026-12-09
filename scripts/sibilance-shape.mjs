@@ -72,6 +72,16 @@ const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 ? args[
 const TARGET_CUT_DB = -Math.abs(Number(opt('--target', 4)))
 const JSON_OUT = opt('--json', null)
 const ONLY = opt('--only', null) // comma list of processor ids
+// --amount-sweep 20,40,60,80,100: the De-Esser's Amount knob in DYNAMIC vs EVENT (December 2026).
+const SWEEP = opt('--amount-sweep', null)?.split(',').map(Number) ?? null
+const sweepRows = []
+const FIT = args.includes('--fit-event') ? {
+  amounts: [20, 40, 60, 80, 100],
+  gains: (opt('--gains', '1,1.5,2,3')).split(',').map(Number),
+  drops: (opt('--drops', '0,3,6,9,12')).split(',').map(Number),
+  shape: Number(opt('--drop-shape', 1)), // threshold drop = drop · (Amount/100)^shape
+} : null
+const fitRows = []
 const WRITE_DIR = opt('--write', null) // write each render as <clip>.<processor>.mp3 to listen to
 const clipArgs = args.flatMap((a, i) => (a === '--clip' ? [args[i + 1]] : []))
 
@@ -342,6 +352,35 @@ for (const path of clips) {
   const dur = (x.length / SR).toFixed(1)
   console.log(`\n${path.replace(ROOT + '/', '')}  ${dur} s, ${events.length} events`)
 
+  if (FIT) {
+    // EVENT laws: ratio = min(1, gain·Amount/100), threshold = 6 − drop·Amount/100,
+    // against DYNAMIC at the same Amount (split 33), median per-"s" cut.
+    const cutOf = y => median(score(clip, y).map(m => m.cut))
+    const quiet = { air: 0, comp: false }
+    for (const amt of FIT.amounts) {
+      const dyn = cutOf(renderDeEsser([x], { ...quiet, ...splitAmount(amt, 33) }).channels[0])
+      for (const gain of FIT.gains) for (const drop of FIT.drops) {
+        const ev = cutOf(renderDeEsser([x], { ...quiet, mode: 'event', eventAmount: Math.min(100, gain * amt), eventThreshold: 6 - drop * (amt / 100) ** FIT.shape }).channels[0])
+        fitRows.push({ clip: clip.name, amt, gain, drop, dyn, ev })
+      }
+    }
+    continue
+  }
+  if (SWEEP) {
+    // The panel's Amount knob in both modes, the rest at the panel's defaults
+    // (Air off, so only the cut is read): median per-"s" cut (dB) and the
+    // share of "s" events cut by more than 1 dB.
+    const row = (y) => { const r = score(clip, y).map(m => m.cut); return { cut: median(r), hit: r.filter(c => c < -1).length / Math.max(1, r.length) } }
+    const quiet = { air: 0, comp: false }
+    for (const amt of SWEEP) {
+      const dyn = row(renderDeEsser([x], { ...quiet, ...splitAmount(amt, 33) }).channels[0])
+      const ev = row(renderDeEsser([x], { ...quiet, mode: 'event', eventAmount: amt }).channels[0])
+      sweepRows.push({ clip: clip.name, amt, dyn, ev })
+      const f = (o) => `${o.cut.toFixed(1).padStart(6)} dB (${Math.round(o.hit * 100)}% cut)`
+      console.log(`  Amount ${String(amt).padStart(3)}   DYNAMIC ${f(dyn)}   EVENT ${f(ev)}`)
+    }
+    continue
+  }
   const entry = { clip: clip.name, events: events.length, results: {} }
   for (const p of procs) {
     const t0 = performance.now()
@@ -363,6 +402,23 @@ for (const path of clips) {
     console.log(`  ${p.label.padEnd(42)} ${fmt(s)}  ${note}  [${((performance.now() - t0) / 1000).toFixed(1)} s]`)
   }
   perClip.push(entry)
+}
+
+if (FIT) {
+  // Clips DYNAMIC really cuts (median under −1 dB at Amount 60) only.
+  const live = new Set(fitRows.filter(r => r.amt === 60 && r.dyn < -1).map(r => r.clip))
+  const laws = new Map()
+  for (const r of fitRows.filter(r => live.has(r.clip))) {
+    const k = `${r.gain}/${r.drop}`
+    if (!laws.has(k)) laws.set(k, { gain: r.gain, drop: r.drop, err: [], rows: [] })
+    laws.get(k).err.push((r.ev - r.dyn) ** 2); laws.get(k).rows.push(r)
+  }
+  const ranked = [...laws.values()].map(l => ({ ...l, rms: Math.sqrt(mean(l.err)) })).sort((a, b) => a.rms - b.rms)
+  console.log(`\nEVENT law vs DYNAMIC, rms of median-cut error over ${[...live].join(', ')}:`)
+  for (const l of ranked.slice(0, 6)) {
+    console.log(`  gain ${l.gain} drop ${l.drop}: ${l.rms.toFixed(2)} dB`)
+    for (const r of l.rows) console.log(`      ${r.clip.padEnd(28)} Amount ${String(r.amt).padStart(3)}  DYN ${r.dyn.toFixed(1)}  EVENT ${r.ev.toFixed(1)}`)
+  }
 }
 
 function fmt(s) {

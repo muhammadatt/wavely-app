@@ -101,3 +101,16 @@ test('stereo: one linked gain on both channels', () => {
   const { channelData } = processEventDeEsserBuffer([x, y], SR, { voiceLevelDb: -25, thresholdDb: 0 })
   for (let i = 0; i < x.length; i++) assert.ok(Math.abs(channelData[1][i] + 0.5 * channelData[0][i]) < 1e-6)
 })
+
+test('the panel\'s Amount lowers EVENT\'s threshold as well as raising its ratio, as DYNAMIC\'s does', async () => {
+  const { eventKernelParams, DE_ESSER_DEFAULTS, EVENT_AMOUNT_THRESHOLD_DROP_DB } = await import('../../src/audio/deEsserParams.js')
+  const at = a => eventKernelParams({ ...DE_ESSER_DEFAULTS, mode: 'event', eventAmount: a, eventThreshold: 6 })
+  assert.equal(at(0).thresholdDb, 6)
+  assert.equal(at(0).ratio, 0)
+  assert.ok(Math.abs(at(100).thresholdDb - (6 - EVENT_AMOUNT_THRESHOLD_DROP_DB)) < 1e-9)
+  assert.equal(at(100).ratio, 1)
+  // Monotone, and steepest at the bottom of the knob.
+  const t = [0, 20, 40, 60, 80, 100].map(a => at(a).thresholdDb)
+  for (let i = 1; i < t.length; i++) assert.ok(t[i] < t[i - 1])
+  assert.ok(t[0] - t[1] > t[4] - t[5])
+})

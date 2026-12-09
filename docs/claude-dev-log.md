@@ -7610,3 +7610,21 @@ Known gaps:
 - The detector has no voicing check, so a bright vowel onset can register as an S.
 - NOT AUDITIONED.
 
+### EVENT Amount matched to DYNAMIC (December 2026)
+
+The owner heard DYNAMIC cut much deeper than EVENT at the same Amount. The sweep confirmed it:
+- **Command:** `node scripts/sibilance-shape.mjs --amount-sweep 20,40,60,80,100`, median per-"s" cut, Air off.
+- **At Amount 60:** EVENT −2.9 / −5.3 / −3.6 dB against DYNAMIC's −6.5 / −7.5 / −5.6 on the female narration, male and audiobook clips.
+
+Why: DYNAMIC's Amount raises the ratio, lowers the threshold and deepens the cut together. EVENT's raised only the ratio, against a fixed 6 dB threshold.
+
+The fit (`--fit-event`, gains × drops × drop shape):
+- **Installed law:** ratio = Amount/100 as before; threshold = knob − 6·(Amount/100)^0.35.
+- **Result:** 1.0 dB rms against DYNAMIC (split 33) over Amount 20–100, against 1.5–3.6 dB before.
+- **Alternatives:** steeper ratio gains or larger drops scored within 0.1 dB of it.
+- **Top of the knob:** every law levels off at the same −7.5 / −11.7 / −6.4 dB on the three clips, where the lisp guard (100) caps the cut.
+
+Left:
+- **Male clip:** EVENT still cuts ~2 dB deeper than DYNAMIC at Amount 80–100.
+- **Quiet male audiobook clip:** EVENT does not cut its "s" at any law tried. Its "s" never stands above the voice around it, so EVENT never counts it as an "s"; DYNAMIC takes 0.6–1.5 dB off them.
+
