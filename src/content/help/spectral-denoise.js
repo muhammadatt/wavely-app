@@ -11,7 +11,7 @@ export default {
     'Select the part of the file to clean, or the whole file.',
     'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
     'Play, and raise the REDUCTION fader until the noise in the pauses is low enough.',
-    'Raise SENS until the amber NOISE LEFT IN on the display is (nearly) gone, and watch the red VOICE LOST at its top and the voice figure under RESULT: stop before the voice figure turns amber, or lower SENS or REDUCTION if it does. If the noise will not go down as far as REDUCTION asks ("36 of 50 dB reached" turns amber), raise SENS.',
+    'Raise SENS until the amber NOISE LEFT IN on the display is (nearly) gone, and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower SENS or REDUCTION if it does. If the noise will not go down as far as REDUCTION asks ("36 of 50 dB reached" turns amber), raise SENS.',
     'To learn the noise again or from somewhere else, press NOISE PROFILE to go back.',
     'Apply.',
   ],
@@ -24,14 +24,14 @@ export default {
       details: [
         'The dashed line is the noise the plugin works from with SENSITIVITY added: anything below it counts as noise. Drag it up or down, or use the SENS fader beside the plot: both move the same line.',
         'Around the line, a grey band shows how far the noise wobbles from moment to moment. The part of it above the line, in amber (NOISE LEFT IN), is noise loud enough to pass for sound, so it is kept. Raise the line until the amber is (nearly) gone.',
-        'VOICE LOST hangs from the top of the display: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. Its depth runs to 12 dB at the dotted line. Raising SENS or REDUCTION grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
+        'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Raising SENS or REDUCTION grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
         'While the file plays, the output is drawn as a faint amber line over the picture.',
       ],
     },
     {
       label: 'Noise',
       shot: 'floor',
-      text: 'The level of the noise the plugin is working from: learned, or on ADAPTIVE the level it is tracking.',
+      text: 'Under RESULT: the level of the noise the plugin is working from (learned, or on ADAPTIVE the level it is tracking) and, after the arrow, where these settings take it, measured.',
     },
     {
       label: 'NOISE FROM',
@@ -74,7 +74,7 @@ export default {
     {
       label: 'Voice',
       shot: 'voice-loss',
-      text: 'Under RESULT: the average cut on the voice at these settings, the figure the red VOICE LOST area shows by frequency. Green while the voice is left alone, amber from 0.5 dB, red from 1.5 dB.',
+      text: 'Under RESULT: the average cut on the voice at these settings, the figure the red VOICE LOST area shows by frequency. Green while the voice is left alone, yellow from 0.5 dB, red from 1.5 dB.',
       details: [
         'Measured by running the plugin over up to ten seconds of the selection (or the whole file, with nothing selected). Anything well above the noise counts as voice, so a loud breath does too.',
       ],
@@ -82,7 +82,7 @@ export default {
     {
       label: 'REDUCTION',
       shot: 'reduction',
-      text: 'The fader beside SENS: how far the noise is turned down. RESULT, under the faders, shows where the noise actually ends up at these settings.',
+      text: 'The fader beside SENS: how far the noise is turned down; its setting shows under it. RESULT, below the faders, shows where the noise actually ends up at these settings.',
       details: [
         'Higher removes more noise. Past about 20 dB the voice can start to sound thin or watery.',
         'The two RESULT lines are measured, not worked out from the fader: where the noise ends up, and how much of the REDUCTION asked for it actually got ("36 of 50 dB reached"). REDUCTION is how deep the noise may go; SENSITIVITY decides how much of the sound counts as noise. At a low SENSITIVITY the louder noise is left alone, so a deep REDUCTION is not reached and the second line turns amber; raise SENSITIVITY to go deeper.',

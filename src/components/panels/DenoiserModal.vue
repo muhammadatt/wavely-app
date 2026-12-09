@@ -244,7 +244,9 @@ const reductionResult = computed(() => {
   const drop = noiseDrop.value
   if (drop == null) return null
   const n = noiseLevel.value
-  const text = n == null ? `noise −${Math.round(drop)} dB` : `noise → ${Math.round(n - drop)} dBFS`
+  // Before and after on one line: the level worked from sat on its own in the
+  // corner above the spectrum and read as a second, unrelated number.
+  const text = n == null ? `noise −${Math.round(drop)} dB` : `noise ${Math.round(n)} → ${Math.round(n - drop)} dBFS`
   const limited = depthLimited.value != null
   return {
     text,
@@ -380,7 +382,7 @@ const fmtPct = v => `${Math.round(v)}`
         </div>
 
         <div data-help="strip">
-          <NoiseStrip :strip="noiseStrip" :playhead="stripPlayhead" :kind="noiseSource" :accent="ACCENT" />
+          <NoiseStrip :strip="noiseStrip" :playhead="stripPlayhead" :kind="noiseSource" :accent="ACCENT" :learning="learning" />
         </div>
       </div>
 
@@ -401,10 +403,6 @@ const fmtPct = v => `${Math.round(v)}`
             <span><i class="dn-key is-spread" />NOISE</span>
             <span><i class="dn-key is-leak" />NOISE LEFT IN</span>
             <span><i class="dn-key is-voice" />VOICE LOST</span>
-          </div>
-          <div class="dn-floor" data-help="floor" title="The level of the noise the plugin is working from">
-            <span class="dn-floor-label">NOISE</span>
-            <span class="dn-floor-value">{{ noiseLevel == null ? '—' : `${Math.round(noiseLevel)} dBFS` }}</span>
           </div>
         </div>
         <div class="dn-spectrum-row">
@@ -452,7 +450,7 @@ const fmtPct = v => `${Math.round(v)}`
       <div class="dn-controls">
         <div class="dn-result" :title="reductionResult?.title" role="status">
           <span class="dn-caption">RESULT</span>
-          <p class="dn-knob-note" :class="{ 'is-limited': reductionResult?.limited }">{{ reductionResult?.text ?? '—' }}</p>
+          <p data-help="floor" class="dn-knob-note" :class="{ 'is-limited': reductionResult?.limited }">{{ reductionResult?.text ?? '—' }}</p>
           <p class="dn-knob-note is-sub" :class="reductionResult?.limited ? 'is-limited' : 'is-quiet'">{{ reductionResult?.depth ?? ' ' }}</p>
           <p
             data-help="voice-loss" class="dn-knob-note dn-voice" :class="[`is-${voiceResult.level}`, { 'is-busy': voiceResult.busy }]"
@@ -502,11 +500,20 @@ const fmtPct = v => `${Math.round(v)}`
 </template>
 
 <style scoped>
-.dn-body { display: flex; flex-direction: column; gap: 16px; padding: 4px 8px; }
+.dn-body {
+  /* Amber is the plugin's own colour (faders, OUT, NOISE LEFT IN); warnings
+     take one colour of their own, so the two never read as each other. The
+     voice readout's caution is yellow, its warning red, as the VOICE strip. */
+  --dn-warn: #ff8466;
+  display: flex; flex-direction: column; gap: 16px; padding: 4px 8px;
+  /* Both screens the same height, so Preview / Apply never jump when one
+     gives way to the other (the reduction screen's height without the bench). */
+  min-height: 305px;
+}
 
 /* Spectrum: legend and noise floor over the display. */
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
-.dn-spectrum-row { display: flex; align-items: flex-start; gap: 6px; }
+.dn-spectrum-row { display: flex; align-items: flex-end; gap: 6px; }
 /* REDUCTION and SENS together, left of the plot (SENS nearest its line). */
 .dn-faders { flex: none; display: flex; gap: 14px; padding: 0 4px 0 6px; }
 
@@ -534,9 +541,6 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
 .dn-key.is-spread { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .14); }
 .dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: linear-gradient(180deg, color-mix(in srgb, var(--m-accent) 55%, transparent) 0 45%, rgba(255, 255, 255, .1) 45%); box-shadow: inset 0 -1px 0 transparent; }
-.dn-floor { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
-.dn-floor-label { color: rgba(255, 255, 255, .5); }
-.dn-floor-value { font-size: 11.5px; letter-spacing: .04em; color: var(--m-ink-1, #eaf6f8); font-variant-numeric: tabular-nums; }
 
 /* NOISE FROM card */
 .dn-source {
@@ -611,7 +615,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-status { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .dn-status-led { width: 7px; height: 7px; flex: none; border-radius: 50%; background: #3a3d43; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .7); }
 .dn-status-led.is-on { background: var(--m-accent); box-shadow: 0 0 8px var(--m-accent); }
-.dn-status-led.is-warn { background: #ffb27a; box-shadow: 0 0 8px #ffb27a; }
+.dn-status-led.is-warn { background: var(--dn-warn); box-shadow: 0 0 8px var(--dn-warn); }
 .dn-status-text {
   flex: 1 1 auto;
   min-width: 0;
@@ -623,7 +627,7 @@ const fmtPct = v => `${Math.round(v)}`
   color: #c9d0d6;
 }
 .dn-status-text b { font-weight: 600; color: #eaf6f8; }
-.dn-status.is-warn .dn-status-text b { color: #ffb27a; }
+.dn-status.is-warn .dn-status-text b { color: var(--dn-warn); }
 
 /* Bottom row of the REDUCE screen: what Reduction did, the noise it works
    from (and the way back to it) and the meters. */
@@ -646,7 +650,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-knob-note.is-sub { margin-top: 2px; font-weight: 500; font-size: 10px; }
 .dn-voice { margin-top: 6px; }
 .dn-voice.is-ok { color: #7fd99a; }
-.dn-voice.is-touch { color: #e8a33d; }
+.dn-voice.is-touch { color: #e8d45c; }
 .dn-voice.is-warn { color: #ff6b5f; }
 .dn-voice.is-busy { opacity: .55; }
 .dn-profile { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 9px; }
@@ -661,7 +665,7 @@ const fmtPct = v => `${Math.round(v)}`
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
 }
 .dn-back:hover { color: #fff; background: rgba(255, 255, 255, .07); }
-.dn-back.is-warn { color: #ffb27a; box-shadow: inset 0 0 0 1px rgba(255, 178, 122, .5); }
+.dn-back.is-warn { color: var(--dn-warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dn-warn) 50%, transparent); }
 .dn-back:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 1px; }
 /* The IN / OUT pair: the secondary column. */
 .dn-side {
@@ -690,5 +694,5 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-bench-label { flex: none; width: 110px; font: 600 10px/1 var(--m-font-ui); letter-spacing: .08em; color: #aeb6bd; }
 .dn-bench-row input { flex: 1; accent-color: var(--m-accent); }
 .dn-bench-value { flex: none; width: 30px; text-align: right; font: 600 11px/1 var(--m-font-mono); color: #eaf6f8; font-variant-numeric: tabular-nums; }
-.dn-apply-note { font: 600 12px var(--m-font-ui); color: var(--m-accent); padding: 0 6px; }
+.dn-apply-note { font: 600 12px var(--m-font-ui); color: #ff8466; padding: 0 6px; } /* the footer is outside .dn-body: --dn-warn, written out */
 </style>

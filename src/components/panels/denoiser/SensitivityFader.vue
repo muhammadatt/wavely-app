@@ -5,7 +5,9 @@
  * way — up raises the line and more counts as noise (owner, December 2026:
  * the knob alone did not say which way the line went). Its travel is the
  * kernel's Threshold range; drag, wheel, arrows, double-click resets, and the
- * value shows in a bubble on hover / focus / drag like the knobs'.
+ * value shows in a bubble on hover / focus / drag like the knobs', and always
+ * in a small readout under the caption (it showed only on hover, and the
+ * Reduction setting was nowhere on the face).
  */
 import { computed, ref } from 'vue'
 import { useModulaDrag, DRAG_PROPS } from '../../modula/useModulaDrag.js'
@@ -13,7 +15,7 @@ import ModulaValueTip from '../../modula/ModulaValueTip.vue'
 
 const props = defineProps({
   ...DRAG_PROPS,
-  /** Height of the whole fader, px (the slot plus its caption). */
+  /** Height of the whole fader, px (the slot, its caption and its readout). */
   height: { type: Number, default: 160 },
   marks: { type: Array, default: () => [] },
   accent: { type: String, default: '#e8a33d' },
@@ -23,8 +25,9 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 const CAPTION = 18
+const READOUT = 15
 const CAP = 12
-const slotH = computed(() => props.height - CAPTION)
+const slotH = computed(() => props.height - CAPTION - READOUT)
 /** The cap's centre rides this span inside the slot. */
 const span = computed(() => slotH.value - CAP - 8)
 
@@ -74,6 +77,7 @@ const aria = computed(() => ({
       </span>
     </div>
     <div class="sf-caption">{{ caption }}</div>
+    <div class="sf-readout">{{ text }}</div>
   </div>
 </template>
 
@@ -103,5 +107,7 @@ const aria = computed(() => ({
   background: var(--sf-accent); box-shadow: 0 0 5px var(--sf-accent);
 }
 .sf-cap.is-dragging { cursor: grabbing; }
+.sf-readout { height: 15px; width: 46px; display: flex; align-items: flex-end; justify-content: center; white-space: nowrap; font: 600 10px/1 var(--m-font-mono, ui-monospace, monospace); color: #eaf6f8; font-variant-numeric: tabular-nums; }
+.sf.is-disabled .sf-readout { color: rgba(255, 255, 255, .55); }
 .sf-caption { height: 18px; width: 46px; display: flex; align-items: flex-end; justify-content: center; white-space: nowrap; font: 700 8.5px/1 var(--m-font-mono, ui-monospace, monospace); letter-spacing: .12em; color: rgba(255, 255, 255, .55); }
 </style>

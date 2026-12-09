@@ -18,11 +18,15 @@
  *   plot's scale per dB of Sensitivity, so it follows the pointer.
  * VOICE LOST (owner, December 2026: what sets Sensitivity is the trade-off —
  * noise left in against voice eaten into — and a live IN / OUT / REMOVED view
- * showed neither, so it was removed): a red lane HANGING FROM THE TOP of the
- * plot, per display band, as deep as the settings' mean cut on the voice
- * there (`voiceLossDb`, measured offline by denoiserVoiceLoss.js; 0 to
- * VOICE_LANE_MAX_DB over LANE_H). Raising the line shrinks the amber and grows
- * the red in one picture. While playing, the OUT line is drawn faint over it.
+ * showed neither, so it was removed): a strip of its OWN above the plot
+ * (LANE_BOX, the canvas grows by it), on the plot's frequency axis, a bar per
+ * display band hanging from its top, as deep as the settings' mean cut on the
+ * voice there (`voiceLossDb`, measured offline by denoiserVoiceLoss.js; 0 to
+ * VOICE_LANE_MAX_DB over the strip) and stronger in colour the deeper it goes
+ * (full at VOICE_LANE_FULL_DB). Inside the plot it shared the dB scale and read
+ * as measured by it. Raising the line shrinks the amber and grows the red. The
+ * strip is drawn, empty, before there is a measurement, so nothing moves when
+ * one lands. While playing, the OUT line is drawn faint over the plot.
  * With nothing to draw a `message` says why. Draws only — every curve is
  * handed in.
  */
@@ -52,8 +56,12 @@ const props = defineProps({
 const emit = defineEmits(['update:threshold'])
 
 /** The voice-lost lane: this deep (px) at this cut (dB) and over. */
-const LANE_H = 36
+/** The voice-lost strip above the plot: its box (px, added to `height`), and the bars' reach. */
+const LANE_BOX = 30
+const LANE_PAD = 4
 const VOICE_LANE_MAX_DB = 12
+/** A bar's colour is at full strength from this cut (dB), faint below it. */
+const VOICE_LANE_FULL_DB = 6
 const VOICE_RED = '#ff5f57'
 
 /** Percentiles of one bin's noise power about its mean (exponential): 5th and 99th. */
@@ -151,7 +159,7 @@ function draw(now = performance.now()) {
   if (!el || !box) return
   const dpr = window.devicePixelRatio || 1
   const w = box.clientWidth
-  const h = props.height
+  const h = props.height + LANE_BOX
   if (el.width !== Math.round(w * dpr) || el.height !== Math.round(h * dpr)) {
     el.width = Math.round(w * dpr)
     el.height = Math.round(h * dpr)
@@ -163,7 +171,7 @@ function draw(now = performance.now()) {
   g.clearRect(0, 0, w, h)
 
   // The plot sits right of the dB labels and above the Hz labels.
-  const GL = 34, GR = 8, GT = 8, GB = 20
+  const GL = 34, GR = 8, GT = LANE_BOX + 8, GB = 20
   const pw = Math.max(1, w - GL - GR)
   const ph = Math.max(1, h - GT - GB)
   const nyq = props.sampleRate / 2
@@ -263,50 +271,38 @@ function draw(now = performance.now()) {
     g.stroke()
   }
 
-  // VOICE LOST: hanging from the top, as deep as the cut on the voice per band.
-  const loss = props.voiceLossDb
-  if (loss) {
-    const n = loss.length
-    const depth = db => (Math.min(VOICE_LANE_MAX_DB, Math.max(0, db)) / VOICE_LANE_MAX_DB) * LANE_H
-    const a = props.voiceBusy ? 0.45 : 1
-    // One closed run per stretch of bands that have a reading.
-    let b = 0
-    while (b < n) {
-      while (b < n && !(loss[b] === loss[b])) b++
-      if (b >= n) break
-      const from = b
-      while (b < n && loss[b] === loss[b]) b++
-      const to = b - 1
-      const x0 = from === 0 ? GL : xOfBand(from - 0.5, n)
-      const x1 = to === n - 1 ? GL + pw : xOfBand(to + 0.5, n)
-      g.beginPath()
-      g.moveTo(x0, GT)
-      for (let k = from; k <= to; k++) g.lineTo(xOfBand(k, n), GT + depth(loss[k]))
-      g.lineTo(x1, GT + depth(loss[to]))
-      g.lineTo(x1, GT)
-      g.closePath()
-      g.fillStyle = withAlpha(VOICE_RED, 0.42 * a)
-      g.fill()
-      g.beginPath()
-      for (let k = from; k <= to; k++) {
-        const y = GT + depth(loss[k])
-        k === from ? g.moveTo(xOfBand(k, n), y) : g.lineTo(xOfBand(k, n), y)
-      }
-      g.strokeStyle = withAlpha(VOICE_RED, 0.9 * a)
-      g.lineWidth = 1.2
-      g.stroke()
-    }
-    // The lane's scale: its floor, and its name at the left.
-    g.setLineDash([1, 3])
-    g.strokeStyle = withAlpha(VOICE_RED, 0.35)
+  // VOICE LOST: its own strip above the plot, on the plot's frequency axis.
+  {
+    const top = LANE_PAD
+    const laneH = LANE_BOX - LANE_PAD * 2
+    g.fillStyle = 'rgba(255,255,255,.025)'
+    g.fillRect(GL, top, pw, laneH)
+    g.strokeStyle = 'rgba(255,255,255,.07)'
     g.lineWidth = 1
-    g.beginPath(); g.moveTo(GL, GT + LANE_H + 0.5); g.lineTo(GL + pw, GT + LANE_H + 0.5); g.stroke()
-    g.setLineDash([])
+    g.strokeRect(GL + 0.5, top + 0.5, pw - 1, laneH - 1)
     g.font = "600 8.5px 'JetBrains Mono', ui-monospace, monospace"
-    g.textAlign = 'left'
-    g.textBaseline = 'bottom'
-    g.fillStyle = withAlpha(VOICE_RED, 0.75)
-    g.fillText(`VOICE −${VOICE_LANE_MAX_DB} dB`, GL + 4, GT + LANE_H - 2)
+    g.textAlign = 'right'
+    g.textBaseline = 'middle'
+    g.fillStyle = 'rgba(255,255,255,.45)'
+    g.fillText('VOICE', GL - 5, top + laneH / 2)
+    const loss = props.voiceLossDb
+    if (loss) {
+      const n = loss.length
+      const a = props.voiceBusy ? 0.5 : 1
+      for (let k = 0; k < n; k++) {
+        const d = loss[k]
+        if (!(d === d) || d <= 0.05) continue
+        const x0 = xOfBand(k - 0.5, n)
+        const x1 = xOfBand(k + 0.5, n)
+        const hgt = Math.max(1.5, (Math.min(VOICE_LANE_MAX_DB, d) / VOICE_LANE_MAX_DB) * laneH)
+        const strength = Math.min(1, d / VOICE_LANE_FULL_DB)
+        g.fillStyle = withAlpha(VOICE_RED, (0.18 + 0.62 * strength) * a)
+        g.fillRect(x0, top, x1 - x0 + 0.5, hgt)
+      }
+    }
+    g.textAlign = 'right'
+    g.fillStyle = 'rgba(255,255,255,.3)'
+    g.fillText(`lost, 0–${VOICE_LANE_MAX_DB} dB`, GL + pw - 6, top + laneH / 2)
   }
 }
 
@@ -329,12 +325,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    ref="wrap" class="ds-wrap" :class="{ 'is-grab': hover || dragging }" :style="{ height: `${height}px` }"
+    ref="wrap" class="ds-wrap" :class="{ 'is-grab': hover || dragging }" :style="{ height: `${height + LANE_BOX}px` }"
     @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp"
     @pointercancel="onPointerUp" @pointerleave="onPointerLeave"
   >
     <canvas ref="canvas" class="ds-canvas" />
-    <p v-if="message" class="ds-message">{{ message }}</p>
+    <p v-if="message" class="ds-message" :style="{ top: `${LANE_BOX + 14}px` }"><span>{{ message }}</span></p>
   </div>
 </template>
 
@@ -350,8 +346,14 @@ onBeforeUnmount(() => {
 .ds-wrap.is-grab { cursor: ns-resize; }
 .ds-canvas { display: block; touch-action: none; }
 .ds-message {
-  position: absolute; inset: 0 0 20px 34px; margin: 0;
-  display: flex; align-items: center; justify-content: center; pointer-events: none;
-  font: 500 11.5px var(--m-font-ui, system-ui); letter-spacing: .02em; color: rgba(255, 255, 255, .5);
+  /* Near the plot's top, clear of the noise band and its line (it sat on the
+     line, centred, and read as struck through). */
+  position: absolute; left: 34px; right: 0; margin: 0;
+  display: flex; justify-content: center; pointer-events: none;
+}
+.ds-message span {
+  padding: 5px 12px; border-radius: 999px;
+  background: rgba(8, 10, 13, .88); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08);
+  font: 500 11.5px var(--m-font-ui, system-ui); letter-spacing: .02em; color: rgba(255, 255, 255, .7);
 }
 </style>

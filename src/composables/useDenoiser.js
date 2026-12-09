@@ -152,7 +152,7 @@ const copies = pluginCopies((copy, life) => {
       state, appState, getAudioContext, hasSelection, showToast,
       peakCaches, peakCacheVersion, totalDuration, pinActiveDocument, getDocument,
     } = useEditorState()
-    const { openWindow, closeWindow } = useWindows()
+    const { openWindow, closeWindow, isOpen } = useWindows()
 
     function currentParams() {
       return {
@@ -680,7 +680,10 @@ const copies = pluginCopies((copy, life) => {
         function measure() {
           const file = state.currentFile
           const p = currentParams()
-          if (!engaged.value || !file || (p.noiseMode !== 'adaptive' && !p.profile)) {
+          // While on, or while its window is open even with it off: the panel's
+          // RESULT is a prediction from the settings, and showed the noise half
+          // of it with the plugin off while the voice half read "—".
+          if (!(engaged.value || isOpen(windowId)) || !file || (p.noiseMode !== 'adaptive' && !p.profile)) {
             seq++
             voiceLoss.value = null
             voiceLossBusy.value = false
@@ -709,7 +712,7 @@ const copies = pluginCopies((copy, life) => {
           w.postMessage({ type: 'measure', seq: ++seq, params: toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }) })
         }
         watch(
-          [reduction, threshold, smoothing, noiseMode, profile, engaged,
+          [reduction, threshold, smoothing, noiseMode, profile, engaged, () => isOpen(windowId),
             () => state.selection?.start, () => state.selection?.end,
             () => appState.activeDocumentId, () => getDocument(appState.activeDocumentId)?.revision],
           () => {
