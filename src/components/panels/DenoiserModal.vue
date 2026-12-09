@@ -399,8 +399,8 @@ const fmtPct = v => `${Math.round(v)}`
         <div class="dn-legend">
           <div class="dn-keys">
             <span :class="{ 'is-hidden': !(engaged && isPlaying) }"><i class="dn-key is-out is-dim" />OUT</span>
-            <span><i class="dn-key is-spread" />NOISE</span>
-            <span><i class="dn-key is-leak" />NOISE LEFT IN</span>
+            <span title="Noise under the line: counts as noise and is turned down by REDUCTION"><i class="dn-key is-spread" />NOISE REMOVED</span>
+            <span title="Noise over the line: loud enough to pass for sound, so it is kept"><i class="dn-key is-leak" />NOISE REMAINING</span>
             <span><i class="dn-key is-voice" />VOICE LOST</span>
           </div>
           <div class="dn-io">
@@ -498,7 +498,7 @@ const fmtPct = v => `${Math.round(v)}`
 
 <style scoped>
 .dn-body {
-  /* Amber is the plugin's own colour (faders, OUT, NOISE LEFT IN); warnings
+  /* Amber is the plugin's own colour (faders, OUT, NOISE REMAINING); warnings
      take one colour of their own, so the two never read as each other. The
      voice readout's caution is yellow, its warning red, as the VOICE strip. */
   --dn-warn: #ff8466;
@@ -538,7 +538,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-out.is-dim { opacity: .5; }
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
 .dn-key.is-spread { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .14); }
-.dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: linear-gradient(180deg, color-mix(in srgb, var(--m-accent) 55%, transparent) 0 45%, rgba(255, 255, 255, .1) 45%); box-shadow: inset 0 -1px 0 transparent; }
+.dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--m-accent) 60%, transparent); }
 
 /* NOISE FROM card */
 .dn-source {

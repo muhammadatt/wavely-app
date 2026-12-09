@@ -17,7 +17,7 @@ export default {
     { title: 'Learns your noise', text: 'from the file’s pauses, the moment you turn it on' },
     { title: 'Learn from room tone', text: 'or from a stretch of silence you select' },
     { title: 'Adaptive mode', text: 'follows noise that rises and falls as it plays' },
-    { title: 'See the trade-off', text: 'noise left in and voice lost on one display, as you set Sensitivity' },
+    { title: 'See the trade-off', text: 'noise remaining and voice lost on one display, as you set Sensitivity' },
     { title: 'Hear what it removes', text: 'DELTA plays only the noise being taken away' },
     { title: 'Works in the chain', text: 'learns the noise as the effects before it leave it' },
     { title: 'Nothing uploaded', text: 'every step runs in your browser' },
