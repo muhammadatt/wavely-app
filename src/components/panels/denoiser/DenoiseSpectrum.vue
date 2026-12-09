@@ -7,6 +7,15 @@
  *   REMOVED  the hatched gap between them
  *   the dashed line, labelled on the plot itself: the noise the kernel decides
  *   against with Sensitivity added — below it counts as noise.
+ *   NOISE SPREAD (owner, December 2026: the dashed line's direction was not
+ *   obvious) — the range one bin of the noise wobbles over, from its 5th to
+ *   its 99th percentile (|X|² of noise is exponential about its mean, the
+ *   line at 0 dB: −12.9 / +6.6 dB). The part ABOVE the dashed line is lit in
+ *   the accent: noise loud enough to read as sound, so it LEAKS THROUGH. It
+ *   needs nothing playing, so raising the line (the fader, the knob or a drag
+ *   on the line itself) is seen to swallow the leak.
+ *   The dashed line DRAGS (`threshold` + `update:threshold`): 1 dB of the
+ *   plot's scale per dB of Sensitivity, so it follows the pointer.
  * ⚠ OUT WAS A FILLED AREA DRAWN OVER A THIN IN LINE, so wherever the voice
  * passed through the input could not be seen and the display needed its
  * legend explained. With nothing live a `message` says why. Draws only —
@@ -24,7 +33,18 @@ const props = defineProps({
   accent: { type: String, default: '#e8a33d' },
   /** Shown over the plot while it has nothing live to draw. */
   message: { type: String, default: '' },
+  /** Sensitivity, dB: `profileDb` already includes it; the spread is drawn about profileDb − threshold. */
+  threshold: { type: Number, default: 0 },
+  thresholdMin: { type: Number, default: -6 },
+  thresholdMax: { type: Number, default: 12 },
+  /** The dashed line can be dragged. */
+  interactive: { type: Boolean, default: false },
 })
+const emit = defineEmits(['update:threshold'])
+
+/** Percentiles of one bin's noise power about its mean (exponential): 5th and 99th. */
+const SPREAD_LO_DB = 10 * Math.log10(-Math.log(0.95))
+const SPREAD_HI_DB = 10 * Math.log10(Math.log(100))
 
 const MIN_DB = -120
 const MAX_DB = -20
@@ -42,6 +62,73 @@ const wrap = ref(null)
 const canvas = ref(null)
 let ro = null
 let raf = 0
+let geom = null
+/** The pointer is over the line, or dragging it: drawn brighter. */
+let lineHot = false
+const hover = ref(false)
+const dragging = ref(false)
+let dragStartY = 0
+let dragStartT = 0
+
+/** The line's y at a canvas x, px (null without a line). */
+function lineYAt(x) {
+  const line = props.profileDb
+  if (!line || !geom) return null
+  const n = line.length
+  const f = Math.max(0, Math.min(n - 1, ((x - geom.GL) / geom.pw) * n - 0.5))
+  const i = Math.floor(f)
+  const a = line[i]
+  const b = line[Math.min(n - 1, i + 1)]
+  return geom.yOfDb(a + (b - a) * (f - i))
+}
+function local(e) {
+  const r = wrap.value.getBoundingClientRect()
+  return { x: e.clientX - r.left, y: e.clientY - r.top }
+}
+function nearLine(e) {
+  if (!props.interactive || !props.profileDb) return false
+  const { x, y } = local(e)
+  if (geom && x < geom.GL - 8) return false
+  const ly = lineYAt(x)
+  return ly != null && Math.abs(y - ly) <= 8
+}
+function setHot(v) {
+  if (lineHot !== v) { lineHot = v; schedule() }
+}
+function onPointerDown(e) {
+  if (e.button > 0 || !nearLine(e)) return
+  e.preventDefault()
+  dragging.value = true
+  dragStartY = e.clientY
+  dragStartT = props.threshold
+  e.currentTarget.setPointerCapture?.(e.pointerId)
+  setHot(true)
+}
+function onPointerMove(e) {
+  if (dragging.value) {
+    const pxPerDb = geom ? geom.ph / (MAX_DB - MIN_DB) : 1.3
+    const t = Math.round(dragStartT + (dragStartY - e.clientY) / pxPerDb)
+    const v = Math.max(props.thresholdMin, Math.min(props.thresholdMax, t))
+    if (v !== props.threshold) emit('update:threshold', v)
+    return
+  }
+  const on = nearLine(e)
+  hover.value = on
+  setHot(on)
+}
+function onPointerUp(e) {
+  if (!dragging.value) return
+  dragging.value = false
+  try { e.currentTarget.releasePointerCapture?.(e.pointerId) } catch { /* not captured */ }
+  const on = nearLine(e)
+  hover.value = on
+  setHot(on)
+}
+function onPointerLeave() {
+  if (dragging.value) return
+  hover.value = false
+  setHot(false)
+}
 
 function draw() {
   raf = 0
@@ -69,6 +156,7 @@ function draw() {
   const xOfHz = hz => GL + (Math.log(hz / MIN_HZ) / Math.log(nyq / MIN_HZ)) * pw
   const yOfDb = db => GT + (1 - (Math.min(MAX_DB, Math.max(MIN_DB, db)) - MIN_DB) / (MAX_DB - MIN_DB)) * ph
   const base = GT + ph
+  geom = { GL, pw, GT, ph, yOfDb }
 
   // Grid and labels
   g.strokeStyle = 'rgba(255,255,255,.06)'
@@ -132,16 +220,44 @@ function draw() {
     g.stroke()
   }
 
+  // The noise's spread, and the part of it above the line (leaks through).
+  if (props.profileDb) {
+    const line = props.profileDb
+    const n = line.length
+    const t = props.threshold
+    g.beginPath()
+    for (let b = 0; b < n; b++) { const y = yOfDb(Math.min(line[b], line[b] - t + SPREAD_HI_DB)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
+    for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), yOfDb(line[b] - t + SPREAD_LO_DB))
+    g.closePath()
+    g.fillStyle = 'rgba(255,255,255,.08)'
+    g.fill()
+    if (t < SPREAD_HI_DB) {
+      g.beginPath()
+      for (let b = 0; b < n; b++) { const y = yOfDb(line[b] - t + SPREAD_HI_DB); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
+      for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), yOfDb(line[b]))
+      g.closePath()
+      g.fillStyle = withAlpha(props.accent, 0.42)
+      g.fill()
+    }
+  }
+
   // The noise the kernel decides against, with Sensitivity: below it is noise.
   // Labelled at its right end rather than in a legend.
   if (props.profileDb) {
     g.beginPath(); trace(props.profileDb)
     g.setLineDash([3, 2])
-    g.strokeStyle = 'rgba(255,255,255,.8)'
-    g.lineWidth = 1.2
+    g.strokeStyle = lineHot ? '#ffffff' : 'rgba(255,255,255,.8)'
+    g.lineWidth = lineHot ? 2 : 1.2
     g.stroke()
     g.setLineDash([])
     const n = props.profileDb.length
+    if (props.interactive) {
+      // A grip at the line's left end: it moves.
+      const gy = yOfDb(props.profileDb[0])
+      g.beginPath(); g.arc(xOfBand(0, n), gy, lineHot ? 4.5 : 3.5, 0, Math.PI * 2)
+      g.fillStyle = '#ffffff'
+      g.fill()
+    }
     const y = yOfDb(props.profileDb[n - 1])
     g.font = "600 9px 'JetBrains Mono', ui-monospace, monospace"
     g.textAlign = 'right'
@@ -163,7 +279,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(draw)
 }
 
-watch(() => [props.profileDb, props.inDb, props.outDb, props.live, props.sampleRate], schedule)
+watch(() => [props.profileDb, props.inDb, props.outDb, props.live, props.sampleRate, props.threshold], schedule)
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)
@@ -177,7 +293,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="wrap" class="ds-wrap" :style="{ height: `${height}px` }">
+  <div
+    ref="wrap" class="ds-wrap" :class="{ 'is-grab': hover || dragging }" :style="{ height: `${height}px` }"
+    @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp"
+    @pointercancel="onPointerUp" @pointerleave="onPointerLeave"
+  >
     <canvas ref="canvas" class="ds-canvas" />
     <p v-if="!live && message" class="ds-message">{{ message }}</p>
   </div>
@@ -192,7 +312,8 @@ onBeforeUnmount(() => {
   background: linear-gradient(180deg, #0c0f13, #080a0d);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05), inset 0 2px 16px rgba(0, 0, 0, .7);
 }
-.ds-canvas { display: block; }
+.ds-wrap.is-grab { cursor: ns-resize; }
+.ds-canvas { display: block; touch-action: none; }
 .ds-message {
   position: absolute; inset: 0 0 20px 34px; margin: 0;
   display: flex; align-items: center; justify-content: center; pointer-events: none;

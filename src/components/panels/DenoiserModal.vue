@@ -23,6 +23,7 @@ import ModulaKnob from '../modula/ModulaKnob.vue'
 import LevelMeter from '../meters/LevelMeter.vue'
 import FloatingWindow from './FloatingWindow.vue'
 import DenoiseSpectrum from './denoiser/DenoiseSpectrum.vue'
+import SensitivityFader from './denoiser/SensitivityFader.vue'
 import NoiseStrip from './denoiser/NoiseStrip.vue'
 import { usePluginWindow } from '../../composables/usePluginWindow.js'
 
@@ -49,6 +50,8 @@ const ACCENT = '#e8a33d'
 const METER_LEN = 132
 const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
+/** Engraved beside the Sensitivity fader. */
+const FADER_MARKS = [{ value: 12, label: '+12' }, { value: 6, label: '+6' }, { value: 0, label: '0' }, { value: -6, label: '−6' }]
 
 const TILES = [
   { value: 'selection', label: 'SELECTION', hint: '', title: 'Learn the noise from a stretch you select that has no speech in it' },
@@ -302,11 +305,23 @@ const fmtPct = v => `${Math.round(v)}`
             <span><i class="dn-key is-in" />IN</span>
             <span><i class="dn-key is-out" />OUT</span>
             <span><i class="dn-key is-removed" />REMOVED</span>
+            <span><i class="dn-key is-leak" />NOISE LEFT IN</span>
           </div>
           <div class="dn-floor" data-help="floor" title="The level of the noise the plugin is working from">
             <span class="dn-floor-label">NOISE</span>
             <span class="dn-floor-value">{{ noiseLevel == null ? '—' : `${Math.round(noiseLevel)} dBFS` }}</span>
           </div>
+        </div>
+        <div class="dn-spectrum-row">
+        <div data-help="sensitivity-fader">
+          <SensitivityFader
+            :model-value="threshold" :min="-6" :max="12" :step="1"
+            :default-value="D.threshold" :format-value="fmtSignedDb"
+            :marks="FADER_MARKS" :height="160" :accent="ACCENT"
+            :disabled="!engaged"
+            title="Sensitivity: raises and lowers the dashed noise line. Double-click to reset"
+            @update:model-value="setThreshold"
+          />
         </div>
         <div class="dn-spectrum" data-help="spectrum">
           <DenoiseSpectrum
@@ -318,7 +333,10 @@ const fmtPct = v => `${Math.round(v)}`
             :accent="ACCENT"
             :height="160"
             :message="spectrumMessage"
+            :threshold="threshold" :interactive="engaged"
+            @update:threshold="setThreshold"
           />
+        </div>
         </div>
       </div>
 
@@ -425,7 +443,8 @@ const fmtPct = v => `${Math.round(v)}`
 
 /* Spectrum: legend and noise floor over the display. */
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
-.dn-spectrum { position: relative; }
+.dn-spectrum-row { display: flex; align-items: flex-start; gap: 6px; }
+.dn-spectrum { position: relative; flex: 1; min-width: 0; }
 .dn-legend {
   display: flex;
   align-items: center;
@@ -441,6 +460,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-out { background: var(--m-accent); }
 .dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
 .dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
+.dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: linear-gradient(180deg, color-mix(in srgb, var(--m-accent) 55%, transparent) 0 45%, rgba(255, 255, 255, .1) 45%); box-shadow: inset 0 -1px 0 transparent; }
 .dn-floor { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
 .dn-floor-label { color: rgba(255, 255, 255, .5); }
 .dn-floor-value { font-size: 11.5px; letter-spacing: .04em; color: var(--m-ink-1, #eaf6f8); font-variant-numeric: tabular-nums; }
