@@ -396,17 +396,6 @@ const fmtPct = v => `${Math.round(v)}`
       </template>
       <template v-else>
       <div class="dn-scope">
-        <div class="dn-legend">
-          <div class="dn-keys">
-            <!-- Always there, dimmed while nothing plays: hidden, it left a hole at
-                 the start of the legend, and shown only while playing, it moved the
-                 rest of the keys. -->
-            <span :class="{ 'is-idle': !(engaged && isPlaying) }" title="The output, drawn over the display while it plays"><i class="dn-key is-out is-dim" />OUT</span>
-            <span title="Noise under the line: counts as noise and is turned down by REDUCTION"><i class="dn-key is-spread" />NOISE REMOVED</span>
-            <span title="Noise over the line: loud enough to pass for sound, so it is kept"><i class="dn-key is-leak" />NOISE REMAINING</span>
-            <span><i class="dn-key is-voice" />VOICE LOST</span>
-          </div>
-        </div>
         <div class="dn-spectrum-row">
         <div class="dn-faders">
         <div data-help="reduction">
@@ -431,6 +420,18 @@ const fmtPct = v => `${Math.round(v)}`
           />
         </div>
         </div>
+        <div class="dn-display">
+          <div class="dn-legend">
+            <div class="dn-keys">
+              <!-- Always there, dimmed while nothing plays: hidden, it left a hole at
+                   the start of the legend, and shown only while playing, it moved the
+                   rest of the keys. -->
+              <span :class="{ 'is-idle': !(engaged && isPlaying) }" title="The output, drawn over the display while it plays"><i class="dn-key is-out is-dim" />OUT</span>
+              <span title="Noise under the line: counts as noise and is turned down by REDUCTION"><i class="dn-key is-spread" />NOISE REMOVED</span>
+              <span title="Noise over the line: loud enough to pass for sound, so it is kept"><i class="dn-key is-leak" />NOISE REMAINING</span>
+              <span><i class="dn-key is-voice" />VOICE LOST</span>
+            </div>
+          </div>
         <div class="dn-spectrum" data-help="spectrum">
           <DenoiseSpectrum
             :profile-db="profileBandsDb"
@@ -445,6 +446,7 @@ const fmtPct = v => `${Math.round(v)}`
             :voice-loss-db="voiceLoss?.bandsDb ?? null" :voice-busy="voiceLossBusy"
             @update:threshold="setThreshold"
           />
+        </div>
         </div>
         </div>
       </div>
@@ -521,7 +523,10 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-setup-head { display: flex; flex-direction: column; gap: 7px; padding: 4px 2px 0; }
 .dn-setup-text { font: 500 12.5px/1.45 var(--m-font-ui); color: #aeb6bd; }
 .dn-setup-foot { display: flex; justify-content: flex-end; }
-.dn-spectrum { position: relative; flex: 1; min-width: 0; }
+.dn-spectrum { position: relative; }
+/* The legend over the display's own column, aligned with its left edge: over
+   the whole row it started above the faders and read as their captions. */
+.dn-display { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .dn-legend {
   display: flex;
   align-items: center;
