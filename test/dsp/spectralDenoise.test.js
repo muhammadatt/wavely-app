@@ -462,3 +462,17 @@ test('deep Reduction reaches deeper than the old ξmin allowed, the voice untouc
   const sameOld = run({ reductionDb: 12, thresholdDb: 3, xiRule: 'fixed' })
   assert.deepEqual(same, sameOld)
 })
+
+import { noiseDropDb, cachedNoiseDropDb } from '../../src/audio/denoiserNoiseDrop.js'
+
+test('noise floor readout: the measured drop, not the Reduction knob', () => {
+  const p = (reductionDb, thresholdDb) => ({ reductionDb, thresholdDb, smoothing: 50 })
+  // Threshold +6 / Reduction 40 measures ~30 dB on a pause (see above); Threshold 0 ~18.
+  const deep = noiseDropDb(p(40, 6))
+  assert.ok(deep > 27 && deep < 34, `R40 / +6: ${deep.toFixed(2)}`)
+  const shallow = noiseDropDb(p(40, 0))
+  assert.ok(shallow > 15 && shallow < 21, `R40 / 0: ${shallow.toFixed(2)}`)
+  const def = noiseDropDb(p(12, 3))
+  assert.ok(def > 8 && def < 12, `R12 / +3: ${def.toFixed(2)}`)
+  assert.equal(cachedNoiseDropDb(p(40, 6)), deep)
+})

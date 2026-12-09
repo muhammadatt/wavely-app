@@ -25,7 +25,7 @@ import { usePluginWindow } from '../../composables/usePluginWindow.js'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, noiseSource, noiseStrip, stripPlayhead, engaged, delta, learning,
+  reduction, threshold, smoothing, noiseDrop, noiseSource, noiseStrip, stripPlayhead, engaged, delta, learning,
   profile, profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb,
   toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseSource,
@@ -185,14 +185,16 @@ const fileSpan = computed(() => {
 
 /**
  * NOISE FLOOR before → after: the noise level the kernel works from (learned,
- * or ADAPTIVE's live estimate) and where Reduction takes it — the gain floor is
- * exactly what a noise-only bin gets.
+ * or ADAPTIVE's live estimate) and where the kernel actually takes it —
+ * MEASURED at these settings (noiseDrop), never noise − Reduction: Reduction
+ * is a floor the gain rule may not reach (Threshold 0 / Reduction 40 ≈ 18 dB).
  */
 const floor = computed(() => {
   const st = profileStatus.value
   const n = noiseSource.value === 'adaptive' ? st.noiseDb : (st.kind === 'none' || st.kind === 'learning' ? null : st.noiseDb)
   if (n == null || !Number.isFinite(n)) return null
-  return `${Math.round(n)} → ${Math.round(n - reduction.value)} dBFS`
+  const drop = noiseDrop.value
+  return drop == null ? `${Math.round(n)} dBFS` : `${Math.round(n)} → ${Math.round(n - drop)} dBFS`
 })
 
 /** Learned with no profile: nothing to apply yet. */

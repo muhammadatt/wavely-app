@@ -16,6 +16,7 @@ import {
   DENOISE_DISPLAY_BANDS, binPowerToDb, displayBandMap, powerToBandsDb,
 } from '../audio/dsp/spectralDenoise.js'
 import { peakColumns } from '../audio/renderer.js'
+import { noiseDropDb, cachedNoiseDropDb } from '../audio/denoiserNoiseDrop.js'
 import {
   PROFILE_GAP_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning,
 } from '../audio/dsp/spectralDenoise.js'
@@ -73,6 +74,8 @@ const copies = pluginCopies((copy, life) => {
   const noiseMode = ref(DENOISER_DEFAULTS.noiseMode)
   /** In LEARNED, which profile is used: 'auto' | 'selection'. */
   const learnFrom = ref('auto')
+  /** dB the kernel takes off steady noise at the current settings (denoiserNoiseDrop.js); null until measured. */
+  const noiseDrop = ref(null)
 
   const engaged = ref(false)
   const delta = ref(false)
@@ -582,6 +585,21 @@ const copies = pluginCopies((copy, life) => {
         })
       })
       life.onDispose(() => { profiles.clear(); tracks.clear() })
+
+      // What the kernel takes off steady noise at these settings (the NOISE
+      // FLOOR readout's "after"). ~25 ms a setting, so a drag waits until it
+      // rests; a setting already measured answers at once.
+      life.scope.run(() => {
+        let timer = null
+        watch([reduction, threshold, smoothing], () => {
+          const p = { reductionDb: reduction.value, thresholdDb: threshold.value, smoothing: smoothing.value }
+          const hit = cachedNoiseDropDb(p)
+          clearTimeout(timer)
+          if (hit !== undefined) { noiseDrop.value = hit; return }
+          timer = setTimeout(() => { noiseDrop.value = noiseDropDb(p) }, noiseDrop.value == null ? 0 : 150)
+        }, { immediate: true })
+        life.onDispose(() => clearTimeout(timer))
+      })
     }
 
     registerChainPlugin({
@@ -606,7 +624,7 @@ const copies = pluginCopies((copy, life) => {
       reduction, threshold, smoothing, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead,
       engaged, delta, learning, learningStep,
       profile, profileInfo, profileStatus, profileBandsDb,
-      inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb,
+      inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb, noiseDrop,
       hasSelection,
       toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseMode,
       setLearnFrom, setNoiseSource,
