@@ -8,7 +8,7 @@ export default {
   overviewTitle: 'Quiet pauses, a voice that stays itself',
   overview: [
     'Preamp hiss, a laptop fan, the air conditioning, the hum of the room: steady background noise is what makes a home recording sound like one, and you hear it most in the pauses. Spectral Denoise learns that noise from the quiet moments of your file and pulls it down across the whole recording, so the pauses go quiet and the voice comes forward, without the thin, underwater sound of a heavy-handed noise gate.',
-    'It learns the noise for you the moment you turn it on, or from a stretch of room tone you select; Reduction sets how far the noise goes down and Threshold how cautious it is. Switch to Adaptive and it follows noise that rises and falls instead. Everything runs in your browser, with nothing uploaded.',
+    'It learns the noise for you the moment you turn it on, or from a stretch of room tone you select; Reduction sets how far the noise goes down and Sensitivity how much of the sound counts as noise. Switch to Adaptive and it follows noise that rises and falls instead. Everything runs in your browser, with nothing uploaded.',
   ],
   features: [
     { title: 'Quiet pauses', text: 'hiss, fans and room tone pulled well down' },
@@ -17,7 +17,7 @@ export default {
     { title: 'Learns your noise', text: 'from the file’s pauses, the moment you turn it on' },
     { title: 'Learn from room tone', text: 'or from a stretch of silence you select' },
     { title: 'Adaptive mode', text: 'follows noise that rises and falls as it plays' },
-    { title: 'See the noise', text: 'the threshold, and what is removed, over the live spectrum' },
+    { title: 'See the noise', text: 'what comes in, what goes out and what is removed, over the live spectrum' },
     { title: 'Hear what it removes', text: 'DELTA plays only the noise being taken away' },
     { title: 'Works in the chain', text: 'learns the noise as the effects before it leave it' },
     { title: 'Nothing uploaded', text: 'every step runs in your browser' },
@@ -28,7 +28,7 @@ export default {
       title: 'Documentary narration beside a computer fan',
       text: 'The whir and whine of the fan disappear from the pauses, and the narration stays full and even.',
       settings: { reduction: 30 },
-      setting: 'LEARNED (auto), Reduction 30 dB, Threshold +3 dB, Smoothing 50',
+      setting: 'LEARNED (auto), Reduction 30 dB, Sensitivity +3 dB, Smoothing 50',
       brief: '20–30 s of narration recorded near a computer or laptop fan. Untreated.',
     },
     {
@@ -36,7 +36,7 @@ export default {
       title: 'Drum loop with room noise',
       text: 'The room noise between the hits is gone, and the cymbals and snare keep their sparkle.',
       settings: { reduction: 18 },
-      setting: 'LEARNED (auto), Reduction 18 dB, Threshold +3 dB, Smoothing 50',
+      setting: 'LEARNED (auto), Reduction 18 dB, Sensitivity +3 dB, Smoothing 50',
       brief: 'A drum loop with steady room or background noise between the hits. Untreated.',
     },
     {
@@ -44,7 +44,7 @@ export default {
       title: 'Viking tales read over room noise',
       text: 'Adaptive picks up the room noise as the take plays, with nothing to learn first, and the pauses fall quiet.',
       settings: { noiseMode: 'adaptive', reduction: 18 },
-      setting: 'ADAPTIVE, Reduction 18 dB, Threshold +3 dB, Smoothing 50',
+      setting: 'ADAPTIVE, Reduction 18 dB, Sensitivity +3 dB, Smoothing 50',
       brief: '20–30 s of storytelling narration with steady room noise under it. Untreated.',
     },
     {
@@ -52,7 +52,7 @@ export default {
       title: 'Female audiobook narration with room noise',
       text: 'At the default settings the room noise settles to a quiet floor under a natural voice.',
       settings: {},
-      setting: 'Factory default (LEARNED, Reduction 12 dB, Threshold +3 dB, Smoothing 50)',
+      setting: 'Factory default (LEARNED, Reduction 12 dB, Sensitivity +3 dB, Smoothing 50)',
       brief: '20–30 s of audiobook narration in an untreated room with steady room noise. Untreated.',
     },
   ],
@@ -72,7 +72,7 @@ export default {
     { label: 'Method', value: 'Spectral noise-profile reduction (MMSE-LSA)' },
     { label: 'Noise from', value: 'A selection, the quietest 10% of the file, or tracked (Adaptive)' },
     { label: 'Best on', value: 'Steady noise: hiss, fans, air conditioning, room tone' },
-    { label: 'Controls', value: 'Noise from, Reduction, Threshold, Smoothing' },
+    { label: 'Controls', value: 'Noise from, Reduction, Sensitivity, Smoothing' },
     { label: 'Preview', value: 'Real time, while you play' },
     { label: 'Works with', value: 'WAV, FLAC, MP3, AIFF, M4A — mono or stereo' },
   ],

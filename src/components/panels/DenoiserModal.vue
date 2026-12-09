@@ -184,18 +184,46 @@ const fileSpan = computed(() => {
 })
 
 /**
- * NOISE FLOOR before → after: the noise level the kernel works from (learned,
- * or ADAPTIVE's live estimate) and where the kernel actually takes it —
- * MEASURED at these settings (noiseDrop), never noise − Reduction: Reduction
- * is a floor the gain rule may not reach (Threshold 0 / Reduction 60 ≈ 39 dB).
- * When it falls well short (depthLimited), a line over the spectrum says so.
+ * The noise level the kernel works from (learned, or ADAPTIVE's live
+ * estimate) — the corner readout. null until there is one.
  */
-const floor = computed(() => {
+const noiseLevel = computed(() => {
   const st = profileStatus.value
   const n = noiseSource.value === 'adaptive' ? st.noiseDb : (st.kind === 'none' || st.kind === 'learning' ? null : st.noiseDb)
-  if (n == null || !Number.isFinite(n)) return null
+  return n == null || !Number.isFinite(n) ? null : n
+})
+
+/**
+ * WHAT REDUCTION DOES, under its knob: where the noise ends up, MEASURED at
+ * these settings (noiseDrop) — never noise − Reduction, which the gain rule
+ * may not reach (Sensitivity 0 / Reduction 60 ≈ 39 dB). It sat in the corner
+ * over the spectrum as "−61 → −71 dBFS", far from the knob and read as a
+ * second, unrelated number. Amber, with a pointer to Sensitivity, when it
+ * falls well short of the knob (depthLimited).
+ */
+const reductionResult = computed(() => {
   const drop = noiseDrop.value
-  return drop == null ? `${Math.round(n)} dBFS` : `${Math.round(n)} → ${Math.round(n - drop)} dBFS`
+  if (drop == null) return null
+  const n = noiseLevel.value
+  const text = n == null ? `noise −${Math.round(drop)} dB` : `noise → ${Math.round(n - drop)} dBFS`
+  const limited = depthLimited.value != null
+  return {
+    text,
+    limited,
+    title: limited
+      ? `The noise goes down ${Math.round(drop)} dB of the ${Math.round(reduction.value)} asked for. Raise Sensitivity to go deeper.`
+      : `The noise goes down ${Math.round(drop)} dB at these settings.`,
+  }
+})
+
+/** What the spectrum says while it has nothing live to draw. */
+const spectrumMessage = computed(() => {
+  if (!engaged.value) return 'Turn the plugin on to see what is removed'
+  if (needsProfile.value) return noiseSource.value === 'selection'
+    ? 'Select a stretch of room tone and press Learn from selection'
+    : 'No noise learned yet'
+  if (!isPlaying.value) return 'Press Preview to see what is removed'
+  return ''
 })
 
 /** Learned with no profile: nothing to apply yet. */
@@ -242,20 +270,16 @@ const fmtPct = v => `${Math.round(v)}`
       <div class="dn-scope">
         <div class="dn-legend">
           <div class="dn-keys">
-            <span><i class="dn-key is-out" />OUT</span>
             <span><i class="dn-key is-in" />IN</span>
-            <span><i class="dn-key is-thr" />THRESHOLD</span>
+            <span><i class="dn-key is-out" />OUT</span>
             <span><i class="dn-key is-removed" />REMOVED</span>
           </div>
-          <div class="dn-floor" data-help="floor">
-            <span class="dn-floor-label">NOISE FLOOR</span>
-            <span class="dn-floor-value">{{ floor ?? '—' }}</span>
+          <div class="dn-floor" data-help="floor" title="The level of the noise the plugin is working from">
+            <span class="dn-floor-label">NOISE</span>
+            <span class="dn-floor-value">{{ noiseLevel == null ? '—' : `${Math.round(noiseLevel)} dBFS` }}</span>
           </div>
         </div>
         <div class="dn-spectrum" data-help="spectrum">
-          <p v-if="depthLimited != null" class="dn-limit" role="status">
-            Reaches −{{ Math.round(depthLimited) }} dB of {{ Math.round(reduction) }} — raise Threshold to go deeper
-          </p>
           <DenoiseSpectrum
             :profile-db="profileBandsDb"
             :in-db="inBandsDb"
@@ -264,6 +288,7 @@ const fmtPct = v => `${Math.round(v)}`
             :sample-rate="sampleRate"
             :accent="ACCENT"
             :height="160"
+            :message="spectrumMessage"
           />
         </div>
       </div>
@@ -313,8 +338,8 @@ const fmtPct = v => `${Math.round(v)}`
           <LevelMeter variant="modula" scale-side="left" :levels="inputLevels" label="IN" :height="METER_H" />
         </div>
         <div class="dn-knobs">
+          <div class="dn-knob-col" data-help="reduction">
           <ModulaKnob
-            data-help="reduction"
             variant="ticks" :size="140" show-value editable
             :parse-value="t => Math.abs(parseFloat(t))"
             :model-value="reduction" :min="0" :max="60" :step="1"
@@ -323,15 +348,23 @@ const fmtPct = v => `${Math.round(v)}`
             title="How far the noise is turned down. Double-click to reset"
             @update:model-value="setReduction"
           />
+          <p
+            class="dn-knob-note" :class="{ 'is-limited': reductionResult?.limited }"
+            :title="reductionResult?.title" role="status"
+          >{{ reductionResult?.text ?? ' ' }}</p>
+          <p v-if="reductionResult?.limited" class="dn-knob-note is-limited is-sub">raise Sensitivity to go deeper</p>
+          </div>
+          <div class="dn-knob-col" data-help="threshold">
           <ModulaKnob
-            data-help="threshold"
             variant="ticks" :size="140" show-value editable bipolar
             :model-value="threshold" :min="-6" :max="12" :step="1"
-            :default-value="D.threshold" label="Threshold" :color="ACCENT" :format-value="fmtSignedDb"
+            :default-value="D.threshold" label="Sensitivity" :color="ACCENT" :format-value="fmtSignedDb"
             :disabled="!engaged"
-            title="How far above the learned noise a sound must be to be kept. Double-click to reset"
+            title="How much counts as noise: higher catches more of it, too high starts taking quiet speech. Double-click to reset"
             @update:model-value="setThreshold"
           />
+          <p class="dn-knob-note is-quiet">higher catches more noise</p>
+          </div>
           <div class="dn-small">
             <ModulaKnob
               data-help="smoothing"
@@ -357,12 +390,7 @@ const fmtPct = v => `${Math.round(v)}`
 
 /* Spectrum: legend and noise floor over the display. */
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
-/* Over the spectrum's empty top so the window never changes height. */
 .dn-spectrum { position: relative; }
-.dn-limit {
-  position: absolute; top: 6px; right: 8px; z-index: 1; margin: 0; pointer-events: none;
-  font-size: 10.5px; letter-spacing: .04em; color: #e8a33d; white-space: nowrap;
-}
 .dn-legend {
   display: flex;
   align-items: center;
@@ -376,9 +404,8 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-keys > span { display: flex; align-items: center; gap: 6px; }
 .dn-key { display: inline-block; width: 14px; height: 2px; }
 .dn-key.is-out { background: var(--m-accent); }
-.dn-key.is-in { height: 1.5px; background: rgba(255, 255, 255, .45); }
-.dn-key.is-thr { height: 1.2px; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .8) 0 3px, transparent 3px 5px); }
-.dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: var(--m-accent); opacity: .45; }
+.dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
+.dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
 .dn-floor { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
 .dn-floor-label { color: rgba(255, 255, 255, .5); }
 .dn-floor-value { font-size: 11.5px; letter-spacing: .04em; color: var(--m-ink-1, #eaf6f8); font-variant-numeric: tabular-nums; }
@@ -479,7 +506,19 @@ const fmtPct = v => `${Math.round(v)}`
   gap: 14px;
   padding: 10px 4px 0;
 }
-.dn-knobs { display: flex; align-items: center; gap: 22px; }
+.dn-knobs { display: flex; align-items: flex-start; gap: 22px; }
+/* A big knob with a line under its label: what it does to the noise. Fixed
+   height, so a second (amber) line never moves the row. */
+.dn-knob-col { display: flex; flex-direction: column; align-items: center; min-height: 0; }
+.dn-knob-note {
+  margin: 6px 0 0; height: 13px; white-space: nowrap;
+  font: 600 10.5px/13px var(--m-font-mono); letter-spacing: .03em;
+  color: var(--m-ink-1, #eaf6f8); font-variant-numeric: tabular-nums;
+}
+.dn-knob-note.is-quiet { color: rgba(255, 255, 255, .42); font-weight: 500; }
+.dn-knob-note.is-limited { color: #e8a33d; }
+.dn-knob-note.is-sub { margin-top: 2px; font-weight: 500; font-size: 9.5px; }
+.dn-knob-col:not(:has(.is-sub)) { padding-bottom: 15px; }
 .dn-small {
   display: flex;
   flex-direction: column;

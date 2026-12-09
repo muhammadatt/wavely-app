@@ -1,9 +1,15 @@
 <script setup>
 /**
- * Spectral Denoise display: the threshold (the noise the kernel decides
- * against, with Threshold added; dashed), the live input (dim), the live output
- * (accent, filled) and what was removed between them (hatched), on the kernel's
- * log display grid (40 Hz to Nyquist), with dB and Hz labels. Draws only —
+ * Spectral Denoise display, on the kernel's log display grid (40 Hz to
+ * Nyquist) with dB and Hz labels:
+ *   IN       a grey filled area — what comes in
+ *   OUT      the accent line on top — what goes out
+ *   REMOVED  the hatched gap between them
+ *   the dashed line, labelled on the plot itself: the noise the kernel decides
+ *   against with Sensitivity added — below it counts as noise.
+ * ⚠ OUT WAS A FILLED AREA DRAWN OVER A THIN IN LINE, so wherever the voice
+ * passed through the input could not be seen and the display needed its
+ * legend explained. With nothing live a `message` says why. Draws only —
  * every curve is handed in.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -16,6 +22,8 @@ const props = defineProps({
   sampleRate: { type: Number, default: 44100 },
   height: { type: Number, default: 160 },
   accent: { type: String, default: '#e8a33d' },
+  /** Shown over the plot while it has nothing live to draw. */
+  message: { type: String, default: '' },
 })
 
 const MIN_DB = -120
@@ -99,12 +107,12 @@ function draw() {
   }
 
   if (props.live) {
-    // Output, filled to the floor.
-    g.beginPath(); trace(props.outDb)
-    g.lineTo(xOfBand(props.outDb.length - 1, props.outDb.length), base)
-    g.lineTo(xOfBand(0, props.outDb.length), base)
+    // Input, filled to the floor.
+    g.beginPath(); trace(props.inDb)
+    g.lineTo(xOfBand(props.inDb.length - 1, props.inDb.length), base)
+    g.lineTo(xOfBand(0, props.inDb.length), base)
     g.closePath()
-    g.fillStyle = withAlpha(props.accent, 0.13)
+    g.fillStyle = 'rgba(255,255,255,.09)'
     g.fill()
     // What was removed: between the input and the output, hatched.
     g.beginPath(); trace(props.inDb); traceBack(props.outDb); g.closePath()
@@ -116,15 +124,16 @@ function draw() {
       g.beginPath(); g.moveTo(x, base); g.lineTo(x + ph, GT); g.stroke()
     }
     g.restore()
-    // Input
+    // Input's edge
     g.beginPath(); trace(props.inDb)
-    g.strokeStyle = 'rgba(255,255,255,.45)'
-    g.lineWidth = 1.5
+    g.strokeStyle = 'rgba(255,255,255,.32)'
+    g.lineWidth = 1
     g.lineJoin = 'round'
     g.stroke()
   }
 
-  // Threshold: the noise the kernel decides against, × Threshold.
+  // The noise the kernel decides against, with Sensitivity: below it is noise.
+  // Labelled at its right end rather than in a legend.
   if (props.profileDb) {
     g.beginPath(); trace(props.profileDb)
     g.setLineDash([3, 2])
@@ -132,6 +141,13 @@ function draw() {
     g.lineWidth = 1.2
     g.stroke()
     g.setLineDash([])
+    const n = props.profileDb.length
+    const y = yOfDb(props.profileDb[n - 1])
+    g.font = "600 9px 'JetBrains Mono', ui-monospace, monospace"
+    g.textAlign = 'right'
+    g.textBaseline = y < GT + 14 ? 'top' : 'bottom'
+    g.fillStyle = 'rgba(255,255,255,.62)'
+    g.fillText('BELOW = NOISE', GL + pw - 2, y + (y < GT + 14 ? 4 : -4))
   }
 
   if (props.live) {
@@ -163,6 +179,7 @@ onBeforeUnmount(() => {
 <template>
   <div ref="wrap" class="ds-wrap" :style="{ height: `${height}px` }">
     <canvas ref="canvas" class="ds-canvas" />
+    <p v-if="!live && message" class="ds-message">{{ message }}</p>
   </div>
 </template>
 
@@ -176,4 +193,9 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05), inset 0 2px 16px rgba(0, 0, 0, .7);
 }
 .ds-canvas { display: block; }
+.ds-message {
+  position: absolute; inset: 0 0 20px 34px; margin: 0;
+  display: flex; align-items: center; justify-content: center; pointer-events: none;
+  font: 500 11.5px var(--m-font-ui, system-ui); letter-spacing: .02em; color: rgba(255, 255, 255, .5);
+}
 </style>

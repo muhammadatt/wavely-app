@@ -11,7 +11,7 @@ export default {
     'Select the part of the file to clean, or the whole file.',
     'Turn the plugin on. On AUTO it learns the noise from the quietest moments of the whole file.',
     'Play, and raise REDUCTION until the noise in the pauses is low enough.',
-    'If the voice turns watery, lower REDUCTION or raise THRESHOLD.',
+    'If the voice turns watery, lower REDUCTION or SENSITIVITY. If the noise will not go down as far as REDUCTION asks (the line under the knob turns amber), raise SENSITIVITY.',
     'Apply.',
   ],
 
@@ -19,15 +19,16 @@ export default {
     {
       label: 'Spectrum',
       shot: 'spectrum',
-      text: 'The threshold as a dashed line, with the live input and output while the file plays; the hatched area between them is what is being removed.',
+      text: 'While the file plays: the input as a grey area, the output as the amber line over it, and what is being removed hatched between them.',
       details: [
-        'The dashed line is the noise the plugin works from with THRESHOLD added, so it shows the level a sound must clear to be kept.',
+        'The dashed line is the noise the plugin works from with SENSITIVITY added: anything below it counts as noise. Raising SENSITIVITY lifts the line.',
+        'When nothing is playing, the plot says what to do next.',
       ],
     },
     {
-      label: 'Noise floor',
+      label: 'Noise',
       shot: 'floor',
-      text: 'The level of the noise, and where REDUCTION takes it.',
+      text: 'The level of the noise the plugin is working from: learned, or on ADAPTIVE the level it is tracking.',
     },
     {
       label: 'NOISE FROM',
@@ -65,19 +66,21 @@ export default {
     {
       label: 'REDUCTION',
       shot: 'reduction',
-      text: 'How far the noise is turned down.',
+      text: 'How far the noise is turned down. The line under the knob shows where the noise actually ends up at these settings.',
       details: [
         'Higher removes more noise. Past about 20 dB the voice can start to sound thin or watery.',
+        'The line under the knob is measured, not worked out from the knob. It turns amber when the noise goes down well short of what REDUCTION asks for; raise SENSITIVITY to go deeper.',
       ],
       range: '0 to 60 dB',
       default: '12 dB',
     },
     {
-      label: 'THRESHOLD',
+      label: 'SENSITIVITY',
       shot: 'threshold',
-      text: 'How far above the learned noise a sound must be to be kept.',
+      text: 'How much counts as noise: higher catches more of it.',
       details: [
-        'Raise it if some noise still comes through. Lower it if quiet parts of the voice are being removed.',
+        'It sets how far above the learned noise a sound must be to be kept. Raise it if some noise still comes through or REDUCTION stops short. Lower it if quiet parts of the voice are being removed.',
+        'Together with REDUCTION it decides how far the noise goes down: at 0 dB the noise stops well short of a deep REDUCTION, at +6 dB and above it follows the knob.',
       ],
       range: '−6 to +12 dB',
       default: '+3 dB',
