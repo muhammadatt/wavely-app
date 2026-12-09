@@ -502,3 +502,25 @@ test('over-subtraction: past Reduction 20 the knob sets the depth at the default
   const steps = [20, 25, 30, 40, 50, 60].map(r => noiseDropDb({ reductionDb: r, thresholdDb: 3, smoothing: 50 }))
   for (let i = 1; i < steps.length; i++) assert.ok(steps[i] > steps[i - 1] + 2, `steps ${steps.map(s => s.toFixed(1))}`)
 })
+
+import { selectionCheck, SELECTION_SPEECH_GAP_DB, SELECTION_LONG_S } from '../../src/audio/dsp/spectralDenoise.js'
+
+test('selectionCheck: room tone passes, speech and long selections are flagged before Learn', () => {
+  // The file: speech peaks near −6 dBFS in most columns, room tone at −55 between.
+  const file = new Float32Array(144).map((_, i) => (i % 4 === 0 ? 0.0018 : 0.5))
+  const room = new Float32Array(64).fill(0.0018)
+  assert.equal(selectionCheck(room, file, 1.5), null)
+  // A word inside the selection: a few loud columns.
+  const word = room.slice(); for (let i = 20; i < 30; i++) word[i] = 0.45
+  const sp = selectionCheck(word, file, 1.5)
+  assert.equal(sp.kind, 'speech')
+  assert.ok(sp.gapDb < SELECTION_SPEECH_GAP_DB)
+  // One click (a single loud column) is not speech.
+  const click = room.slice(); click[10] = 0.5
+  assert.equal(selectionCheck(click, file, 1.5), null)
+  // Long room tone: flagged as long; the whole file: speech wins.
+  assert.equal(selectionCheck(room, file, SELECTION_LONG_S + 1).kind, 'long')
+  assert.equal(selectionCheck(file, file, 60).kind, 'speech')
+  // Nothing to read: no verdict.
+  assert.equal(selectionCheck(null, file, 1), null)
+})

@@ -26,7 +26,7 @@ import { noiseDropDb, cachedNoiseDropDb } from '../audio/denoiserNoiseDrop.js'
  */
 export const DEPTH_LIMIT_HINT_DB = 8
 import {
-  PROFILE_GAP_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning,
+  PROFILE_GAP_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning, selectionCheck,
 } from '../audio/dsp/spectralDenoise.js'
 
 // Registry id of this plugin's window. Must match the entry in src/ui/registry.js.
@@ -234,6 +234,26 @@ const copies = pluginCopies((copy, life) => {
       const cols = trackColumns.value
       return trackDuration === dur ? cols : null
     }
+
+    /**
+     * SELECTION, before Learn: does the selected stretch look like room tone?
+     * (`selectionCheck`: 'speech' when its loud parts reach the file's, 'long'
+     * past a few seconds, else null.) Read from peak columns across the
+     * selection against the strip's whole-file columns — no audio decoded, so
+     * it updates as the selection moves. The panel warns; Learn still works.
+     */
+    const SELECTION_CHECK_COLUMNS = 64
+    const selectionNoiseCheck = computed(() => {
+      if (noiseSource.value !== 'selection') return null
+      const sel = state.selection
+      const file = state.currentFile
+      const filePeaks = stripPeaks.value
+      if (!sel || !file || !filePeaks || !(sel.end > sel.start)) return null
+      const span = sel.end - sel.start
+      const shifted = state.segments.map(seg => ({ ...seg, outputStart: seg.outputStart - sel.start }))
+      const selPeaks = peakColumns(shifted, peakCaches, file.sampleRate, span, SELECTION_CHECK_COLUMNS)
+      return selectionCheck(selPeaks, filePeaks, span)
+    })
 
     /** Where the playhead is, for the ADAPTIVE strip's line and tag. */
     const stripPlayhead = computed(() => state.playhead)
@@ -638,7 +658,7 @@ const copies = pluginCopies((copy, life) => {
     })
 
     return {
-      reduction, threshold, smoothing, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead,
+      reduction, threshold, smoothing, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck,
       engaged, delta, learning, learningStep,
       profile, profileInfo, profileStatus, profileBandsDb,
       inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb, noiseDrop, depthLimited,

@@ -29,7 +29,7 @@ import { usePluginWindow } from '../../composables/usePluginWindow.js'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, noiseDrop, depthLimited, noiseSource, noiseStrip, stripPlayhead, engaged, delta, learning,
+  reduction, threshold, smoothing, noiseDrop, depthLimited, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
   profile, profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb,
   toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseSource,
@@ -52,7 +52,7 @@ const D = DENOISER_DEFAULTS
 
 const TILES = [
   { value: 'selection', label: 'SELECTION', hint: '', title: 'Learn the noise from a stretch you select that has no speech in it' },
-  { value: 'auto', label: 'AUTO', hint: 'QUIETEST 10%', title: 'Learn the noise from the quietest 10% of the file' },
+  { value: 'auto', label: 'AUTO', hint: 'FROM PAUSES', title: 'Learn the noise from the pauses: the quietest 10% of the file' },
   { value: 'adaptive', label: 'ADAPTIVE', hint: '', title: 'No fixed profile: follow the noise level as it rises and falls' },
 ]
 
@@ -113,7 +113,9 @@ const learnButton = computed(() => {
       label: 'Learn from selection',
       primary: true,
       disabled: !sel,
-      title: sel ? 'Learn the noise from the selected stretch' : 'Select a second or two with no speech in it first',
+      title: !sel ? 'Select a second or two with no speech in it first'
+        : selectionNoiseCheck.value?.kind === 'speech' ? 'The selection holds speech: learning from it would take voice out with the noise'
+          : 'Learn the noise from the selected stretch',
       run: () => learn('selection'),
     }
   }
@@ -148,6 +150,23 @@ const status = computed(() => {
   }
   if (kind === 'selection') {
     const sel = noiseStrip.value?.selection
+    // Before Learn: say what is wrong with the selection while it can still be
+    // changed, not after the profile is learned from it.
+    const check = sel && !selectionIsLearned.value ? selectionNoiseCheck.value : null
+    if (check?.kind === 'speech') {
+      return {
+        title: 'The selection holds speech',
+        sub: 'learning from it would remove voice too. Select a pause instead',
+        warn: true, show: true,
+      }
+    }
+    if (check?.kind === 'long') {
+      return {
+        title: `The selection is ${Math.round(check.seconds)} s long`,
+        sub: 'a second or two of room tone is enough',
+        warn: true, show: true,
+      }
+    }
     if (st.kind === 'none') {
       return {
         title: 'Select a second or two with no speech, then Learn',

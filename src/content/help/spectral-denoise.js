@@ -33,9 +33,9 @@ export default {
     {
       label: 'NOISE FROM',
       shot: 'noise-from',
-      text: 'Where the noise comes from: SELECTION learns it from a stretch you select; AUTO from the quietest tenth of the file, which on speech is the pauses; ADAPTIVE follows it while the audio plays.',
+      text: 'Where the noise comes from: SELECTION learns it from a stretch you select; AUTO (FROM PAUSES) from the quietest tenth of the file, which on speech is the pauses; ADAPTIVE follows it while the audio plays.',
       details: [
-        'On SELECTION, select a second or two of room tone with no voice in it and press Learn from selection. In the Effect Chain, once the effects before this one have changed, the button reads Relearn.',
+        'On SELECTION, select a second or two of room tone with no voice in it and press Learn from selection. Before you press it, the status line turns amber if the selection seems to hold speech or is longer than five seconds. In the Effect Chain, once the effects before this one have changed, the button reads Relearn.',
         'SELECTION and AUTO each keep their own profile for each file, so switching between them throws nothing away.',
         'SELECTION and AUTO are the cleanest on steady noise, and what you hear in preview is exactly what Apply writes.',
         'ADAPTIVE follows noise that falls at once and noise that rises within about three seconds — a sudden rise, such as an air conditioner switching on, comes through for those seconds. It keeps out of the noise any stretch of speech shorter than about two and a half seconds. It needs nothing learned and never goes out of date in the Effect Chain, so it suits a place after a compressor or leveller. On steady noise it leaves a little more twinkle in the pauses.',

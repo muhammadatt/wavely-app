@@ -379,6 +379,45 @@ export function profileWarning(info) {
   return null
 }
 
+// ── Is a selection room tone? (checked BEFORE Learn) ─────────────────────────
+
+/**
+ * A selection whose loud columns come within this of the file's loud columns
+ * holds speech (or another sound as loud as it): learning from it would take
+ * voice out with the noise. Peak against peak, the 95th percentile of each
+ * side so one click does not count. Reasoned: room tone sits 30–50 dB under a
+ * voice's peaks, a word 0–6 dB.
+ */
+export const SELECTION_SPEECH_GAP_DB = 12
+
+/** Past this a selection is long for room tone (a second or two is enough). */
+export const SELECTION_LONG_S = 5
+
+const pctDb = (cols, q) => {
+  const db = []
+  for (const v of cols) if (v > 1e-7) db.push(20 * Math.log10(v))
+  if (!db.length) return null
+  db.sort((a, b) => a - b)
+  return db[Math.min(db.length - 1, Math.floor(q * db.length))]
+}
+
+/**
+ * What the panel should say about a selection before it is learned from, or
+ * null: 'speech' (its loud parts reach the file's — `gapDb` how far under) or
+ * 'long' (over SELECTION_LONG_S, `seconds`). `selPeaks` / `filePeaks` are
+ * |sample| peaks per column (renderer's peakColumns) over the selection and the
+ * whole file. Speech wins over length.
+ */
+export function selectionCheck(selPeaks, filePeaks, seconds) {
+  const sel = selPeaks ? pctDb(selPeaks, 0.95) : null
+  const file = filePeaks ? pctDb(filePeaks, 0.9) : null
+  if (sel != null && file != null && sel > file - SELECTION_SPEECH_GAP_DB) {
+    return { kind: 'speech', gapDb: file - sel, seconds }
+  }
+  if (seconds > SELECTION_LONG_S) return { kind: 'long', seconds }
+  return null
+}
+
 // ── Where the noise was heard (the panel's strip) ──────────────────────────
 
 /**
