@@ -82,7 +82,7 @@ export default {
     {
       label: 'REDUCTION',
       shot: 'reduction',
-      text: 'The fader beside SENS: how far the noise is turned down; its setting shows under it. RESULT, below the faders, shows where the noise actually ends up at these settings.',
+      text: 'The fader beside SENS: how far the noise is turned down; its setting shows above it. The RESULT card, below the faders, shows where the noise actually ends up at these settings.',
       details: [
         'Higher removes more noise. Past about 20 dB the voice can start to sound thin or watery.',
         'The NOISE and REACHED rows of the RESULT card are measured, not worked out from the fader: where the noise ends up, and how much of the REDUCTION asked for it actually got ("36 of 50 dB"). REDUCTION is how deep the noise may go; SENSITIVITY decides how much of the sound counts as noise. At a low SENSITIVITY the louder noise is left alone, so a deep REDUCTION is not reached and the second line turns amber; raise SENSITIVITY to go deeper.',

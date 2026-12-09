@@ -29,7 +29,7 @@ import { isDenoiserBenchVisible } from '../../audio/effects/denoiserBench.js'
 import LevelMeter from '../meters/LevelMeter.vue'
 import FloatingWindow from './FloatingWindow.vue'
 import DenoiseSpectrum from './denoiser/DenoiseSpectrum.vue'
-import SensitivityFader from './denoiser/SensitivityFader.vue'
+import ModulaFader from '../modula/ModulaFader.vue'
 import NoiseStrip from './denoiser/NoiseStrip.vue'
 import { usePluginWindow } from '../../composables/usePluginWindow.js'
 
@@ -285,11 +285,19 @@ const voiceResult = computed(() => {
  * The window is resizable: a drag's extra height goes to the spectrum and the
  * faders beside it (one height, so the fader's travel stays level with the plot).
  */
-const PLOT_H = 160
+const PLOT_H = 180
 /** Both screens' height (the reduce screen's, bench hidden), so Preview / Apply never jump. */
-const BODY_MIN_H = 336
+const BODY_MIN_H = 356
 const heightDelta = ref(0)
 const plotH = computed(() => PLOT_H + heightDelta.value)
+/**
+ * The kit's console fader (ModulaFader, as the Cambridge Inflator's and
+ * PHATaSS's) — a one-off slim fader stood here first and matched no other
+ * plugin (owner, December 2026). Its slot is sized so caption + readout + slot
+ * end level with the spectrum's bottom edge.
+ */
+const FADER_LEN_AT_REST = 176
+const faderLen = computed(() => FADER_LEN_AT_REST + heightDelta.value)
 
 /** The NOISE PROFILE card's chip: where the noise comes from. */
 const sourceLabel = computed(() => TILES.find(t => t.value === noiseSource.value)?.label ?? '')
@@ -416,21 +424,22 @@ const fmtPct = v => `${Math.round(v)}`
         <div class="dn-spectrum-row">
         <div class="dn-faders">
         <div data-help="reduction">
-          <SensitivityFader
-            caption="REDUCTION" aria-label="Reduction"
+          <ModulaFader
+            label="REDUCTION" aria-label="Reduction"
             :model-value="reduction" :min="0" :max="60" :step="1"
             :default-value="D.reduction" :format-value="fmtDb"
-            :marks="REDUCTION_MARKS" :height="plotH" :accent="ACCENT"
+            :marks="REDUCTION_MARKS" :length="faderLen" :thickness="44" :readout-min-width="52"
             :disabled="!engaged"
             title="Reduction: how far the noise is turned down. Double-click to reset"
             @update:model-value="setReduction"
           />
         </div>
         <div data-help="threshold">
-          <SensitivityFader
+          <ModulaFader
+            label="SENS" aria-label="Sensitivity"
             :model-value="threshold" :min="-6" :max="12" :step="1"
             :default-value="D.threshold" :format-value="fmtSignedDb"
-            :marks="FADER_MARKS" :height="plotH" :accent="ACCENT"
+            :marks="FADER_MARKS" :unity="0" :length="faderLen" :thickness="44" :readout-min-width="52"
             :disabled="!engaged"
             title="Sensitivity: raises and lowers the dashed noise line. Double-click to reset"
             @update:model-value="setThreshold"
@@ -547,7 +556,7 @@ const fmtPct = v => `${Math.round(v)}`
   display: flex; flex-direction: column; gap: 16px; padding: 4px 8px;
   /* Both screens the same height, so Preview / Apply never jump when one
      gives way to the other (the reduction screen's height without the bench). */
-  min-height: 336px;
+  min-height: 356px;
 }
 
 /* Spectrum: legend and noise floor over the display. */
