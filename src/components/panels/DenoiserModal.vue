@@ -56,7 +56,7 @@ const ACCENT = '#e8a33d'
 /** The dev-only tuning bench under the faceplate (denoiserBench.js). */
 const showBench = isDenoiserBenchVisible()
 const benchOpen = ref(false)
-const METER_LEN = 96
+const METER_LEN = 72
 const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
 /** Engraved beside the Sensitivity fader. */
@@ -337,9 +337,6 @@ const fmtPct = v => `${Math.round(v)}`
     @apply="applyAndClose"
     @close="close"
   >
-    <template v-if="engaged && needsProfile && noiseSource === 'selection'" #offline-note>
-      <span class="dn-apply-note">Learn a noise profile first</span>
-    </template>
 
     <div class="dn-body">
       <template v-if="setupOpen">
@@ -390,7 +387,9 @@ const fmtPct = v => `${Math.round(v)}`
         <button
           data-help="continue" type="button" class="dn-learn is-primary"
           :disabled="!hasNoise"
-          :title="hasNoise ? 'Set how far the noise is turned down' : 'Learn the noise first'"
+          :title="hasNoise ? 'Set how far the noise is turned down'
+            : noiseSource === 'selection' ? 'Learn the noise from a selection first'
+              : learning ? 'Learning the noise…' : 'Turn the plugin on to learn the noise first'"
           @click="closeSetup"
         >Continue →</button>
       </div>
@@ -399,10 +398,18 @@ const fmtPct = v => `${Math.round(v)}`
       <div class="dn-scope">
         <div class="dn-legend">
           <div class="dn-keys">
-            <span v-if="engaged && isPlaying"><i class="dn-key is-out is-dim" />OUT</span>
+            <span :class="{ 'is-hidden': !(engaged && isPlaying) }"><i class="dn-key is-out is-dim" />OUT</span>
             <span><i class="dn-key is-spread" />NOISE</span>
             <span><i class="dn-key is-leak" />NOISE LEFT IN</span>
             <span><i class="dn-key is-voice" />VOICE LOST</span>
+          </div>
+          <div class="dn-io">
+            <div data-help="in-meter">
+              <LevelMeter variant="modula" slim label="IN" label-side="start" orientation="horizontal" :levels="inputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
+            </div>
+            <div data-help="out-meter">
+              <LevelMeter variant="modula" slim label="OUT" label-side="start" orientation="horizontal" :levels="outputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
+            </div>
           </div>
         </div>
         <div class="dn-spectrum-row">
@@ -468,16 +475,6 @@ const fmtPct = v => `${Math.round(v)}`
             @click="openSetup"
           >← NOISE PROFILE</button>
         </div>
-        <div class="dn-side">
-          <div class="dn-io">
-            <div data-help="in-meter">
-              <LevelMeter variant="modula" slim label="IN" label-side="start" orientation="horizontal" :levels="inputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
-            </div>
-            <div data-help="out-meter">
-              <LevelMeter variant="modula" slim label="OUT" label-side="start" orientation="horizontal" :levels="outputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
-            </div>
-          </div>
-        </div>
       </div>
       <div v-if="showBench" class="dn-bench-wrap" data-bench>
         <button
@@ -508,7 +505,7 @@ const fmtPct = v => `${Math.round(v)}`
   display: flex; flex-direction: column; gap: 16px; padding: 4px 8px;
   /* Both screens the same height, so Preview / Apply never jump when one
      gives way to the other (the reduction screen's height without the bench). */
-  min-height: 305px;
+  min-height: 315px;
 }
 
 /* Spectrum: legend and noise floor over the display. */
@@ -527,12 +524,13 @@ const fmtPct = v => `${Math.round(v)}`
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  font: 700 9px/1 var(--m-font-mono);
+  font: 700 9.5px/1 var(--m-font-mono);
   letter-spacing: .14em;
-  color: rgba(255, 255, 255, .65);
+  color: rgba(255, 255, 255, .72);
 }
-.dn-keys { margin-right: auto; display: flex; align-items: center; gap: 14px; }
-.dn-keys > span { display: flex; align-items: center; gap: 6px; }
+.dn-keys { margin-right: auto; display: flex; align-items: center; gap: 12px; }
+.dn-keys > span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dn-keys > span.is-hidden { visibility: hidden; }
 .dn-key { display: inline-block; width: 14px; height: 2px; }
 .dn-key.is-out { background: var(--m-accent); }
 .dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
@@ -553,7 +551,7 @@ const fmtPct = v => `${Math.round(v)}`
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .5);
 }
 .dn-source-row { display: flex; align-items: center; gap: 12px; }
-.dn-caption { flex: none; font: 600 10px/1 var(--m-font-ui); letter-spacing: .14em; color: #aeb6bd; }
+.dn-caption { flex: none; font: 600 10px/1 var(--m-font-ui); letter-spacing: .14em; color: #b8c0c7; }
 .dn-spacer { flex: 1; }
 .dn-tiles {
   flex: none;
@@ -611,6 +609,11 @@ const fmtPct = v => `${Math.round(v)}`
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 0 0 1px rgba(0, 0, 0, .55), 0 6px 12px -6px rgba(0, 0, 0, .9);
 }
 .dn-learn:disabled { opacity: .45; cursor: default; }
+/* A disabled primary reads as off, not as a dimmer amber (it read as half-on). */
+.dn-learn.is-primary:disabled {
+  opacity: 1; color: rgba(255, 255, 255, .38);
+  background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1);
+}
 
 .dn-status { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .dn-status-led { width: 7px; height: 7px; flex: none; border-radius: 50%; background: #3a3d43; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .7); }
@@ -633,11 +636,12 @@ const fmtPct = v => `${Math.round(v)}`
    from (and the way back to it) and the meters. */
 .dn-controls {
   display: flex;
-  align-items: center;
-  gap: 20px;
+  align-items: flex-start;
+  gap: 22px;
   padding: 4px 4px 0;
 }
-.dn-result { flex: none; width: 150px; display: flex; flex-direction: column; gap: 0; }
+.dn-result { flex: none; width: 170px; display: flex; flex-direction: column; gap: 0; }
+.dn-profile { padding-left: 22px; border-left: 1px solid rgba(0, 0, 0, .32); box-shadow: -1px 0 0 rgba(255, 255, 255, .04); }
 .dn-result .dn-caption { margin-bottom: 7px; }
 /* Fixed height, so a second (amber) line never moves the row. */
 .dn-knob-note {
@@ -645,7 +649,7 @@ const fmtPct = v => `${Math.round(v)}`
   font: 600 11.5px/15px var(--m-font-mono); letter-spacing: .03em;
   color: var(--m-ink-1, #eaf6f8); font-variant-numeric: tabular-nums;
 }
-.dn-knob-note.is-quiet { color: rgba(255, 255, 255, .42); font-weight: 500; }
+.dn-knob-note.is-quiet { color: rgba(255, 255, 255, .62); font-weight: 500; }
 .dn-knob-note.is-limited { color: #e8a33d; }
 .dn-knob-note.is-sub { margin-top: 2px; font-weight: 500; font-size: 10px; }
 .dn-voice { margin-top: 6px; }
@@ -667,19 +671,12 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-back:hover { color: #fff; background: rgba(255, 255, 255, .07); }
 .dn-back.is-warn { color: var(--dn-warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dn-warn) 50%, transparent); }
 .dn-back:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 1px; }
-/* The IN / OUT pair: the secondary column. */
-.dn-side {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding-left: 20px;
-  border-left: 1px solid rgba(0, 0, 0, .32);
-  box-shadow: -1px 0 0 rgba(255, 255, 255, .04);
-}
+/* The IN / OUT pair, side by side at the legend row's right end, over the
+   plot: in the bottom row they sat in a column of their own, reading −∞
+   while stopped, and pushed RESULT and the noise profile apart. */
 .dn-io {
-  display: flex; flex-direction: column; gap: 9px;
-  padding: 9px 10px; border-radius: 9px; background: #1a1c20;
+  flex: none; display: flex; align-items: center; gap: 14px;
+  padding: 4px 10px; border-radius: 8px; background: #1a1c20;
   box-shadow: inset 0 2px 5px rgba(0, 0, 0, .8), 0 1px 0 rgba(255, 255, 255, .05);
 }
 .dn-bench-wrap { border-top: 1px dashed rgba(127, 127, 127, .3); padding-top: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
@@ -694,5 +691,4 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-bench-label { flex: none; width: 110px; font: 600 10px/1 var(--m-font-ui); letter-spacing: .08em; color: #aeb6bd; }
 .dn-bench-row input { flex: 1; accent-color: var(--m-accent); }
 .dn-bench-value { flex: none; width: 30px; text-align: right; font: 600 11px/1 var(--m-font-mono); color: #eaf6f8; font-variant-numeric: tabular-nums; }
-.dn-apply-note { font: 600 12px var(--m-font-ui); color: #ff8466; padding: 0 6px; } /* the footer is outside .dn-body: --dn-warn, written out */
 </style>

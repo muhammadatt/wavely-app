@@ -94,8 +94,8 @@ const aria = computed(() => ({
 .sf-mark { position: absolute; left: 0; right: 0; height: 0; pointer-events: none; }
 .sf-mark i { position: absolute; left: 22px; top: 0; width: 5px; height: 1px; background: rgba(255, 255, 255, .28); }
 .sf-mark b {
-  position: absolute; left: 0; top: -5px; font: 600 8.5px/10px var(--m-font-mono, ui-monospace, monospace);
-  color: rgba(255, 255, 255, .42); letter-spacing: 0;
+  position: absolute; left: 0; top: -5px; font: 600 9px/10px var(--m-font-mono, ui-monospace, monospace);
+  color: rgba(255, 255, 255, .58); letter-spacing: 0;
 }
 .sf-cap {
   position: absolute; left: 36px; width: 22px; height: 12px; margin-left: -11px; border-radius: 3px;
@@ -109,5 +109,5 @@ const aria = computed(() => ({
 .sf-cap.is-dragging { cursor: grabbing; }
 .sf-readout { height: 15px; width: 46px; display: flex; align-items: flex-end; justify-content: center; white-space: nowrap; font: 600 10px/1 var(--m-font-mono, ui-monospace, monospace); color: #eaf6f8; font-variant-numeric: tabular-nums; }
 .sf.is-disabled .sf-readout { color: rgba(255, 255, 255, .55); }
-.sf-caption { height: 18px; width: 46px; display: flex; align-items: flex-end; justify-content: center; white-space: nowrap; font: 700 8.5px/1 var(--m-font-mono, ui-monospace, monospace); letter-spacing: .12em; color: rgba(255, 255, 255, .55); }
+.sf-caption { height: 18px; width: 46px; display: flex; align-items: flex-end; justify-content: center; white-space: nowrap; font: 700 9px/1 var(--m-font-mono, ui-monospace, monospace); letter-spacing: .1em; color: rgba(255, 255, 255, .72); }
 </style>
