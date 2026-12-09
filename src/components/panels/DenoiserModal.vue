@@ -6,7 +6,9 @@
  * spectrum display on top (threshold, in, out and what was removed), then the
  * NOISE FROM card — SELECTION / AUTO / ADAPTIVE tiles, the Learn button, a
  * status line and a strip of the whole file showing where the noise was heard —
- * then the two large knobs (Reduction, Sensitivity), and beside them Leftover
+ * then the large Reduction knob (Sensitivity is the fader beside the
+ * spectrum and the draggable line; its knob was removed, owner, December
+ * 2026), and beside it Leftover
  * noise (Smoothing) over a slim IN / OUT pair in a well. The meters were tall
  * ladders at both ends of the row and could not show what this plugin does —
  * its work sits at −50 to −90 dBFS and both read the speech's level — so they
@@ -232,7 +234,7 @@ const noiseLevel = computed(() => {
  */
 /**
  * Which picture the spectrum draws ('spread' | 'live'), for the legend; and
- * whether Sensitivity's fader or knob is under the pointer or focused, which
+ * whether Sensitivity's fader is under the pointer or focused, which
  * brings the spread up while playing (the spectrum holds it ~1 s after).
  */
 const spectrumView = ref('spread')
@@ -336,7 +338,7 @@ const fmtPct = v => `${Math.round(v)}`
           </div>
         </div>
         <div class="dn-spectrum-row">
-        <div data-help="sensitivity-fader" v-on="sensTouch">
+        <div data-help="threshold" v-on="sensTouch">
           <SensitivityFader
             :model-value="threshold" :min="-6" :max="12" :step="1"
             :default-value="D.threshold" :format-value="fmtSignedDb"
@@ -421,17 +423,6 @@ const fmtPct = v => `${Math.round(v)}`
             class="dn-knob-note is-sub" :class="reductionResult?.limited ? 'is-limited' : 'is-quiet'"
             :title="reductionResult?.title"
           >{{ reductionResult?.depth ?? ' ' }}</p>
-          </div>
-          <div class="dn-knob-col" data-help="threshold" v-on="sensTouch">
-          <ModulaKnob
-            variant="ticks" :size="140" hover-tip bipolar
-            :model-value="threshold" :min="-6" :max="12" :step="1"
-            :default-value="D.threshold" label="Sensitivity" :color="ACCENT" :format-value="fmtSignedDb"
-            :disabled="!engaged"
-            title="How much counts as noise: higher catches more of it, too high starts taking quiet speech. Double-click to reset"
-            @update:model-value="setThreshold"
-          />
-          <p class="dn-knob-note is-quiet">higher catches more noise</p>
           </div>
         </div>
         <div class="dn-side">

@@ -22,7 +22,7 @@ export default {
       text: 'While the file plays: the input as a grey area, the output as the amber line over it, and what is being removed hatched between them.',
       details: [
         'The dashed line is the noise the plugin works from with SENSITIVITY added: anything below it counts as noise. Drag it up or down, or use the SENS fader beside the plot or the SENSITIVITY knob: all three move the same line.',
-        'Around the line, a grey band shows how far the noise wobbles from moment to moment. The part of it above the line, in amber (NOISE LEFT IN), is noise loud enough to pass for sound, so it is kept. Raise the line until the amber is (nearly) gone. The display shows one picture at a time: the noise band while stopped, the live IN / OUT / REMOVED view while playing — and while playing, touching Sensitivity (pointing at the fader, the knob or the line) brings the noise band back over a dimmed OUT line, so you can watch it and hear it together; it fades back a second after you let go.',
+        'Around the line, a grey band shows how far the noise wobbles from moment to moment. The part of it above the line, in amber (NOISE LEFT IN), is noise loud enough to pass for sound, so it is kept. Raise the line until the amber is (nearly) gone. The display shows one picture at a time: the noise band while stopped, the live IN / OUT / REMOVED view while playing — and while playing, touching Sensitivity (pointing at the SENS fader or the line) brings the noise band back over a dimmed OUT line, so you can watch it and hear it together; it fades back a second after you let go.',
         'When nothing is playing, the plot says what to do next.',
       ],
     },
@@ -71,11 +71,11 @@ export default {
       default: '12 dB',
     },
     {
-      label: 'SENSITIVITY',
+      label: 'SENS',
       shot: 'threshold',
-      text: 'How much counts as noise: higher catches more of it.',
+      text: 'Sensitivity, the fader beside the spectrum: how much counts as noise. Higher catches more of it.',
       details: [
-        'The number is how far the dashed line sits above the noise’s average level, in dB. Noise wobbles a few dB above its own average, so at 0 dB its louder moments stand above the line and come through; at +6 dB nearly all of it sits under the line. The SENS fader beside the spectrum and the line itself set the same value.',
+        'The number is how far the dashed line sits above the noise’s average level, in dB. Noise wobbles a few dB above its own average, so at 0 dB its louder moments stand above the line and come through; at +6 dB nearly all of it sits under the line. Dragging the dashed line on the spectrum sets the same value; double-click the fader to reset it.',
         'It sets how far above the learned noise a sound must be to be kept. Raise it if some noise still comes through or REDUCTION stops short. Lower it if quiet parts of the voice are being removed.',
         'Together with REDUCTION it decides how far the noise goes down: at 0 dB the noise stops well short of a deep REDUCTION, at +6 dB and above it follows the knob.',
       ],
