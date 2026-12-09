@@ -56,7 +56,7 @@ const ACCENT = '#e8a33d'
 /** The dev-only tuning bench under the faceplate (denoiserBench.js). */
 const showBench = isDenoiserBenchVisible()
 const benchOpen = ref(false)
-const METER_LEN = 72
+const METER_LEN = 110
 const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
 /** Engraved beside the Sensitivity fader. */
@@ -403,14 +403,6 @@ const fmtPct = v => `${Math.round(v)}`
             <span title="Noise over the line: loud enough to pass for sound, so it is kept"><i class="dn-key is-leak" />NOISE REMAINING</span>
             <span><i class="dn-key is-voice" />VOICE LOST</span>
           </div>
-          <div class="dn-io">
-            <div data-help="in-meter">
-              <LevelMeter variant="modula" slim label="IN" label-side="start" orientation="horizontal" :levels="inputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
-            </div>
-            <div data-help="out-meter">
-              <LevelMeter variant="modula" slim label="OUT" label-side="start" orientation="horizontal" :levels="outputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
-            </div>
-          </div>
         </div>
         <div class="dn-spectrum-row">
         <div class="dn-faders">
@@ -475,6 +467,14 @@ const fmtPct = v => `${Math.round(v)}`
             @click="openSetup"
           >← NOISE PROFILE</button>
         </div>
+        <div class="dn-io">
+          <div data-help="in-meter">
+            <LevelMeter variant="modula" slim label="IN" label-side="start" orientation="horizontal" :levels="inputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
+          </div>
+          <div data-help="out-meter">
+            <LevelMeter variant="modula" slim label="OUT" label-side="start" orientation="horizontal" :levels="outputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
+          </div>
+        </div>
       </div>
       <div v-if="showBench" class="dn-bench-wrap" data-bench>
         <button
@@ -505,7 +505,7 @@ const fmtPct = v => `${Math.round(v)}`
   display: flex; flex-direction: column; gap: 16px; padding: 4px 8px;
   /* Both screens the same height, so Preview / Apply never jump when one
      gives way to the other (the reduction screen's height without the bench). */
-  min-height: 315px;
+  min-height: 306px;
 }
 
 /* Spectrum: legend and noise floor over the display. */
@@ -671,12 +671,12 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-back:hover { color: #fff; background: rgba(255, 255, 255, .07); }
 .dn-back.is-warn { color: var(--dn-warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dn-warn) 50%, transparent); }
 .dn-back:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 1px; }
-/* The IN / OUT pair, side by side at the legend row's right end, over the
-   plot: in the bottom row they sat in a column of their own, reading −∞
-   while stopped, and pushed RESULT and the noise profile apart. */
+/* The IN / OUT pair, stacked at the bottom row's right end. It sat at the
+   legend row's right end for a while and crowded the legend (owner,
+   December 2026). */
 .dn-io {
-  flex: none; display: flex; align-items: center; gap: 14px;
-  padding: 4px 10px; border-radius: 8px; background: #1a1c20;
+  flex: none; margin-left: auto; display: flex; flex-direction: column; gap: 8px;
+  padding: 8px 10px; border-radius: 9px; background: #1a1c20;
   box-shadow: inset 0 2px 5px rgba(0, 0, 0, .8), 0 1px 0 rgba(255, 255, 255, .05);
 }
 .dn-bench-wrap { border-top: 1px dashed rgba(127, 127, 127, .3); padding-top: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
