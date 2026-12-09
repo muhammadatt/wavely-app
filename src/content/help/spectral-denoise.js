@@ -69,7 +69,7 @@ export default {
       details: [
         'Higher removes more noise. Past about 20 dB the voice can start to sound thin or watery.',
       ],
-      range: '0 to 40 dB',
+      range: '0 to 60 dB',
       default: '12 dB',
     },
     {

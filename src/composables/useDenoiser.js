@@ -20,9 +20,9 @@ import { noiseDropDb, cachedNoiseDropDb } from '../audio/denoiserNoiseDrop.js'
 
 /**
  * How far short of Reduction the measured drop may fall before the panel
- * says so. Reasoned: on the panel's travel (Reduction ≤ 40) Threshold +3
- * falls 2–5 dB short; Threshold 0 ~10 at 40 and more below it — those are
- * the settings to point at.
+ * says so. Reasoned: Threshold +3 falls 2–5 dB short up to Reduction 40 and
+ * ~13 at 60; Threshold 0 ~10 at 40 and ~21 at 60 — those are the settings to
+ * point at.
  */
 export const DEPTH_LIMIT_HINT_DB = 8
 import {

@@ -317,7 +317,7 @@ const fmtPct = v => `${Math.round(v)}`
             data-help="reduction"
             variant="ticks" :size="140" show-value editable
             :parse-value="t => Math.abs(parseFloat(t))"
-            :model-value="reduction" :min="0" :max="40" :step="1"
+            :model-value="reduction" :min="0" :max="60" :step="1"
             :default-value="D.reduction" label="Reduction" :color="ACCENT" :format-value="fmtDb"
             :disabled="!engaged"
             title="How far the noise is turned down. Double-click to reset"

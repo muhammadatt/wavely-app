@@ -300,7 +300,7 @@ export function denoiserSettings(api) {
         // Source before mode, so leaving ADAPTIVE lands on the stored profile.
         ['learnFrom', ['auto', 'selection'], api.setLearnFrom],
         ['noiseMode', ['learned', 'adaptive'], api.setNoiseMode],
-        ['reduction', [0, 40], api.setReduction],
+        ['reduction', [0, 60], api.setReduction],
         ['threshold', [-6, 12], api.setThreshold],
         ['smoothing', [0, 100], api.setSmoothing],
       ])
