@@ -16,14 +16,12 @@
  *   on the line itself) is seen to swallow the leak.
  *   The dashed line DRAGS (`threshold` + `update:threshold`): 1 dB of the
  *   plot's scale per dB of Sensitivity, so it follows the pointer.
- * ONE PICTURE AT A TIME (owner, December 2026: the live spectrum and the
- * spread together were too busy; Sensitivity is set while LISTENING): with
- * nothing playing the spread is drawn; playing, the live IN / OUT / REMOVED
- * view — until Sensitivity is touched (the line hovered or dragged, the
- * fader or knob hovered / focused via `adjusting`, or the value changing),
- * when the spread fades in over a dimmed OUT line and the hatch goes, held
- * `SPREAD_HOLD_MS` after the last touch. Emits `view` ('spread' | 'live') so
- * the legend shows only what is drawn.
+ * ONE PICTURE AT A TIME, CHOSEN BY THE USER (`view`: 'spread' | 'live';
+ * owner, December 2026: the live spectrum and the spread together were too
+ * busy, and switching between them by itself — on playback, on touching
+ * Sensitivity — was more confusing still). The spread while playing keeps a
+ * dimmed OUT line, so a Sensitivity move is seen as well as heard. The two
+ * cross-fade over `SPREAD_FADE_MS`; the line drags in both.
  * ⚠ OUT WAS A FILLED AREA DRAWN OVER A THIN IN LINE, so wherever the voice
  * passed through the input could not be seen and the display needed its
  * legend explained. With nothing live a `message` says why. Draws only —
@@ -39,7 +37,7 @@ const props = defineProps({
   sampleRate: { type: Number, default: 44100 },
   height: { type: Number, default: 160 },
   accent: { type: String, default: '#e8a33d' },
-  /** Shown over the plot while it has nothing live to draw. */
+  /** Shown over the plot when the chosen view has nothing to draw. */
   message: { type: String, default: '' },
   /** Sensitivity, dB: `profileDb` already includes it; the spread is drawn about profileDb − threshold. */
   threshold: { type: Number, default: 0 },
@@ -47,13 +45,11 @@ const props = defineProps({
   thresholdMax: { type: Number, default: 12 },
   /** The dashed line can be dragged. */
   interactive: { type: Boolean, default: false },
-  /** Sensitivity is being handled elsewhere (fader / knob hovered or focused): show the spread. */
-  adjusting: { type: Boolean, default: false },
+  /** Which picture: 'spread' (the noise and what is left in) or 'live' (IN / OUT / REMOVED). */
+  view: { type: String, default: 'spread' },
 })
-const emit = defineEmits(['update:threshold', 'view'])
+const emit = defineEmits(['update:threshold'])
 
-/** How long the spread stays up after the last Sensitivity touch while playing, ms. */
-const SPREAD_HOLD_MS = 1200
 /** Cross-fade between the two pictures, ms. */
 const SPREAD_FADE_MS = 160
 
@@ -87,14 +83,6 @@ let dragStartT = 0
 /** 1 = the spread, 0 = the live view; eased toward its target each frame. */
 let mix = 1
 let lastFrame = 0
-let lastTouch = -Infinity
-let view = null
-let holdTimer = 0
-
-function spreadWanted(now) {
-  if (!props.live) return true
-  return props.adjusting || lineHot || dragging.value || now - lastTouch < SPREAD_HOLD_MS
-}
 
 /** The line's y at a canvas x, px (null without a line). */
 function lineYAt(x) {
@@ -119,7 +107,7 @@ function nearLine(e) {
   return ly != null && Math.abs(y - ly) <= 8
 }
 function setHot(v) {
-  if (lineHot !== v) { lineHot = v; if (!v) lastTouch = performance.now(); schedule() }
+  if (lineHot !== v) { lineHot = v; schedule() }
 }
 function onPointerDown(e) {
   if (e.button > 0 || !nearLine(e)) return
@@ -158,20 +146,13 @@ function onPointerLeave() {
 
 function draw(now = performance.now()) {
   raf = 0
-  const want = spreadWanted(now)
-  const target = want ? 1 : 0
+  const target = props.view === 'live' ? 0 : 1
   const dt = lastFrame ? Math.min(100, now - lastFrame) : 1000
   lastFrame = now
   mix = target > mix ? Math.min(target, mix + dt / SPREAD_FADE_MS) : Math.max(target, mix - dt / SPREAD_FADE_MS)
-  const v = want ? 'spread' : 'live'
-  if (v !== view) { view = v; emit('view', v) }
-  // Keep animating while fading, and wake when the hold runs out.
+  // Keep animating while fading; at rest the next frame starts a fresh fade.
   if (mix !== target) schedule()
-  else if (want && props.live && !props.adjusting && !lineHot && !dragging.value) {
-    clearTimeout(holdTimer)
-    holdTimer = setTimeout(schedule, Math.max(16, SPREAD_HOLD_MS - (now - lastTouch) + 5))
-  }
-  if (mix === target && mix === 1 && !props.live) lastFrame = 0
+  else lastFrame = 0
   const el = canvas.value
   const box = wrap.value
   if (!el || !box) return
@@ -321,9 +302,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.inDb, props.outDb, props.live, props.sampleRate], schedule)
-watch(() => props.adjusting, (on) => { if (!on) lastTouch = performance.now(); schedule() })
-watch(() => props.threshold, () => { lastTouch = performance.now(); schedule() })
+watch(() => [props.profileDb, props.inDb, props.outDb, props.live, props.sampleRate, props.view, props.threshold], schedule)
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)
@@ -333,7 +312,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   ro?.disconnect()
   if (raf) cancelAnimationFrame(raf)
-  clearTimeout(holdTimer)
 })
 </script>
 
@@ -344,7 +322,7 @@ onBeforeUnmount(() => {
     @pointercancel="onPointerUp" @pointerleave="onPointerLeave"
   >
     <canvas ref="canvas" class="ds-canvas" />
-    <p v-if="!live && message" class="ds-message">{{ message }}</p>
+    <p v-if="message" class="ds-message">{{ message }}</p>
   </div>
 </template>
 

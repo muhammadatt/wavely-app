@@ -233,20 +233,22 @@ const noiseLevel = computed(() => {
  * falls well short of the knob (depthLimited).
  */
 /**
- * Which picture the spectrum draws ('spread' | 'live'), for the legend; and
- * whether Sensitivity's fader is under the pointer or focused, which
- * brings the spread up while playing (the spectrum holds it ~1 s after).
+ * Which picture the spectrum draws — the user's choice, never switched for
+ * them (owner, December 2026: switching by itself confused more than it
+ * helped). Kept per browser.
  */
-const spectrumView = ref('spread')
-const sensHover = ref(false)
-const sensFocus = ref(false)
-const sensAdjusting = computed(() => engaged.value && (sensHover.value || sensFocus.value))
-const sensTouch = {
-  pointerenter: () => { sensHover.value = true },
-  pointerleave: () => { sensHover.value = false },
-  // Keyboard focus only: a click leaves focus behind and would pin the spread.
-  focusin: (e) => { sensFocus.value = !!e.target?.matches?.(':focus-visible') },
-  focusout: () => { sensFocus.value = false },
+const VIEW_KEY = 'wavely:denoise-view'
+const VIEWS = [
+  { value: 'spread', label: 'NOISE', title: 'The noise and how much of it is left in. Drag the line to set Sensitivity' },
+  { value: 'live', label: 'LIVE', title: 'What comes in, what goes out and what is removed, while it plays' },
+]
+function readView() {
+  try { return localStorage.getItem(VIEW_KEY) === 'live' ? 'live' : 'spread' } catch { return 'spread' }
+}
+const spectrumView = ref(readView())
+function setSpectrumView(v) {
+  spectrumView.value = v
+  try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ }
 }
 
 const reductionResult = computed(() => {
@@ -273,7 +275,7 @@ const spectrumMessage = computed(() => {
   if (needsProfile.value) return noiseSource.value === 'selection'
     ? 'Select a stretch of room tone and press Learn from selection'
     : 'No noise learned yet'
-  if (!isPlaying.value) return 'Press Preview to see what is removed'
+  if (spectrumView.value === 'live' && !isPlaying.value) return 'Press Preview to see what is removed'
   return ''
 })
 
@@ -320,6 +322,14 @@ const fmtPct = v => `${Math.round(v)}`
     <div class="dn-body">
       <div class="dn-scope">
         <div class="dn-legend">
+          <div class="dn-views" role="radiogroup" aria-label="Spectrum view">
+            <button
+              v-for="v in VIEWS" :key="v.value" type="button" role="radio"
+              class="dn-view" :class="{ 'is-on': spectrumView === v.value }"
+              :aria-checked="spectrumView === v.value" :title="v.title"
+              @click="setSpectrumView(v.value)"
+            >{{ v.label }}</button>
+          </div>
           <div class="dn-keys">
             <template v-if="spectrumView === 'live'">
               <span><i class="dn-key is-in" />IN</span>
@@ -338,7 +348,7 @@ const fmtPct = v => `${Math.round(v)}`
           </div>
         </div>
         <div class="dn-spectrum-row">
-        <div data-help="threshold" v-on="sensTouch">
+        <div data-help="threshold">
           <SensitivityFader
             :model-value="threshold" :min="-6" :max="12" :step="1"
             :default-value="D.threshold" :format-value="fmtSignedDb"
@@ -358,8 +368,8 @@ const fmtPct = v => `${Math.round(v)}`
             :accent="ACCENT"
             :height="160"
             :message="spectrumMessage"
-            :threshold="threshold" :interactive="engaged" :adjusting="sensAdjusting"
-            @update:threshold="setThreshold" @view="spectrumView = $event"
+            :threshold="threshold" :interactive="engaged" :view="spectrumView"
+            @update:threshold="setThreshold"
           />
         </div>
         </div>
@@ -468,7 +478,25 @@ const fmtPct = v => `${Math.round(v)}`
   letter-spacing: .14em;
   color: rgba(255, 255, 255, .65);
 }
-.dn-keys { display: flex; align-items: center; gap: 14px; }
+.dn-views {
+  display: flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, .28);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07);
+}
+.dn-view {
+  padding: 4px 9px;
+  border-radius: 5px;
+  font: inherit;
+  letter-spacing: inherit;
+  color: rgba(255, 255, 255, .5);
+  cursor: pointer;
+}
+.dn-view:hover { color: rgba(255, 255, 255, .8); }
+.dn-view.is-on { background: rgba(255, 255, 255, .1); color: #fff; }
+.dn-view:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 1px; }
+.dn-keys { margin-right: auto; display: flex; align-items: center; gap: 14px; }
 .dn-keys > span { display: flex; align-items: center; gap: 6px; }
 .dn-key { display: inline-block; width: 14px; height: 2px; }
 .dn-key.is-out { background: var(--m-accent); }
