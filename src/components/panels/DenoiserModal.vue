@@ -6,8 +6,12 @@
  * spectrum display on top (threshold, in, out and what was removed), then the
  * NOISE FROM card — SELECTION / AUTO / ADAPTIVE tiles, the Learn button, a
  * status line and a strip of the whole file showing where the noise was heard —
- * then the IN meter, the two large knobs (Reduction, Threshold), Smoothing and
- * the OUT meter. DELTA stays in the window header, where every plugin has it.
+ * then the two large knobs (Reduction, Sensitivity), and beside them Leftover
+ * noise (Smoothing) over a slim IN / OUT pair in a well. The meters were tall
+ * ladders at both ends of the row and could not show what this plugin does —
+ * its work sits at −50 to −90 dBFS and both read the speech's level — so they
+ * are small, and read down to −90 so a pause shows its drop. DELTA stays in
+ * the window header, where every plugin has it.
  * Everything it measures or renders is the composable's (useDenoiser.js); this
  * file draws.
  */
@@ -42,7 +46,8 @@ const { isPlaying, togglePlayback, close, applyAndClose } = usePluginWindow({
 })
 
 const ACCENT = '#e8a33d'
-const METER_H = 196
+const METER_LEN = 132
+const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
 
 const TILES = [
@@ -118,22 +123,28 @@ const learnButton = computed(() => {
   return null
 })
 
-/** The status line: a bold title, a quieter detail, and whether it is a warning. */
+/**
+ * The status line: ONE plain sentence, its details in the tooltip (`detail`).
+ * It printed four facts in a row ("Learned from the quietest 10% · 0.6 s across
+ * 20 pauses · −61 dBFS, 46 dB under the speech") with the file's span beside
+ * it, unexplained. The detail stays visible only when the line says something
+ * to DO or warns — a warning is never hidden in a tooltip.
+ */
 const status = computed(() => {
   const st = profileStatus.value
   const kind = noiseSource.value
-  const through = labels => (labels?.length ? `, after ${labels.join(' → ')}` : '')
-  if (st.kind === 'learning') return { title: 'Learning the noise', sub: st.step ? `rendering ${st.step}…` : 'a moment…' }
+  const through = labels => (labels?.length ? ` · heard after ${labels.join(' → ')}` : '')
+  if (st.kind === 'learning') return { title: 'Learning the noise…', sub: st.step ? `rendering ${st.step}` : '', show: !!st.step }
   if (kind === 'adaptive') {
-    if (st.noiseDb != null) return { title: 'Tracking the noise as it changes', sub: `currently ${db(st.noiseDb)}`, ready: true }
     return {
-      title: 'Tracking the noise as it changes',
-      sub: st.seeded ? 'starts from the learned profile; play to see it' : 'nothing to learn; play to see it',
+      title: 'Following the noise as it changes',
+      sub: st.noiseDb != null ? `currently ${db(st.noiseDb)}`
+        : st.seeded ? 'starts from the learned profile; play to see it' : 'nothing to learn; play to see it',
       ready: true,
     }
   }
   if (st.kind === 'stale') {
-    return { title: 'The plugins before this one have changed', sub: 'Relearn to hear the noise as it now reaches this plugin', warn: true, ready: true }
+    return { title: 'The plugins before this one have changed', sub: 'Relearn to hear the noise as it now reaches this plugin', warn: true, ready: true, show: true }
   }
   if (kind === 'selection') {
     const sel = noiseStrip.value?.selection
@@ -141,46 +152,42 @@ const status = computed(() => {
       return {
         title: 'Select a second or two with no speech, then Learn',
         sub: sel ? `selected now ${spanText(sel)}` : 'nothing selected yet',
+        show: true,
       }
     }
     if (st.kind === 'weak') {
       return {
-        title: `Learned from ${spanText(st)}`,
-        sub: 'it isn’t steady noise and may hold speech. Select room tone only, or try Adaptive',
-        warn: true,
-        ready: true,
+        title: 'This may not be steady noise',
+        sub: `learned from ${spanText(st)}: it may hold speech. Select room tone only, or try Adaptive`,
+        warn: true, ready: true, show: true,
       }
     }
     return {
-      title: `Learned from ${spanText(st)}`,
+      title: `Noise learned from ${spanText(st)}`,
       sub: `${db(st.noiseDb)}${through(st.upstreamLabels)}`,
       ready: true,
     }
   }
   if (st.kind === 'none') {
-    return { title: 'Not learned yet', sub: 'switch the plugin on to find the quietest 10% of the file' }
+    return { title: 'Not learned yet', sub: 'switch the plugin on to find the quietest 10% of the file', show: true }
   }
-  const secs = (st.frames * 512) / (st.sampleRate || 44100)
-  const where = pauseCount.value > 0 ? ` across ${pauseCount.value} ${pauseCount.value === 1 ? 'pause' : 'pauses'}` : ''
+  const n = pauseCount.value
+  const from = n > 0 ? `${n} ${n === 1 ? 'pause' : 'pauses'}` : 'the quietest 10%'
   if (st.kind === 'weak') {
     const hz = st.worstGapHz >= 1000 ? `${st.worstGapHz / 1000} kHz` : `${st.worstGapHz} Hz`
-    const sub = {
-      mixed: 'the quiet parts aren’t steady noise: speech or a changing noise got in. Try Selection or Adaptive',
-      close: `the noise comes within ${Math.round(st.worstGapDb)} dB of the voice around ${hz}: reducing it will cost some voice`,
-      gap: `only ${Math.round(st.gapDb)} dB under the speech: few clean pauses. Try Selection`,
-    }[st.why]
-    return { title: 'Learned from the quietest 10%', sub, warn: true, ready: true }
+    const w = {
+      mixed: ['The quiet parts aren’t steady noise', 'speech or a changing noise got in. Try Selection or Adaptive'],
+      close: [`The noise comes within ${Math.round(st.worstGapDb)} dB of the voice`, `around ${hz}: reducing it will cost some voice`],
+      gap: [`Only ${Math.round(st.gapDb)} dB under the speech`, 'few clean pauses. Try Selection'],
+    }[st.why] ?? ['The noise profile may be unreliable', '']
+    return { title: w[0], sub: w[1], warn: true, ready: true, show: true }
   }
+  const secs = (st.frames * 512) / (st.sampleRate || 44100)
   return {
-    title: 'Learned from the quietest 10%',
-    sub: `${secs.toFixed(1)} s${where} · ${db(st.noiseDb)}, ${Math.round(st.gapDb)} dB under the speech${through(st.upstreamLabels)}`,
+    title: `Noise learned from ${from}`,
+    sub: `${secs.toFixed(1)} s from the quietest 10% of the file · ${db(st.noiseDb)}, ${Math.round(st.gapDb)} dB under the speech${through(st.upstreamLabels)}`,
     ready: true,
   }
-})
-
-const fileSpan = computed(() => {
-  const d = noiseStrip.value?.duration
-  return d ? `0:00 – ${clock(d)}` : ''
 })
 
 /**
@@ -324,8 +331,7 @@ const fmtPct = v => `${Math.round(v)}`
 
         <div class="dn-status" data-help="status" :class="{ 'is-warn': status.warn }">
           <span class="dn-status-led" :class="{ 'is-on': status.ready, 'is-warn': status.warn }" />
-          <span class="dn-status-text"><b>{{ status.title }}</b><span> · {{ status.sub }}</span></span>
-          <span class="dn-status-span">{{ fileSpan }}</span>
+          <span class="dn-status-text" :title="status.sub ? `${status.title}: ${status.sub}` : status.title"><b>{{ status.title }}</b><span v-if="status.show && status.sub"> · {{ status.sub }}</span></span>
         </div>
 
         <div data-help="strip">
@@ -334,9 +340,6 @@ const fmtPct = v => `${Math.round(v)}`
       </div>
 
       <div class="dn-controls">
-        <div data-help="in-meter">
-          <LevelMeter variant="modula" scale-side="left" :levels="inputLevels" label="IN" :height="METER_H" />
-        </div>
         <div class="dn-knobs">
           <div class="dn-knob-col" data-help="reduction">
           <ModulaKnob
@@ -365,20 +368,28 @@ const fmtPct = v => `${Math.round(v)}`
           />
           <p class="dn-knob-note is-quiet">higher catches more noise</p>
           </div>
-          <div class="dn-small">
+        </div>
+        <div class="dn-side">
+          <div class="dn-knob-col">
             <ModulaKnob
               data-help="smoothing"
               variant="small" :size="62" show-value editable
               :model-value="smoothing" :min="0" :max="100" :step="1"
-              :default-value="D.smoothing" label="Smoothing" :color="ACCENT" :format-value="fmtPct"
+              :default-value="D.smoothing" label="Leftover noise" :color="ACCENT" :format-value="fmtPct"
               :disabled="!engaged"
-              title="Smooths the leftover noise in the pauses. Double-click to reset"
+              title="How the noise that is left sounds between words: low keeps its natural texture, high smooths it out. Double-click to reset"
               @update:model-value="setSmoothing"
             />
+            <p class="dn-knob-note is-quiet dn-ends"><span>natural</span><span>smooth</span></p>
           </div>
-        </div>
-        <div data-help="out-meter">
-          <LevelMeter variant="modula" scale-side="right" :levels="outputLevels" label="OUT" :height="METER_H" />
+          <div class="dn-io">
+            <div data-help="in-meter">
+              <LevelMeter variant="modula" slim label="IN" label-side="start" orientation="horizontal" :levels="inputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
+            </div>
+            <div data-help="out-meter">
+              <LevelMeter variant="modula" slim label="OUT" label-side="start" orientation="horizontal" :levels="outputLevels" :height="METER_LEN" :floor-db="METER_FLOOR_DB" :show-scale="false" />
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -496,17 +507,16 @@ const fmtPct = v => `${Math.round(v)}`
 }
 .dn-status-text b { font-weight: 600; color: #eaf6f8; }
 .dn-status.is-warn .dn-status-text b { color: #ffb27a; }
-.dn-status-span { flex: none; font: 500 10px/1 var(--m-font-mono); letter-spacing: .06em; color: #a0a8b0; }
 
 /* Meters and knobs */
 .dn-controls {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-between;
   gap: 14px;
   padding: 10px 4px 0;
 }
-.dn-knobs { display: flex; align-items: flex-start; gap: 22px; }
+.dn-knobs { flex: 1; display: flex; align-items: flex-start; justify-content: center; gap: 40px; }
 /* A big knob with a line under its label: what it does to the noise. Fixed
    height, so a second (amber) line never moves the row. */
 .dn-knob-col { display: flex; flex-direction: column; align-items: center; min-height: 0; }
@@ -518,14 +528,24 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-knob-note.is-quiet { color: rgba(255, 255, 255, .42); font-weight: 500; }
 .dn-knob-note.is-limited { color: #e8a33d; }
 .dn-knob-note.is-sub { margin-top: 2px; font-weight: 500; font-size: 9.5px; }
-.dn-knob-col:not(:has(.is-sub)) { padding-bottom: 15px; }
-.dn-small {
+.dn-knobs .dn-knob-col:not(:has(.is-sub)) { padding-bottom: 15px; }
+/* Leftover noise over the IN / OUT pair: the secondary column. */
+.dn-side {
+  flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: space-between;
+  gap: 14px;
   padding-left: 22px;
   border-left: 1px solid rgba(0, 0, 0, .32);
   box-shadow: -1px 0 0 rgba(255, 255, 255, .04);
+}
+.dn-ends { width: 92px; display: flex; justify-content: space-between; font-size: 9px; margin-top: 2px; }
+.dn-io {
+  display: flex; flex-direction: column; gap: 9px;
+  padding: 9px 10px; border-radius: 9px; background: #1a1c20;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, .8), 0 1px 0 rgba(255, 255, 255, .05);
 }
 .dn-apply-note { font: 600 12px var(--m-font-ui); color: var(--m-accent); padding: 0 6px; }
 </style>

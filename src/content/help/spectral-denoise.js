@@ -47,7 +47,7 @@ export default {
     {
       label: 'Status line',
       shot: 'status',
-      text: 'Says where the noise was learned, how loud it is, and how far it sits under the speech. In the Effect Chain it also names the effects the noise was heard through. In ADAPTIVE it shows the noise level it is tracking while the file plays.',
+      text: 'One line saying where the noise was learned. Hover it for the details: how much was learned, how loud the noise is, how far it sits under the speech and, in the Effect Chain, the effects it was heard through.',
       details: [
         'It turns amber when the noise it learned looks doubtful: when the quiet moments AUTO found are not steady noise (on a file with few clean pauses they take in breaths and quiet syllables, or the noise changes level), when the noise comes within 12 dB of the voice in one part of the spectrum, or when a SELECTION holds more than room tone. Try SELECTION with a stretch of pure room tone, or ADAPTIVE.',
         'In the Effect Chain, it turns amber when the effects before this one have changed since the noise was learned.',
@@ -57,11 +57,6 @@ export default {
       label: 'Noise strip',
       shot: 'strip',
       text: 'The whole file, showing where the noise was heard: the quietest moments on AUTO, the learned stretch on SELECTION, and on ADAPTIVE the noise level it tracked wherever the file has played.',
-    },
-    {
-      label: 'IN',
-      shot: 'in-meter',
-      text: 'The level going into the denoiser.',
     },
     {
       label: 'REDUCTION',
@@ -86,19 +81,25 @@ export default {
       default: '+3 dB',
     },
     {
-      label: 'SMOOTHING',
+      label: 'LEFTOVER NOISE',
       shot: 'smoothing',
-      text: 'Smooths the leftover noise in the pauses, so it stays a soft hiss rather than a twinkle.',
+      text: 'How the noise that is left sounds between words: low keeps its natural texture, high smooths it into a soft hiss rather than a twinkle.',
       details: [
         'It acts only where the noise is louder than the voice, so it leaves the voice alone.',
+        'It changes the texture of what is left, not how much is removed: at a deep REDUCTION the leftover can still flutter a little.',
       ],
       range: '0 to 100',
       default: '50',
     },
     {
+      label: 'IN',
+      shot: 'in-meter',
+      text: 'The level going into the denoiser. It reads down to −90 dBFS, so in a pause you can see the noise level.',
+    },
+    {
       label: 'OUT',
       shot: 'out-meter',
-      text: 'The level coming out of the denoiser.',
+      text: 'The level coming out of the denoiser. In a pause it sits below IN by about what the noise went down.',
     },
   ],
 
