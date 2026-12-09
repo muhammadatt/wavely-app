@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { expint1, lsaGain, learnNoiseProfile } from '../../src/audio/dsp/spectralDenoise.js'
+import { expint1, lsaGain, learnNoiseProfile, overSubtractionFor } from '../../src/audio/dsp/spectralDenoise.js'
 import { processDenoiserBuffer, DENOISER_LATENCY_SAMPLES } from '../../src/audio/denoiserProcessor.js'
 
 const SR = 44100
@@ -467,12 +467,38 @@ import { noiseDropDb, cachedNoiseDropDb } from '../../src/audio/denoiserNoiseDro
 
 test('noise floor readout: the measured drop, not the Reduction knob', () => {
   const p = (reductionDb, thresholdDb) => ({ reductionDb, thresholdDb, smoothing: 50 })
-  // Threshold +6 / Reduction 40 measures ~30 dB on a pause (see above); Threshold 0 ~18.
+  // Measured: R40 / +6 36.0 dB, R40 / 0 29.9, R60 / +3 47.1 (Threshold 0 still falls short of the knob).
   const deep = noiseDropDb(p(40, 6))
-  assert.ok(deep > 27 && deep < 34, `R40 / +6: ${deep.toFixed(2)}`)
+  assert.ok(deep > 33 && deep < 39, `R40 / +6: ${deep.toFixed(2)}`)
   const shallow = noiseDropDb(p(40, 0))
-  assert.ok(shallow > 15 && shallow < 21, `R40 / 0: ${shallow.toFixed(2)}`)
+  assert.ok(shallow > 27 && shallow < 33, `R40 / 0: ${shallow.toFixed(2)}`)
   const def = noiseDropDb(p(12, 3))
   assert.ok(def > 8 && def < 12, `R12 / +3: ${def.toFixed(2)}`)
   assert.equal(cachedNoiseDropDb(p(40, 6)), deep)
+})
+
+test('over-subtraction: past Reduction 20 the knob sets the depth at the default Threshold, the voice kept', () => {
+  assert.equal(overSubtractionFor(20), 1)
+  assert.ok(Math.abs(overSubtractionFor(40) - 5) < 1e-12)
+  const n = SR * 8
+  const v = phrases(n)
+  const nz = noise(n, 0.01, 7)
+  const x = new Float32Array(n)
+  for (let i = 0; i < n; i++) x[i] = v[i] + nz[i]
+  const { profile } = learnNoiseProfile(x)
+  const L = DENOISER_LATENCY_SAMPLES
+  const a = Math.round(5.9 * SR), b = Math.round(6.3 * SR)
+  const c = Math.round(4.9 * SR), d = Math.round(5.5 * SR)
+  const run = (p) => processDenoiserBuffer([x], SR, { profile, thresholdDb: 3, ...p }).channelData[0].subarray(L)
+  const drop = y => rmsDb(x, a, b) - rmsDb(y, a, b)
+  const off = run({ reductionDb: 40, deepRule: 'off' })
+  const on = run({ reductionDb: 40 })
+  assert.ok(drop(off) < 27, `off ${drop(off).toFixed(2)}`)
+  assert.ok(drop(on) > 31, `on ${drop(on).toFixed(2)}`)
+  assert.ok(Math.abs(rmsDb(x, c, d) - rmsDb(on, c, d)) < 0.5)
+  // Reduction 20 and under: bit-identical to the rule before it.
+  assert.deepEqual(run({ reductionDb: 20 }), run({ reductionDb: 20, deepRule: 'off' }))
+  // The readout follows the knob: more depth for every step past 20.
+  const steps = [20, 25, 30, 40, 50, 60].map(r => noiseDropDb({ reductionDb: r, thresholdDb: 3, smoothing: 50 }))
+  for (let i = 1; i < steps.length; i++) assert.ok(steps[i] > steps[i - 1] + 2, `steps ${steps.map(s => s.toFixed(1))}`)
 })

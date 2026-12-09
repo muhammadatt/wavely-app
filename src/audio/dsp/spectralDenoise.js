@@ -84,6 +84,28 @@ export function xiMinFor(floorLin, thresholdLin, marginDb = XI_FLOOR_MARGIN_DB) 
   return 10 ** (hi / 10)
 }
 
+/**
+ * Over-subtraction in the decision-directed ML term, ξ = α·Â²/N + (1−α)·max(γ − β, 0):
+ * β as a function of Reduction (dB). 1 (the textbook rule) up to
+ * OVERSUB_FROM_DB, then OVERSUB_PER_DB more per dB.
+ *
+ * WHY: noise is not a level but a spread — in any frame a share of its bins
+ * crosses the threshold (γ > 1), gets ξ from the ML term and an LSA gain
+ * near −20 dB however low the floor is. Those bins carried most of what was
+ * left, so past ~30 dB the Reduction knob stopped acting unless Threshold was
+ * raised too (Threshold +3: R20 / 40 / 60 took steady noise down 15 / 24 / 25 dB).
+ * With β they read as noise up to β times the threshold and go to the floor:
+ * 15 / 36 / 55 dB. Voice is far above β and keeps its ξ; on a synthetic voice
+ * whose syllables decay into the noise, the decaying tails lost 0.3 dB more
+ * at R40 against 1.3 dB for Threshold +6, the other way to that depth.
+ * Constants reasoned on synthetic material, not auditioned.
+ */
+export const OVERSUB_FROM_DB = 20
+export const OVERSUB_PER_DB = 0.2
+export function overSubtractionFor(reductionDb) {
+  return 1 + OVERSUB_PER_DB * Math.max(0, reductionDb - OVERSUB_FROM_DB)
+}
+
 // ── Noise profile ───────────────────────────────────────────────────────────
 
 /** Frames under this RMS are digital silence (edits, padding, a stopped transport), never room tone. */

@@ -25,7 +25,7 @@ import { usePluginWindow } from '../../composables/usePluginWindow.js'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, noiseDrop, noiseSource, noiseStrip, stripPlayhead, engaged, delta, learning,
+  reduction, threshold, smoothing, noiseDrop, depthLimited, noiseSource, noiseStrip, stripPlayhead, engaged, delta, learning,
   profile, profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb,
   toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseSource,
@@ -187,7 +187,8 @@ const fileSpan = computed(() => {
  * NOISE FLOOR before → after: the noise level the kernel works from (learned,
  * or ADAPTIVE's live estimate) and where the kernel actually takes it —
  * MEASURED at these settings (noiseDrop), never noise − Reduction: Reduction
- * is a floor the gain rule may not reach (Threshold 0 / Reduction 40 ≈ 18 dB).
+ * is a floor the gain rule may not reach (Threshold 0 / Reduction 60 ≈ 39 dB).
+ * When it falls well short (depthLimited), a line over the spectrum says so.
  */
 const floor = computed(() => {
   const st = profileStatus.value
@@ -251,7 +252,10 @@ const fmtPct = v => `${Math.round(v)}`
             <span class="dn-floor-value">{{ floor ?? '—' }}</span>
           </div>
         </div>
-        <div data-help="spectrum">
+        <div class="dn-spectrum" data-help="spectrum">
+          <p v-if="depthLimited != null" class="dn-limit" role="status">
+            Reaches −{{ Math.round(depthLimited) }} dB of {{ Math.round(reduction) }} — raise Threshold to go deeper
+          </p>
           <DenoiseSpectrum
             :profile-db="profileBandsDb"
             :in-db="inBandsDb"
@@ -353,6 +357,12 @@ const fmtPct = v => `${Math.round(v)}`
 
 /* Spectrum: legend and noise floor over the display. */
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
+/* Over the spectrum's empty top so the window never changes height. */
+.dn-spectrum { position: relative; }
+.dn-limit {
+  position: absolute; top: 6px; right: 8px; z-index: 1; margin: 0; pointer-events: none;
+  font-size: 10.5px; letter-spacing: .04em; color: #e8a33d; white-space: nowrap;
+}
 .dn-legend {
   display: flex;
   align-items: center;

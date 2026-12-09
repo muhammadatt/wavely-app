@@ -17,6 +17,14 @@ import {
 } from '../audio/dsp/spectralDenoise.js'
 import { peakColumns } from '../audio/renderer.js'
 import { noiseDropDb, cachedNoiseDropDb } from '../audio/denoiserNoiseDrop.js'
+
+/**
+ * How far short of Reduction the measured drop may fall before the panel
+ * says so. Reasoned: on the panel's travel (Reduction ≤ 40) Threshold +3
+ * falls 2–5 dB short; Threshold 0 ~10 at 40 and more below it — those are
+ * the settings to point at.
+ */
+export const DEPTH_LIMIT_HINT_DB = 8
 import {
   PROFILE_GAP_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning,
 } from '../audio/dsp/spectralDenoise.js'
@@ -76,6 +84,15 @@ const copies = pluginCopies((copy, life) => {
   const learnFrom = ref('auto')
   /** dB the kernel takes off steady noise at the current settings (denoiserNoiseDrop.js); null until measured. */
   const noiseDrop = ref(null)
+  /**
+   * The drop the kernel reaches when it falls well short of Reduction (more
+   * than DEPTH_LIMIT_HINT_DB): the panel then says Threshold is what limits
+   * it. null when Reduction is (near enough) what happens.
+   */
+  const depthLimited = computed(() => {
+    const d = noiseDrop.value
+    return d != null && reduction.value - d > DEPTH_LIMIT_HINT_DB ? d : null
+  })
 
   const engaged = ref(false)
   const delta = ref(false)
@@ -624,7 +641,7 @@ const copies = pluginCopies((copy, life) => {
       reduction, threshold, smoothing, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead,
       engaged, delta, learning, learningStep,
       profile, profileInfo, profileStatus, profileBandsDb,
-      inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb, noiseDrop,
+      inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb, noiseDrop, depthLimited,
       hasSelection,
       toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseMode,
       setLearnFrom, setNoiseSource,
