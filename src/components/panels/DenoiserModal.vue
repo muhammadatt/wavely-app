@@ -36,10 +36,10 @@ import { usePluginWindow } from '../../composables/usePluginWindow.js'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
+  reduction, threshold, smoothing, reverb, roomDecay, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
   profile, profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb,
-  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setNoiseSource,
+  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setNoiseSource,
   learn, apply, teardown, closeModal,
 } = useDenoiser()
 const { state } = useEditorState()
@@ -59,9 +59,10 @@ const benchOpen = ref(false)
 const METER_LEN = 110
 const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
-/** Engraved beside the two faders. */
+/** Engraved beside the faders. */
 const SENS_MARKS = [{ value: 12, label: '+12' }, { value: 6, label: '+6' }, { value: 0, label: '0' }, { value: -6, label: '−6' }]
 const REDUCTION_MARKS = [{ value: 60, label: '60' }, { value: 40, label: '40' }, { value: 20, label: '20' }, { value: 0, label: '0' }]
+const ROOM_MARKS = [{ value: 100, label: '100' }, { value: 50, label: '50' }, { value: 0, label: 'OFF' }]
 /**
  * Both faders run DOWNWARD (owner, December 2026): 0 / −6 at the top, the
  * most at the bottom, so pulling either down cleans harder and moves the same
@@ -77,6 +78,7 @@ const downwardTaper = (min, max) => Object.freeze({
 })
 const REDUCTION_TAPER = downwardTaper(0, 60)
 const SENS_TAPER = downwardTaper(-6, 12)
+const ROOM_TAPER = downwardTaper(0, 100)
 
 const TILES = [
   { value: 'selection', label: 'SELECTION', hint: '', title: 'Learn the noise from a stretch you select that has no speech in it' },
@@ -297,6 +299,26 @@ const voiceResult = computed(() => {
 })
 
 /**
+ * ROOM's half of RESULT: how far the room's tail came down on the sample
+ * (useDenoiser's voiceLoss.roomDb — the energy of the cells the predicted tail
+ * owns, before and after), and the decay it was predicted with.
+ */
+const roomResult = computed(() => {
+  if (!(reverb.value > 0)) return { value: 'off', title: 'ROOM is off: the room\'s echo is left alone' }
+  const d = voiceLoss.value?.roomDb
+  const decay = roomDecay.value?.decayS
+  const decayText = decay != null
+    ? `The room's decay was measured at ${decay.toFixed(2)} s.`
+    : 'The room\'s decay is not measured yet (or the file has too few clear word endings to tell), so 0.4 s is assumed.'
+  if (d == null) return { value: voiceLossBusy.value ? 'measuring…' : '—', busy: voiceLossBusy.value, title: decayText }
+  return {
+    value: `${d < 0.05 ? '0.0' : `−${d.toFixed(1)}`} dB`,
+    busy: voiceLossBusy.value,
+    title: `The room's echo tail comes down ${d.toFixed(1)} dB (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). ${decayText} It only lowers the late tail; the room's colour stays.`,
+  }
+})
+
+/**
  * The window is resizable: a drag's extra height goes to the spectrum and the
  * faders beside it (one height, so the fader's travel stays level with the plot).
  */
@@ -347,6 +369,7 @@ const closeSetup = () => { if (hasNoise.value) setupOpen.value = false }
 
 const fmtDb = v => `${v.toFixed(0)} dB`
 const fmtSignedDb = v => `${v > 0 ? '+' : ''}${v.toFixed(0)} dB`
+const fmtRoom = v => (v > 0 ? `${v.toFixed(0)}` : 'OFF')
 const fmtPct = v => `${Math.round(v)}`
 </script>
 
@@ -354,7 +377,7 @@ const fmtPct = v => `${Math.round(v)}`
   <FloatingWindow
     window-id="spectral-denoise"
     :z="z"
-    :width="760"
+    :width="820"
     resizable
     :max-height-delta="320"
     @update:height-delta="heightDelta = $event"
@@ -464,6 +487,17 @@ const fmtPct = v => `${Math.round(v)}`
             @update:model-value="setReduction"
           />
         </div>
+        <div data-help="room">
+          <ModulaFader
+            label="ROOM" aria-label="Room"
+            :model-value="reverb" :min="0" :max="100" :step="1"
+            :default-value="D.reverb" :format-value="fmtRoom"
+            :marks="ROOM_MARKS" :taper="ROOM_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
+            :disabled="!engaged"
+            title="Room: how much of the room's echo tail is turned down. OFF leaves it alone. Double-click to reset"
+            @update:model-value="setReverb"
+          />
+        </div>
         </div>
         <div class="dn-display">
           <div class="dn-legend">
@@ -511,6 +545,13 @@ const fmtPct = v => `${Math.round(v)}`
             >
               <dt>Voice</dt>
               <dd>{{ voiceResult.value }}</dd>
+            </div>
+            <div
+              class="dn-row dn-room" data-help="room-result"
+              :class="{ 'is-sub': !(reverb > 0), 'is-busy': roomResult.busy }" :title="roomResult.title"
+            >
+              <dt>Room</dt>
+              <dd>{{ roomResult.value }}</dd>
             </div>
           </dl>
         </section>
@@ -729,7 +770,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-voice.is-ok dd { color: #7fd99a; }
 .dn-voice.is-touch dd { color: #e8d45c; }
 .dn-voice.is-warn dd { color: #ff6b5f; }
-.dn-voice.is-busy dd { opacity: .55; }
+.dn-voice.is-busy dd, .dn-room.is-busy dd { opacity: .55; }
 .dn-source-chip {
   padding: 3px 6px; border-radius: 5px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis;
   font: 700 9px/1 var(--m-font-ui); letter-spacing: .12em;

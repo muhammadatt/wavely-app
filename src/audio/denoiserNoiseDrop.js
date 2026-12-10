@@ -42,7 +42,7 @@ function powerOf(a, from, to) {
 }
 
 const cache = new Map()
-const key = (p) => `${+p.reductionDb.toFixed(2)}|${+p.thresholdDb.toFixed(2)}|${+p.smoothing.toFixed(1)}`
+const key = (p) => `${+p.reductionDb.toFixed(2)}|${+p.thresholdDb.toFixed(2)}|${+p.smoothing.toFixed(1)}|${+(p.reverbAmount ?? 0).toFixed(1)}|${+(p.reverbDecayS ?? 0).toFixed(3)}`
 
 /** The cached drop (dB, ≥ 0) for these settings, or undefined if not yet measured. */
 export function cachedNoiseDropDb(p) {
@@ -50,7 +50,7 @@ export function cachedNoiseDropDb(p) {
 }
 
 /**
- * dB the kernel takes off steady noise at { reductionDb, thresholdDb, smoothing }.
+ * dB the kernel takes off steady noise at { reductionDb, thresholdDb, smoothing, reverbAmount?, reverbDecayS? }.
  */
 export function noiseDropDb(p) {
   const k = key(p)
@@ -59,6 +59,9 @@ export function noiseDropDb(p) {
   const { x, profile } = getProbe()
   const { channelData, latencySamples } = processDenoiserBuffer([x], SR, {
     profile, reductionDb: p.reductionDb, thresholdDb: p.thresholdDb, smoothing: p.smoothing,
+    // REVERB's tail estimate rides on steady noise too (its own past, decayed),
+    // so it moves what the noise drops by.
+    reverbAmount: p.reverbAmount ?? 0, reverbDecayS: p.reverbDecayS ?? undefined,
   })
   const y = channelData[0]
   const before = powerOf(x, SETTLED - latencySamples, N - latencySamples)

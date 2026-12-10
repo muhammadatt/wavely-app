@@ -38,9 +38,11 @@ const MIN_VOICE_SHARE = 5e-4
  * @param {Float32Array} mono      the sample, channel mean
  * @param {number} sampleRate
  * @param {object} kernelParams    toKernelParams() of the panel's settings
- * @returns {{ totalDb: number|null, bandsDb: Float32Array }} mean cut on voice, dB (≥ 0);
+ * @returns {{ totalDb: number|null, bandsDb: Float32Array, roomDb: number|null }} mean cut on voice, dB (≥ 0);
  *   bandsDb NaN where a band holds too little voice to say. null total when
- *   the sample holds no voice at all.
+ *   the sample holds no voice at all. roomDb: with REVERB on, how far the
+ *   predicted late tail's energy came down (dB, ≥ 0); null with it off or no
+ *   tail found.
  */
 export function measureVoiceLoss(mono, sampleRate, kernelParams) {
   const kernel = new DenoiserKernel(sampleRate)
@@ -51,6 +53,8 @@ export function measureVoiceLoss(mono, sampleRate, kernelParams) {
     cells: 0,
     in: new Float64Array(DENOISE_DISPLAY_BANDS),
     out: new Float64Array(DENOISE_DISPLAY_BANDS),
+    roomIn: 0,
+    roomOut: 0,
   }
   kernel.voiceTally = tally
   const n = mono.length
@@ -59,6 +63,7 @@ export function measureVoiceLoss(mono, sampleRate, kernelParams) {
     const len = Math.min(128, n - off)
     kernel.process([mono.subarray(off, off + len)], [out.subarray(0, len)], len)
   }
+  const roomDb = tally.roomIn > 0 && tally.roomOut > 0 ? Math.max(0, 10 * Math.log10(tally.roomIn / tally.roomOut)) : null
   let cells = 0
   let cutDb = 0
   let maxCells = 0
@@ -68,7 +73,7 @@ export function measureVoiceLoss(mono, sampleRate, kernelParams) {
     if (tally.in[b] > maxCells) maxCells = tally.in[b]
   }
   const bandsDb = new Float32Array(DENOISE_DISPLAY_BANDS).fill(NaN)
-  if (!(cells > 0) || cells < tally.cells * MIN_VOICE_SHARE) return { totalDb: null, bandsDb }
+  if (!(cells > 0) || cells < tally.cells * MIN_VOICE_SHARE) return { totalDb: null, bandsDb, roomDb }
   // Pooled over ±SMOOTH_BANDS (cell-weighted): one band's few cells made a
   // comb of spikes that read as noise rather than a place on the spectrum.
   for (let b = 0; b < DENOISE_DISPLAY_BANDS; b++) {
@@ -81,5 +86,5 @@ export function measureVoiceLoss(mono, sampleRate, kernelParams) {
     }
     bandsDb[b] = d / c
   }
-  return { totalDb: cutDb / cells, bandsDb }
+  return { totalDb: cutDb / cells, bandsDb, roomDb }
 }

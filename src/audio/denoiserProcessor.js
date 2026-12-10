@@ -15,6 +15,12 @@
  *        (±~350 Hz) says noise dominates                         Smoothing
  *   G' = floor + (1 − floor)·G                       Reduction (dB of floor)
  *
+ * REVERB (reverbAmount > 0): the late tail is predicted per bin from the
+ * input ~50 ms ago, decayed by the room's T60 (Lebart et al. 2001):
+ *   λ_r(l) = amount · e^(−2Δ·Td) · S(l − Nd),  Δ = 3·ln10 / T60
+ * and ADDED to N for the gain rule — noise and reverb are decided on together,
+ * so the clip is not suppressed twice. 0 renders bit-identically.
+ *
  * G' multiplies every channel's spectrum. On more than one channel the gain is
  * DECIDED on the channel mean, the same signal the profile is learned from, so
  * the image never moves (the Reso Tame kernel's linked-detection pattern).
@@ -82,7 +88,24 @@ export const DENOISER_KERNEL_DEFAULTS = {
   // the depth at any Threshold. 'off' = the rule before December 2026; at
   // Reduction ≤ 20 the two are bit-identical.
   deepRule: 'oversub',
+  // Late-reverb reduction (December 2026): 0 = off and bit-identical; 50 puts
+  // the model's own estimate of the late tail beside the noise, 100 twice it.
+  reverbAmount: 0,
+  // The room's decay (T60, s): measured per file (dsp/roomDecay.js), this
+  // until it is.
+  reverbDecayS: 0.4,
 }
+
+/**
+ * Where "late" starts: the reverb estimate is the input this many seconds ago,
+ * decayed — about 50 ms, the usual early / late boundary, and at least one
+ * whole frame back (2048 / 512: four hops), so a frame never predicts itself.
+ */
+export const REVERB_LATE_S = 0.05
+/** The input power the estimate decays is smoothed a little across frames (Lebart's periodogram smoothing). */
+const REVERB_PSD_SMOOTH = 0.3
+/** The decay a stored or measured value is held to. */
+export const REVERB_DECAY_RANGE_S = [0.15, 1.5]
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v
@@ -117,6 +140,19 @@ export class DenoiserKernel {
     this.smoothAmount = 0
     this.noisePrefix = null
     this.halfWidth = new Uint8Array(bins)
+
+    // Late-reverb estimate (REVERB): the smoothed input power of the last
+    // `reverbLag` frames (a ring), this frame's estimate, and the noise + reverb
+    // the gain rule decides against. Allocated on first use.
+    this.reverbOn = false
+    this.reverbScale = 0
+    this.reverbLag = Math.max(1, Math.round(REVERB_LATE_S * sampleRate / this.hopSize))
+    this.reverbRing = null
+    this.reverbHead = 0
+    this.reverbPsd = null
+    this.reverbLate = null
+    this.reverbNoise = null
+    this.reverbPrefix = null
 
     this.prevClean = new Float64Array(bins) // Â² of the last frame
     this.rawGain = new Float64Array(bins)
@@ -201,6 +237,24 @@ export class DenoiserKernel {
     this.xiMin = p.xiRule === 'fixed' ? XI_MIN : xiMinFor(this.floor, t)
     this.beta = p.deepRule === 'off' ? 1 : overSubtractionFor(clamp(p.reductionDb, 0, 60))
 
+    // REVERB: the power the late tail keeps after `reverbLag` hops at this
+    // decay, scaled by the amount (50 = the model's estimate).
+    const amount = clamp(+p.reverbAmount || 0, 0, 100)
+    const decayS = clamp(+p.reverbDecayS || DENOISER_KERNEL_DEFAULTS.reverbDecayS, ...REVERB_DECAY_RANGE_S)
+    const lagS = (this.reverbLag * this.hopSize) / this.sampleRate
+    this.reverbScale = (amount / 50) * 10 ** (-6 * lagS / decayS)
+    if (amount > 0 && !this.reverbRing) {
+      this.reverbRing = Array.from({ length: this.reverbLag + 1 }, () => new Float64Array(this.binCount))
+      this.reverbPsd = new Float64Array(this.binCount)
+      this.reverbLate = new Float64Array(this.binCount)
+      this.reverbNoise = new Float64Array(this.binCount)
+      this.reverbPrefix = new Float64Array(this.binCount + 1)
+    }
+    // Turned on mid-stream, it starts from an empty history rather than one
+    // left over from an earlier run.
+    if (amount > 0 && !this.reverbOn) this._resetReverb()
+    this.reverbOn = amount > 0
+
     // Smoothing: across frequency, a box of ±h bins that widens above 1 / 4 kHz
     // (where musical noise lives and the ear resolves least); across time, a
     // one-pole on the gain at the frame rate. Both are faded out where the
@@ -239,10 +293,33 @@ export class DenoiserKernel {
     this.prevClean.fill(0)
     this.smoothGain.fill(0)
     this.gain.fill(1)
+    this._resetReverb()
     if (this.adaptive) {
       if (this.seededWith) this.tracker.seed(this.seededWith)
       else { this.tracker.reset(); this.noise = null }
     }
+  }
+
+  _resetReverb() {
+    if (!this.reverbRing) return
+    for (const r of this.reverbRing) r.fill(0)
+    this.reverbPsd.fill(0)
+    this.reverbHead = 0
+  }
+
+  /**
+   * REVERB: push this frame's smoothed power into the ring and predict this
+   * frame's late tail from the one `reverbLag` frames back. Runs on EVERY
+   * frame, so the history is whole when the noise estimate arrives.
+   */
+  _reverbFrame(P, bins) {
+    const { reverbPsd: S, reverbRing: ring, reverbLate: late, reverbScale: scale } = this
+    const a = REVERB_PSD_SMOOTH
+    for (let k = 0; k < bins; k++) S[k] = a * S[k] + (1 - a) * P[k]
+    ring[this.reverbHead].set(S)
+    this.reverbHead = (this.reverbHead + 1) % ring.length
+    const old = ring[this.reverbHead] // the oldest: `reverbLag` frames back
+    for (let k = 0; k < bins; k++) late[k] = scale * old[k]
   }
 
   /** Compute this frame's gain from the detection spectrum. */
@@ -250,6 +327,7 @@ export class DenoiserKernel {
     // Display/meter input spectrum, gain or no gain.
     const P = this.rawGain // reused as scratch for |X|² before the gain pass
     for (let k = 0; k < bins; k++) P[k] = re[k] * re[k] + im[k] * im[k]
+    if (this.reverbOn) this._reverbFrame(P, bins)
 
     let noise = this.noise
     if (this.adaptive) {
@@ -286,7 +364,24 @@ export class DenoiserKernel {
       return
     }
 
-    const { prevClean, smoothGain, gain, prefix, halfWidth, floor, timeCoef, noisePrefix, xiMin, beta } = this
+    const { prevClean, smoothGain, gain, prefix, halfWidth, floor, timeCoef, xiMin, beta } = this
+    // The gain rule decides against the noise alone, or with REVERB the noise
+    // plus this frame's predicted late tail (not scaled by Threshold, which is
+    // a statement about the noise).
+    let noisePrefix = this.noisePrefix
+    const baseNoise = noise
+    if (this.reverbOn) {
+      const mixed = this.reverbNoise
+      const late = this.reverbLate
+      const mp = this.reverbPrefix
+      mp[0] = 0
+      for (let k = 0; k < bins; k++) {
+        mixed[k] = noise[k] + late[k]
+        mp[k + 1] = mp[k] + mixed[k]
+      }
+      noise = mixed
+      noisePrefix = mp
+    }
     const amount = this.smoothAmount
     const powers = this._powers || (this._powers = new Float64Array(bins))
     const powerPrefix = this._powerPrefix || (this._powerPrefix = new Float64Array(bins + 1))
@@ -337,7 +432,9 @@ export class DenoiserKernel {
       gain[k] = floor + (1 - floor) * sm
     }
 
-    if (this.voiceTally) this._tallyVoice(powers, noise)
+    // Voice = well over the noise AND the predicted tail, so a reverb tail cut
+    // away is not counted as voice lost.
+    if (this.voiceTally) this._tallyVoice(powers, baseNoise, this.reverbOn ? this.reverbLate : null)
     this._meter(powers)
   }
 
@@ -347,7 +444,7 @@ export class DenoiserKernel {
    * probability ~e^−10), count it as voice and add up its cut in dB, per
    * display band.
    */
-  _tallyVoice(powers, noise) {
+  _tallyVoice(powers, noise, late = null) {
     const t = this.voiceTally
     if (t.skip > 0) { t.skip--; return }
     const { gain, bandMap } = this
@@ -356,14 +453,24 @@ export class DenoiserKernel {
       const b = bandMap[k]
       if (b < 0) continue
       t.cells++
-      const base = noise[k] * inv
+      const base = noise[k] * inv + (late ? late[k] : 0)
       const p = powers[k]
-      if (p <= base * VOICE_MARGIN) continue
+      if (p <= base * VOICE_MARGIN) {
+        // REVERB: a cell the predicted tail owns (at least the noise's mean,
+        // and not voice) is ROOM — its energy before and after, so the panel
+        // can say how far the tail came down (power-weighted: the tail is
+        // heard as energy, not as a count of cells).
+        if (late && late[k] >= noise[k] * inv) {
+          t.roomIn += p
+          t.roomOut += gain[k] * gain[k] * p
+        }
+        continue
+      }
       // And a neighbour over VOICE_NEIGHBOUR: a partial or a fricative
       // spreads over bins (Hann's main lobe), a noise outlier stands alone —
       // alone, ~30 of them in 10 s of pure noise read as a 14 dB "cut".
-      const lo = k > 0 ? powers[k - 1] / (noise[k - 1] * inv) : 0
-      const hi = k + 1 < powers.length ? powers[k + 1] / (noise[k + 1] * inv) : 0
+      const lo = k > 0 ? powers[k - 1] / (noise[k - 1] * inv + (late ? late[k - 1] : 0)) : 0
+      const hi = k + 1 < powers.length ? powers[k + 1] / (noise[k + 1] * inv + (late ? late[k + 1] : 0)) : 0
       if (lo <= VOICE_NEIGHBOUR && hi <= VOICE_NEIGHBOUR) continue
       // Each voice cell counts once, as its cut in dB: power weighting let
       // the loud vowels (gain 1) hide every quiet detail cut away.

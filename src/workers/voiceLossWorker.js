@@ -5,9 +5,14 @@
  * The sample stays here between measurements:
  *   { type: 'sample', samples: Float32Array (mono, transferred), sampleRate }
  *   { type: 'measure', seq, params }  →  { type: 'done', seq, result } | { type: 'error', seq, message }
+ *
+ * And the room's decay for the REVERB control (dsp/roomDecay.js), on its own
+ * sample of the file, once per file version (~0.4 s per 20 s):
+ *   { type: 'decay', seq, samples, sampleRate }  →  { type: 'decay', seq, result } (result null: too few decays)
  */
 
 import { measureVoiceLoss } from '../audio/denoiserVoiceLoss.js'
+import { estimateRoomDecay } from '../audio/dsp/roomDecay.js'
 
 let samples = null
 let sampleRate = 44100
@@ -17,6 +22,12 @@ self.onmessage = (e) => {
   if (d.type === 'sample') {
     samples = d.samples
     sampleRate = d.sampleRate
+    return
+  }
+  if (d.type === 'decay') {
+    let result = null
+    try { result = estimateRoomDecay(d.samples, d.sampleRate) } catch (err) { console.error('Room decay failed:', err) }
+    self.postMessage({ type: 'decay', seq: d.seq, result })
     return
   }
   if (d.type !== 'measure') return
