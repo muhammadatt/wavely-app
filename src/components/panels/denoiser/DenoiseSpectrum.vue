@@ -118,7 +118,7 @@ function onClick(e) {
 }
 const fmtHz = hz => (hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 0 : 1)} kHz` : `${Math.round(hz / 10) * 10} Hz`)
 const fmtDb = d => `${d < 0 ? '−' : ''}${Math.abs(d).toFixed(Math.abs(d) < 10 ? 1 : 0)} dB`
-const POINT_TAGS = { closest: 'CLOSEST TO VOICE', pinned: 'PINNED', hover: 'CLICK TO PIN' }
+const POINT_TAGS = { closest: 'CLOSEST TO VOICE', pinned: 'PINNED · CLICK TO RELEASE', hover: 'CLICK TO PIN' }
 function draw(now = performance.now()) {
   raf = 0
   const el = canvas.value
@@ -329,29 +329,26 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div
-    ref="wrap" class="ds-wrap" :style="{ height: `${height + LANE_BOX}px` }"
-    @pointermove="onPointerMove" @pointerleave="onPointerLeave" @click="onClick"
-  >
-    <canvas ref="canvas" class="ds-canvas" />
+  <div class="ds-root">
     <div
-      v-if="point && !message" class="ds-point" :class="`is-${point.side}`"
-      :style="{ left: `${point.x}px`, top: `${LANE_BOX + 10}px` }" data-help="point"
+      ref="wrap" class="ds-wrap" :style="{ height: `${height + LANE_BOX}px` }"
+      @pointermove="onPointerMove" @pointerleave="onPointerLeave" @click="onClick"
     >
-      <div class="ds-point-head"><span>{{ fmtHz(point.hz) }}</span><em>{{ POINT_TAGS[point.mode] }}</em></div>
-      <dl>
-        <div title="How far your voice stands above the noise left at this frequency (the solid line)">
-          <dt>Voice above noise</dt><dd>{{ point.gapDb == null ? '—' : fmtDb(point.gapDb) }}</dd>
-        </div>
-        <div title="How far the noise is turned down. Measured across the whole spectrum, so the same at every frequency">
-          <dt>Noise reduced</dt><dd>{{ fmtDb(point.dropDb) }}</dd>
-        </div>
-        <div title="How much the voice is cut at this frequency (the red strip above)">
-          <dt>Voice lost</dt><dd :class="{ 'is-loss': point.lossDb != null && point.lossDb >= 0.5 }">{{ point.lossDb == null ? '—' : fmtDb(point.lossDb) }}</dd>
-        </div>
-      </dl>
+      <canvas ref="canvas" class="ds-canvas" />
+      <p v-if="message" class="ds-message" :style="{ top: `${LANE_BOX + 14}px` }"><span>{{ message }}</span></p>
     </div>
-    <p v-if="message" class="ds-message" :style="{ top: `${LANE_BOX + 14}px` }"><span>{{ message }}</span></p>
+    <!-- The point readout: one fixed line under the plot, never over it (owner,
+         December 2026: a card beside the marker covered the display and could not
+         be closed). Always the same height, so nothing moves when it fills. -->
+    <div class="ds-readout" data-help="point" :class="{ 'is-empty': !point || message }">
+      <template v-if="point && !message">
+        <span class="ds-r-hz">{{ fmtHz(point.hz) }}</span>
+        <span class="ds-r-tag">{{ POINT_TAGS[point.mode] }}</span>
+        <span class="ds-r-item" title="How far your voice stands above the noise left at this frequency (the solid line on the display)">Voice above noise <b>{{ point.gapDb == null ? '—' : fmtDb(point.gapDb) }}</b></span>
+        <span class="ds-r-item" title="How far the noise is turned down. Measured across the whole spectrum, so the same at every frequency">Noise reduced <b>{{ fmtDb(point.dropDb) }}</b></span>
+        <span class="ds-r-item" title="How much the voice is cut at this frequency (the red strip above the display)">Voice lost <b :class="{ 'is-loss': point.lossDb != null && point.lossDb >= 0.5 }">{{ point.lossDb == null ? '—' : fmtDb(point.lossDb) }}</b></span>
+      </template>
+    </div>
   </div>
 </template>
 
@@ -366,23 +363,16 @@ onBeforeUnmount(() => {
 }
 .ds-canvas { display: block; touch-action: none; }
 .ds-wrap { cursor: crosshair; }
-/* The point card: beside the marked frequency, flipped left near the right edge. */
-.ds-point {
-  position: absolute; z-index: 1; pointer-events: none; min-width: 184px;
-  padding: 7px 9px 8px; border-radius: 8px;
-  background: rgba(10, 12, 16, .92); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12), 0 6px 14px rgba(0, 0, 0, .5);
-  font: 500 10.5px/1.3 var(--m-font-ui, system-ui); color: rgba(255, 255, 255, .62);
+.ds-root { display: flex; flex-direction: column; gap: 6px; }
+/* The point readout, under the plot. */
+.ds-readout {
+  height: 16px; padding: 0 2px 0 34px; display: flex; align-items: center; gap: 14px; white-space: nowrap; overflow: hidden;
+  font: 500 10.5px/16px var(--m-font-ui, system-ui); color: rgba(255, 255, 255, .55);
 }
-.ds-point.is-right { transform: translateX(10px); }
-.ds-point.is-left { transform: translateX(calc(-100% - 10px)); }
-.ds-point-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 5px; }
-.ds-point-head > * { white-space: nowrap; }
-.ds-point-head span { font: 700 12px/1 var(--m-font-mono, ui-monospace, monospace); color: #eaf6f8; }
-.ds-point-head em { font: 700 8px/1 var(--m-font-ui, system-ui); font-style: normal; letter-spacing: .12em; color: rgba(255, 255, 255, .42); }
-.ds-point dl { margin: 0; display: flex; flex-direction: column; gap: 2px; }
-.ds-point dl > div { display: flex; justify-content: space-between; gap: 12px; }
-.ds-point dd { margin: 0; font: 600 10.5px/1.3 var(--m-font-mono, ui-monospace, monospace); color: #eaf6f8; font-variant-numeric: tabular-nums; }
-.ds-point dd.is-loss { color: #ff8a80; }
+.ds-r-hz { font: 700 11px/16px var(--m-font-mono, ui-monospace, monospace); color: #eaf6f8; min-width: 52px; }
+.ds-r-tag { font: 700 8.5px/16px var(--m-font-ui, system-ui); letter-spacing: .12em; color: rgba(255, 255, 255, .4); margin-right: auto; }
+.ds-r-item b { margin-left: 5px; font: 600 10.5px/16px var(--m-font-mono, ui-monospace, monospace); color: #eaf6f8; font-variant-numeric: tabular-nums; }
+.ds-r-item b.is-loss { color: #ff8a80; }
 .ds-message {
   /* Near the plot's top, clear of the noise band and its line (it sat on the
      line, centred, and read as struck through). */

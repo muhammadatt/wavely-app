@@ -302,7 +302,7 @@ const voiceResult = computed(() => {
  */
 const PLOT_H = 180
 /** Both screens' height (the reduce screen's, bench hidden), so Preview / Apply never jump. */
-const BODY_MIN_H = 356
+const BODY_MIN_H = 378
 const heightDelta = ref(0)
 const plotH = computed(() => PLOT_H + heightDelta.value)
 /**
@@ -311,7 +311,7 @@ const plotH = computed(() => PLOT_H + heightDelta.value)
  * plugin (owner, December 2026). Its slot is sized so caption + readout + slot
  * end level with the spectrum's bottom edge.
  */
-const FADER_LEN_AT_REST = 176
+const FADER_LEN_AT_REST = 198
 const faderLen = computed(() => FADER_LEN_AT_REST + heightDelta.value)
 
 /** The NOISE PROFILE card's chip: where the noise comes from. */
@@ -565,7 +565,7 @@ const fmtPct = v => `${Math.round(v)}`
   display: flex; flex-direction: column; gap: 16px; padding: 4px 8px;
   /* Both screens the same height, so Preview / Apply never jump when one
      gives way to the other (the reduction screen's height without the bench). */
-  min-height: 356px;
+  min-height: 378px;
 }
 
 /* Spectrum: legend and noise floor over the display. */
