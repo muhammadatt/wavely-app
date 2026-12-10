@@ -19,6 +19,13 @@
  * setting; before them, a hatched NOISE REMOVED band, a draggable Sensitivity
  * line and a live OUT line. With nothing to draw a `message` says why. Draws
  * only — every curve is handed in.
+ * INPUT NOW (owner, December 2026), while playing only: a thin line of the
+ * input's level per band right now (`liveInDb`), coloured per band by what the
+ * plugin is doing to it at that moment — white where it is kept, amber the
+ * deeper it is cut (`liveInDb − liveOutDb`, full amber at LIVE_CUT_FULL_DB).
+ * In a pause it sinks into the noise and turns amber; on a vowel the
+ * harmonics rise white with amber between them. Smoothed lightly for the eye
+ * (LIVE_SMOOTH per meter update), never fed back to anything.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -38,6 +45,10 @@ const props = defineProps({
   voiceBusy: { type: Boolean, default: false },
   /** How far these settings measurably lower the noise, dB (RESULT's figure), or null. */
   noiseDropDb: { type: Number, default: null },
+  /** While playing: the input's level per band now, dB on the profile's scale; null when stopped. */
+  liveInDb: { type: Object, default: null },
+  /** While playing: the output's level per band now, the same scale; the cut is in − out. */
+  liveOutDb: { type: Object, default: null },
 })
 
 /** The voice-lost strip above the plot: its box (px, added to `height`), and the bars' reach. */
@@ -50,6 +61,11 @@ const VOICE_RED = '#ff5f57'
 
 
 const MIN_DB = -120
+/** INPUT NOW: a band is full amber at this cut (dB), white under LIVE_CUT_MIN_DB. */
+const LIVE_CUT_MIN_DB = 1
+const LIVE_CUT_FULL_DB = 9
+/** Share of each meter update the drawn line moves by (in dB): enough to calm the flicker. */
+const LIVE_SMOOTH = 0.5
 const MAX_DB = -20
 const MIN_HZ = 40
 
@@ -151,6 +167,25 @@ function draw(now = performance.now()) {
     }
   }
 
+  // INPUT NOW, while playing: the input per band, coloured by its live cut.
+  const live = liveIn
+  if (props.liveInDb && live && liveOut) {
+    const n = live.length
+    const amber = hexRgb(props.accent)
+    g.lineWidth = 1.6
+    g.lineCap = 'round'
+    for (let b = 0; b < n - 1; b++) {
+      const cut = ((live[b] - liveOut[b]) + (live[b + 1] - liveOut[b + 1])) / 2
+      const t = Math.max(0, Math.min(1, (cut - LIVE_CUT_MIN_DB) / (LIVE_CUT_FULL_DB - LIVE_CUT_MIN_DB)))
+      const mix = (w, a) => Math.round(w + (a - w) * t)
+      g.strokeStyle = `rgba(${mix(234, amber[0])}, ${mix(246, amber[1])}, ${mix(248, amber[2])}, ${0.95 - 0.1 * t})`
+      g.beginPath()
+      g.moveTo(xOfBand(b, n), yOfDb(live[b]))
+      g.lineTo(xOfBand(b + 1, n), yOfDb(live[b + 1]))
+      g.stroke()
+    }
+  }
+
   // VOICE LOST: its own strip above the plot, on the plot's frequency axis.
   {
     const top = LANE_PAD
@@ -185,6 +220,27 @@ function draw(now = performance.now()) {
     g.fillText(`lost, 0–${VOICE_LANE_MAX_DB} dB`, GL + pw - 6, top + laneH / 2)
   }
 }
+
+function hexRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  const n = m ? parseInt(m[1], 16) : 0xe8a33d
+  return [n >> 16, (n >> 8) & 255, n & 255]
+}
+
+/** INPUT NOW as drawn: the meter's bands, eased toward each update. */
+let liveIn = null
+let liveOut = null
+function ease(cur, next) {
+  if (!next) return null
+  if (!cur || cur.length !== next.length) return Float32Array.from(next)
+  for (let i = 0; i < next.length; i++) cur[i] += (next[i] - cur[i]) * LIVE_SMOOTH
+  return cur
+}
+watch(() => [props.liveInDb, props.liveOutDb], ([a, b]) => {
+  liveIn = a ? ease(liveIn, a) : null
+  liveOut = b ? ease(liveOut, b) : null
+  schedule()
+})
 
 function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
