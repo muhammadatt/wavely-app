@@ -127,15 +127,24 @@ function draw(now = performance.now()) {
   // Band b spans [b, b+1)/n of the log axis; draw at its centre.
   const xOfBand = (b, n) => GL + ((b + 0.5) / n) * pw
 
-    const path = (n, top, bottom) => {
+  // Curves run edge to edge of the plot: the first and last bands' values are
+  // held out to the plot's sides, as INPUT's finer bands nearly were already
+  // (the coarser noise profile stopped half a band short and showed an edge).
+  const trace = (n, at) => {
+    g.moveTo(GL, yOfDb(at(0)))
+    for (let b = 0; b < n; b++) g.lineTo(xOfBand(b, n), yOfDb(at(b)))
+    g.lineTo(GL + pw, yOfDb(at(n - 1)))
+  }
+  const path = (n, top) => {
     g.beginPath()
-    for (let b = 0; b < n; b++) { const y = yOfDb(top(b)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
-    for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), bottom(b))
+    trace(n, top)
+    g.lineTo(GL + pw, base)
+    g.lineTo(GL, base)
     g.closePath()
   }
   const stroke = (n, at, style, width = 1.2, dash = []) => {
     g.beginPath()
-    for (let b = 0; b < n; b++) { const y = yOfDb(at(b)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
+    trace(n, at)
     g.setLineDash(dash)
     g.strokeStyle = style
     g.lineWidth = width
@@ -152,7 +161,7 @@ function draw(now = performance.now()) {
     const drop = Math.max(0, props.noiseDropDb ?? 0)
     const before = b => line[b] - t
     const after = b => line[b] - t - drop
-    path(n, after, () => base)
+    path(n, after)
     g.fillStyle = withAlpha(props.accent, 0.42)
     g.fill()
     stroke(n, after, withAlpha(props.accent, 0.95))
