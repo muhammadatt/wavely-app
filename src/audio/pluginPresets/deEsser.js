@@ -17,7 +17,7 @@
  */
 
 import { definePluginPresets } from './store.js'
-import { DE_ESSER_DEFAULTS, DE_ESSER_MODES, EVENT_THRESHOLD_MIN_DB, EVENT_THRESHOLD_MAX_DB } from '../deEsserParams.js'
+import { DE_ESSER_DEFAULTS, DE_ESSER_MODES } from '../deEsserParams.js'
 import {
   AIR_MAKEUP_MAX_DB, BAND_HZ_MIN, BAND_HZ_MAX, DETECT_HZ_MIN, DETECT_HZ_MAX, DETECT_HI_MIN, DETECT_HI_MAX,
 } from '../deEsserProcessor.js'
@@ -27,7 +27,7 @@ export const DE_ESSER_PRESET_PLUGIN = 'hf-softener'
 
 export const DE_ESSER_PARAM_KEYS = [
   'duck', 'amount', 'guard', 'band', 'detect', 'detectHigh', 'air', 'comp', 'soften',
-  'mode', 'eventAmount', 'eventThreshold', 'eventSplit',
+  'mode', 'eventAmount', 'eventSplit',
 ]
 
 function clamp(v, lo, hi, fallback) {
@@ -51,7 +51,6 @@ function normalize(p) {
     // A preset saved before EVENT mode existed is a DYNAMIC patch.
     mode: DE_ESSER_MODES.includes(p.mode) ? p.mode : d.mode,
     eventAmount: clamp(p.eventAmount, 0, 100, d.eventAmount),
-    eventThreshold: clamp(p.eventThreshold, EVENT_THRESHOLD_MIN_DB, EVENT_THRESHOLD_MAX_DB, d.eventThreshold),
     eventSplit: clamp(p.eventSplit, 0, 100, d.eventSplit),
   }
 }

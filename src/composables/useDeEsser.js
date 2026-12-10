@@ -466,7 +466,6 @@ const copies = pluginCopies((copy, life) => {
       set('soften', hfSoften, syncSoften)
       set('mode', hfMode, syncMode)
       set('eventAmount', hfEventAmount, syncEventAmount)
-      set('eventThreshold', hfEventThreshold, syncEventThreshold)
       set('eventSplit', hfEventSplit, syncEventSplit)
       // The Split follows what the preset put in the two stages (kept when both are 0).
       const { split } = amountSplitOf(hfDuck.value, hfAmount.value)

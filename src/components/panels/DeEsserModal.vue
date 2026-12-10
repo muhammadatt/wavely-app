@@ -26,8 +26,8 @@
  *
  * MODE (December 2026): DYNAMIC is the above. EVENT gives each "s" ONE gain,
  * decided with lookahead (dsp/eventDeEsser.js), so it keeps its shape and tone;
- * the Amount and Split then drive EVENT's own decision, a Threshold appears,
- * and the readout shows EVENT's cut. EVENT plays EVENT_LOOKAHEAD_MS late.
+ * the Amount and Split then drive EVENT's own decision (Amount lowers its
+ * threshold as DYNAMIC's does — no Threshold knob, owner), and the readout shows EVENT's cut. EVENT plays EVENT_LOOKAHEAD_MS late.
  */
 import { computed } from 'vue'
 import { useDeEsser } from '../../composables/useDeEsser.js'
@@ -37,7 +37,6 @@ import {
 } from '../../audio/deEsserProcessor.js'
 import {
   DE_ESSER_DEFAULTS, DE_ESSER_AMOUNT_DEFAULT as AMOUNT_DEFAULT, DE_ESSER_SPLIT_DEFAULT as SPLIT_DEFAULT,
-  EVENT_THRESHOLD_MIN_DB, EVENT_THRESHOLD_MAX_DB,
 } from '../../audio/deEsserParams.js'
 import { EVENT_LOOKAHEAD_MS } from '../../audio/dsp/eventDeEsser.js'
 import ModulaSegmented from '../modula/ModulaSegmented.vue'
@@ -64,8 +63,8 @@ const {
   hfReduction, hfOutputLevels, hfTotalReduction, hfSoftenDepthDb,
   togglePreview, syncSoften, syncAir, syncComp, syncDetect, syncDetectHigh, scheduleAutoAir, syncTotal, syncSplit, syncGuard, applyParams, toggleDelta, toggleAudition,
   hfAirLamp, getScope, holdScope, clearScope, getInputSpectrum,
-  hfMode, hfEventAmount, hfEventThreshold, hfEventSplit, hfEventCut,
-  syncMode, syncEventAmount, syncEventThreshold, syncEventSplit,
+  hfMode, hfEventAmount, hfEventSplit, hfEventCut,
+  syncMode, syncEventAmount, syncEventSplit,
   apply, teardown, closeModal,
 } = pluginApi
 
@@ -120,7 +119,6 @@ const splitValue = computed(() => (isEvent.value ? hfEventSplit.value : hfSplit.
 const splitDefault = computed(() => (isEvent.value ? D.eventSplit : SPLIT_DEFAULT))
 function onAmount(v) { if (isEvent.value) syncEventAmount(v); else syncTotal(v) }
 function onSplit(v) { if (isEvent.value) syncEventSplit(v); else syncSplit(v) }
-const formatThreshold = v => `${v > 0 ? '+' : ''}${Number(v).toFixed(1)} dB`
 const formatSplit = v => (v <= 0 ? 'ALL WIDE' : v >= 100 ? 'ALL SPLIT' : `${100 - Math.round(v)} / ${Math.round(v)}`)
 
 // ── Detector strip ──────────────────────────────────────────────────────────
@@ -254,19 +252,9 @@ function formatGuard(v) {
               :model-value="amountValue" :min="0" :max="100" :step="1" :default-value="amountDefault"
               label="Amount" :color="ACCENT" :format-value="formatPct" :disabled="!hfPreview"
               :title="isEvent
-                ? 'How much de-essing. Like the DYNAMIC Amount it takes more off each S and also lowers the Threshold (up to 6 dB at 100%), so both modes cut about the same at the same setting. One gain for the whole S. Double-click to reset'
+                ? 'How much de-essing. Like the DYNAMIC Amount it lowers the threshold and takes more off each S as you turn it up, so both modes cut about the same at the same setting. One gain for the whole S. Double-click to reset'
                 : 'How much de-essing, shared between the two stages by the Split below: the wide band Duck (turns the whole S down, keeping its shape and tone) and the split band EQ (a dynamic cut of the top end, on whatever the Duck left hot). Double-click to reset'"
               @update:model-value="onAmount"
-            />
-          </div>
-          <div v-if="isEvent" class="hs-knob" data-help="event-threshold">
-            <ModulaKnob
-              variant="arc" :size="80" show-value editable
-              :model-value="hfEventThreshold" :min="EVENT_THRESHOLD_MIN_DB" :max="EVENT_THRESHOLD_MAX_DB" :step="0.5"
-              :default-value="D.eventThreshold"
-              label="Threshold" :color="ACCENT" :format-value="formatThreshold" :disabled="!hfPreview"
-              title="How far an S peak may stand above the voice around it before it is turned down; Amount lowers it further, by up to 6 dB. Lower catches more S sounds. Double-click to reset"
-              @update:model-value="syncEventThreshold"
             />
           </div>
         </div>

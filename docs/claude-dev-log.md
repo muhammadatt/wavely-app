@@ -7628,3 +7628,9 @@ Left:
 - **Male clip:** EVENT still cuts ~2 dB deeper than DYNAMIC at Amount 80–100.
 - **Quiet male audiobook clip:** EVENT does not cut its "s" at any law tried. Its "s" never stands above the voice around it, so EVENT never counts it as an "s"; DYNAMIC takes 0.6–1.5 dB off them.
 
+
+### EVENT Threshold knob removed (December 2026)
+
+- **Owner's call:** both modes should be Amount-only. DYNAMIC's Amount macro already lowers its threshold (−28 → −44 dBFS with the file's level offset), and EVENT's Amount now lowers its own by up to 6 dB, so a separate EVENT Threshold knob only made the two modes behave differently.
+- **Change:** the knob and its help entry are gone; `eventThreshold` stays a param at 6 dB over the context, out of presets and the per-file settings. The kernel is unchanged, so renders at the default are identical.
+- **Difference that remains:** DYNAMIC's threshold is an absolute line per file; EVENT's is relative to the speech just before each S. A quiet S that never stands above the voice around it (the quiet male audiobook clip) is still cut by DYNAMIC and not by EVENT.

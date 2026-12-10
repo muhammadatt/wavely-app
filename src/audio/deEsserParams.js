@@ -106,6 +106,9 @@ export const DE_ESSER_DEFAULTS = {
   // it, Split = how much of the cut stays above EVENT_SPLIT_HZ (0 all wide,
   // 100 the top alone).
   eventAmount: 60,
+  // OFF THE PANEL and out of presets (owner, December 2026: the two modes
+  // should both be Amount-only, and Amount already lowers it — see
+  // EVENT_AMOUNT_THRESHOLD_DROP_DB). Kept as a param for the bench and tests.
   eventThreshold: 6,
   eventSplit: 0,
 }
