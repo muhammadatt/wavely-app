@@ -20,14 +20,11 @@
  * line and a live OUT line. With nothing to draw a `message` says why. Draws
  * only — every curve is handed in.
  * INPUT NOW (owner, December 2026), while playing only: a thin light-grey
- * line of the input's level per band right now (`liveInDb`). It turns RED only
- * where the plugin is cutting into voice: the input stands ≥ LIVE_VOICE_ABOVE_DB
- * over the noise profile (Voice lost's own 10 dB test) AND the live cut
- * (`liveInDb − liveOutDb`) passes LIVE_CUT_MIN_DB, full red at
- * LIVE_CUT_FULL_DB. No amber on it (owner: amber is the noise, red is voice
- * lost). In a pause it sinks onto the profile, grey; on a vowel the harmonics
- * stay grey unless they are being cut. Smoothed lightly for the eye
- * (LIVE_SMOOTH per meter update), never fed back to anything.
+ * line of the input's level per band right now (`liveInDb`), one solid colour.
+ * It was tinted by the live cut (white → amber, then grey → red where voice was
+ * cut) and both were removed: the colour flickered and said nothing the red
+ * VOICE LOST strip does not. Smoothed lightly for the eye (LIVE_SMOOTH per
+ * meter update), never fed back to anything.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -49,8 +46,6 @@ const props = defineProps({
   noiseDropDb: { type: Number, default: null },
   /** While playing: the input's level per band now, dB on the profile's scale; null when stopped. */
   liveInDb: { type: Object, default: null },
-  /** While playing: the output's level per band now, the same scale; the cut is in − out. */
-  liveOutDb: { type: Object, default: null },
 })
 
 /** The voice-lost strip above the plot: its box (px, added to `height`), and the bars' reach. */
@@ -63,11 +58,7 @@ const VOICE_RED = '#ff5f57'
 
 
 const MIN_DB = -120
-/** INPUT NOW: a band over the noise by LIVE_VOICE_ABOVE_DB is voice; it reddens from LIVE_CUT_MIN_DB of cut, full at LIVE_CUT_FULL_DB. */
-const LIVE_VOICE_ABOVE_DB = 10
-const LIVE_CUT_MIN_DB = 1
-const LIVE_CUT_FULL_DB = 6
-const LIVE_GREY = [214, 222, 226]
+const LIVE_COLOUR = 'rgba(214, 222, 226, 0.85)'
 /** Share of each meter update the drawn line moves by (in dB): enough to calm the flicker. */
 const LIVE_SMOOTH = 0.5
 const MAX_DB = -20
@@ -171,30 +162,8 @@ function draw(now = performance.now()) {
     }
   }
 
-  // INPUT NOW, while playing: grey, red where voice is being cut.
-  const live = liveIn
-  if (props.liveInDb && live && liveOut) {
-    const n = live.length
-    const red = hexRgb(VOICE_RED)
-    const noise = props.profileDb && props.profileDb.length === n ? props.profileDb : null
-    const redness = b => {
-      if (!noise) return 0
-      if (live[b] - (noise[b] - props.threshold) < LIVE_VOICE_ABOVE_DB) return 0
-      const cut = live[b] - liveOut[b]
-      return Math.max(0, Math.min(1, (cut - LIVE_CUT_MIN_DB) / (LIVE_CUT_FULL_DB - LIVE_CUT_MIN_DB)))
-    }
-    g.lineWidth = 1.6
-    g.lineCap = 'round'
-    for (let b = 0; b < n - 1; b++) {
-      const t = (redness(b) + redness(b + 1)) / 2
-      const mix = (w, a) => Math.round(w + (a - w) * t)
-      g.strokeStyle = `rgba(${mix(LIVE_GREY[0], red[0])}, ${mix(LIVE_GREY[1], red[1])}, ${mix(LIVE_GREY[2], red[2])}, ${0.8 + 0.15 * t})`
-      g.beginPath()
-      g.moveTo(xOfBand(b, n), yOfDb(live[b]))
-      g.lineTo(xOfBand(b + 1, n), yOfDb(live[b + 1]))
-      g.stroke()
-    }
-  }
+  // INPUT NOW, while playing: the input per band, one solid line.
+  if (props.liveInDb && liveIn) stroke(liveIn.length, b => liveIn[b], LIVE_COLOUR, 1.6)
 
   // VOICE LOST: its own strip above the plot, on the plot's frequency axis.
   {
@@ -231,24 +200,16 @@ function draw(now = performance.now()) {
   }
 }
 
-function hexRgb(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
-  const n = m ? parseInt(m[1], 16) : 0xe8a33d
-  return [n >> 16, (n >> 8) & 255, n & 255]
-}
-
 /** INPUT NOW as drawn: the meter's bands, eased toward each update. */
 let liveIn = null
-let liveOut = null
 function ease(cur, next) {
   if (!next) return null
   if (!cur || cur.length !== next.length) return Float32Array.from(next)
   for (let i = 0; i < next.length; i++) cur[i] += (next[i] - cur[i]) * LIVE_SMOOTH
   return cur
 }
-watch(() => [props.liveInDb, props.liveOutDb], ([a, b]) => {
+watch(() => props.liveInDb, a => {
   liveIn = a ? ease(liveIn, a) : null
-  liveOut = b ? ease(liveOut, b) : null
   schedule()
 })
 
