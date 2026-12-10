@@ -195,6 +195,13 @@ export const DE_ESSER_TUNING = {
   meterHz: 30,
 }
 
+/**
+ * The advanced Sensitivity's range, dB either way: an offset on the threshold
+ * Amount sets (both modes), not a threshold of its own. ±12 is a starting
+ * range, reasoned, not measured.
+ */
+export const SENSITIVITY_MAX_DB = 12
+
 /** User-facing parameters. The four controls, minus Listen (a monitor tap). */
 export const DE_ESSER_KERNEL_DEFAULTS = {
   // The EQ stage — the dynamic band cut — 0–1. Its detector reads the signal
@@ -228,6 +235,10 @@ export const DE_ESSER_KERNEL_DEFAULTS = {
   // File property, not a patch value: the file's gated RMS minus the nominal
   // level. Measured by the caller over the WHOLE file (see levelOffsetDbFor).
   levelOffsetDb: 0,
+  // The panel's advanced SENSITIVITY, dB: lowers both macro thresholds (EQ and
+  // Duck) by this much, so positive catches quieter "s". 0 is bit-identical.
+  // Clamped to ±SENSITIVITY_MAX_DB. Never moves the lisp guard.
+  sensitivityDb: 0,
   // Static Air Band lift (the Air Boost curve) AFTER the dynamic cut, dB.
   // 0 is bit-transparent — the stage does not run at all.
   airDb: 0,
@@ -807,13 +818,16 @@ export class DeEsserKernel {
     if (immediate) this.writeShelf(this.coeffCur, this.shelfGainDb)
     const off = clamp(Number(p.levelOffsetDb) || 0, -this.tuning.maxLevelOffsetDb, this.tuning.maxLevelOffsetDb)
     this.levelOffsetDb = off
+    // Sensitivity shifts both macro thresholds down; it is not a level, so the
+    // voiced floor and Module C's reference (which read levelOffsetDb) stay put.
+    const sens = clamp(Number(p.sensitivityDb) || 0, -SENSITIVITY_MAX_DB, SENSITIVITY_MAX_DB)
     // 0 % still means "never engages", whatever the file's level.
-    this.tBase.set(p.amount > 0 ? amountToThresholdDb(p.amount, this.tuning) + off : 0, immediate)
+    this.tBase.set(p.amount > 0 ? amountToThresholdDb(p.amount, this.tuning) + off - sens : 0, immediate)
     this.dMax.set(amountToMaxDepthDb(p.amount, this.tuning), immediate)
     this.kappa.set(contextToKappa(p.context), immediate)
     this.slope.set(amountToSlope(p.amount, this.tuning), immediate)
     const duck = clamp(Number(p.duck) || 0, 0, 1)
-    this.duckBase.set(duck > 0 ? duckToThresholdDb(duck, this.tuning) + off : 0, immediate)
+    this.duckBase.set(duck > 0 ? duckToThresholdDb(duck, this.tuning) + off - sens : 0, immediate)
     this.duckMax.set(duckToMaxDepthDb(duck, this.tuning), immediate)
     this.duckSlope.set(duckToSlope(duck, this.tuning), immediate)
     this.detRot.set(p.rotator === 'off' ? 0 : 1, immediate)

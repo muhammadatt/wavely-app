@@ -7644,3 +7644,12 @@ The owner asked why EVENT missed the quieter S sounds that DYNAMIC catches. Lowe
 - **Statistic** (median per-S cut, Amount sweep, 7 clips): the MAXIMUM over-cut (quiet clips −1.9 to −3.1 dB at Amount 100 where DYNAMIC takes 0.5–1.5; the sibilant clips 2–2.5 dB too deep); the plain MEAN and the energy-weighted mean held the quiet clips at 0; the allowance at the event's loudest sample held them at 0 too. The MEAN OF THE ALLOWANCE CLAMPED AT 0 tracks DYNAMIC on all seven: at Amount 60, −5.9 / −8.1 / −0.5 / −5.9 / −0.6 / −0.4 dB against −6.5 / −7.5 / −0.6 / −5.6 / −1.2 / −0.5 (narration, male, podcast, audiobook, quiet male, podcast female; the LA Classic 76 narration clip is 0 in both). Installed.
 - **Amount law refit** (`--fit-event`, gain 1, drops 3 / 6 / 9, shapes 0.2 / 0.35 / 0.6): the installed law (drop 6, shape 0.35) scores 0.57 dB rms against DYNAMIC, from 1.0 under the old guard; the best point (shape 0.2) 0.52. Kept, so no knob moves.
 - **Left:** EVENT still cuts ~1 dB deeper on the male clip at Amount 80–100, ~0.5 dB lighter on the quiet male clip below Amount 80, and 0.6 dB deeper on the quiet female podcast clip at 100. Not auditioned.
+
+
+### De-Esser ADVANCED Sensitivity (December 2026)
+
+- **Owner's request:** a way to set the threshold by hand, without giving back the Amount-only panel both modes now share.
+- **Built as an offset, not a threshold:** Amount already moves the threshold in both modes, and the modes measure it against different things (DYNAMIC a line per file, EVENT the speech just before each S), so one absolute number could not mean the same in both. Sensitivity (±12 dB, reasoned) is dB on whatever Amount sets: DYNAMIC lowers both macro thresholds (EQ and Duck) in the kernel (`sensitivityDb`); EVENT subtracts it from `thresholdDb`. Neither touches the voiced floor, Module C's reference or the lisp guard.
+- **Behind a toggle:** the knob acts only while the ADVANCED pill is lit (`sensitivityDbOf`); off, it is dimmed and the render is what ships, bit for bit, whatever it reads (`test/dsp/deEsserSensitivity.test.js`, both modes). Presets carry `advanced` / `sensitivity`; an older preset reads as off / 0.
+- **Panel:** its own group after the Lisp Guard, a bipolar arc knob with the pill under it as AUTO sits under HF Restore; the 820 px window still fits (measured, no overflow). Help entries added; the help screenshots have not been re-shot, so the tour has no hotspot for the two new controls yet.
+- Not auditioned.

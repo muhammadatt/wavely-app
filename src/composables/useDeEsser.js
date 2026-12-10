@@ -9,7 +9,7 @@ import { ALIGN_TARGET_DBFS } from '../audio/dsp/inputAlign.js'
 import { levelOffsetDbFor } from '../audio/deEsserProcessor.js'
 import { getEffectChain, getEffectChainIfExists } from '../audio/effectChain.js'
 import { deEsserEffect as soloDeEsserEffect, DE_ESSER_DEFAULTS } from '../audio/effects/deEsser.js'
-import { splitAmount, amountSplitOf } from '../audio/deEsserParams.js'
+import { splitAmount, amountSplitOf, SENSITIVITY_MAX_DB } from '../audio/deEsserParams.js'
 import { softenLaw } from '../audio/deEsserSoftenStage.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
 
@@ -65,6 +65,10 @@ const copies = pluginCopies((copy, life) => {
   const hfEventAmount = ref(DE_ESSER_DEFAULTS.eventAmount)
   const hfEventThreshold = ref(DE_ESSER_DEFAULTS.eventThreshold)
   const hfEventSplit = ref(DE_ESSER_DEFAULTS.eventSplit)
+  // ADVANCED: a Sensitivity offset (dB) on the threshold Amount sets, both
+  // modes, acting only while Advanced is on (sensitivityDbOf).
+  const hfAdvanced = ref(DE_ESSER_DEFAULTS.advanced)
+  const hfSensitivity = ref(DE_ESSER_DEFAULTS.sensitivity)
   const hfEventCut = ref(0)
   // The file's gated RMS and the offset it puts on every detector level. A
   // property of the audio, measured, never a user setting.
@@ -126,6 +130,8 @@ const copies = pluginCopies((copy, life) => {
       eventAmount: hfEventAmount.value,
       eventThreshold: hfEventThreshold.value,
       eventSplit: hfEventSplit.value,
+      advanced: hfAdvanced.value,
+      sensitivity: hfSensitivity.value,
     }
   }
 
@@ -430,6 +436,19 @@ const copies = pluginCopies((copy, life) => {
       scheduleAutoAir()
     }
 
+    function syncAdvanced(v) {
+      hfAdvanced.value = !!v
+      pushParam('advanced', hfAdvanced.value)
+      scheduleAutoAir()
+    }
+
+    function syncSensitivity(v) {
+      const n = Math.min(SENSITIVITY_MAX_DB, Math.max(-SENSITIVITY_MAX_DB, Number(v) || 0))
+      hfSensitivity.value = n
+      pushParam('sensitivity', n)
+      if (hfAdvanced.value) scheduleAutoAir()
+    }
+
     /** Spread an Amount over the two stages by the Split (the % that goes to the EQ). */
     function spread(total, split) {
       const { duck, amount } = splitAmount(total, split)
@@ -467,6 +486,8 @@ const copies = pluginCopies((copy, life) => {
       set('mode', hfMode, syncMode)
       set('eventAmount', hfEventAmount, syncEventAmount)
       set('eventSplit', hfEventSplit, syncEventSplit)
+      set('advanced', hfAdvanced, syncAdvanced)
+      set('sensitivity', hfSensitivity, syncSensitivity)
       // The Split follows what the preset put in the two stages (kept when both are 0).
       const { split } = amountSplitOf(hfDuck.value, hfAmount.value)
       if (split !== null) hfSplit.value = split
@@ -606,11 +627,15 @@ const copies = pluginCopies((copy, life) => {
       hfEventAmount,
       hfEventThreshold,
       hfEventSplit,
+      hfAdvanced,
+      hfSensitivity,
       hfEventCut,
       syncMode,
       syncEventAmount,
       syncEventThreshold,
       syncEventSplit,
+      syncAdvanced,
+      syncSensitivity,
       hfSplit,
       hfTotal,
       hfGuard,

@@ -6,7 +6,9 @@
 
 import { hfResoKernelParams } from './deEsserResoStage.js'
 import { softenKernelParams } from './deEsserSoftenStage.js'
-import { DE_ESSER_TUNING } from './deEsserProcessor.js'
+import { DE_ESSER_TUNING, SENSITIVITY_MAX_DB } from './deEsserProcessor.js'
+
+export { SENSITIVITY_MAX_DB }
 import { EVENT_KERNEL_DEFAULTS } from './dsp/eventDeEsser.js'
 
 /**
@@ -14,7 +16,7 @@ import { EVENT_KERNEL_DEFAULTS } from './dsp/eventDeEsser.js'
  * on the "s" band (the original). EVENT: one gain per "s", decided with
  * lookahead (dsp/eventDeEsser.js) — the "s" comes out a quieter copy of
  * itself, at the cost of EVENT_LOOKAHEAD_MS of latency. Each mode keeps its
- * own Amount / Split (EVENT adds a Threshold); Guard, Detect, Air and Soften
+ * own Amount / Split; Guard, Detect, Air, Soften and the advanced Sensitivity
  * are shared.
  */
 export const DE_ESSER_MODES = ['dynamic', 'event']
@@ -111,6 +113,20 @@ export const DE_ESSER_DEFAULTS = {
   // EVENT_AMOUNT_THRESHOLD_DROP_DB). Kept as a param for the bench and tests.
   eventThreshold: 6,
   eventSplit: 0,
+  // ADVANCED (owner, December 2026): a Sensitivity knob shown behind an
+  // Advanced toggle, dB added to the threshold Amount sets in EITHER mode —
+  // positive catches quieter "s", negative leaves borderline ones alone. It
+  // acts ONLY while `advanced` is on, so the toggle off renders exactly what
+  // ships whatever the knob says. A patch value: presets carry both.
+  advanced: false,
+  sensitivity: 0,
+}
+
+/** The Sensitivity in effect, dB (0 unless Advanced is on), clamped. */
+export function sensitivityDbOf(params) {
+  if (!params.advanced) return 0
+  const s = Number(params.sensitivity) || 0
+  return Math.min(SENSITIVITY_MAX_DB, Math.max(-SENSITIVITY_MAX_DB, s))
 }
 
 /**
@@ -154,7 +170,7 @@ export function eventKernelParams(params) {
   return {
     ...EVENT_KERNEL_DEFAULTS,
     ratio,
-    thresholdDb: (params.eventThreshold ?? d.eventThreshold) - EVENT_AMOUNT_THRESHOLD_DROP_DB * ratio ** EVENT_AMOUNT_DROP_SHAPE,
+    thresholdDb: (params.eventThreshold ?? d.eventThreshold) - EVENT_AMOUNT_THRESHOLD_DROP_DB * ratio ** EVENT_AMOUNT_DROP_SHAPE - sensitivityDbOf(params),
     split: Math.min(100, Math.max(0, params.eventSplit ?? d.eventSplit)) / 100,
     detectHz: params.detect ?? d.detect,
     detectHiHz: params.detectHigh ?? d.detectHigh,
@@ -181,6 +197,7 @@ export function toKernelParams(params) {
     lispGuardFloorDb: guardToFloorDb(guardOf(params)),
     bandHz: params.band ?? DE_ESSER_DEFAULTS.band,
     levelOffsetDb: params.levelOffset,
+    sensitivityDb: sensitivityDbOf(params),
     detectHz: params.detect,
     detectHiHz: params.detectHigh ?? DE_ESSER_DEFAULTS.detectHigh,
     airDb: params.air ?? 0,

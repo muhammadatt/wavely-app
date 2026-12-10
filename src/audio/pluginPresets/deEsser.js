@@ -17,7 +17,7 @@
  */
 
 import { definePluginPresets } from './store.js'
-import { DE_ESSER_DEFAULTS, DE_ESSER_MODES } from '../deEsserParams.js'
+import { DE_ESSER_DEFAULTS, DE_ESSER_MODES, SENSITIVITY_MAX_DB } from '../deEsserParams.js'
 import {
   AIR_MAKEUP_MAX_DB, BAND_HZ_MIN, BAND_HZ_MAX, DETECT_HZ_MIN, DETECT_HZ_MAX, DETECT_HI_MIN, DETECT_HI_MAX,
 } from '../deEsserProcessor.js'
@@ -27,13 +27,18 @@ export const DE_ESSER_PRESET_PLUGIN = 'hf-softener'
 
 export const DE_ESSER_PARAM_KEYS = [
   'duck', 'amount', 'guard', 'band', 'detect', 'detectHigh', 'air', 'comp', 'soften',
-  'mode', 'eventAmount', 'eventSplit',
+  'mode', 'eventAmount', 'eventSplit', 'advanced', 'sensitivity',
 ]
 
 function clamp(v, lo, hi, fallback) {
   const n = Number(v)
   if (!Number.isFinite(n)) return fallback
   return n < lo ? lo : n > hi ? hi : n
+}
+
+/** A stored preset's params, checked and filled in (exported for the tests). */
+export function normalizeDeEsserPreset(p) {
+  return normalize(p)
 }
 
 function normalize(p) {
@@ -52,6 +57,9 @@ function normalize(p) {
     mode: DE_ESSER_MODES.includes(p.mode) ? p.mode : d.mode,
     eventAmount: clamp(p.eventAmount, 0, 100, d.eventAmount),
     eventSplit: clamp(p.eventSplit, 0, 100, d.eventSplit),
+    // A preset saved before Advanced existed has it off, Sensitivity 0.
+    advanced: p.advanced === undefined ? d.advanced : !!p.advanced,
+    sensitivity: clamp(p.sensitivity, -SENSITIVITY_MAX_DB, SENSITIVITY_MAX_DB, d.sensitivity),
   }
 }
 

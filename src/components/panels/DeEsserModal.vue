@@ -28,6 +28,8 @@
  * decided with lookahead (dsp/eventDeEsser.js), so it keeps its shape and tone;
  * the Amount and Split then drive EVENT's own decision (Amount lowers its
  * threshold as DYNAMIC's does — no Threshold knob, owner), and the readout shows EVENT's cut. EVENT plays EVENT_LOOKAHEAD_MS late.
+ * ADVANCED (December 2026): a Sensitivity knob, dB on the threshold Amount sets
+ * in either mode, acting only while the ADVANCED pill is lit.
  */
 import { computed } from 'vue'
 import { useDeEsser } from '../../composables/useDeEsser.js'
@@ -36,7 +38,7 @@ import {
   DETECT_HZ_MIN, DETECT_HZ_MAX, DETECT_HI_MIN, DETECT_HI_MAX, DETECT_MIN_RATIO,
 } from '../../audio/deEsserProcessor.js'
 import {
-  DE_ESSER_DEFAULTS, DE_ESSER_AMOUNT_DEFAULT as AMOUNT_DEFAULT, DE_ESSER_SPLIT_DEFAULT as SPLIT_DEFAULT,
+  DE_ESSER_DEFAULTS, DE_ESSER_AMOUNT_DEFAULT as AMOUNT_DEFAULT, DE_ESSER_SPLIT_DEFAULT as SPLIT_DEFAULT, SENSITIVITY_MAX_DB,
 } from '../../audio/deEsserParams.js'
 import { EVENT_LOOKAHEAD_MS } from '../../audio/dsp/eventDeEsser.js'
 import ModulaSegmented from '../modula/ModulaSegmented.vue'
@@ -65,6 +67,7 @@ const {
   hfAirLamp, getScope, holdScope, clearScope, getInputSpectrum,
   hfMode, hfEventAmount, hfEventSplit, hfEventCut,
   syncMode, syncEventAmount, syncEventSplit,
+  hfAdvanced, hfSensitivity, syncAdvanced, syncSensitivity,
   apply, teardown, closeModal,
 } = pluginApi
 
@@ -119,6 +122,9 @@ const splitValue = computed(() => (isEvent.value ? hfEventSplit.value : hfSplit.
 const splitDefault = computed(() => (isEvent.value ? D.eventSplit : SPLIT_DEFAULT))
 function onAmount(v) { if (isEvent.value) syncEventAmount(v); else syncTotal(v) }
 function onSplit(v) { if (isEvent.value) syncEventSplit(v); else syncSplit(v) }
+// ADVANCED: Sensitivity, dB on the threshold Amount sets (either mode). The knob
+// is dimmed and does nothing until ADVANCED is lit (sensitivityDbOf).
+const formatSensitivity = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)} dB`
 const formatSplit = v => (v <= 0 ? 'ALL WIDE' : v >= 100 ? 'ALL SPLIT' : `${100 - Math.round(v)} / ${Math.round(v)}`)
 
 // ── Detector strip ──────────────────────────────────────────────────────────
@@ -313,6 +319,29 @@ function formatGuard(v) {
 
       <span class="hs-rule" aria-hidden="true"></span>
 
+      <!-- ADVANCED: a manual offset on the threshold Amount sets, both modes. -->
+      <div class="hs-group">
+        <span class="m-caption hs-caption hs-caption-blank" aria-hidden="true">&nbsp;</span>
+        <div class="hs-knob" data-help="sensitivity" :class="{ 'is-dim': !hfAdvanced }">
+          <ModulaKnob
+            variant="arc" :size="80" show-value editable bipolar
+            :model-value="hfSensitivity" :min="-SENSITIVITY_MAX_DB" :max="SENSITIVITY_MAX_DB" :step="0.5" :default-value="D.sensitivity"
+            label="Sensitivity" :color="ACCENT" :format-value="formatSensitivity" :disabled="!hfPreview || !hfAdvanced"
+            title="Moves the threshold Amount sets, in either mode. Up catches quieter S sounds, down leaves borderline ones alone. Only acts while ADVANCED is lit. Double-click to reset"
+            @update:model-value="syncSensitivity"
+          />
+        </div>
+        <button
+          data-help="advanced"
+          type="button" class="hs-auto" :class="{ 'is-on': hfAdvanced }" :disabled="!hfPreview"
+          role="switch" :aria-checked="hfAdvanced" :style="{ '--hs-auto': ACCENT }"
+          title="Set the threshold by hand with Sensitivity. Off, the De-Esser uses Amount's threshold alone"
+          @click="syncAdvanced(!hfAdvanced)"
+        ><span class="hs-auto-dot"></span>ADVANCED</button>
+      </div>
+
+      <span class="hs-rule" aria-hidden="true"></span>
+
       <!-- SOFTEN: onsets, not sibilance — last in the chain. -->
       <div class="hs-group" style="display:none">
         <span class="m-caption"></span>
@@ -398,6 +427,7 @@ function formatGuard(v) {
   align-items: center;
   gap: 5px;
 }
+.hs-knob.is-dim { opacity: .45; }
 .hs-rule {
   align-self: stretch;
   width: 1px;

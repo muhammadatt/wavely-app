@@ -141,6 +141,25 @@ export default {
       default: '100 % (a −10 dB floor)',
     },
     {
+      label: 'SENSITIVITY',
+      shot: 'sensitivity',
+      text: 'Moves the threshold that Amount sets, so you can choose how quiet an S has to be before it is cut. Only acts while ADVANCED is lit.',
+      details: [
+        'Turning Amount up already lowers the threshold. Sensitivity moves it further from there, in either mode, so Amount keeps its meaning.',
+        'Up (+) catches quieter S sounds, for a narrator whose S sits low but still sounds sharp. Down (−) leaves borderline ones alone.',
+        'The lisp guard still has the last word, so a high Sensitivity cannot pull an S below its floor.',
+      ],
+      range: '−12.0 to +12.0 dB in 0.5 dB steps',
+      default: '0.0 dB',
+    },
+    {
+      label: 'ADVANCED',
+      shot: 'advanced',
+      text: 'Turns on Sensitivity. Off, the De-Esser uses the threshold Amount sets and the Sensitivity knob does nothing.',
+      range: 'On, Off',
+      default: 'Off',
+    },
+    {
       label: 'REDUCTION',
       shot: 'reduction',
       text: 'How much the plugin just took off an S, in total and split into DUCK (the wide band stage) and EQ (the split band stage).',

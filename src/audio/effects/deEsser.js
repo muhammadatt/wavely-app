@@ -25,7 +25,7 @@ import { DE_ESSER_DEFAULTS, toKernelParams, resoOn, resoKernelParams, softenOn, 
 export { DE_ESSER_DEFAULTS, toKernelParams, resoOn, resoKernelParams, softenOn, softenStageKernelParams, eventOn, eventKernelParams } from '../deEsserParams.js'
 
 /** The params the EVENT stage reads (eventKernelParams). */
-const EVENT_KEYS = new Set(['eventAmount', 'eventThreshold', 'eventSplit', 'guard', 'lispGuard', 'detect', 'detectHigh', 'levelOffset', 'mode'])
+const EVENT_KEYS = new Set(['eventAmount', 'eventThreshold', 'eventSplit', 'guard', 'lispGuard', 'detect', 'detectHigh', 'levelOffset', 'mode', 'advanced', 'sensitivity'])
 
 export function createDeEsser(audioContext) {
   const input = audioContext.createGain()

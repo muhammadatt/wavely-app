@@ -275,6 +275,7 @@ export function deEsserSettings(api) {
       comp: api.hfComp.value, soften: api.hfSoften.value,
       mode: api.hfMode.value, eventAmount: api.hfEventAmount.value,
       eventSplit: api.hfEventSplit.value,
+      advanced: api.hfAdvanced.value, sensitivity: api.hfSensitivity.value,
     }),
     write: p => api.applyParams(p),
   }
