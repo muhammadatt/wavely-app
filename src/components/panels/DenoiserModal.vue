@@ -306,7 +306,7 @@ const plotH = computed(() => PLOT_H + heightDelta.value)
  * The kit's basic slider (ModulaFillSlider, the De-Esser's) — the console
  * ModulaFader's wide wells took too much of the row beside the display, and a
  * slim no-well fader saved no space (owner, December 2026); a one-off slim
- * fader stood here before both. Its slot is sized so slot + readout + caption
+ * fader stood here before both. Its slot is sized so caption + readout + slot
  * end level with the spectrum's bottom edge.
  */
 const FADER_LEN_AT_REST = 198
@@ -444,7 +444,7 @@ const fmtPct = v => `${Math.round(v)}`
             label="REDUCTION" aria-label="Reduction"
             :model-value="reduction" :min="0" :max="60" :step="1"
             :default-value="D.reduction" :format-value="fmtDb"
-            :taper="REDUCTION_TAPER" fill-from="top" :length="faderLen"
+            :taper="REDUCTION_TAPER" fill-from="top" readout="top" :length="faderLen"
             :disabled="!engaged"
             title="Reduction: how far the noise is turned down. Double-click to reset"
             @update:model-value="setReduction"
@@ -455,7 +455,7 @@ const fmtPct = v => `${Math.round(v)}`
             label="SENS" aria-label="Sensitivity"
             :model-value="threshold" :min="-6" :max="12" :step="1"
             :default-value="D.threshold" :format-value="fmtSignedDb"
-            :taper="SENS_TAPER" fill-from="top" :length="faderLen"
+            :taper="SENS_TAPER" fill-from="top" readout="top" :length="faderLen"
             :disabled="!engaged"
             title="Sensitivity: how much of the sound counts as noise; higher catches more. Double-click to reset"
             @update:model-value="setThreshold"

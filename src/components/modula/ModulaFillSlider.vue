@@ -10,6 +10,8 @@
  * `fillFrom: 'top'` (vertical) fills from the top of the channel down to the
  * cap — for a slider whose taper runs downward, so the fill still grows with
  * the value (Spectral Denoise). The default fills from the bottom, as before.
+ * `readout: 'top'` (vertical) puts the caption and the value in a well above
+ * the channel, as the console fader has them; the default keeps both below.
  */
 import { computed } from 'vue'
 import { useModulaDrag, DRAG_PROPS } from './useModulaDrag.js'
@@ -27,6 +29,9 @@ const props = defineProps({
   flat: { type: Boolean, default: false },
   /** 'bottom' | 'top' — which end of a vertical channel the fill starts from. */
   fillFrom: { type: String, default: 'bottom' },
+  /** 'below' | 'top' — where a vertical slider's value and caption sit. */
+  readout: { type: String, default: 'below' },
+  readoutMinWidth: { type: Number, default: 52 },
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -52,15 +57,21 @@ const aria = computed(() => ({
 </script>
 
 <template>
-  <div v-if="vertical" class="m-fs is-v" :class="{ 'is-disabled': disabled }">
+  <div v-if="vertical" class="m-fs is-v" :class="{ 'is-disabled': disabled, 'is-top': readout === 'top' }">
+    <template v-if="readout === 'top'">
+      <div v-if="label" class="m-caption">{{ label }}</div>
+      <ModulaReadout :text="text" :min-width="readoutMinWidth" />
+    </template>
     <div class="m-fs-slot m-focusable" :style="{ height: `${length}px` }" v-bind="aria" v-on="handlers">
       <div class="m-fs-chan"></div>
       <div v-if="fromTop" class="m-fs-fill is-top" :style="{ height: `calc(${1 - pct} * (100% - ${CAP_V}px) + ${CAP_V / 2}px)`, background: `linear-gradient(0deg, ${color} 0%, ${deep} 100%)` }"></div>
       <div v-else class="m-fs-fill" :style="{ height: `${pct * 100}%`, background: `linear-gradient(180deg, ${color} 0%, ${deep} 100%)` }"></div>
       <div class="m-fs-cap" :style="{ bottom: `${pct * (length - CAP_V)}px` }"><div class="m-fs-cap-line"></div></div>
     </div>
-    <div class="m-note" style="font-size:11px">{{ text }}</div>
-    <div v-if="label" class="m-caption">{{ label }}</div>
+    <template v-if="readout !== 'top'">
+      <div class="m-note" style="font-size:11px">{{ text }}</div>
+      <div v-if="label" class="m-caption">{{ label }}</div>
+    </template>
   </div>
 
   <div v-else class="m-fs is-h" :class="{ 'is-disabled': disabled }" :style="{ width: `${length}px` }">
@@ -81,6 +92,7 @@ const aria = computed(() => ({
 .m-fs { user-select: none; transition: opacity .15s ease; }
 .m-fs.is-disabled { opacity: .4; pointer-events: none; }
 .m-fs.is-v { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.m-fs.is-v.is-top { gap: 10px; }
 .m-fs-slot { position: relative; width: 40px; display: grid; place-items: center; cursor: ns-resize; touch-action: none; }
 .m-fs-chan { position: absolute; top: 0; bottom: 0; width: 12px; border-radius: 8px; background: linear-gradient(180deg, #15171a, #212429); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .85), inset 0 -1px 0 rgba(255, 255, 255, .05), 0 1px 0 rgba(255, 255, 255, .04); }
 .m-fs-fill { position: absolute; left: 14px; width: 12px; bottom: 0; border-radius: 8px; }
