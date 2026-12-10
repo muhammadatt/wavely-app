@@ -24,7 +24,8 @@ export default {
       details: [
         'The grey area (VOICE) is your voice: its level at each frequency, measured on a sample of the selection (or the whole file). It never moves.',
         'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. At REDUCTION 0 it sits where the noise started; raising REDUCTION or SENS sinks it, and a dashed line (NOISE BEFORE) stays where it began.',
-        'The bracket marks the narrowest gap between your voice and the noise between 250 Hz and 4 kHz, where speech lives, and says how many dB clear the voice stands. It opens as the noise sinks.',
+        'A card reads the display at one frequency: how far your voice stands above the noise left there (the solid line between the two dots), how far the noise is turned down, and how much of the voice is lost there. Hover the display to read any frequency, and click to pin it; with nothing hovered or pinned it shows where the noise comes closest to your voice between 250 Hz and 4 kHz, where speech lives.',
+        'Noise reduced is the same at every frequency: it is measured across the whole spectrum, the figure RESULT prints. The gap to your voice and the voice lost are what change from one frequency to the next.',
         'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Raising SENS or REDUCTION grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
         'While the file plays, the output is drawn as a faint amber line over the picture.',
       ],

@@ -80,6 +80,44 @@ const wrap = ref(null)
 const canvas = ref(null)
 let ro = null
 let raf = 0
+/** The plot's box and band count at the last draw: maps a pointer to a band. */
+let geom = null
+/** The band under the pointer, and the band a click pinned (null = none). */
+let hoverBand = null
+let pinnedBand = null
+/** What the point card shows; set by draw, read by the template. */
+const point = ref(null)
+function setPoint(p) {
+  const o = point.value
+  if (!p && !o) return
+  if (p && o && p.x === o.x && p.gapDb === o.gapDb && p.dropDb === o.dropDb && p.lossDb === o.lossDb && p.mode === o.mode) return
+  point.value = p
+}
+function bandAt(e) {
+  if (!geom) return null
+  const r = wrap.value.getBoundingClientRect()
+  const x = e.clientX - r.left
+  const y = e.clientY - r.top
+  if (x < geom.GL || x > geom.GL + geom.pw || y < geom.GT - 4 || y > geom.base) return null
+  return Math.max(0, Math.min(geom.n - 1, Math.floor(((x - geom.GL) / geom.pw) * geom.n)))
+}
+function onPointerMove(e) {
+  const b = bandAt(e)
+  if (b !== hoverBand) { hoverBand = b; schedule() }
+}
+function onPointerLeave() {
+  if (hoverBand != null) { hoverBand = null; schedule() }
+}
+/** A click pins the point (it stays when the pointer leaves); a click on the pinned band lets go. */
+function onClick(e) {
+  const b = bandAt(e)
+  if (b == null) return
+  pinnedBand = pinnedBand === b ? null : b
+  schedule()
+}
+const fmtHz = hz => (hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 0 : 1)} kHz` : `${Math.round(hz / 10) * 10} Hz`)
+const fmtDb = d => `${d < 0 ? '−' : ''}${Math.abs(d).toFixed(Math.abs(d) < 10 ? 1 : 0)} dB`
+const POINT_TAGS = { closest: 'CLOSEST TO VOICE', pinned: 'PINNED', hover: 'CLICK TO PIN' }
 function draw(now = performance.now()) {
   raf = 0
   const el = canvas.value
@@ -190,9 +228,15 @@ function draw(now = performance.now()) {
       g.fillText('NOISE BEFORE', GL + 4, y - 4)
     }
 
-    // CLEAR: the narrowest gap between the voice and the noise in the speech range.
-    if (voice && voice.length === n) {
-      let at = -1
+    // THE POINT READOUT (owner, December 2026: a bare "65 dB clear" bracket
+    // did not say what it measured). One frequency is marked — the hovered
+    // one, else a clicked (pinned) one, else where the noise comes CLOSEST TO
+    // THE VOICE in the speech range — with a line, a dot on each curve, and a
+    // card (the template) naming what is read there: how far the voice stands
+    // above the noise, how much the noise is turned down, how much voice is lost.
+    let at = hoverBand ?? pinnedBand
+    let closest = false
+    if (at == null && voice && voice.length === n) {
       let gap = Infinity
       for (let b = 0; b < n; b++) {
         const hz = hzOfBand(b, n)
@@ -200,32 +244,41 @@ function draw(now = performance.now()) {
         const d = voice[b] - after(b)
         if (d < gap) { gap = d; at = b }
       }
-      if (at >= 0) {
-        const x = Math.round(xOfBand(at, n)) + 0.5
-        const yv = yOfDb(voice[at])
-        const yn = yOfDb(after(at))
-        g.strokeStyle = 'rgba(255,255,255,.85)'
-        g.lineWidth = 1
-        g.beginPath()
-        if (yn - yv > 6) {
-          g.moveTo(x, yv + 2); g.lineTo(x, yn - 2)
-          g.moveTo(x - 4, yv + 2); g.lineTo(x + 4, yv + 2)
-          g.moveTo(x - 4, yn - 2); g.lineTo(x + 4, yn - 2)
-        }
-        g.stroke()
-        const label = `${gap < 0 ? '−' : ''}${Math.abs(Math.round(gap))} dB clear`
-        g.font = "700 11px 'JetBrains Mono', ui-monospace, monospace"
-        g.textBaseline = 'middle'
-        const tw = label.length * 6.7 // monospace 11 px; the panel guard forbids measure* calls in panels
-        const right = x + 8 + tw > GL + pw - 4
-        g.textAlign = right ? 'right' : 'left'
-        const ty = Math.max(GT + 8, Math.min(base - 8, (yv + yn) / 2))
-        g.fillStyle = 'rgba(8,10,13,.7)'
-        g.fillRect(right ? x - 10 - tw : x + 6, ty - 8, tw + 4, 16)
-        g.fillStyle = '#eaf6f8'
-        g.fillText(label, right ? x - 8 : x + 8, ty)
-      }
+      closest = at != null
     }
+    if (at != null && at >= 0 && at < n) {
+      const x = Math.round(xOfBand(at, n)) + 0.5
+      const yn = yOfDb(after(at))
+      const hasVoice = voice && voice.length === n
+      const yv = hasVoice ? yOfDb(voice[at]) : null
+      g.strokeStyle = 'rgba(255,255,255,.45)'
+      g.lineWidth = 1
+      g.setLineDash([2, 3])
+      g.beginPath(); g.moveTo(x, GT); g.lineTo(x, base); g.stroke()
+      g.setLineDash([])
+      if (hasVoice && yn - yv > 4) {
+        // The gap the card's first figure measures, solid between the two dots.
+        g.strokeStyle = '#eaf6f8'
+        g.lineWidth = 1.5
+        g.beginPath(); g.moveTo(x, yv); g.lineTo(x, yn); g.stroke()
+      }
+      const dot = (y, fill) => { g.beginPath(); g.arc(x, y, 3.5, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); g.strokeStyle = '#0b0d10'; g.lineWidth = 1.5; g.stroke() }
+      if (hasVoice) dot(yv, '#eaf6f8')
+      dot(yn, props.accent)
+      const loss = props.voiceLossDb?.[at]
+      setPoint({
+        x, side: x > GL + pw * 0.6 ? 'left' : 'right',
+        hz: hzOfBand(at, n),
+        gapDb: hasVoice ? voice[at] - after(at) : null,
+        dropDb: drop,
+        lossDb: Number.isFinite(loss) ? loss : null,
+        mode: hoverBand != null ? 'hover' : pinnedBand != null ? 'pinned' : closest ? 'closest' : 'hover',
+      })
+    } else setPoint(null)
+    geom = { GL, pw, GT, base, n }
+  } else {
+    setPoint(null)
+    geom = null
   }
 
   if (props.live) {
@@ -290,8 +343,28 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="wrap" class="ds-wrap" :style="{ height: `${height + LANE_BOX}px` }">
+  <div
+    ref="wrap" class="ds-wrap" :style="{ height: `${height + LANE_BOX}px` }"
+    @pointermove="onPointerMove" @pointerleave="onPointerLeave" @click="onClick"
+  >
     <canvas ref="canvas" class="ds-canvas" />
+    <div
+      v-if="point && !message" class="ds-point" :class="`is-${point.side}`"
+      :style="{ left: `${point.x}px`, top: `${LANE_BOX + 10}px` }" data-help="point"
+    >
+      <div class="ds-point-head"><span>{{ fmtHz(point.hz) }}</span><em>{{ POINT_TAGS[point.mode] }}</em></div>
+      <dl>
+        <div title="How far your voice stands above the noise left at this frequency (the solid line)">
+          <dt>Voice above noise</dt><dd>{{ point.gapDb == null ? '—' : fmtDb(point.gapDb) }}</dd>
+        </div>
+        <div title="How far the noise is turned down. Measured across the whole spectrum, so the same at every frequency">
+          <dt>Noise reduced</dt><dd>{{ fmtDb(point.dropDb) }}</dd>
+        </div>
+        <div title="How much the voice is cut at this frequency (the red strip above)">
+          <dt>Voice lost</dt><dd :class="{ 'is-loss': point.lossDb != null && point.lossDb >= 0.5 }">{{ point.lossDb == null ? '—' : fmtDb(point.lossDb) }}</dd>
+        </div>
+      </dl>
+    </div>
     <p v-if="message" class="ds-message" :style="{ top: `${LANE_BOX + 14}px` }"><span>{{ message }}</span></p>
   </div>
 </template>
@@ -306,6 +379,24 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05), inset 0 2px 16px rgba(0, 0, 0, .7);
 }
 .ds-canvas { display: block; touch-action: none; }
+.ds-wrap { cursor: crosshair; }
+/* The point card: beside the marked frequency, flipped left near the right edge. */
+.ds-point {
+  position: absolute; z-index: 1; pointer-events: none; min-width: 184px;
+  padding: 7px 9px 8px; border-radius: 8px;
+  background: rgba(10, 12, 16, .92); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12), 0 6px 14px rgba(0, 0, 0, .5);
+  font: 500 10.5px/1.3 var(--m-font-ui, system-ui); color: rgba(255, 255, 255, .62);
+}
+.ds-point.is-right { transform: translateX(10px); }
+.ds-point.is-left { transform: translateX(calc(-100% - 10px)); }
+.ds-point-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 5px; }
+.ds-point-head > * { white-space: nowrap; }
+.ds-point-head span { font: 700 12px/1 var(--m-font-mono, ui-monospace, monospace); color: #eaf6f8; }
+.ds-point-head em { font: 700 8px/1 var(--m-font-ui, system-ui); font-style: normal; letter-spacing: .12em; color: rgba(255, 255, 255, .42); }
+.ds-point dl { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.ds-point dl > div { display: flex; justify-content: space-between; gap: 12px; }
+.ds-point dd { margin: 0; font: 600 10.5px/1.3 var(--m-font-mono, ui-monospace, monospace); color: #eaf6f8; font-variant-numeric: tabular-nums; }
+.ds-point dd.is-loss { color: #ff8a80; }
 .ds-message {
   /* Near the plot's top, clear of the noise band and its line (it sat on the
      line, centred, and read as struck through). */
