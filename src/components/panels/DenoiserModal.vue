@@ -80,7 +80,7 @@ const REDUCTION_MARKS = [{ value: 60, label: '60' }, { value: 40, label: '40' },
 
 const TILES = [
   { value: 'selection', label: 'SELECTION', hint: '', title: 'Learn the noise from a stretch you select that has no speech in it' },
-  { value: 'auto', label: 'AUTO', hint: 'FROM PAUSES', title: 'Learn the noise from the pauses: the quietest 10% of the file' },
+  { value: 'auto', label: 'AUTO', hint: '', title: 'Learn the noise from the pauses: the quietest 10% of the file' },
   { value: 'adaptive', label: 'ADAPTIVE', hint: '', title: 'No fixed profile: follow the noise level as it rises and falls' },
 ]
 

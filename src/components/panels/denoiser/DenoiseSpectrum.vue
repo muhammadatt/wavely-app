@@ -215,12 +215,6 @@ function draw(now = performance.now()) {
       // Amber, as the noise is: it is where the amber area started, and white
       // it read as a second voice line (owner, December 2026).
       stroke(n, before, withAlpha(props.accent, 0.85), 1.2, [4, 3])
-      const y = yOfDb(before(0))
-      g.font = "600 9px 'JetBrains Mono', ui-monospace, monospace"
-      g.textAlign = 'left'
-      g.textBaseline = 'bottom'
-      g.fillStyle = withAlpha(props.accent, 0.95)
-      g.fillText('NOISE BEFORE', GL + 4, y - 4)
     }
 
     // THE POINT READOUT (owner, December 2026: a bare "65 dB clear" bracket
