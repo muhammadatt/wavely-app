@@ -21,7 +21,12 @@
  */
 
 import { DenoiserKernel } from './denoiserProcessor.js'
-import { DENOISE_DISPLAY_BANDS, DENOISE_HOP_SIZE } from './dsp/spectralDenoise.js'
+import {
+  DENOISE_DISPLAY_BANDS, DENOISE_FFT_SIZE, DENOISE_HOP_SIZE, SPEECH_BAND_PERCENTILE,
+  displayBandMap, powerToBandsDb,
+} from './dsp/spectralDenoise.js'
+import { getFFT, rfftBinCount } from './dsp/fft.js'
+import { hannPeriodic } from './dsp/stft.js'
 
 /** Amber from here: the first loss that may be heard. Reasoned. */
 export const VOICE_LOSS_TOUCH_DB = 0.5
@@ -82,4 +87,65 @@ export function measureVoiceLoss(mono, sampleRate, kernelParams) {
     bandsDb[b] = d / c
   }
   return { totalDb: cutDb / cells, bandsDb }
+}
+
+/** Frames under this (dBFS, frame RMS) are digital silence: left out of the voice's level. */
+const VOICE_SILENCE_DB = -100
+
+/**
+ * The VOICE's level per display band, dB on the profile's own scale (the mean
+ * |X|² of a band's bins under the kernel's window and transform — so it and
+ * the noise can be drawn on one axis): the 90th percentile of every frame's
+ * band level over the sample (SPEECH_BAND_PERCENTILE, the profile warning's
+ * "speech" statistic), so pauses and quiet syllables do not pull it down.
+ * Frames hop a whole FFT (no overlap): ~215 on a 10 s sample, plenty for a
+ * percentile and a few ms of work. Depends on the file only, never on the
+ * settings — the panel's fixed reference the noise is drawn against
+ * (owner, December 2026).
+ *
+ * @param {Float32Array} mono  the sample, channel mean
+ * @returns {Float32Array|null} per display band, dB; null when the sample is too short or silent
+ */
+export function voiceSpectrumDb(mono, sampleRate, { fftSize = DENOISE_FFT_SIZE, hop = DENOISE_FFT_SIZE } = {}) {
+  const n = mono.length
+  if (n < fftSize) return null
+  const bins = rfftBinCount(fftSize)
+  const fft = getFFT(fftSize)
+  const win = hannPeriodic(fftSize)
+  const map = displayBandMap(sampleRate, fftSize)
+  const frame = new Float64Array(fftSize)
+  const re = new Float64Array(bins)
+  const im = new Float64Array(bins)
+  const power = new Float64Array(bins)
+  const bandDb = new Float32Array(DENOISE_DISPLAY_BANDS)
+  const rows = []
+  for (let o = 0; o + fftSize <= n; o += hop) {
+    let acc = 0
+    for (let i = 0; i < fftSize; i++) acc += mono[o + i] * mono[o + i]
+    if (10 * Math.log10(acc / fftSize + 1e-30) < VOICE_SILENCE_DB) continue
+    for (let i = 0; i < fftSize; i++) frame[i] = mono[o + i] * win[i]
+    fft.rfft(frame, re, im)
+    for (let k = 0; k < bins; k++) power[k] = re[k] * re[k] + im[k] * im[k]
+    powerToBandsDb(power, map, bandDb, fftSize)
+    rows.push(Float32Array.from(bandDb))
+  }
+  if (rows.length < 4) return null
+  const out = new Float32Array(DENOISE_DISPLAY_BANDS)
+  const col = new Float32Array(rows.length)
+  const at = Math.min(rows.length - 1, Math.floor(SPEECH_BAND_PERCENTILE * rows.length))
+  for (let b = 0; b < DENOISE_DISPLAY_BANDS; b++) {
+    for (let j = 0; j < rows.length; j++) col[j] = rows[j][b]
+    col.sort()
+    out[b] = col[at]
+  }
+  // ±1 band in power: below ~500 Hz a band is narrower than a voice's harmonic
+  // spacing and the curve combed between harmonics.
+  const smooth = new Float32Array(DENOISE_DISPLAY_BANDS)
+  for (let b = 0; b < DENOISE_DISPLAY_BANDS; b++) {
+    let acc = 0
+    let c = 0
+    for (let j = Math.max(0, b - 1); j <= Math.min(DENOISE_DISPLAY_BANDS - 1, b + 1); j++) { acc += 10 ** (out[j] / 10); c++ }
+    smooth[b] = 10 * Math.log10(acc / c)
+  }
+  return smooth
 }

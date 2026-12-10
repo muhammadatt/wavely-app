@@ -11,7 +11,7 @@ export default {
     'Select the part of the file to clean, or the whole file.',
     'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
     'Play, and raise the REDUCTION fader until the noise in the pauses is low enough.',
-    'Raise SENS to take the noise further down (the hatched NOISE REMOVED grows and the amber NOISE REMAINING sinks), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower SENS or REDUCTION if it does. If the noise will not go down as far as REDUCTION asks (REACHED, "36 of 50 dB", turns amber), raise SENS.',
+    'Raise SENS to take the noise further down (the amber NOISE sinks and the gap to your voice, marked "dB clear", opens), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower SENS or REDUCTION if it does. If the noise will not go down as far as REDUCTION asks (REACHED, "36 of 50 dB", turns amber), raise SENS.',
     'To learn the noise again or from somewhere else, press CHANGE on the NOISE PROFILE card to go back.',
     'Apply.',
   ],
@@ -20,10 +20,11 @@ export default {
     {
       label: 'Spectrum',
       shot: 'spectrum',
-      text: 'Both sides of the trade-off in one picture: how much of the noise the settings remove and how much is left, and in red along the top, how much of the voice they cut into.',
+      text: 'Your voice against the noise: how far these settings push the noise down under the voice, and in red along the top, how much of the voice they cut into.',
       details: [
-        'The dashed line is the noise the plugin works from with SENSITIVITY added: anything below it counts as noise. Drag it up or down, or use the SENS fader beside the plot: both move the same line.',
-        'The amber area (NOISE REMAINING) is the noise level left at these settings; the hatched band above it (NOISE REMOVED) is how far they take it down, from where the noise started. Both are measured, the same figure RESULT prints: at REDUCTION 0 nothing is removed and the hatched band closes. Raising REDUCTION or SENS widens it.',
+        'The grey area (VOICE) is your voice: its level at each frequency, measured on a sample of the selection (or the whole file). It never moves.',
+        'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. At REDUCTION 0 it sits where the noise started; raising REDUCTION or SENS sinks it, and a dashed line (NOISE BEFORE) stays where it began.',
+        'The bracket marks the narrowest gap between your voice and the noise between 250 Hz and 4 kHz, where speech lives, and says how many dB clear the voice stands. It opens as the noise sinks.',
         'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Raising SENS or REDUCTION grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
         'While the file plays, the output is drawn as a faint amber line over the picture.',
       ],
@@ -95,7 +96,7 @@ export default {
       shot: 'threshold',
       text: 'Sensitivity, the fader beside the spectrum: how much counts as noise. Higher catches more of it.',
       details: [
-        'The number is how far the dashed line sits above the noise’s average level, in dB. Noise wobbles a few dB above its own average, so at 0 dB its louder moments stand above the line and come through; at +6 dB nearly all of it sits under the line. Dragging the dashed line on the spectrum sets the same value; double-click the fader to reset it.',
+        'The number is how far above the noise’s average level a sound must be to count as more than noise, in dB. Noise wobbles a few dB above its own average, so at 0 dB its louder moments pass as sound and come through; at +6 dB nearly all of it is caught. Double-click the fader to reset it.',
         'It sets how far above the learned noise a sound must be to be kept. Raise it if some noise still comes through or REDUCTION stops short. Lower it if quiet parts of the voice are being removed.',
         'Together with REDUCTION it decides how far the noise goes down: at 0 dB the noise stops well short of a deep REDUCTION, at +6 dB and above it follows the knob.',
       ],

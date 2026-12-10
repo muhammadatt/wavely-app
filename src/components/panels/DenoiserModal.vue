@@ -441,7 +441,7 @@ const fmtPct = v => `${Math.round(v)}`
             :default-value="D.threshold" :format-value="fmtSignedDb"
             :marks="FADER_MARKS" :unity="0" :length="faderLen" :thickness="44" :readout-min-width="52"
             :disabled="!engaged"
-            title="Sensitivity: raises and lowers the dashed noise line. Double-click to reset"
+            title="Sensitivity: how much of the sound counts as noise; higher catches more. Double-click to reset"
             @update:model-value="setThreshold"
           />
         </div>
@@ -453,25 +453,25 @@ const fmtPct = v => `${Math.round(v)}`
                    the start of the legend, and shown only while playing, it moved the
                    rest of the keys. -->
               <span :class="{ 'is-idle': !(engaged && isPlaying) }" title="The output, drawn over the display while it plays"><i class="dn-key is-out is-dim" />OUT</span>
-              <span title="How far these settings lower the noise, measured — the RESULT figure"><i class="dn-key is-removed-noise" />NOISE REMOVED</span>
-              <span title="The noise level left after these settings"><i class="dn-key is-leak" />NOISE REMAINING</span>
+              <span title="Your voice's level at each frequency, from the selection (or the file)"><i class="dn-key is-voice-level" />VOICE</span>
+              <span title="Where these settings put the noise, measured: it sinks as REDUCTION and SENS go up"><i class="dn-key is-leak" />NOISE</span>
+              <span title="Where the noise started"><i class="dn-key is-before" />NOISE BEFORE</span>
               <span><i class="dn-key is-voice" />VOICE LOST</span>
             </div>
           </div>
         <div class="dn-spectrum" data-help="spectrum">
           <DenoiseSpectrum
             :profile-db="profileBandsDb"
-            :in-db="inBandsDb"
             :out-db="outBandsDb"
             :live="engaged && isPlaying"
             :sample-rate="sampleRate"
             :accent="ACCENT"
             :height="plotH"
             :message="spectrumMessage"
-            :threshold="threshold" :interactive="engaged"
+            :threshold="threshold"
             :voice-loss-db="voiceLoss?.bandsDb ?? null" :voice-busy="voiceLossBusy"
             :noise-drop-db="noiseDrop"
-            @update:threshold="setThreshold"
+            :voice-db="voiceLoss?.voiceDb ?? null"
           />
         </div>
         </div>
@@ -591,6 +591,8 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
 .dn-key.is-out.is-dim { opacity: .5; }
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
+.dn-key.is-voice-level { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
+.dn-key.is-before { width: 14px; height: 0; border-top: 1px dashed rgba(255, 255, 255, .6); }
 .dn-key.is-removed-noise { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .45) 0 1px, rgba(255, 255, 255, .08) 1px 4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
 .dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--m-accent) 60%, transparent); }
 

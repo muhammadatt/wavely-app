@@ -1,53 +1,47 @@
 <script setup>
 /**
  * Spectral Denoise display, on the kernel's log display grid (40 Hz to
- * Nyquist) with dB and Hz labels:
- *   IN       a grey filled area — what comes in
- *   OUT      the accent line on top — what goes out
- *   REMOVED  the hatched gap between them
- *   the dashed line, labelled on the plot itself: the noise the kernel decides
- *   against with Sensitivity added — below it counts as noise.
- *   NOISE REMAINING / NOISE REMOVED (owner, December 2026: the noise's
- *   percentile spread split at the dashed line was accurate and unreadable —
- *   grey stayed at Reduction 0, labelled as removed): the noise level before
- *   (the profile without Sensitivity) and after (less the MEASURED drop,
- *   `noiseDropDb`, the RESULT figure). Remaining is the accent area up from
- *   the floor to the level after; removed is the hatched gap above it, which
- *   closes at Reduction 0.
- *   The dashed line DRAGS (`threshold` + `update:threshold`): 1 dB of the
- *   plot's scale per dB of Sensitivity, so it follows the pointer.
- * VOICE LOST (owner, December 2026: what sets Sensitivity is the trade-off —
- * noise left in against voice eaten into — and a live IN / OUT / REMOVED view
- * showed neither, so it was removed): a strip of its OWN above the plot
- * (LANE_BOX, the canvas grows by it), on the plot's frequency axis, a bar per
- * display band hanging from its top, as deep as the settings' mean cut on the
- * voice there (`voiceLossDb`, measured offline by denoiserVoiceLoss.js; 0 to
- * VOICE_LANE_MAX_DB over the strip) and stronger in colour the deeper it goes
- * (full at VOICE_LANE_FULL_DB). Inside the plot it shared the dB scale and read
- * as measured by it. Raising the line shrinks the amber and grows the red. The
- * strip is drawn, empty, before there is a measurement, so nothing moves when
- * one lands. While playing, the OUT line is drawn faint over the plot.
- * With nothing to draw a `message` says why. Draws only — every curve is
- * handed in.
+ * Nyquist) with dB and Hz labels — YOUR VOICE AGAINST THE NOISE (owner,
+ * December 2026):
+ *   VOICE    a grey area: the voice's level per band (`voiceDb`, the 90th
+ *            percentile of the sample's frames, denoiserVoiceLoss.js's
+ *            voiceSpectrumDb) — the file's, so it never moves.
+ *   NOISE    the amber area under it: where these settings put the noise —
+ *            the noise level (the profile WITHOUT Sensitivity) less the
+ *            MEASURED drop (`noiseDropDb`, the RESULT figure). It sinks as
+ *            Reduction or Sens go up and sits on the noise at Reduction 0.
+ *   NOISE BEFORE  a dashed ghost line where the noise started, once it has moved.
+ *   CLEAR    a bracket at the narrowest voice-to-noise gap in the speech
+ *            range (250 Hz–4 kHz), labelled in dB: it opens as the noise sinks.
+ * It replaced (a) a hatched NOISE REMOVED band between the noise before and
+ * after, whose fixed top read as the thing that should move, and (b) the
+ * dashed SENSITIVITY line on the plot, which rose as the noise fell — two
+ * controls moving the picture in opposite directions. Both faders now do the
+ * same thing here: up = the noise sinks and the gap opens.
+ * VOICE LOST, a strip of its OWN above the plot (LANE_BOX, the canvas grows by
+ * it), on the plot's frequency axis: a bar per display band hanging from its
+ * top, as deep as the settings' mean cut on the voice there (`voiceLossDb`)
+ * and stronger in colour the deeper (full at VOICE_LANE_FULL_DB). It is the
+ * other side of the trade-off: the gap opens, the red grows. While playing,
+ * the OUT line is drawn faint over the plot. With nothing to draw a `message`
+ * says why. Draws only — every curve is handed in.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
+  /** The noise the kernel decides against, per band, dB, WITH Sensitivity added (the noise level is this − threshold). */
   profileDb: { type: Object, default: null }, // Float32Array | null
-  inDb: { type: Object, required: true },
   outDb: { type: Object, required: true },
   live: { type: Boolean, default: false },
   sampleRate: { type: Number, default: 44100 },
   height: { type: Number, default: 160 },
   accent: { type: String, default: '#e8a33d' },
-  /** Shown over the plot when the chosen view has nothing to draw. */
+  /** Shown over the plot when there is nothing to draw. */
   message: { type: String, default: '' },
-  /** Sensitivity, dB: `profileDb` already includes it; the spread is drawn about profileDb − threshold. */
+  /** Sensitivity, dB, taken back off `profileDb` for the noise level. */
   threshold: { type: Number, default: 0 },
-  thresholdMin: { type: Number, default: -6 },
-  thresholdMax: { type: Number, default: 12 },
-  /** The dashed line can be dragged. */
-  interactive: { type: Boolean, default: false },
+  /** The voice's level per band, dB on the profile's scale, or null before it is measured. */
+  voiceDb: { type: Object, default: null },
   /** Mean cut on the voice per display band, dB (NaN = too little voice to say), or null. */
   voiceLossDb: { type: Object, default: null },
   /** A newer voice measurement is running: the lane is drawn faded. */
@@ -55,7 +49,10 @@ const props = defineProps({
   /** How far these settings measurably lower the noise, dB (RESULT's figure), or null. */
   noiseDropDb: { type: Number, default: null },
 })
-const emit = defineEmits(['update:threshold'])
+
+/** The speech range the CLEAR bracket looks in, Hz. */
+const CLEAR_LO_HZ = 250
+const CLEAR_HI_HZ = 4000
 
 /** The voice-lost lane: this deep (px) at this cut (dB) and over. */
 /** The voice-lost strip above the plot: its box (px, added to `height`), and the bars' reach. */
@@ -83,74 +80,6 @@ const wrap = ref(null)
 const canvas = ref(null)
 let ro = null
 let raf = 0
-let geom = null
-/** The pointer is over the line, or dragging it: drawn brighter. */
-let lineHot = false
-const hover = ref(false)
-const dragging = ref(false)
-let dragStartY = 0
-let dragStartT = 0
-
-/** The line's y at a canvas x, px (null without a line). */
-function lineYAt(x) {
-  const line = props.profileDb
-  if (!line || !geom) return null
-  const n = line.length
-  const f = Math.max(0, Math.min(n - 1, ((x - geom.GL) / geom.pw) * n - 0.5))
-  const i = Math.floor(f)
-  const a = line[i]
-  const b = line[Math.min(n - 1, i + 1)]
-  return geom.yOfDb(a + (b - a) * (f - i))
-}
-function local(e) {
-  const r = wrap.value.getBoundingClientRect()
-  return { x: e.clientX - r.left, y: e.clientY - r.top }
-}
-function nearLine(e) {
-  if (!props.interactive || !props.profileDb) return false
-  const { x, y } = local(e)
-  if (geom && x < geom.GL - 8) return false
-  const ly = lineYAt(x)
-  return ly != null && Math.abs(y - ly) <= 8
-}
-function setHot(v) {
-  if (lineHot !== v) { lineHot = v; schedule() }
-}
-function onPointerDown(e) {
-  if (e.button > 0 || !nearLine(e)) return
-  e.preventDefault()
-  dragging.value = true
-  dragStartY = e.clientY
-  dragStartT = props.threshold
-  e.currentTarget.setPointerCapture?.(e.pointerId)
-  setHot(true)
-}
-function onPointerMove(e) {
-  if (dragging.value) {
-    const pxPerDb = geom ? geom.ph / (MAX_DB - MIN_DB) : 1.3
-    const t = Math.round(dragStartT + (dragStartY - e.clientY) / pxPerDb)
-    const v = Math.max(props.thresholdMin, Math.min(props.thresholdMax, t))
-    if (v !== props.threshold) emit('update:threshold', v)
-    return
-  }
-  const on = nearLine(e)
-  hover.value = on
-  setHot(on)
-}
-function onPointerUp(e) {
-  if (!dragging.value) return
-  dragging.value = false
-  try { e.currentTarget.releasePointerCapture?.(e.pointerId) } catch { /* not captured */ }
-  const on = nearLine(e)
-  hover.value = on
-  setHot(on)
-}
-function onPointerLeave() {
-  if (dragging.value) return
-  hover.value = false
-  setHot(false)
-}
-
 function draw(now = performance.now()) {
   raf = 0
   const el = canvas.value
@@ -177,7 +106,6 @@ function draw(now = performance.now()) {
   const xOfHz = hz => GL + (Math.log(hz / MIN_HZ) / Math.log(nyq / MIN_HZ)) * pw
   const yOfDb = db => GT + (1 - (Math.min(MAX_DB, Math.max(MIN_DB, db)) - MIN_DB) / (MAX_DB - MIN_DB)) * ph
   const base = GT + ph
-  geom = { GL, pw, GT, ph, yOfDb }
 
   // Grid and labels
   g.strokeStyle = 'rgba(255,255,255,.06)'
@@ -210,78 +138,94 @@ function draw(now = performance.now()) {
       if (b === 0 && move) g.moveTo(x, y); else g.lineTo(x, y)
     }
   }
-  const traceBack = (arr) => {
-    const n = arr.length
-    for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), yOfDb(arr[b]))
+
+  // Band k's centre in Hz (the display grid is log spaced, MIN_HZ to Nyquist).
+  const hzOfBand = (k, n) => MIN_HZ * Math.exp(((k + 0.5) / n) * Math.log(nyq / MIN_HZ))
+  const path = (n, top, bottom) => {
+    g.beginPath()
+    for (let b = 0; b < n; b++) { const y = yOfDb(top(b)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
+    for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), bottom(b))
+    g.closePath()
+  }
+  const stroke = (n, at, style, width = 1.2, dash = []) => {
+    g.beginPath()
+    for (let b = 0; b < n; b++) { const y = yOfDb(at(b)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
+    g.setLineDash(dash)
+    g.strokeStyle = style
+    g.lineWidth = width
+    g.lineJoin = 'round'
+    g.stroke()
+    g.setLineDash([])
   }
 
-  // NOISE REMAINING and NOISE REMOVED: the noise's level (the profile, without
-  // Sensitivity) and where these settings MEASURABLY put it (noiseDropDb, the
-  // RESULT figure). Remaining is filled up from the floor to the level after;
-  // removed is the hatched gap from there to the level before, so it closes at
-  // Reduction 0 and the two read the same as RESULT.
-  if (props.profileDb) {
-    const line = props.profileDb
+  // VOICE: the file's own level, the fixed reference.
+  const voice = props.voiceDb
+  if (voice) {
+    const n = voice.length
+    path(n, b => voice[b], () => base)
+    g.fillStyle = 'rgba(255,255,255,.12)'
+    g.fill()
+    stroke(n, b => voice[b], 'rgba(255,255,255,.5)')
+  }
+
+  // NOISE where these settings put it, and where it started.
+  const line = props.profileDb
+  if (line) {
     const n = line.length
     const t = props.threshold
     const drop = Math.max(0, props.noiseDropDb ?? 0)
     const before = b => line[b] - t
     const after = b => line[b] - t - drop
-    const path = (top, bottom) => {
-      g.beginPath()
-      for (let b = 0; b < n; b++) { const y = yOfDb(top(b)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
-      for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), bottom(b))
-      g.closePath()
-    }
-    path(after, () => base)
-    g.fillStyle = withAlpha(props.accent, 0.38)
+    path(n, after, () => base)
+    g.fillStyle = withAlpha(props.accent, 0.42)
     g.fill()
-    g.beginPath(); for (let b = 0; b < n; b++) { const y = yOfDb(after(b)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
-    g.strokeStyle = withAlpha(props.accent, 0.9)
-    g.lineWidth = 1.2
-    g.stroke()
+    stroke(n, after, withAlpha(props.accent, 0.95))
     if (drop > 0.3) {
-      path(before, b => yOfDb(after(b)))
-      g.fillStyle = 'rgba(255,255,255,.07)'
-      g.fill()
-      g.save()
-      g.clip()
-      g.strokeStyle = 'rgba(255,255,255,.22)'
-      g.lineWidth = 1
-      g.beginPath()
-      for (let x = GL - ph; x < GL + pw; x += 5) { g.moveTo(x, base); g.lineTo(x + ph, GT) }
-      g.stroke()
-      g.restore()
-      g.beginPath(); for (let b = 0; b < n; b++) { const y = yOfDb(before(b)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
-      g.strokeStyle = 'rgba(255,255,255,.4)'
-      g.lineWidth = 1
-      g.stroke()
+      stroke(n, before, 'rgba(255,255,255,.55)', 1, [3, 2])
+      const y = yOfDb(before(0))
+      g.font = "600 9px 'JetBrains Mono', ui-monospace, monospace"
+      g.textAlign = 'left'
+      g.textBaseline = 'bottom'
+      g.fillStyle = 'rgba(255,255,255,.62)'
+      g.fillText('NOISE BEFORE', GL + 4, y - 4)
     }
-  }
 
-  // The noise the kernel decides against, with Sensitivity: below it is noise.
-  // Labelled at its right end rather than in a legend.
-  if (props.profileDb) {
-    g.beginPath(); trace(props.profileDb)
-    g.setLineDash([3, 2])
-    g.strokeStyle = lineHot ? '#ffffff' : 'rgba(255,255,255,.8)'
-    g.lineWidth = lineHot ? 2 : 1.2
-    g.stroke()
-    g.setLineDash([])
-    const n = props.profileDb.length
-    if (props.interactive) {
-      // A grip at the line's left end: it moves.
-      const gy = yOfDb(props.profileDb[0])
-      g.beginPath(); g.arc(xOfBand(0, n), gy, lineHot ? 4.5 : 3.5, 0, Math.PI * 2)
-      g.fillStyle = '#ffffff'
-      g.fill()
+    // CLEAR: the narrowest gap between the voice and the noise in the speech range.
+    if (voice && voice.length === n) {
+      let at = -1
+      let gap = Infinity
+      for (let b = 0; b < n; b++) {
+        const hz = hzOfBand(b, n)
+        if (hz < CLEAR_LO_HZ || hz > CLEAR_HI_HZ) continue
+        const d = voice[b] - after(b)
+        if (d < gap) { gap = d; at = b }
+      }
+      if (at >= 0) {
+        const x = Math.round(xOfBand(at, n)) + 0.5
+        const yv = yOfDb(voice[at])
+        const yn = yOfDb(after(at))
+        g.strokeStyle = 'rgba(255,255,255,.85)'
+        g.lineWidth = 1
+        g.beginPath()
+        if (yn - yv > 6) {
+          g.moveTo(x, yv + 2); g.lineTo(x, yn - 2)
+          g.moveTo(x - 4, yv + 2); g.lineTo(x + 4, yv + 2)
+          g.moveTo(x - 4, yn - 2); g.lineTo(x + 4, yn - 2)
+        }
+        g.stroke()
+        const label = `${gap < 0 ? '−' : ''}${Math.abs(Math.round(gap))} dB clear`
+        g.font = "700 11px 'JetBrains Mono', ui-monospace, monospace"
+        g.textBaseline = 'middle'
+        const tw = label.length * 6.7 // monospace 11 px; the panel guard forbids measure* calls in panels
+        const right = x + 8 + tw > GL + pw - 4
+        g.textAlign = right ? 'right' : 'left'
+        const ty = Math.max(GT + 8, Math.min(base - 8, (yv + yn) / 2))
+        g.fillStyle = 'rgba(8,10,13,.7)'
+        g.fillRect(right ? x - 10 - tw : x + 6, ty - 8, tw + 4, 16)
+        g.fillStyle = '#eaf6f8'
+        g.fillText(label, right ? x - 8 : x + 8, ty)
+      }
     }
-    const y = yOfDb(props.profileDb[n - 1])
-    g.font = "600 9px 'JetBrains Mono', ui-monospace, monospace"
-    g.textAlign = 'right'
-    g.textBaseline = y < GT + 14 ? 'top' : 'bottom'
-    g.fillStyle = 'rgba(255,255,255,.62)'
-    g.fillText('BELOW = NOISE', GL + pw - 2, y + (y < GT + 14 ? 4 : -4))
   }
 
   if (props.live) {
@@ -332,7 +276,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.inDb, props.outDb, props.live, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb], schedule)
+watch(() => [props.profileDb, props.outDb, props.live, props.sampleRate, props.threshold, props.voiceDb, props.voiceLossDb, props.voiceBusy, props.noiseDropDb], schedule)
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)
@@ -346,11 +290,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div
-    ref="wrap" class="ds-wrap" :class="{ 'is-grab': hover || dragging }" :style="{ height: `${height + LANE_BOX}px` }"
-    @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp"
-    @pointercancel="onPointerUp" @pointerleave="onPointerLeave"
-  >
+  <div ref="wrap" class="ds-wrap" :style="{ height: `${height + LANE_BOX}px` }">
     <canvas ref="canvas" class="ds-canvas" />
     <p v-if="message" class="ds-message" :style="{ top: `${LANE_BOX + 14}px` }"><span>{{ message }}</span></p>
   </div>
@@ -365,7 +305,6 @@ onBeforeUnmount(() => {
   background: linear-gradient(180deg, #0c0f13, #080a0d);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05), inset 0 2px 16px rgba(0, 0, 0, .7);
 }
-.ds-wrap.is-grab { cursor: ns-resize; }
 .ds-canvas { display: block; touch-action: none; }
 .ds-message {
   /* Near the plot's top, clear of the noise band and its line (it sat on the
