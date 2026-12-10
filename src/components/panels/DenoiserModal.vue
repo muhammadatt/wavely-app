@@ -183,8 +183,8 @@ const status = computed(() => {
     const check = sel && !selectionIsLearned.value ? selectionNoiseCheck.value : null
     if (check?.kind === 'speech') {
       return {
-        title: 'The selection holds speech',
-        sub: 'learning from it would remove voice too. Select a pause instead',
+        title: 'Selection may include some voice',
+        sub: 'Selection should only contain noise for best results.',
         warn: true, show: true,
       }
     }
