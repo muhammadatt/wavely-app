@@ -7634,3 +7634,13 @@ Left:
 - **Owner's call:** both modes should be Amount-only. DYNAMIC's Amount macro already lowers its threshold (−28 → −44 dBFS with the file's level offset), and EVENT's Amount now lowers its own by up to 6 dB, so a separate EVENT Threshold knob only made the two modes behave differently.
 - **Change:** the knob and its help entry are gone; `eventThreshold` stays a param at 6 dB over the context, out of presets and the per-file settings. The kernel is unchanged, so renders at the default are identical.
 - **Difference that remains:** DYNAMIC's threshold is an absolute line per file; EVENT's is relative to the speech just before each S. A quiet S that never stands above the voice around it (the quiet male audiobook clip) is still cut by DYNAMIC and not by EVENT.
+
+
+### EVENT guard matched to DYNAMIC (December 2026)
+
+The owner asked why EVENT missed the quieter S sounds that DYNAMIC catches. Lowering EVENT's internal threshold did not help: on the quiet male audiobook clip at Amount 80, threshold 6 → 0 dB still cut only 15 of 33 S sounds, because the lisp guard held the rest to 0.
+- **Old guard:** the event's full-band RMS against the context + floor. A quiet narrator's S sits more than 10 dB under the speech, so the guard always allowed 0. DYNAMIC's guard reads its HF detector against the held 200 Hz–3 kHz voice level instead, and still took 0.6–1.5 dB.
+- **New guard:** EVENT runs a detect-only `DeEsserKernel` on the same input (`detectOnly`, `guardTap` — the DYNAMIC kernel writes `hfDb − voiceDb − floor` per sample, and skips its audio path; unset, the kernel is unchanged). The one gain per S is capped at a statistic of that allowance over the S.
+- **Statistic** (median per-S cut, Amount sweep, 7 clips): the MAXIMUM over-cut (quiet clips −1.9 to −3.1 dB at Amount 100 where DYNAMIC takes 0.5–1.5; the sibilant clips 2–2.5 dB too deep); the plain MEAN and the energy-weighted mean held the quiet clips at 0; the allowance at the event's loudest sample held them at 0 too. The MEAN OF THE ALLOWANCE CLAMPED AT 0 tracks DYNAMIC on all seven: at Amount 60, −5.9 / −8.1 / −0.5 / −5.9 / −0.6 / −0.4 dB against −6.5 / −7.5 / −0.6 / −5.6 / −1.2 / −0.5 (narration, male, podcast, audiobook, quiet male, podcast female; the LA Classic 76 narration clip is 0 in both). Installed.
+- **Amount law refit** (`--fit-event`, gain 1, drops 3 / 6 / 9, shapes 0.2 / 0.35 / 0.6): the installed law (drop 6, shape 0.35) scores 0.57 dB rms against DYNAMIC, from 1.0 under the old guard; the best point (shape 0.2) 0.52. Kept, so no knob moves.
+- **Left:** EVENT still cuts ~1 dB deeper on the male clip at Amount 80–100, ~0.5 dB lighter on the quiet male clip below Amount 80, and 0.6 dB deeper on the quiet female podcast clip at 100. Not auditioned.

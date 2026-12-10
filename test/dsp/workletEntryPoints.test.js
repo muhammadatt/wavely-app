@@ -95,6 +95,9 @@ const ALLOWED = new Map([
     'la2aProcessor.js', 'fet1176Processor.js', 'deEsserProcessor.js',
     'inflatorProcessor.js',
   ])],
+  // The De-Esser's EVENT stage holds a detect-only DeEsserKernel as its lisp
+  // guard, so the Guard knob means the same in both modes (December 2026).
+  ['eventDeEsserProcessor.js', new Set(['deEsserProcessor.js'])],
 ])
 const allowed = (from, to) => ALLOWED.get(rel(from))?.has(rel(to)) ?? false
 

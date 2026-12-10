@@ -57,7 +57,7 @@ import { SR } from './marketing-renderers/shared.mjs'
 import renderDeEsser from './marketing-renderers/de-esser.mjs'
 import renderFET from './marketing-renderers/fet-punch.mjs'
 import renderVox from './marketing-renderers/vox-pressor.mjs'
-import { splitAmount } from '../src/audio/deEsserParams.js'
+import { splitAmount, EVENT_AMOUNT_THRESHOLD_DROP_DB, EVENT_AMOUNT_DROP_SHAPE } from '../src/audio/deEsserParams.js'
 import { decideClipGains } from '../src/audio/dsp/clipGainDecision.js'
 import { buildClipGainEnvelope } from '../src/audio/dsp/clipGainEnvelope.js'
 import { renderEventDeEsserAligned } from '../src/audio/dsp/eventDeEsser.js'
@@ -360,7 +360,11 @@ for (const path of clips) {
     for (const amt of FIT.amounts) {
       const dyn = cutOf(renderDeEsser([x], { ...quiet, ...splitAmount(amt, 33) }).channels[0])
       for (const gain of FIT.gains) for (const drop of FIT.drops) {
-        const ev = cutOf(renderDeEsser([x], { ...quiet, mode: 'event', eventAmount: Math.min(100, gain * amt), eventThreshold: 6 - drop * (amt / 100) ** FIT.shape }).channels[0])
+        // eventKernelParams already lowers the threshold by the INSTALLED law
+        // at this ratio; add it back so the law under test is the whole drop.
+        const r = Math.min(1, gain * amt / 100)
+        const installed = EVENT_AMOUNT_THRESHOLD_DROP_DB * r ** EVENT_AMOUNT_DROP_SHAPE
+        const ev = cutOf(renderDeEsser([x], { ...quiet, mode: 'event', eventAmount: 100 * r, eventThreshold: 6 - drop * (amt / 100) ** FIT.shape + installed }).channels[0])
         fitRows.push({ clip: clip.name, amt, gain, drop, dyn, ev })
       }
     }

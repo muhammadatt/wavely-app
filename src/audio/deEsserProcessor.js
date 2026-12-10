@@ -741,6 +741,14 @@ export class DeEsserKernel {
 
 
     this.listen = 'off'
+    // GUARD TAP (December 2026): the De-Esser's EVENT stage runs this kernel as
+    // its lisp guard, so the Guard knob means the same thing in both modes.
+    // With `guardTap` set, every sample writes the guard's allowance — how
+    // many dB a cut may take there, hfDb − voiceDb − floor (unclamped) — and
+    // `detectOnly` skips the audio path and Air (outputs untouched). Both off
+    // by default: nothing else reads them, and the render is unchanged.
+    this.guardTap = null
+    this.detectOnly = false
     this.meterPeriod = Math.max(1, Math.round(sampleRate / tuning.meterHz))
     this.meterCount = 0
     this.meterMaxReduction = 0
@@ -998,6 +1006,7 @@ export class DeEsserKernel {
           const wt = lispGuardTiltWeight(tiltDb, tuning)
           floor = this.guardFloorDb - (1 - (wt > wv ? wt : wv)) * tuning.tiltRelaxDb
         }
+        if (this.guardTap) this.guardTap[off + i] = this.lispGuard ? hfDb - voiceDb - floor : 300
 
         // ── Stage 1: Duck — the whole signal turned down, shape intact ─────
         // ⚠ THE GUARD ALSO REMOVES MOST RELEASE CARRYOVER, BY CONSTRUCTION:
@@ -1054,6 +1063,18 @@ export class DeEsserKernel {
         this.lastThresholdLiftDb = tEff - base
         if (gainOut) gainOut[off + i] = this.shelfGainDb + this.bbGainDb
         if (-this.shelfGainDb > this.meterMaxReduction) this.meterMaxReduction = -this.shelfGainDb
+      }
+
+      if (this.detectOnly) {
+        for (let ch = 0; ch < nOut; ch++) {
+          const s = chans[ch]
+          for (const bq of s.rot) bq.flushDenormals()
+          s.detHp.flushDenormals()
+          if (this.detLpOn) s.detLp.flushDenormals()
+          s.lmHp.flushDenormals()
+          s.lmLp.flushDenormals()
+        }
+        continue
       }
 
       // ── Audio path: one shelf, coefficients interpolated over the chunk ─
@@ -1121,7 +1142,7 @@ export class DeEsserKernel {
 
     // Air makeup, after the cut, on the whole block. Only on the processed
     // output: delta is what is REMOVED, and the makeup is not removed.
-    if (this.airDb > 0 && this.listen === 'off') {
+    if (this.airDb > 0 && this.listen === 'off' && !this.detectOnly) {
       this.air.ensureChannels(nOut)
       if (airVoiced) {
         // Parallel: out + w·(lifted − out). The lift is linear, so a partial

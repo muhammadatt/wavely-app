@@ -29,8 +29,20 @@
  * frames: excess = peak − (context + thresholdDb), cut = min(excess · ratio,
  * MAX_CUT_DB). The context starts at `voiceLevelDb` (the whole file's gated
  * RMS, measured as the De-Esser's level offset is), so the first "s" has one.
- * LISP GUARD (`guardFloorDb`, null = off): the cut may not take the event's
- * RMS below the context + that floor — the De-Esser's guard, on the event.
+ * LISP GUARD (`guardFloorDb`, null = off): DYNAMIC's own guard, so the Guard
+ * knob means the same in both modes (owner, December 2026). A detect-only
+ * DeEsserKernel (`guardTap`) runs on the same input and reports, per sample,
+ * how far a cut may go — its HF detector over the held 200 Hz–3 kHz voice
+ * level, less the floor, relaxed for a flat fricative. EVENT's one gain is
+ * capped at the MEAN over the event of that allowance clamped at 0 — the
+ * average of what DYNAMIC's per-sample cap lets through (`c.aPos / c.aCnt`).
+ * The largest allowance over-cut quiet narrators (−1.9 to −2.3 dB where
+ * DYNAMIC takes 0.5–1.4) and the plain mean held them to 0, since most of
+ * an "s" sits under the floor; the clamped mean tracks DYNAMIC on all seven
+ * clips. ⚠ It REPLACED a guard on the
+ * event's full-band RMS against the context, which held every "s" of a quiet
+ * narrator to 0 (they sit > 10 dB under the speech) where DYNAMIC still took
+ * 1–1.5 dB — dev log "EVENT guard matched to DYNAMIC".
  *
  * GAIN: flat over the padded event, raised-cosine fades of FADE_MS OUTSIDE it,
  * overlapping events taking the deeper gain. SPLIT (0–1) is a blend, not a
@@ -45,6 +57,8 @@
  * shape still survives; a later, louder part is under-cut). Counted as
  * `forced`. On the measured clips the longest "s" was ~240 ms.
  */
+
+import { DeEsserKernel, DE_ESSER_TUNING } from '../deEsserProcessor.js'
 
 export const EVENT_LOOKAHEAD_MS = 200
 export const EVENT_SPLIT_HZ = 2500
@@ -141,6 +155,12 @@ export class EventDeEsserKernel {
     this.scopeIn = 0; this.scopeOut = 0; this.scopeHeld = 0
     this.meterCountdown = 0
 
+    // The lisp guard: DYNAMIC's kernel, detector only (see the header).
+    this.guard = new DeEsserKernel(sampleRate)
+    this.guard.detectOnly = true
+    this.guardTap = new Float64Array(128)
+    this.guardOut = Array.from({ length: numChannels }, () => new Float32Array(128))
+
     this.p = { ...EVENT_KERNEL_DEFAULTS }
     this.setParams(this.p)
   }
@@ -159,6 +179,14 @@ export class EventDeEsserKernel {
     this.voiceMs = 10 ** (p.voiceLevelDb / 10)
     if (this.ctx === undefined || !this._ctxSeen) this.ctx = this.voiceMs
     this.floor = this.voiceMs * 10 ** (FLOOR_DB / 10)
+    this.guardOn = p.guardFloorDb != null
+    if (this.guardOn) {
+      this.guard.setParams({
+        amount: 0, duck: 0, airDb: 0, lispGuard: true, lispGuardFloorDb: p.guardFloorDb,
+        detectHz: p.detectHz, detectHiHz: p.detectHiHz,
+        levelOffsetDb: p.voiceLevelDb - DE_ESSER_TUNING.nominalLevelDbfs,
+      }, true)
+    }
     if (detectChanged) {
       this._detSet = true
       BUTTER4_Q.forEach((q, i) => setCoeffs(this.hp[i], bq('hp', p.detectHz, this.sr, q)))
@@ -167,7 +195,7 @@ export class EventDeEsserKernel {
     }
   }
 
-  _detect(n, m, pk) {
+  _detect(n, m, pk, allow) {
     const p = this.p
     let hi = runBq(this.hp[1], runBq(this.hp[0], m))
     if (this.lpOn) hi = runBq(this.lp[1], runBq(this.lp[0], hi))
@@ -184,13 +212,14 @@ export class EventDeEsserKernel {
         this._ctxSeen = true
       }
       if (this.onRun >= this.onN) {
-        this.cur = { s: n - this.onN + 1, e: Infinity, peak: 0, sum: 0, cnt: 0, ctx: this.ctx, seg: null, ev: null }
+        this.cur = { s: n - this.onN + 1, e: Infinity, peak: 0, sum: 0, cnt: 0, aPos: 0, aCnt: 0, ctx: this.ctx, seg: null, ev: null }
         this.offRun = 0
       }
     }
     if (this.cur) {
       const c = this.cur
       if (pk > c.peak) c.peak = pk
+      if (allow < 300) { if (allow > 0) c.aPos += allow; c.aCnt++ }
       c.sum += m * m; c.cnt++
       this.offRun = offNow ? this.offRun + 1 : 0
       if (this.offRun >= this.offN) {
@@ -213,9 +242,8 @@ export class EventDeEsserKernel {
     const excess = peakDb - (ctxDb + p.thresholdDb)
     let cutDb = excess > 0 ? Math.min(excess * p.ratio, EVENT_MAX_CUT_DB) : 0
     let heldDb = 0
-    if (cutDb > 0 && p.guardFloorDb != null) {
-      const rmsDb = 10 * Math.log10(c.sum / Math.max(1, c.cnt) + 1e-20)
-      const allowed = Math.max(0, rmsDb - (ctxDb + p.guardFloorDb))
+    if (cutDb > 0 && this.guardOn) {
+      const allowed = c.aCnt ? c.aPos / c.aCnt : 0
       if (cutDb > allowed) { heldDb = cutDb - allowed; cutDb = allowed }
     }
     const ev = { start: c.s, end: c.e, peakDb, ctxDb, gainDb: -cutDb, heldDb, forced }
@@ -246,12 +274,25 @@ export class EventDeEsserKernel {
     return g
   }
 
+  /** Run the guard's detector on this block; its per-sample allowance, dB. */
+  _runGuard(inputs, length) {
+    if (this.guardTap.length < length) {
+      this.guardTap = new Float64Array(length)
+      this.guardOut = this.guardOut.map(() => new Float32Array(length))
+    }
+    while (this.guardOut.length < inputs.length) this.guardOut.push(new Float32Array(this.guardTap.length))
+    this.guard.guardTap = this.guardTap
+    this.guard.process(inputs, this.guardOut.slice(0, inputs.length), length)
+    return this.guardTap
+  }
+
   /** Output is the input delayed by `latencySamples`, gained per event. */
   process(inputs, outputs, length) {
     if (inputs.length !== this.nch) this._channels(inputs.length)
     const { nch, ring, mask, D, half, fir } = this
     const split = Math.min(1, Math.max(0, this.p.split))
     let inPk = 0, outPk = 0, cutMax = 0, heldMax = 0
+    const tap = this.guardOn ? this._runGuard(inputs, length) : null
     for (let i = 0; i < length; i++) {
       const n = this.n
       let m = 0, pk = 0
@@ -261,7 +302,7 @@ export class EventDeEsserKernel {
         m += v
         const a = Math.abs(v); if (a > pk) pk = a
       }
-      this._detect(n, m / nch, pk)
+      this._detect(n, m / nch, pk, tap ? tap[i] : 300)
 
       const t = n - D
       const g = t >= 0 && this.segs.length ? this._gainAt(t) : 1
