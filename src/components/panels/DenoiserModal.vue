@@ -469,7 +469,7 @@ const fmtPct = v => `${Math.round(v)}`
             <div class="dn-keys">
               <span title="Where these settings put the noise, measured: it sinks as REDUCTION and SENS go up"><i class="dn-key is-leak" />NOISE</span>
               <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
-              <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound right now, white where it is kept, amber where it is being cut"><i class="dn-key is-now" />INPUT NOW</span>
+              <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound right now; red where voice is being cut"><i class="dn-key is-now" />INPUT NOW</span>
               <span><i class="dn-key is-voice" />VOICE LOST</span>
             </div>
           </div>
@@ -599,7 +599,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-keys > span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .dn-keys > span.is-idle { opacity: .4; }
 .dn-key { display: inline-block; width: 14px; height: 2px; }
-.dn-key.is-now { height: 2px; border-radius: 1px; background: linear-gradient(90deg, #eaf6f8 45%, #e8a33d 55%); }
+.dn-key.is-now { height: 2px; border-radius: 1px; background: linear-gradient(90deg, #d6dee2 45%, #ff5f57 55%); }
 .dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
 .dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
