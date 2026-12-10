@@ -464,7 +464,6 @@ const fmtPct = v => `${Math.round(v)}`
         <div class="dn-display">
           <div class="dn-legend">
             <div class="dn-keys">
-              <span title="Your voice's level at each frequency, from the selection (or the file)"><i class="dn-key is-voice-level" />VOICE</span>
               <span title="Where these settings put the noise, measured: it sinks as REDUCTION and SENS go up"><i class="dn-key is-leak" />NOISE</span>
               <span title="Where the noise started"><i class="dn-key is-before" />NOISE BEFORE</span>
               <span><i class="dn-key is-voice" />VOICE LOST</span>
@@ -480,7 +479,6 @@ const fmtPct = v => `${Math.round(v)}`
             :threshold="threshold"
             :voice-loss-db="voiceLoss?.bandsDb ?? null" :voice-busy="voiceLossBusy"
             :noise-drop-db="noiseDrop"
-            :voice-db="voiceLoss?.voiceDb ?? null"
           />
         </div>
         </div>
@@ -598,7 +596,6 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
 .dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
-.dn-key.is-voice-level { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
 .dn-key.is-before { width: 14px; height: 0; border-top: 2px dashed #e8a33d; }
 .dn-key.is-removed-noise { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .45) 0 1px, rgba(255, 255, 255, .08) 1px 4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
 .dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--m-accent) 60%, transparent); }

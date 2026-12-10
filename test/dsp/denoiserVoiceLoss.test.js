@@ -55,19 +55,3 @@ test('voice loss: steady noise alone reads as no voice, not as a cut', () => {
   const r = measureVoiceLoss(x, SR, { profile, noiseMode: 'learned', reductionDb: 20, thresholdDb: 3, smoothing: 50 })
   assert.equal(r.totalDb, null)
 })
-
-test('voiceSpectrumDb: a tone peaks in its own band, silence and short samples read null', async () => {
-  const { voiceSpectrumDb } = await import('../../src/audio/denoiserVoiceLoss.js')
-  const { displayBandMap, DENOISE_FFT_SIZE } = await import('../../src/audio/dsp/spectralDenoise.js')
-  const sr = 44100
-  const n = sr * 2
-  const tone = new Float32Array(n)
-  for (let i = 0; i < n; i++) tone[i] = 0.3 * Math.sin((2 * Math.PI * 1000 * i) / sr)
-  const db = voiceSpectrumDb(tone, sr)
-  let best = 0
-  for (let b = 1; b < db.length; b++) if (db[b] > db[best]) best = b
-  const band1k = displayBandMap(sr)[Math.round((1000 * DENOISE_FFT_SIZE) / sr)]
-  assert.ok(Math.abs(best - band1k) <= 1, `peak band ${best}, 1 kHz is band ${band1k}`)
-  assert.equal(voiceSpectrumDb(new Float32Array(n), sr), null)
-  assert.equal(voiceSpectrumDb(new Float32Array(1000), sr), null)
-})

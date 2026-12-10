@@ -11,7 +11,7 @@ export default {
     'Select the part of the file to clean, or the whole file.',
     'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
     'Play, and pull the REDUCTION fader down until the noise in the pauses is low enough. Both faders run downward: lower on the fader is more.',
-    'Pull SENS down to take the noise further down (the amber NOISE sinks and the gap to your voice, marked "dB clear", opens), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower SENS or REDUCTION if it does. If the noise will not go down as far as REDUCTION asks (REACHED, "36 of 50 dB", turns amber), raise SENS.',
+    'Pull SENS down to take the noise further down (the amber NOISE sinks), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower SENS or REDUCTION if it does. If the noise will not go down as far as REDUCTION asks (REACHED, "36 of 50 dB", turns amber), raise SENS.',
     'To learn the noise again or from somewhere else, press CHANGE on the NOISE PROFILE card to go back.',
     'Apply.',
   ],
@@ -20,12 +20,9 @@ export default {
     {
       label: 'Spectrum',
       shot: 'spectrum',
-      text: 'Your voice against the noise: how far these settings push the noise down under the voice, and in red along the top, how much of the voice they cut into.',
+      text: 'How far these settings push the noise down, and in red along the top, how much of the voice they cut into.',
       details: [
-        'The grey area (VOICE) is your voice: its level at each frequency, measured on a sample of the selection (or the whole file). It never moves.',
         'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. At REDUCTION 0 it sits where the noise started; raising REDUCTION or SENS sinks it, and a dashed amber line (NOISE BEFORE) stays where it began.',
-        'The line under the display reads it at one frequency, marked on the display by a dashed line and two dots: how far your voice stands above the noise left there (the solid line between the two dots), how far the noise is turned down, and how much of the voice is lost there. Hover the display to read any frequency, and click to pin it; with nothing hovered or pinned it shows where the noise comes closest to your voice between 250 Hz and 4 kHz, where speech lives.',
-        'Noise reduced is the same at every frequency: it is measured across the whole spectrum, the figure RESULT prints. The gap to your voice and the voice lost are what change from one frequency to the next.',
         'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Raising SENS or REDUCTION grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
       ],
     },

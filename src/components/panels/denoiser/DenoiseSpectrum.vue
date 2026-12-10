@@ -1,33 +1,23 @@
 <script setup>
 /**
  * Spectral Denoise display, on the kernel's log display grid (40 Hz to
- * Nyquist) with dB and Hz labels — YOUR VOICE AGAINST THE NOISE (owner,
- * December 2026):
- *   VOICE    a grey area: the voice's level per band (`voiceDb`, the 90th
- *            percentile of the sample's frames, denoiserVoiceLoss.js's
- *            voiceSpectrumDb) — the file's, so it never moves.
- *   NOISE    the amber area under it: where these settings put the noise —
- *            the noise level (the profile WITHOUT Sensitivity) less the
- *            MEASURED drop (`noiseDropDb`, the RESULT figure). It sinks as
- *            Reduction or Sens go up and sits on the noise at Reduction 0.
- *   NOISE BEFORE  a dashed AMBER line where the noise started, once it has moved
- *            (white, it read as a second voice line). The live OUT line is gone
- *            (owner, December 2026): it was faint, played-only, and close to the
- *            VOICE line in speech.
- *   CLEAR    a bracket at the narrowest voice-to-noise gap in the speech
- *            range (250 Hz–4 kHz), labelled in dB: it opens as the noise sinks.
- * It replaced (a) a hatched NOISE REMOVED band between the noise before and
- * after, whose fixed top read as the thing that should move, and (b) the
- * dashed SENSITIVITY line on the plot, which rose as the noise fell — two
- * controls moving the picture in opposite directions. Both faders now do the
- * same thing here: up = the noise sinks and the gap opens.
+ * Nyquist) with dB and Hz labels:
+ *   NOISE    an amber area: where these settings put the noise — the noise
+ *            level (the profile WITHOUT Sensitivity) less the MEASURED drop
+ *            (`noiseDropDb`, the RESULT figure). It sinks as Reduction or Sens
+ *            go up and sits on the noise at Reduction 0.
+ *   NOISE BEFORE  a dashed amber line where the noise started, once it has moved.
  * VOICE LOST, a strip of its OWN above the plot (LANE_BOX, the canvas grows by
  * it), on the plot's frequency axis: a bar per display band hanging from its
  * top, as deep as the settings' mean cut on the voice there (`voiceLossDb`)
- * and stronger in colour the deeper (full at VOICE_LANE_FULL_DB). It is the
- * other side of the trade-off: the gap opens, the red grows. While playing,
- * the OUT line is drawn faint over the plot. With nothing to draw a `message`
- * says why. Draws only — every curve is handed in.
+ * and stronger in colour the deeper (full at VOICE_LANE_FULL_DB) — the other
+ * side of the trade-off: the noise sinks, the red grows.
+ * Removed (owner, December 2026): a grey VOICE area (the voice's level per
+ * band) and a point readout under the plot reading the voice-to-noise gap at
+ * one frequency — they explained the red strip but did not help choose a
+ * setting; before them, a hatched NOISE REMOVED band, a draggable Sensitivity
+ * line and a live OUT line. With nothing to draw a `message` says why. Draws
+ * only — every curve is handed in.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -41,8 +31,6 @@ const props = defineProps({
   message: { type: String, default: '' },
   /** Sensitivity, dB, taken back off `profileDb` for the noise level. */
   threshold: { type: Number, default: 0 },
-  /** The voice's level per band, dB on the profile's scale, or null before it is measured. */
-  voiceDb: { type: Object, default: null },
   /** Mean cut on the voice per display band, dB (NaN = too little voice to say), or null. */
   voiceLossDb: { type: Object, default: null },
   /** A newer voice measurement is running: the lane is drawn faded. */
@@ -51,11 +39,6 @@ const props = defineProps({
   noiseDropDb: { type: Number, default: null },
 })
 
-/** The speech range the CLEAR bracket looks in, Hz. */
-const CLEAR_LO_HZ = 250
-const CLEAR_HI_HZ = 4000
-
-/** The voice-lost lane: this deep (px) at this cut (dB) and over. */
 /** The voice-lost strip above the plot: its box (px, added to `height`), and the bars' reach. */
 const LANE_BOX = 30
 const LANE_PAD = 4
@@ -81,44 +64,6 @@ const wrap = ref(null)
 const canvas = ref(null)
 let ro = null
 let raf = 0
-/** The plot's box and band count at the last draw: maps a pointer to a band. */
-let geom = null
-/** The band under the pointer, and the band a click pinned (null = none). */
-let hoverBand = null
-let pinnedBand = null
-/** What the point card shows; set by draw, read by the template. */
-const point = ref(null)
-function setPoint(p) {
-  const o = point.value
-  if (!p && !o) return
-  if (p && o && p.x === o.x && p.gapDb === o.gapDb && p.dropDb === o.dropDb && p.lossDb === o.lossDb && p.mode === o.mode) return
-  point.value = p
-}
-function bandAt(e) {
-  if (!geom) return null
-  const r = wrap.value.getBoundingClientRect()
-  const x = e.clientX - r.left
-  const y = e.clientY - r.top
-  if (x < geom.GL || x > geom.GL + geom.pw || y < geom.GT - 4 || y > geom.base) return null
-  return Math.max(0, Math.min(geom.n - 1, Math.floor(((x - geom.GL) / geom.pw) * geom.n)))
-}
-function onPointerMove(e) {
-  const b = bandAt(e)
-  if (b !== hoverBand) { hoverBand = b; schedule() }
-}
-function onPointerLeave() {
-  if (hoverBand != null) { hoverBand = null; schedule() }
-}
-/** A click pins the point (it stays when the pointer leaves); a click on the pinned band lets go. */
-function onClick(e) {
-  const b = bandAt(e)
-  if (b == null) return
-  pinnedBand = pinnedBand === b ? null : b
-  schedule()
-}
-const fmtHz = hz => (hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 0 : 1)} kHz` : `${Math.round(hz / 10) * 10} Hz`)
-const fmtDb = d => `${d < 0 ? '−' : ''}${Math.abs(d).toFixed(Math.abs(d) < 10 ? 1 : 0)} dB`
-const POINT_TAGS = { closest: 'CLOSEST TO VOICE', pinned: 'PINNED · CLICK TO RELEASE', hover: 'CLICK TO PIN' }
 function draw(now = performance.now()) {
   raf = 0
   const el = canvas.value
@@ -170,9 +115,7 @@ function draw(now = performance.now()) {
   // Band b spans [b, b+1)/n of the log axis; draw at its centre.
   const xOfBand = (b, n) => GL + ((b + 0.5) / n) * pw
 
-  // Band k's centre in Hz (the display grid is log spaced, MIN_HZ to Nyquist).
-  const hzOfBand = (k, n) => MIN_HZ * Math.exp(((k + 0.5) / n) * Math.log(nyq / MIN_HZ))
-  const path = (n, top, bottom) => {
+    const path = (n, top, bottom) => {
     g.beginPath()
     for (let b = 0; b < n; b++) { const y = yOfDb(top(b)); b ? g.lineTo(xOfBand(b, n), y) : g.moveTo(xOfBand(b, n), y) }
     for (let b = n - 1; b >= 0; b--) g.lineTo(xOfBand(b, n), bottom(b))
@@ -189,16 +132,6 @@ function draw(now = performance.now()) {
     g.setLineDash([])
   }
 
-  // VOICE: the file's own level, the fixed reference.
-  const voice = props.voiceDb
-  if (voice) {
-    const n = voice.length
-    path(n, b => voice[b], () => base)
-    g.fillStyle = 'rgba(255,255,255,.12)'
-    g.fill()
-    stroke(n, b => voice[b], 'rgba(255,255,255,.5)')
-  }
-
   // NOISE where these settings put it, and where it started.
   const line = props.profileDb
   if (line) {
@@ -212,62 +145,9 @@ function draw(now = performance.now()) {
     g.fill()
     stroke(n, after, withAlpha(props.accent, 0.95))
     if (drop > 0.3) {
-      // Amber, as the noise is: it is where the amber area started, and white
-      // it read as a second voice line (owner, December 2026).
+      // Amber, as the noise is: it is where the amber area started.
       stroke(n, before, withAlpha(props.accent, 0.85), 1.2, [4, 3])
     }
-
-    // THE POINT READOUT (owner, December 2026: a bare "65 dB clear" bracket
-    // did not say what it measured). One frequency is marked — the hovered
-    // one, else a clicked (pinned) one, else where the noise comes CLOSEST TO
-    // THE VOICE in the speech range — with a line, a dot on each curve, and a
-    // card (the template) naming what is read there: how far the voice stands
-    // above the noise, how much the noise is turned down, how much voice is lost.
-    let at = hoverBand ?? pinnedBand
-    let closest = false
-    if (at == null && voice && voice.length === n) {
-      let gap = Infinity
-      for (let b = 0; b < n; b++) {
-        const hz = hzOfBand(b, n)
-        if (hz < CLEAR_LO_HZ || hz > CLEAR_HI_HZ) continue
-        const d = voice[b] - after(b)
-        if (d < gap) { gap = d; at = b }
-      }
-      closest = at != null
-    }
-    if (at != null && at >= 0 && at < n) {
-      const x = Math.round(xOfBand(at, n)) + 0.5
-      const yn = yOfDb(after(at))
-      const hasVoice = voice && voice.length === n
-      const yv = hasVoice ? yOfDb(voice[at]) : null
-      g.strokeStyle = 'rgba(255,255,255,.45)'
-      g.lineWidth = 1
-      g.setLineDash([2, 3])
-      g.beginPath(); g.moveTo(x, GT); g.lineTo(x, base); g.stroke()
-      g.setLineDash([])
-      if (hasVoice && yn - yv > 4) {
-        // The gap the card's first figure measures, solid between the two dots.
-        g.strokeStyle = '#eaf6f8'
-        g.lineWidth = 1.5
-        g.beginPath(); g.moveTo(x, yv); g.lineTo(x, yn); g.stroke()
-      }
-      const dot = (y, fill) => { g.beginPath(); g.arc(x, y, 3.5, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); g.strokeStyle = '#0b0d10'; g.lineWidth = 1.5; g.stroke() }
-      if (hasVoice) dot(yv, '#eaf6f8')
-      dot(yn, props.accent)
-      const loss = props.voiceLossDb?.[at]
-      setPoint({
-        x, side: x > GL + pw * 0.6 ? 'left' : 'right',
-        hz: hzOfBand(at, n),
-        gapDb: hasVoice ? voice[at] - after(at) : null,
-        dropDb: drop,
-        lossDb: Number.isFinite(loss) ? loss : null,
-        mode: hoverBand != null ? 'hover' : pinnedBand != null ? 'pinned' : closest ? 'closest' : 'hover',
-      })
-    } else setPoint(null)
-    geom = { GL, pw, GT, base, n }
-  } else {
-    setPoint(null)
-    geom = null
   }
 
   // VOICE LOST: its own strip above the plot, on the plot's frequency axis.
@@ -309,7 +189,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceDb, props.voiceLossDb, props.voiceBusy, props.noiseDropDb], schedule)
+watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb], schedule)
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)
@@ -323,26 +203,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="ds-root">
-    <div
-      ref="wrap" class="ds-wrap" :style="{ height: `${height + LANE_BOX}px` }"
-      @pointermove="onPointerMove" @pointerleave="onPointerLeave" @click="onClick"
-    >
-      <canvas ref="canvas" class="ds-canvas" />
-      <p v-if="message" class="ds-message" :style="{ top: `${LANE_BOX + 14}px` }"><span>{{ message }}</span></p>
-    </div>
-    <!-- The point readout: one fixed line under the plot, never over it (owner,
-         December 2026: a card beside the marker covered the display and could not
-         be closed). Always the same height, so nothing moves when it fills. -->
-    <div class="ds-readout" data-help="point" :class="{ 'is-empty': !point || message }">
-      <template v-if="point && !message">
-        <span class="ds-r-hz">{{ fmtHz(point.hz) }}</span>
-        <span class="ds-r-tag">{{ POINT_TAGS[point.mode] }}</span>
-        <span class="ds-r-item" title="How far your voice stands above the noise left at this frequency (the solid line on the display)">Voice above noise <b>{{ point.gapDb == null ? '—' : fmtDb(point.gapDb) }}</b></span>
-        <span class="ds-r-item" title="How far the noise is turned down. Measured across the whole spectrum, so the same at every frequency">Noise reduced <b>{{ fmtDb(point.dropDb) }}</b></span>
-        <span class="ds-r-item" title="How much the voice is cut at this frequency (the red strip above the display)">Voice lost <b :class="{ 'is-loss': point.lossDb != null && point.lossDb >= 0.5 }">{{ point.lossDb == null ? '—' : fmtDb(point.lossDb) }}</b></span>
-      </template>
-    </div>
+  <div ref="wrap" class="ds-wrap" :style="{ height: `${height + LANE_BOX}px` }">
+    <canvas ref="canvas" class="ds-canvas" />
+    <p v-if="message" class="ds-message" :style="{ top: `${LANE_BOX + 14}px` }"><span>{{ message }}</span></p>
   </div>
 </template>
 
@@ -356,17 +219,6 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05), inset 0 2px 16px rgba(0, 0, 0, .7);
 }
 .ds-canvas { display: block; touch-action: none; }
-.ds-wrap { cursor: crosshair; }
-.ds-root { display: flex; flex-direction: column; gap: 6px; }
-/* The point readout, under the plot. */
-.ds-readout {
-  height: 16px; padding: 0 2px 0 34px; display: flex; align-items: center; gap: 14px; white-space: nowrap; overflow: hidden;
-  font: 500 10.5px/16px var(--m-font-ui, system-ui); color: rgba(255, 255, 255, .55);
-}
-.ds-r-hz { font: 700 11px/16px var(--m-font-mono, ui-monospace, monospace); color: #eaf6f8; min-width: 52px; }
-.ds-r-tag { font: 700 8.5px/16px var(--m-font-ui, system-ui); letter-spacing: .12em; color: rgba(255, 255, 255, .4); margin-right: auto; }
-.ds-r-item b { margin-left: 5px; font: 600 10.5px/16px var(--m-font-mono, ui-monospace, monospace); color: #eaf6f8; font-variant-numeric: tabular-nums; }
-.ds-r-item b.is-loss { color: #ff8a80; }
 .ds-message {
   /* Near the plot's top, clear of the noise band and its line (it sat on the
      line, centred, and read as struck through). */
