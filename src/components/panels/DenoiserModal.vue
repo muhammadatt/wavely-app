@@ -29,7 +29,7 @@ import { isDenoiserBenchVisible } from '../../audio/effects/denoiserBench.js'
 import LevelMeter from '../meters/LevelMeter.vue'
 import FloatingWindow from './FloatingWindow.vue'
 import DenoiseSpectrum from './denoiser/DenoiseSpectrum.vue'
-import ModulaFader from '../modula/ModulaFader.vue'
+import ModulaFillSlider from '../modula/ModulaFillSlider.vue'
 import NoiseStrip from './denoiser/NoiseStrip.vue'
 import { usePluginWindow } from '../../composables/usePluginWindow.js'
 
@@ -59,14 +59,12 @@ const benchOpen = ref(false)
 const METER_LEN = 110
 const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
-/** Engraved beside the Sensitivity fader. */
-const FADER_MARKS = [{ value: 12, label: '+12' }, { value: 6, label: '+6' }, { value: 0, label: '0' }, { value: -6, label: '−6' }]
 /**
  * Both faders run DOWNWARD (owner, December 2026): 0 / −6 at the top, the
  * most at the bottom, so pulling either down cleans harder and moves the same
  * way as the noise sinking on the display. A reversed linear taper on the
- * kit's ModulaFader — the cap, the marks, a drag, the wheel and the arrow keys
- * all follow the travel (up moves the cap up, which is less). Up-is-more had
+ * kit's slider — the cap, a drag, the wheel and the arrow keys all follow the
+ * travel, and the fill runs from the top so it still grows with the value (up moves the cap up, which is less). Up-is-more had
  * to stay while the dashed Sensitivity line on the plot rose with the fader;
  * that line is gone.
  */
@@ -76,7 +74,6 @@ const downwardTaper = (min, max) => Object.freeze({
 })
 const REDUCTION_TAPER = downwardTaper(0, 60)
 const SENS_TAPER = downwardTaper(-6, 12)
-const REDUCTION_MARKS = [{ value: 60, label: '60' }, { value: 40, label: '40' }, { value: 20, label: '20' }, { value: 0, label: '0' }]
 
 const TILES = [
   { value: 'selection', label: 'SELECTION', hint: '', title: 'Learn the noise from a stretch you select that has no speech in it' },
@@ -306,9 +303,10 @@ const BODY_MIN_H = 378
 const heightDelta = ref(0)
 const plotH = computed(() => PLOT_H + heightDelta.value)
 /**
- * The kit's console fader (ModulaFader, as the Cambridge Inflator's and
- * PHATaSS's) — a one-off slim fader stood here first and matched no other
- * plugin (owner, December 2026). Its slot is sized so caption + readout + slot
+ * The kit's basic slider (ModulaFillSlider, the De-Esser's) — the console
+ * ModulaFader's wide wells took too much of the row beside the display, and a
+ * slim no-well fader saved no space (owner, December 2026); a one-off slim
+ * fader stood here before both. Its slot is sized so slot + readout + caption
  * end level with the spectrum's bottom edge.
  */
 const FADER_LEN_AT_REST = 198
@@ -442,22 +440,22 @@ const fmtPct = v => `${Math.round(v)}`
         <div class="dn-spectrum-row">
         <div class="dn-faders">
         <div data-help="reduction">
-          <ModulaFader
+          <ModulaFillSlider
             label="REDUCTION" aria-label="Reduction"
             :model-value="reduction" :min="0" :max="60" :step="1"
             :default-value="D.reduction" :format-value="fmtDb"
-            :marks="REDUCTION_MARKS" :taper="REDUCTION_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
+            :taper="REDUCTION_TAPER" fill-from="top" :length="faderLen"
             :disabled="!engaged"
             title="Reduction: how far the noise is turned down. Double-click to reset"
             @update:model-value="setReduction"
           />
         </div>
         <div data-help="threshold">
-          <ModulaFader
+          <ModulaFillSlider
             label="SENS" aria-label="Sensitivity"
             :model-value="threshold" :min="-6" :max="12" :step="1"
             :default-value="D.threshold" :format-value="fmtSignedDb"
-            :marks="FADER_MARKS" :taper="SENS_TAPER" :unity="0" :length="faderLen" :thickness="44" :readout-min-width="52"
+            :taper="SENS_TAPER" fill-from="top" :length="faderLen"
             :disabled="!engaged"
             title="Sensitivity: how much of the sound counts as noise; higher catches more. Double-click to reset"
             @update:model-value="setThreshold"

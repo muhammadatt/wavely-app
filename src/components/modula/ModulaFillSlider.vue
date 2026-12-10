@@ -6,6 +6,10 @@
  *   vertical    a 38 × 30 cap over a 12 px channel (IN / OUT)
  *   horizontal  a round 26 px cap over a 10 px bar (CROSSOVER), with optional
  *               end labels under it
+ *
+ * `fillFrom: 'top'` (vertical) fills from the top of the channel down to the
+ * cap — for a slider whose taper runs downward, so the fill still grows with
+ * the value (Spectral Denoise). The default fills from the bottom, as before.
  */
 import { computed } from 'vue'
 import { useModulaDrag, DRAG_PROPS } from './useModulaDrag.js'
@@ -21,6 +25,8 @@ const props = defineProps({
   ends: { type: Array, default: null },
   /** true fills in one flat colour, without the dark-to-bright gradient that reads as magnitude. */
   flat: { type: Boolean, default: false },
+  /** 'bottom' | 'top' — which end of a vertical channel the fill starts from. */
+  fillFrom: { type: String, default: 'bottom' },
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -30,6 +36,7 @@ const { pct, handlers } = useModulaDrag(
   props, v => emit('update:modelValue', v),
   { axis: vertical.value ? 'y' : 'x', travelPx: () => props.length - (vertical.value ? CAP_V : 26) },
 )
+const fromTop = computed(() => props.fillFrom === 'top')
 const deep = computed(() => `color-mix(in oklab, ${props.color} 52%, #1b1d21)`)
 const text = computed(() => props.formatValue(props.modelValue))
 const aria = computed(() => ({
@@ -48,7 +55,8 @@ const aria = computed(() => ({
   <div v-if="vertical" class="m-fs is-v" :class="{ 'is-disabled': disabled }">
     <div class="m-fs-slot m-focusable" :style="{ height: `${length}px` }" v-bind="aria" v-on="handlers">
       <div class="m-fs-chan"></div>
-      <div class="m-fs-fill" :style="{ height: `${pct * 100}%`, background: `linear-gradient(180deg, ${color} 0%, ${deep} 100%)` }"></div>
+      <div v-if="fromTop" class="m-fs-fill is-top" :style="{ height: `calc(${1 - pct} * (100% - ${CAP_V}px) + ${CAP_V / 2}px)`, background: `linear-gradient(0deg, ${color} 0%, ${deep} 100%)` }"></div>
+      <div v-else class="m-fs-fill" :style="{ height: `${pct * 100}%`, background: `linear-gradient(180deg, ${color} 0%, ${deep} 100%)` }"></div>
       <div class="m-fs-cap" :style="{ bottom: `${pct * (length - CAP_V)}px` }"><div class="m-fs-cap-line"></div></div>
     </div>
     <div class="m-note" style="font-size:11px">{{ text }}</div>
@@ -76,6 +84,7 @@ const aria = computed(() => ({
 .m-fs-slot { position: relative; width: 40px; display: grid; place-items: center; cursor: ns-resize; touch-action: none; }
 .m-fs-chan { position: absolute; top: 0; bottom: 0; width: 12px; border-radius: 8px; background: linear-gradient(180deg, #15171a, #212429); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .85), inset 0 -1px 0 rgba(255, 255, 255, .05), 0 1px 0 rgba(255, 255, 255, .04); }
 .m-fs-fill { position: absolute; left: 14px; width: 12px; bottom: 0; border-radius: 8px; }
+.m-fs-fill.is-top { top: 0; bottom: auto; }
 .m-fs-cap { position: absolute; left: 1px; width: 38px; height: 30px; border-radius: 8px; background: linear-gradient(180deg, #4a4f57, #2a2d33); box-shadow: 0 10px 16px -6px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .16), 0 0 0 1px rgba(0, 0, 0, .6); }
 .m-fs-cap-line { position: absolute; left: 8px; right: 8px; top: 14px; height: 2px; border-radius: 2px; background: rgba(0, 0, 0, .55); box-shadow: 0 1px 0 rgba(255, 255, 255, .09); }
 
