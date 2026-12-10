@@ -465,7 +465,7 @@ const fmtPct = v => `${Math.round(v)}`
           <div class="dn-legend">
             <div class="dn-keys">
               <span title="Where these settings put the noise, measured: it sinks as REDUCTION and SENS go up"><i class="dn-key is-leak" />NOISE</span>
-              <span title="Where the noise started"><i class="dn-key is-before" />NOISE BEFORE</span>
+              <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
               <span><i class="dn-key is-voice" />VOICE LOST</span>
             </div>
           </div>

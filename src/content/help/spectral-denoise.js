@@ -22,7 +22,7 @@ export default {
       shot: 'spectrum',
       text: 'How far these settings push the noise down, and in red along the top, how much of the voice they cut into.',
       details: [
-        'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. At REDUCTION 0 it sits where the noise started; raising REDUCTION or SENS sinks it, and a dashed amber line (NOISE BEFORE) stays where it began.',
+        'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. At REDUCTION 0 it sits where the noise started; raising REDUCTION or SENS sinks it, and a dashed amber line (NOISE PROFILE) stays where it began: the noise the plugin works from, learned from the pauses or your selection, or on ADAPTIVE the level it is tracking. CHANGE on the NOISE PROFILE card learns it again.',
         'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Raising SENS or REDUCTION grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
       ],
     },

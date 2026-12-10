@@ -6,7 +6,8 @@
  *            level (the profile WITHOUT Sensitivity) less the MEASURED drop
  *            (`noiseDropDb`, the RESULT figure). It sinks as Reduction or Sens
  *            go up and sits on the noise at Reduction 0.
- *   NOISE BEFORE  a dashed amber line where the noise started, once it has moved.
+ *   NOISE PROFILE  a dashed amber line: the profile itself (learned, or ADAPTIVE's
+ *            tracked noise), where the noise started — drawn once it has moved.
  * VOICE LOST, a strip of its OWN above the plot (LANE_BOX, the canvas grows by
  * it), on the plot's frequency axis: a bar per display band hanging from its
  * top, as deep as the settings' mean cut on the voice there (`voiceLossDb`)
