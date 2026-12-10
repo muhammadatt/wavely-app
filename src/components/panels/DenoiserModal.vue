@@ -8,7 +8,7 @@
  * the noise was heard — shows while there is no noise to work from (no
  * profile, not ADAPTIVE) and whenever the user goes back to it ("Noise
  * profile" on the other screen); it is left by Continue, never by itself. The
- * REDUCE screen: the spectrum, with REDUCTION and SENS as two faders together
+ * REDUCE screen: the spectrum, with THRESH and REDUCTION as two faders together
  * beside it (the big Reduction knob stood apart from the Sensitivity fader it
  * works with; owner, December 2026), under it what Reduction measurably does,
  * the status line with the button back, and a slim IN / OUT pair in a well.
@@ -59,6 +59,9 @@ const benchOpen = ref(false)
 const METER_LEN = 110
 const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
+/** Engraved beside the two sliders. */
+const SENS_MARKS = [{ value: -6, label: '−6' }, { value: 0, label: '0' }, { value: 6, label: '+6' }, { value: 12, label: '+12' }]
+const REDUCTION_MARKS = [{ value: 0, label: '0' }, { value: 20, label: '20' }, { value: 40, label: '40' }, { value: 60, label: '60' }]
 /**
  * Both faders run DOWNWARD (owner, December 2026): 0 / −6 at the top, the
  * most at the bottom, so pulling either down cleans harder and moves the same
@@ -289,7 +292,7 @@ const voiceResult = computed(() => {
     value: `${shown} dB`,
     level: d >= VOICE_LOSS_WARN_DB ? 'warn' : d >= VOICE_LOSS_TOUCH_DB ? 'touch' : 'ok',
     busy: voiceLossBusy.value,
-    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Lower SENS or REDUCTION to cut less.`,
+    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Lower THRESH or REDUCTION to cut less.`,
   }
 })
 
@@ -316,7 +319,7 @@ const faderLen = computed(() => FADER_LEN_AT_REST + heightDelta.value)
 const sourceLabel = computed(() => TILES.find(t => t.value === noiseSource.value)?.label ?? '')
 
 /** What the spectrum says while it has nothing to draw. */
-/** INPUT NOW is drawn while the transport plays through the plugin, with the picture up. */
+/** INPUT is drawn while the transport plays through the plugin, with the picture up. */
 const liveSpectrum = computed(() => isPlaying.value && engaged.value && !spectrumMessage.value)
 
 const spectrumMessage = computed(() => {
@@ -439,35 +442,35 @@ const fmtPct = v => `${Math.round(v)}`
       <div class="dn-scope">
         <div class="dn-spectrum-row">
         <div class="dn-faders">
+        <div data-help="threshold">
+          <ModulaFillSlider
+            label="THRESH" aria-label="Threshold"
+            :model-value="threshold" :min="-6" :max="12" :step="1"
+            :default-value="D.threshold" :format-value="fmtSignedDb"
+            :taper="SENS_TAPER" :marks="SENS_MARKS" :unity="0" fill-from="top" readout="top" :length="faderLen"
+            :disabled="!engaged"
+            title="Threshold: how much of the sound counts as noise; higher catches more. Double-click to reset"
+            @update:model-value="setThreshold"
+          />
+        </div>
         <div data-help="reduction">
           <ModulaFillSlider
             label="REDUCTION" aria-label="Reduction"
             :model-value="reduction" :min="0" :max="60" :step="1"
             :default-value="D.reduction" :format-value="fmtDb"
-            :taper="REDUCTION_TAPER" fill-from="top" readout="top" :length="faderLen"
+            :taper="REDUCTION_TAPER" :marks="REDUCTION_MARKS" fill-from="top" readout="top" :length="faderLen"
             :disabled="!engaged"
             title="Reduction: how far the noise is turned down. Double-click to reset"
             @update:model-value="setReduction"
-          />
-        </div>
-        <div data-help="threshold">
-          <ModulaFillSlider
-            label="SENS" aria-label="Sensitivity"
-            :model-value="threshold" :min="-6" :max="12" :step="1"
-            :default-value="D.threshold" :format-value="fmtSignedDb"
-            :taper="SENS_TAPER" fill-from="top" readout="top" :length="faderLen"
-            :disabled="!engaged"
-            title="Sensitivity: how much of the sound counts as noise; higher catches more. Double-click to reset"
-            @update:model-value="setThreshold"
           />
         </div>
         </div>
         <div class="dn-display">
           <div class="dn-legend">
             <div class="dn-keys">
-              <span title="Where these settings put the noise, measured: it sinks as REDUCTION and SENS go up"><i class="dn-key is-leak" />NOISE</span>
+              <span title="Where these settings put the noise, measured: it sinks as THRESH and REDUCTION go up"><i class="dn-key is-leak" />NOISE</span>
               <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
-              <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT NOW</span>
+              <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
               <span><i class="dn-key is-voice" />VOICE LOST</span>
             </div>
           </div>
@@ -572,7 +575,7 @@ const fmtPct = v => `${Math.round(v)}`
 /* Spectrum: legend and noise floor over the display. */
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
 .dn-spectrum-row { display: flex; align-items: flex-end; gap: 6px; }
-/* REDUCTION and SENS together, left of the plot (SENS nearest its line). */
+/* THRESH and REDUCTION together, left of the plot. */
 .dn-faders { flex: none; display: flex; gap: 14px; padding: 0 4px 0 6px; }
 
 /* NOISE screen */
@@ -701,7 +704,7 @@ const fmtPct = v => `${Math.round(v)}`
    (NOISE PROFILE), and the IN / OUT levels. They were three loose columns
    with a divider, a warning-coloured "← NOISE PROFILE" button and unlabelled
    figures (owner, December 2026). */
-.dn-controls { display: grid; grid-template-columns: 220px minmax(0, 1fr) auto; gap: 10px; }
+.dn-controls { display: grid; grid-template-columns: 208px minmax(0, 1fr) auto; gap: 10px; }
 .dn-card {
   display: flex; flex-direction: column; gap: 9px; min-width: 0;
   padding: 10px 12px 11px; border-radius: 12px; background: var(--m-panel);
@@ -724,17 +727,21 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-voice.is-warn dd { color: #ff6b5f; }
 .dn-voice.is-busy dd { opacity: .55; }
 .dn-source-chip {
-  padding: 3px 7px; border-radius: 5px; white-space: nowrap;
+  padding: 3px 6px; border-radius: 5px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis;
   font: 700 9px/1 var(--m-font-ui); letter-spacing: .12em;
   color: color-mix(in srgb, var(--m-accent) 75%, #ffffff);
   background: color-mix(in srgb, var(--m-accent) 14%, transparent);
 }
+/* At the window's narrowest, SELECTION + CHANGE spilled past the card: a
+   tighter head, and the chip (never the button) gives way if it is still short. */
+.dn-profile .dn-card-head { gap: 6px; }
+.dn-profile .dn-card-head .dn-caption { flex: none; }
 /* Here the status line may take two lines rather than cut a warning short. */
 .dn-profile .dn-status { align-items: flex-start; }
 .dn-profile .dn-status-led { margin-top: 5px; }
 .dn-profile .dn-status-text { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.4; }
 .dn-back {
-  height: 22px; padding: 0 10px; border: 0; border-radius: 6px; cursor: pointer; white-space: nowrap;
+  flex: none; height: 22px; padding: 0 9px; border: 0; border-radius: 6px; cursor: pointer; white-space: nowrap;
   font: 700 9.5px/1 var(--m-font-ui); letter-spacing: .1em;
   color: rgba(255, 255, 255, .72); background: rgba(255, 255, 255, .04);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);

@@ -19,7 +19,7 @@
  * setting; before them, a hatched NOISE REMOVED band, a draggable Sensitivity
  * line and a live OUT line. With nothing to draw a `message` says why. Draws
  * only — every curve is handed in.
- * INPUT NOW (owner, December 2026), while playing only: a thin light-grey
+ * INPUT (owner, December 2026), while playing only: a thin light-grey
  * line of the input's level per band right now (`liveInDb`), one solid colour.
  * It was tinted by the live cut (white → amber, then grey → red where voice was
  * cut) and both were removed: the colour flickered and said nothing the red
@@ -162,7 +162,7 @@ function draw(now = performance.now()) {
     }
   }
 
-  // INPUT NOW, while playing: the input per band, one solid line.
+  // INPUT, while playing: the input per band, one solid line.
   if (props.liveInDb && liveIn) stroke(liveIn.length, b => liveIn[b], LIVE_COLOUR, 1.6)
 
   // VOICE LOST: its own strip above the plot, on the plot's frequency axis.
@@ -200,7 +200,7 @@ function draw(now = performance.now()) {
   }
 }
 
-/** INPUT NOW as drawn: the meter's bands, eased toward each update. */
+/** INPUT as drawn: the meter's bands, eased toward each update. */
 let liveIn = null
 function ease(cur, next) {
   if (!next) return null
