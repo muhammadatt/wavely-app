@@ -307,10 +307,9 @@ const heightDelta = ref(0)
 const plotH = computed(() => PLOT_H + heightDelta.value)
 /**
  * The kit's console fader (ModulaFader, as the Cambridge Inflator's and
- * PHATaSS's) in its `slim` form — no sunken well, a smaller cap — since the
- * 44 px wells were too wide beside the display (owner, December 2026). A
- * one-off slim fader stood here first and matched no other plugin. Its slot
- * is sized so caption + readout + slot end level with the spectrum's bottom edge.
+ * PHATaSS's) — a one-off slim fader stood here first and matched no other
+ * plugin (owner, December 2026). Its slot is sized so caption + readout + slot
+ * end level with the spectrum's bottom edge.
  */
 const FADER_LEN_AT_REST = 198
 const faderLen = computed(() => FADER_LEN_AT_REST + heightDelta.value)
@@ -447,7 +446,7 @@ const fmtPct = v => `${Math.round(v)}`
             label="REDUCTION" aria-label="Reduction"
             :model-value="reduction" :min="0" :max="60" :step="1"
             :default-value="D.reduction" :format-value="fmtDb"
-            :marks="REDUCTION_MARKS" :taper="REDUCTION_TAPER" :length="faderLen" :thickness="26" slim :readout-min-width="46"
+            :marks="REDUCTION_MARKS" :taper="REDUCTION_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
             :disabled="!engaged"
             title="Reduction: how far the noise is turned down. Double-click to reset"
             @update:model-value="setReduction"
@@ -458,7 +457,7 @@ const fmtPct = v => `${Math.round(v)}`
             label="SENS" aria-label="Sensitivity"
             :model-value="threshold" :min="-6" :max="12" :step="1"
             :default-value="D.threshold" :format-value="fmtSignedDb"
-            :marks="FADER_MARKS" :taper="SENS_TAPER" :unity="0" :length="faderLen" :thickness="26" slim :readout-min-width="46"
+            :marks="FADER_MARKS" :taper="SENS_TAPER" :unity="0" :length="faderLen" :thickness="44" :readout-min-width="52"
             :disabled="!engaged"
             title="Sensitivity: how much of the sound counts as noise; higher catches more. Double-click to reset"
             @update:model-value="setThreshold"

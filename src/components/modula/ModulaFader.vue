@@ -11,10 +11,6 @@
  * to take it), `unity` puts the two triangles at a value (the default, unless
  * given), and `readout` prints the value in a well above (vertical) or after
  * (horizontal) the slot. Double-click returns to `defaultValue`.
- *
- * `slim` (vertical only) drops the sunken well: the track and the marks sit on
- * the panel itself, under a smaller cap with a shorter inset, for a narrow
- * column beside a display (Spectral Denoise). Off, nothing changes.
  */
 import { computed } from 'vue'
 import { useModulaDrag, DRAG_PROPS } from './useModulaDrag.js'
@@ -36,20 +32,15 @@ const props = defineProps({
   /** 'top' | 'end' | 'none' — where the value's well sits. */
   readout: { type: String, default: 'top' },
   readoutMinWidth: { type: Number, default: 64 },
-  /** No well: track, marks and a small cap on the panel (vertical only). */
-  slim: { type: Boolean, default: false },
 })
 const emit = defineEmits(['update:modelValue'])
 
 const vertical = computed(() => props.orientation !== 'horizontal')
-const isSlim = computed(() => props.slim && props.orientation !== 'horizontal')
-// The cap's travel: the slot less 43 px each end (the kit's geometry); slim,
-// half its smaller cap plus a little, so the travel uses the column.
-const inset = computed(() => (isSlim.value ? 24 : 43))
-const span = computed(() => Math.max(20, props.length - 2 * inset.value))
-const capLong = computed(() => (isSlim.value ? 36 : props.thickness >= 52 ? 64 : 56))
-const capShort = computed(() => (isSlim.value ? 20 : props.thickness >= 52 ? 30 : 28))
-const trackEnd = computed(() => (isSlim.value ? 8 : 24))
+// The cap's travel: the slot less 43 px each end (the kit's geometry).
+const INSET = 43
+const span = computed(() => Math.max(20, props.length - 2 * INSET))
+const capLong = computed(() => (props.thickness >= 52 ? 64 : 56))
+const capShort = computed(() => (props.thickness >= 52 ? 30 : 28))
 
 const { pct, handlers } = useModulaDrag(
   props, v => emit('update:modelValue', v),
@@ -58,11 +49,11 @@ const { pct, handlers } = useModulaDrag(
 
 const toPct = v => clamp01(props.taper ? props.taper.toPct(v) : valueToPct(v, props.min, props.max, props.scale))
 /** Position of a value along the slot, px from the top (vertical) or left. */
-const at = v => (vertical.value ? inset.value + (1 - toPct(v)) * span.value : inset.value + toPct(v) * span.value)
-const capPos = computed(() => (vertical.value ? inset.value + (1 - pct.value) * span.value : inset.value + pct.value * span.value) - capLong.value / 2)
+const at = v => (vertical.value ? INSET + (1 - toPct(v)) * span.value : INSET + toPct(v) * span.value)
+const capPos = computed(() => (vertical.value ? INSET + (1 - pct.value) * span.value : INSET + pct.value * span.value) - capLong.value / 2)
 
 const scaled = computed(() => vertical.value && Array.isArray(props.marks) && props.marks.length > 0)
-const gutter = computed(() => (scaled.value ? (isSlim.value ? 22 : 26) : 0))
+const gutter = computed(() => (scaled.value ? 26 : 0))
 const slotW = computed(() => props.thickness + gutter.value)
 const text = computed(() => props.formatValue(props.modelValue))
 const unityPos = computed(() => (props.unity == null ? null : at(props.unity)))
@@ -80,7 +71,7 @@ const aria = computed(() => ({
 </script>
 
 <template>
-  <div class="m-fader" :class="[vertical ? 'is-v' : 'is-h', { 'is-disabled': disabled, 'is-slim': isSlim }]">
+  <div class="m-fader" :class="[vertical ? 'is-v' : 'is-h', { 'is-disabled': disabled }]">
     <div v-if="label && vertical" class="m-caption">{{ label }}</div>
     <ModulaReadout v-if="vertical && readout === 'top'" :text="text" :min-width="readoutMinWidth" />
 
@@ -94,22 +85,20 @@ const aria = computed(() => ({
       <template v-if="scaled">
         <template v-for="m in marks" :key="m.value">
           <div class="m-mark-label" :style="{ top: `${at(m.value)}px`, color: m.value === unity ? 'rgba(255,255,255,.65)' : 'rgba(255,255,255,.35)' }">{{ m.label ?? m.value }}</div>
-          <div class="m-mark-line" :style="isSlim
-            ? { top: `${at(m.value)}px`, left: `${gutter + 2}px`, width: `${thickness - 4}px` }
-            : { top: `${at(m.value)}px`, left: `${gutter + 12}px`, width: `${thickness - 24}px` }"></div>
+          <div class="m-mark-line" :style="{ top: `${at(m.value)}px`, left: `${gutter + 12}px`, width: `${thickness - 24}px` }"></div>
         </template>
       </template>
 
       <div
         class="m-track"
         :style="vertical
-          ? { left: `${gutter + thickness / 2 - 2}px`, top: `${trackEnd}px`, bottom: `${trackEnd}px`, width: '4px' }
+          ? { left: `${gutter + thickness / 2 - 2}px`, top: '24px', bottom: '24px', width: '4px' }
           : { top: `${thickness / 2 - 2}px`, left: '24px', right: '24px', height: '4px' }"
       ></div>
 
       <template v-if="unityPos != null && vertical">
-        <div class="m-tri m-tri--l" :style="{ left: `${gutter + (isSlim ? 0 : 4)}px`, top: `${unityPos - 4}px` }"></div>
-        <div class="m-tri m-tri--r" :style="{ left: `${gutter + thickness - (isSlim ? 5 : 9)}px`, top: `${unityPos - 4}px` }"></div>
+        <div class="m-tri m-tri--l" :style="{ left: `${gutter + 4}px`, top: `${unityPos - 4}px` }"></div>
+        <div class="m-tri m-tri--r" :style="{ left: `${gutter + thickness - 9}px`, top: `${unityPos - 4}px` }"></div>
       </template>
 
       <div
@@ -145,13 +134,6 @@ const aria = computed(() => ({
   box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7), inset 0 -1px 0 rgba(255, 255, 255, .04), 0 1px 0 rgba(255, 255, 255, .04);
 }
 .is-v .m-slot { cursor: ns-resize; }
-.is-slim .m-slot { background: none; box-shadow: none; border-radius: 6px; }
-.is-slim .m-mark-label { width: 20px; }
-.is-slim .m-mark-line { background: rgba(255, 255, 255, .14); }
-.is-slim .m-capv { border-radius: 4px; }
-.is-slim .m-grip { left: 4px; right: 4px; height: 9px; }
-.is-slim .m-grip--a { top: 4px; }
-.is-slim .m-grip--b { bottom: 4px; }
 .is-h .m-slot { cursor: ew-resize; border-radius: 10px; }
 
 .m-track {
