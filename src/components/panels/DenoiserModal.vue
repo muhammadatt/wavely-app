@@ -464,10 +464,6 @@ const fmtPct = v => `${Math.round(v)}`
         <div class="dn-display">
           <div class="dn-legend">
             <div class="dn-keys">
-              <!-- Always there, dimmed while nothing plays: hidden, it left a hole at
-                   the start of the legend, and shown only while playing, it moved the
-                   rest of the keys. -->
-              <span :class="{ 'is-idle': !(engaged && isPlaying) }" title="The output, drawn over the display while it plays"><i class="dn-key is-out is-dim" />OUT</span>
               <span title="Your voice's level at each frequency, from the selection (or the file)"><i class="dn-key is-voice-level" />VOICE</span>
               <span title="Where these settings put the noise, measured: it sinks as REDUCTION and SENS go up"><i class="dn-key is-leak" />NOISE</span>
               <span title="Where the noise started"><i class="dn-key is-before" />NOISE BEFORE</span>
@@ -477,8 +473,6 @@ const fmtPct = v => `${Math.round(v)}`
         <div class="dn-spectrum" data-help="spectrum">
           <DenoiseSpectrum
             :profile-db="profileBandsDb"
-            :out-db="outBandsDb"
-            :live="engaged && isPlaying"
             :sample-rate="sampleRate"
             :accent="ACCENT"
             :height="plotH"
@@ -601,13 +595,11 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-keys > span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .dn-keys > span.is-idle { opacity: .4; }
 .dn-key { display: inline-block; width: 14px; height: 2px; }
-.dn-key.is-out { background: var(--m-accent); }
 .dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
 .dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
-.dn-key.is-out.is-dim { opacity: .5; }
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
 .dn-key.is-voice-level { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
-.dn-key.is-before { width: 14px; height: 0; border-top: 1px dashed rgba(255, 255, 255, .6); }
+.dn-key.is-before { width: 14px; height: 0; border-top: 2px dashed #e8a33d; }
 .dn-key.is-removed-noise { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .45) 0 1px, rgba(255, 255, 255, .08) 1px 4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
 .dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--m-accent) 60%, transparent); }
 

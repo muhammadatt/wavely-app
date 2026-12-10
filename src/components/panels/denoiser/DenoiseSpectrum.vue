@@ -10,7 +10,10 @@
  *            the noise level (the profile WITHOUT Sensitivity) less the
  *            MEASURED drop (`noiseDropDb`, the RESULT figure). It sinks as
  *            Reduction or Sens go up and sits on the noise at Reduction 0.
- *   NOISE BEFORE  a dashed ghost line where the noise started, once it has moved.
+ *   NOISE BEFORE  a dashed AMBER line where the noise started, once it has moved
+ *            (white, it read as a second voice line). The live OUT line is gone
+ *            (owner, December 2026): it was faint, played-only, and close to the
+ *            VOICE line in speech.
  *   CLEAR    a bracket at the narrowest voice-to-noise gap in the speech
  *            range (250 Hz–4 kHz), labelled in dB: it opens as the noise sinks.
  * It replaced (a) a hatched NOISE REMOVED band between the noise before and
@@ -31,8 +34,6 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 const props = defineProps({
   /** The noise the kernel decides against, per band, dB, WITH Sensitivity added (the noise level is this − threshold). */
   profileDb: { type: Object, default: null }, // Float32Array | null
-  outDb: { type: Object, required: true },
-  live: { type: Boolean, default: false },
   sampleRate: { type: Number, default: 44100 },
   height: { type: Number, default: 160 },
   accent: { type: String, default: '#e8a33d' },
@@ -168,14 +169,6 @@ function draw(now = performance.now()) {
 
   // Band b spans [b, b+1)/n of the log axis; draw at its centre.
   const xOfBand = (b, n) => GL + ((b + 0.5) / n) * pw
-  const trace = (arr, move = true) => {
-    const n = arr.length
-    for (let b = 0; b < n; b++) {
-      const x = xOfBand(b, n)
-      const y = yOfDb(arr[b])
-      if (b === 0 && move) g.moveTo(x, y); else g.lineTo(x, y)
-    }
-  }
 
   // Band k's centre in Hz (the display grid is log spaced, MIN_HZ to Nyquist).
   const hzOfBand = (k, n) => MIN_HZ * Math.exp(((k + 0.5) / n) * Math.log(nyq / MIN_HZ))
@@ -219,12 +212,14 @@ function draw(now = performance.now()) {
     g.fill()
     stroke(n, after, withAlpha(props.accent, 0.95))
     if (drop > 0.3) {
-      stroke(n, before, 'rgba(255,255,255,.55)', 1, [3, 2])
+      // Amber, as the noise is: it is where the amber area started, and white
+      // it read as a second voice line (owner, December 2026).
+      stroke(n, before, withAlpha(props.accent, 0.85), 1.2, [4, 3])
       const y = yOfDb(before(0))
       g.font = "600 9px 'JetBrains Mono', ui-monospace, monospace"
       g.textAlign = 'left'
       g.textBaseline = 'bottom'
-      g.fillStyle = 'rgba(255,255,255,.62)'
+      g.fillStyle = withAlpha(props.accent, 0.95)
       g.fillText('NOISE BEFORE', GL + 4, y - 4)
     }
 
@@ -281,15 +276,6 @@ function draw(now = performance.now()) {
     geom = null
   }
 
-  if (props.live) {
-    // Faint: what is heard, while it plays.
-    g.beginPath(); trace(props.outDb)
-    g.strokeStyle = withAlpha(props.accent, 0.5)
-    g.lineWidth = 1.4
-    g.lineJoin = 'round'
-    g.stroke()
-  }
-
   // VOICE LOST: its own strip above the plot, on the plot's frequency axis.
   {
     const top = LANE_PAD
@@ -329,7 +315,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.outDb, props.live, props.sampleRate, props.threshold, props.voiceDb, props.voiceLossDb, props.voiceBusy, props.noiseDropDb], schedule)
+watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceDb, props.voiceLossDb, props.voiceBusy, props.noiseDropDb], schedule)
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)
