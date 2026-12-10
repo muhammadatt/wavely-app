@@ -56,6 +56,9 @@ const ACCENT = '#e8a33d'
 /** The dev-only tuning bench under the faceplate (denoiserBench.js). */
 const showBench = isDenoiserBenchVisible()
 const benchOpen = ref(false)
+/** Bench: the display's style variation (DenoiseSpectrum's `look`). */
+const DISPLAY_LOOKS = ['studio', 'glow', 'outline', 'bands', 'lcd']
+const displayLook = ref('studio')
 const METER_LEN = 110
 const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
@@ -485,6 +488,7 @@ const fmtPct = v => `${Math.round(v)}`
             :voice-loss-db="voiceLoss?.bandsDb ?? null" :voice-busy="voiceLossBusy"
             :noise-drop-db="noiseDrop"
             :live-in-db="liveSpectrum ? inBandsDb : null"
+            :look="displayLook"
           />
         </div>
         </div>
@@ -553,6 +557,12 @@ const fmtPct = v => `${Math.round(v)}`
             @input="setSmoothing(+$event.target.value)" @dblclick="setSmoothing(D.smoothing)"
           >
           <span class="dn-bench-value">{{ fmtPct(smoothing) }}</span>
+        </label>
+        <label v-if="benchOpen" class="dn-bench-row" title="How the display is drawn (try-outs; studio ships)">
+          <span class="dn-bench-label">Display look</span>
+          <select v-model="displayLook" class="dn-bench-select" aria-label="Display look">
+            <option v-for="l in DISPLAY_LOOKS" :key="l" :value="l">{{ l }}</option>
+          </select>
         </label>
       </div>
       </template>
@@ -761,5 +771,6 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-bench-row { align-self: stretch; display: flex; align-items: center; gap: 12px; padding: 0 8px; }
 .dn-bench-label { flex: none; width: 110px; font: 600 10px/1 var(--m-font-ui); letter-spacing: .08em; color: #aeb6bd; }
 .dn-bench-row input { flex: 1; accent-color: var(--m-accent); }
+.dn-bench-select { flex: 1; height: 22px; border-radius: 5px; border: 0; padding: 0 6px; font: 600 11px var(--m-font-mono); color: #eaf6f8; background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
 .dn-bench-value { flex: none; width: 30px; text-align: right; font: 600 11px/1 var(--m-font-mono); color: #eaf6f8; font-variant-numeric: tabular-nums; }
 </style>

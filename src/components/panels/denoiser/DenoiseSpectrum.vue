@@ -46,6 +46,16 @@ const props = defineProps({
   noiseDropDb: { type: Number, default: null },
   /** While playing: the input's level per band now, dB on the profile's scale; null when stopped. */
   liveInDb: { type: Object, default: null },
+  /**
+   * Style variation, on the bench only (owner, December 2026: the layout and
+   * what it shows are settled; trying how it is drawn). Same curves in each:
+   *   studio  the shipping look — a flat amber area, a dashed profile
+   *   glow    the area fades toward the floor; the lines glow a little
+   *   outline no solid area: a crisp line with a faint wash under it
+   *   bands   an analyser's bars, one per band, the profile as steps
+   *   lcd     a phosphor screen: dotted grid, the area in scanlines
+   */
+  look: { type: String, default: 'studio' },
 })
 
 /** The voice-lost strip above the plot: its box (px, added to `height`), and the bars' reach. */
@@ -93,6 +103,7 @@ function draw(now = performance.now()) {
   const g = el.getContext('2d')
   g.setTransform(dpr, 0, 0, dpr, 0, 0)
   g.clearRect(0, 0, w, h)
+  const look = props.look
 
   // The plot sits right of the dB labels and above the Hz labels.
   const GL = 34, GR = 8, GT = LANE_BOX + 8, GB = 20
@@ -110,6 +121,8 @@ function draw(now = performance.now()) {
   g.lineWidth = 1
   g.textAlign = 'center'
   g.textBaseline = 'top'
+  if (look === 'lcd') g.setLineDash([1, 3])
+  if (look === 'glow' || look === 'outline') g.strokeStyle = 'rgba(255,255,255,.045)'
   for (const [hz, t] of [[50, '50'], [100, '100'], [200, '200'], [500, '500'], [1000, '1k'], [2000, '2k'], [5000, '5k'], [10000, '10k']]) {
     if (hz >= nyq || hz < MIN_HZ) continue
     const x = Math.round(xOfHz(hz)) + 0.5
@@ -123,6 +136,7 @@ function draw(now = performance.now()) {
     g.beginPath(); g.moveTo(GL, y); g.lineTo(GL + pw, y); g.stroke()
     g.fillText(`${db}`, GL - 6, y)
   }
+  g.setLineDash([])
 
   // Band b spans [b, b+1)/n of the log axis; draw at its centre.
   const xOfBand = (b, n) => GL + ((b + 0.5) / n) * pw
@@ -161,18 +175,79 @@ function draw(now = performance.now()) {
     const drop = Math.max(0, props.noiseDropDb ?? 0)
     const before = b => line[b] - t
     const after = b => line[b] - t - drop
-    path(n, after)
-    g.fillStyle = withAlpha(props.accent, 0.42)
-    g.fill()
-    stroke(n, after, withAlpha(props.accent, 0.95))
-    if (drop > 0.3) {
+    const moved = drop > 0.3
+    const glow = (blur, colour) => { g.shadowBlur = blur; g.shadowColor = colour }
+    const noGlow = () => { g.shadowBlur = 0; g.shadowColor = 'transparent' }
+    if (look === 'glow') {
+      path(n, after)
+      let top = base
+      for (let b = 0; b < n; b++) top = Math.min(top, yOfDb(after(b)))
+      const grad = g.createLinearGradient(0, top, 0, base)
+      grad.addColorStop(0, withAlpha(props.accent, 0.5))
+      grad.addColorStop(1, withAlpha(props.accent, 0.04))
+      g.fillStyle = grad
+      g.fill()
+      glow(8, withAlpha(props.accent, 0.8))
+      stroke(n, after, withAlpha(props.accent, 1), 1.6)
+      noGlow()
+      if (moved) stroke(n, before, withAlpha(props.accent, 0.7), 1.2, [4, 3])
+    } else if (look === 'outline') {
+      path(n, after)
+      g.fillStyle = withAlpha(props.accent, 0.1)
+      g.fill()
+      stroke(n, after, withAlpha(props.accent, 1), 2)
+      if (moved) stroke(n, before, withAlpha(props.accent, 0.75), 1, [2, 3])
+    } else if (look === 'bands') {
+      const gap = n > 60 ? 0.5 : 1
+      g.fillStyle = withAlpha(props.accent, 0.5)
+      for (let b = 0; b < n; b++) {
+        const x0 = GL + (b / n) * pw
+        const x1 = GL + ((b + 1) / n) * pw
+        const y = yOfDb(after(b))
+        g.fillRect(x0 + gap / 2, y, Math.max(0.5, x1 - x0 - gap), base - y)
+        g.fillStyle = withAlpha(props.accent, 0.95)
+        g.fillRect(x0 + gap / 2, y, Math.max(0.5, x1 - x0 - gap), 1.5)
+        g.fillStyle = withAlpha(props.accent, 0.5)
+      }
+      if (moved) {
+        g.beginPath()
+        for (let b = 0; b < n; b++) {
+          const y = yOfDb(before(b))
+          const x0 = GL + (b / n) * pw
+          b ? g.lineTo(x0, y) : g.moveTo(x0, y)
+          g.lineTo(GL + ((b + 1) / n) * pw, y)
+        }
+        g.setLineDash([4, 3]); g.strokeStyle = withAlpha(props.accent, 0.85); g.lineWidth = 1.2; g.stroke(); g.setLineDash([])
+      }
+    } else if (look === 'lcd') {
+      g.save()
+      path(n, after)
+      g.clip()
+      g.fillStyle = withAlpha(props.accent, 0.1)
+      g.fillRect(GL, GT, pw, ph)
+      g.fillStyle = withAlpha(props.accent, 0.55)
+      for (let y = Math.floor(GT); y < base; y += 3) g.fillRect(GL, y, pw, 1)
+      g.restore()
+      glow(4, withAlpha(props.accent, 0.9))
+      stroke(n, after, withAlpha(props.accent, 1), 1.4)
+      noGlow()
+      if (moved) stroke(n, before, withAlpha(props.accent, 0.8), 1.2, [2, 4])
+    } else {
+      path(n, after)
+      g.fillStyle = withAlpha(props.accent, 0.42)
+      g.fill()
+      stroke(n, after, withAlpha(props.accent, 0.95))
       // Amber, as the noise is: it is where the amber area started.
-      stroke(n, before, withAlpha(props.accent, 0.85), 1.2, [4, 3])
+      if (moved) stroke(n, before, withAlpha(props.accent, 0.85), 1.2, [4, 3])
     }
   }
 
   // INPUT, while playing: the input per band, one solid line.
-  if (props.liveInDb && liveIn) stroke(liveIn.length, b => liveIn[b], LIVE_COLOUR, 1.6)
+  if (props.liveInDb && liveIn) {
+    if (look === 'glow' || look === 'lcd') { g.shadowBlur = 6; g.shadowColor = 'rgba(214, 222, 226, .6)' }
+    stroke(liveIn.length, b => liveIn[b], look === 'outline' ? 'rgba(214, 222, 226, 0.75)' : LIVE_COLOUR, look === 'outline' ? 1.2 : 1.6)
+    g.shadowBlur = 0; g.shadowColor = 'transparent'
+  }
 
   // VOICE LOST: its own strip above the plot, on the plot's frequency axis.
   {
@@ -226,7 +301,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb], schedule)
+watch(() => [props.look, props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb], schedule)
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)
@@ -240,7 +315,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="wrap" class="ds-wrap" :style="{ height: `${height + LANE_BOX}px` }">
+  <div ref="wrap" class="ds-wrap" :class="`is-${look}`" :style="{ height: `${height + LANE_BOX}px` }">
     <canvas ref="canvas" class="ds-canvas" />
     <p v-if="message" class="ds-message" :style="{ top: `${LANE_BOX + 14}px` }"><span>{{ message }}</span></p>
   </div>
@@ -254,6 +329,12 @@ onBeforeUnmount(() => {
   overflow: hidden;
   background: linear-gradient(180deg, #0c0f13, #080a0d);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05), inset 0 2px 16px rgba(0, 0, 0, .7);
+}
+.ds-wrap.is-glow { background: radial-gradient(120% 90% at 50% 100%, #14120d, #07090c 70%); }
+.ds-wrap.is-outline { background: #0a0c0f; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09); }
+.ds-wrap.is-lcd {
+  background: radial-gradient(130% 110% at 50% 45%, #15110a, #0a0805 80%);
+  box-shadow: inset 0 0 0 1px rgba(232, 163, 61, .14), inset 0 0 24px rgba(0, 0, 0, .8);
 }
 .ds-canvas { display: block; touch-action: none; }
 .ds-message {
