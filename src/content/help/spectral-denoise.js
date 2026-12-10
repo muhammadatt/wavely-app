@@ -10,8 +10,8 @@ export default {
   quickStart: [
     'Select the part of the file to clean, or the whole file.',
     'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
-    'Play, and raise the REDUCTION fader until the noise in the pauses is low enough.',
-    'Raise SENS to take the noise further down (the amber NOISE sinks and the gap to your voice, marked "dB clear", opens), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower SENS or REDUCTION if it does. If the noise will not go down as far as REDUCTION asks (REACHED, "36 of 50 dB", turns amber), raise SENS.',
+    'Play, and pull the REDUCTION fader down until the noise in the pauses is low enough. Both faders run downward: lower on the fader is more.',
+    'Pull SENS down to take the noise further down (the amber NOISE sinks and the gap to your voice, marked "dB clear", opens), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower SENS or REDUCTION if it does. If the noise will not go down as far as REDUCTION asks (REACHED, "36 of 50 dB", turns amber), raise SENS.',
     'To learn the noise again or from somewhere else, press CHANGE on the NOISE PROFILE card to go back.',
     'Apply.',
   ],
@@ -85,7 +85,7 @@ export default {
       shot: 'reduction',
       text: 'The fader beside SENS: how far the noise is turned down; its setting shows above it. The RESULT card, below the faders, shows where the noise actually ends up at these settings.',
       details: [
-        'Higher removes more noise. Past about 20 dB the voice can start to sound thin or watery.',
+        'Lower on the fader (a higher number) removes more noise. Past about 20 dB the voice can start to sound thin or watery.',
         'The NOISE and REACHED rows of the RESULT card are measured, not worked out from the fader: where the noise ends up, and how much of the REDUCTION asked for it actually got ("36 of 50 dB"). REDUCTION is how deep the noise may go; SENSITIVITY decides how much of the sound counts as noise. At a low SENSITIVITY the louder noise is left alone, so a deep REDUCTION is not reached and the second line turns amber; raise SENSITIVITY to go deeper.',
       ],
       range: '0 to 60 dB',
@@ -94,7 +94,7 @@ export default {
     {
       label: 'SENS',
       shot: 'threshold',
-      text: 'Sensitivity, the fader beside the spectrum: how much counts as noise. Higher catches more of it.',
+      text: 'Sensitivity, the fader beside the spectrum: how much counts as noise. Lower on the fader (a higher number) catches more of it.',
       details: [
         'The number is how far above the noise’s average level a sound must be to count as more than noise, in dB. Noise wobbles a few dB above its own average, so at 0 dB its louder moments pass as sound and come through; at +6 dB nearly all of it is caught. Double-click the fader to reset it.',
         'It sets how far above the learned noise a sound must be to be kept. Raise it if some noise still comes through or REDUCTION stops short. Lower it if quiet parts of the voice are being removed.',
