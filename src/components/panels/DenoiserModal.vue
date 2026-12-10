@@ -707,8 +707,12 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-controls { display: grid; grid-template-columns: 208px minmax(0, 1fr) auto; gap: 10px; }
 .dn-card {
   display: flex; flex-direction: column; gap: 9px; min-width: 0;
-  padding: 10px 12px 11px; border-radius: 12px; background: var(--m-panel);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .5);
+  padding: 10px 12px 11px; border-radius: 8px;
+  /* Flat and set INTO the chassis (owner, December 2026): a darker fill, a
+     tight dark outline and a faint lip below, where they were raised panels
+     with a lighter gradient and a top highlight. */
+  background: rgba(8, 11, 15, .32);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .55), 0 1px 0 rgba(255, 255, 255, .05);
 }
 .dn-card-head { display: flex; align-items: center; gap: 8px; height: 20px; }
 .dn-rows { margin: 0; display: flex; flex-direction: column; gap: 3px; }
