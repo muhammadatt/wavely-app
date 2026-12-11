@@ -104,6 +104,27 @@ export const DENOISER_KERNEL_DEFAULTS = {
 export const REVERB_LATE_S = 0.05
 /** The input power the estimate decays is smoothed a little across frames (Lebart's periodogram smoothing). */
 const REVERB_PSD_SMOOTH = 0.3
+/**
+ * SPEECH-AWARE weighting (owner, December 2026): a late tail only exists where
+ * the sound is DYING AWAY, so the predicted tail is weighted by how far each
+ * bin's level (smoothed over ±REVERB_WEIGHT_BINS) has fallen from its peak
+ * over the last REVERB_WEIGHT_FRAMES frames (~115 ms): REVERB_WEIGHT_MIN where
+ * it is steady or rising (a held vowel, a soft consonant, quiet speech),
+ * rising linearly to all of it at REVERB_WEIGHT_HI_DB down. Without it the
+ * estimate — the input 50 ms back, × up to 4 at ROOM 100 — sat above any
+ * steady sound and cut the voice's body: on the echo clip at ROOM 100 /
+ * Reduction 30, loud speech lost 2.3 dB and quiet speech 4.3; weighted 0.5 and
+ * 1.4 (the reference tool 0.9 / 1.2). The tail right after a word is cut less
+ * (−4.1 vs −6.1 dB in its first 58 ms), and late tail UNDER continuing
+ * speech is spared with the voice: on a synthetic 0.5 s room whose tail is as
+ * loud as the direct sound, ROOM 50 takes 0.7 dB of late tail where it took
+ * 10.7 (and 7.9 of the direct sound). Reasoned, tuned on one clip.
+ */
+const REVERB_WEIGHT_FRAMES = 10
+const REVERB_WEIGHT_BINS = 6
+const REVERB_WEIGHT_LO_DB = 3
+const REVERB_WEIGHT_HI_DB = 9
+const REVERB_WEIGHT_MIN = 0.1
 /** The decay a stored or measured value is held to. */
 export const REVERB_DECAY_RANGE_S = [0.15, 1.5]
 
@@ -153,6 +174,10 @@ export class DenoiserKernel {
     this.reverbLate = null
     this.reverbNoise = null
     this.reverbPrefix = null
+    this.reverbBand = null
+    this.reverbBandPrefix = null
+    this.reverbPeaks = null
+    this.reverbPeakHead = 0
 
     this.prevClean = new Float64Array(bins) // Â² of the last frame
     this.rawGain = new Float64Array(bins)
@@ -250,6 +275,10 @@ export class DenoiserKernel {
       this.reverbLate = new Float64Array(this.binCount)
       this.reverbNoise = new Float64Array(this.binCount)
       this.reverbPrefix = new Float64Array(this.binCount + 1)
+      this.reverbBand = new Float64Array(this.binCount)
+      this.reverbBandPrefix = new Float64Array(this.binCount + 1)
+      this.reverbPeaks = Array.from({ length: REVERB_WEIGHT_FRAMES }, () => new Float64Array(this.binCount))
+      this.reverbPeakHead = 0
     }
     // Turned on mid-stream, it starts from an empty history rather than one
     // left over from an earlier run.
@@ -306,6 +335,8 @@ export class DenoiserKernel {
     for (const r of this.reverbRing) r.fill(0)
     this.reverbPsd.fill(0)
     this.reverbHead = 0
+    for (const r of this.reverbPeaks) r.fill(0)
+    this.reverbPeakHead = 0
   }
 
   /**
@@ -320,7 +351,37 @@ export class DenoiserKernel {
     ring[this.reverbHead].set(S)
     this.reverbHead = (this.reverbHead + 1) % ring.length
     const old = ring[this.reverbHead] // the oldest: `reverbLag` frames back
-    for (let k = 0; k < bins; k++) late[k] = scale * old[k]
+
+    // Speech-aware weight: how far this bin's band level has fallen from its
+    // recent peak (see REVERB_WEIGHT_*).
+    const band = this.reverbBand
+    const bp = this.reverbBandPrefix
+    bp[0] = 0
+    for (let k = 0; k < bins; k++) bp[k + 1] = bp[k] + S[k]
+    const h = REVERB_WEIGHT_BINS
+    for (let k = 0; k < bins; k++) {
+      const lo = k - h < 0 ? 0 : k - h
+      const hi = k + h >= bins ? bins - 1 : k + h
+      band[k] = (bp[hi + 1] - bp[lo]) / (hi - lo + 1)
+    }
+    const peaks = this.reverbPeaks
+    peaks[this.reverbPeakHead].set(band)
+    this.reverbPeakHead = (this.reverbPeakHead + 1) % peaks.length
+    const loRatio = 10 ** (REVERB_WEIGHT_LO_DB / 10)
+    const span = REVERB_WEIGHT_HI_DB - REVERB_WEIGHT_LO_DB
+    const wMin = REVERB_WEIGHT_MIN
+    for (let k = 0; k < bins; k++) {
+      let peak = 0
+      for (let i = 0; i < peaks.length; i++) if (peaks[i][k] > peak) peak = peaks[i][k]
+      let w = wMin
+      const b = band[k]
+      if (peak > b * loRatio) {
+        const fallDb = b > 0 ? 10 * Math.log10(peak / b) : Infinity
+        const t = fallDb >= REVERB_WEIGHT_HI_DB ? 1 : (fallDb - REVERB_WEIGHT_LO_DB) / span
+        w = wMin + (1 - wMin) * t
+      }
+      late[k] = scale * w * old[k]
+    }
   }
 
   /** Compute this frame's gain from the detection spectrum. */

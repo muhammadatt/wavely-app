@@ -119,16 +119,43 @@ test('ROOM 0 renders bit-identically to a kernel that has never heard of it', ()
   assert.deepEqual(a, b)
 })
 
-test('ROOM takes the late tail down several dB, the direct sound and early reflections far less', () => {
+test('ROOM cuts the late tail and spares the direct sound and early reflections', () => {
+  // Speech-aware: the tail is weighted by how far the sound has FALLEN from its
+  // recent peak, so on this room (tail as loud as the direct sound, mostly
+  // under the syllables) ROOM takes much less than it did unweighted — late
+  // 10.7 / direct + early 7.9 dB at ROOM 50 before, ~0.7 / 0.6 now — and the
+  // voice is what it no longer cuts.
   const room = inRoom(syllables(SR * 6), 0.5)
   const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100 }
   const db = ({ before, after }) => 10 * Math.log10(energy(before, () => true) / energy(after, () => true))
   const off = splitRender(room, params)
-  const on = splitRender(room, { ...params, reverbAmount: 50, reverbDecayS: 0.5 })
-  const lateDrop = db(on.late) - db(off.late)
-  const earlyDrop = db(on.early) - db(off.early)
-  assert.ok(lateDrop > 4, `late tail down ${lateDrop.toFixed(1)} dB`)
-  assert.ok(lateDrop - earlyDrop > 2.5, `late ${lateDrop.toFixed(1)} dB vs direct + early ${earlyDrop.toFixed(1)} dB`)
+  const half = splitRender(room, { ...params, reverbAmount: 50, reverbDecayS: 0.5 })
+  const full = splitRender(room, { ...params, reverbAmount: 100, reverbDecayS: 0.5 })
+  const earlyHalf = db(half.early) - db(off.early)
+  const lateFull = db(full.late) - db(off.late)
+  const earlyFull = db(full.early) - db(off.early)
+  assert.ok(earlyHalf < 1.5, `ROOM 50 took ${earlyHalf.toFixed(1)} dB off the direct + early sound`)
+  assert.ok(lateFull > 2.5, `ROOM 100 took the late tail down ${lateFull.toFixed(1)} dB`)
+  assert.ok(lateFull > earlyFull, `late ${lateFull.toFixed(1)} dB vs direct + early ${earlyFull.toFixed(1)} dB`)
+})
+
+test('ROOM leaves a held vowel alone (it is not dying away)', () => {
+  const n = SR * 3
+  const r = rng(5)
+  const v = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    let s = 0
+    for (let h = 1; h <= 24; h++) s += Math.sin(2 * Math.PI * 130 * h * i / SR + h) / h
+    v[i] = 0.12 * s * (1 + 0.1 * Math.sin(2 * Math.PI * 5 * i / SR)) + 3e-4 * r()
+  }
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbDecayS: 0.5 }
+  const e = (amount) => {
+    const y = processDenoiserBuffer([v], SR, { ...params, reverbAmount: amount }).channelData[0]
+    return energy(y, i => i >= SR)
+  }
+  // Unweighted, ROOM 100 took 0.53 dB off it.
+  const lost = 10 * Math.log10(e(0) / e(100))
+  assert.ok(Math.abs(lost) < 0.2, `ROOM 100 changed a held vowel by ${lost.toFixed(2)} dB`)
 })
 
 test('room decay: reads a synthetic room near its T60, a dry voice short', () => {
