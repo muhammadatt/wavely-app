@@ -238,11 +238,12 @@ export class DenoiserKernel {
     this.beta = p.deepRule === 'off' ? 1 : overSubtractionFor(clamp(p.reductionDb, 0, 60))
 
     // REVERB: the power the late tail keeps after `reverbLag` hops at this
-    // decay, scaled by the amount (50 = the model's estimate).
+    // decay, scaled by the amount SQUARED: 50 = the model's estimate (1×),
+    // 100 = 4× (owner, December 2026; linear, 100 was 2×), 25 = ¼×.
     const amount = clamp(+p.reverbAmount || 0, 0, 100)
     const decayS = clamp(+p.reverbDecayS || DENOISER_KERNEL_DEFAULTS.reverbDecayS, ...REVERB_DECAY_RANGE_S)
     const lagS = (this.reverbLag * this.hopSize) / this.sampleRate
-    this.reverbScale = (amount / 50) * 10 ** (-6 * lagS / decayS)
+    this.reverbScale = (amount / 50) ** 2 * 10 ** (-6 * lagS / decayS)
     if (amount > 0 && !this.reverbRing) {
       this.reverbRing = Array.from({ length: this.reverbLag + 1 }, () => new Float64Array(this.binCount))
       this.reverbPsd = new Float64Array(this.binCount)

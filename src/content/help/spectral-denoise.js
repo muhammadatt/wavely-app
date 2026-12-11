@@ -94,7 +94,7 @@ export default {
       shot: 'room',
       text: 'The right fader: how much of the room’s echo tail is turned down, the sound that hangs on after each word. At OFF the echo is left alone.',
       details: [
-        'Lower on the fader (a higher number) takes more of the tail. At 50 it takes what the plugin predicts the room left behind; at 100, twice that. More takes more of the voice too, and the VOICE row shows it.',
+        'Lower on the fader (a higher number) takes more of the tail. At 50 it takes what the plugin predicts the room left behind; at 100, four times that, and at 25 a quarter. More takes more of the voice too, and the VOICE row shows it.',
         'The prediction needs to know how long the room rings. The plugin measures that from the file when ROOM is first raised, where words stop abruptly; the ROOM row’s tooltip says what it found. A file with few clear word endings is given 0.4 s, a typical small room.',
         'It shortens the late echo, after about the first 50 ms. The first reflections, which give a voice its boxy “in a room” colour, arrive with the voice and stay; an EQ is the tool for that colour.',
         'It shares the REDUCTION fader’s depth: the echo goes no further down than REDUCTION lets the noise go, so a deep room may want REDUCTION above its default.',
