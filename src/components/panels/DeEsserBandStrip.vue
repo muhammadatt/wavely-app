@@ -2,7 +2,7 @@
 /**
  * The De-Esser's frequency strip: the input's spectrum and the DETECTOR's
  * band - what it listens to - as a shaded range with a LOW and a HIGH handle,
- * plus a LIVE / MONITOR toggle: MONITOR plays only that band.
+ * plus a MONITOR pill that plays only that band (and dims what lies outside it).
  *
  * It shows the detector and nothing about the cut. It drew the cut's range
  * first (and the live cut before that, raw and then damped) and both were
@@ -151,12 +151,17 @@ const shade = computed(() => ({
         <line
           v-for="f in gridFreqs" :key="f"
           :x1="(pctFor(f) / 100) * viewW" :y1="0" :x2="(pctFor(f) / 100) * viewW" :y2="height"
-          stroke="rgba(255,255,255,.06)" stroke-width="1" vector-effect="non-scaling-stroke"
+          stroke="#1c222c" stroke-width="1" vector-effect="non-scaling-stroke"
         />
       </svg>
 
       <!-- The detector's band, shaded: only what is inside is heard by it. -->
       <div class="sbs-shade" :style="shade"></div>
+      <!-- MONITOR plays the band alone, so what lies outside it is dimmed. -->
+      <template v-if="audition">
+        <div class="sbs-dim" :style="{ left: 0, width: shade.left }"></div>
+        <div class="sbs-dim" :style="{ left: `${pctFor(detectHigh)}%`, right: 0 }"></div>
+      </template>
 
       <!-- LOW: where the detector starts listening (its high-pass corner). -->
       <div
@@ -200,28 +205,21 @@ const shade = computed(() => ({
         <span class="sbs-tab"><b>HIGH</b> {{ atTop ? 'OFF' : fmtHz(detectHigh) }}</span>
       </div>
 
-      <!-- LIVE / MONITOR: the processed audio, or only what the detector hears. -->
-      <div class="sbs-mode" data-help="monitor" role="group" aria-label="Output monitor" :style="{ '--c': listenColor }">
-        <button
-          type="button" class="sbs-mode-btn" :class="{ 'is-on': !audition }"
-          :disabled="disabled" :aria-pressed="!audition"
-          title="LIVE - the processed audio, as Apply will render it"
-          @click="audition && emit('update:audition', false)"
-        >LIVE</button>
-        <button
-          type="button" class="sbs-mode-btn" :class="{ 'is-on': audition }"
-          :disabled="disabled" :aria-pressed="audition"
-          title="MONITOR - play only what the detector hears (the shaded band). Use it to check that vowels and breath stay out of the range. Monitoring only; Apply always renders the processed audio"
-          @click="!audition && emit('update:audition', true)"
-        >MONITOR</button>
-      </div>
-    </div>
+      <!-- MONITOR: play only what the detector hears; off, the processed audio. -->
+      <button
+        data-help="monitor"
+        type="button" class="sbs-monitor" :class="{ 'is-on': audition }" :style="{ '--c': listenColor }"
+        :disabled="disabled" :aria-pressed="audition"
+        title="MONITOR - play only what the detector hears (the shaded band), so you can hear whether vowels or breath leak into it. Off plays the processed audio. Monitoring only; Apply always renders the processed audio"
+        @click="emit('update:audition', !audition)"
+      ><span class="sbs-monitor-dot"></span>MONITOR</button>
 
-    <div class="sbs-axis">
-      <span
-        v-for="f in gridFreqs" :key="f"
-        :style="{ left: `${pctFor(f)}%`, transform: pctFor(f) > 97 ? 'translateX(-100%)' : 'translateX(-50%)' }"
-      >{{ gridLabel(f) }}</span>
+      <div class="sbs-axis" aria-hidden="true">
+        <span
+          v-for="f in gridFreqs" :key="f"
+          :style="{ left: `${pctFor(f)}%`, transform: pctFor(f) > 97 ? 'translateX(-100%)' : 'translateX(-50%)' }"
+        >{{ gridLabel(f) }}</span>
+      </div>
     </div>
   </div>
 </template>
@@ -232,9 +230,9 @@ const shade = computed(() => ({
 .sbs-well {
   position: relative;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: 12px;
   background: #0b0e13;
-  box-shadow: inset 0 2px 10px rgba(0, 0, 0, .85), 0 0 0 1px #1c222c, 0 1px 0 rgba(255, 255, 255, .05);
+  box-shadow: inset 0 0 0 1px #1c222c, inset 0 2px 8px rgba(0, 0, 0, .85);
 }
 .sbs-well > :deep(canvas) { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sbs-curve { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -271,7 +269,7 @@ const shade = computed(() => ({
   position: absolute;
   top: 0;
   bottom: 0;
-  background: color-mix(in srgb, var(--c) 13%, transparent);
+  background: color-mix(in srgb, var(--c) 7%, transparent);
   pointer-events: none;
 }
 .sbs-tab {
@@ -280,16 +278,16 @@ const shade = computed(() => ({
   padding: 3px 7px 3px 6px;
   border-radius: 0 4px 4px 0;
   white-space: nowrap;
-  font: 600 9px/1 var(--m-font-mono);
+  font: 700 10.5px/1 var(--m-font-mono);
   letter-spacing: .06em;
   font-variant-numeric: tabular-nums;
-  color: #0b0e13;
+  color: #08161a;
   background: var(--c);
   box-shadow: 0 1px 4px rgba(0, 0, 0, .6);
 }
 .sbs-tab b { font-weight: 800; letter-spacing: .12em; margin-right: 3px; }
 .sbs-handle--hi .sbs-tab { top: 0; }
-.sbs-handle--lo .sbs-tab { bottom: 0; }
+.sbs-handle--lo .sbs-tab { bottom: 26px; }
 /* HIGH's tab always hangs to the left, into the shaded range, and from the top
    so it cannot meet LOW's tab (bottom, to the right) when the two are close. */
 .sbs-handle--hi .sbs-tab,
@@ -303,40 +301,44 @@ const shade = computed(() => ({
 .sbs-handle.is-dragging .sbs-line { opacity: 1; width: 2px; left: 6px; }
 .sbs-handle:focus-visible .sbs-tab { outline: 2px solid #7fe9f6; outline-offset: 1px; }
 
-/* Two halves of one pill: the lit half is the mode you are hearing. */
-.sbs-mode {
+/* One pill with a lamp, top left: lit while the monitor plays the band. */
+.sbs-monitor {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 12px;
+  left: 12px;
   display: inline-flex;
-  padding: 2px;
-  gap: 2px;
-  border: 1px solid rgba(255, 255, 255, .14);
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border: 0;
   border-radius: 999px;
-  background: rgba(11, 14, 19, .8);
-}
-.sbs-mode-btn {
-  padding: 4px 10px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--m-ink-3);
-  font: 700 9px/1 var(--m-font-ui);
+  background: rgba(11, 14, 19, .6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 1px rgba(0, 0, 0, .6), 0 6px 12px -6px rgba(0, 0, 0, .9);
+  font: 700 10px/1 var(--m-font-ui);
   letter-spacing: .14em;
+  color: rgba(255, 255, 255, .5);
   cursor: pointer;
 }
-.sbs-mode-btn:hover:not(:disabled):not(.is-on) { color: #fff; }
-.sbs-mode-btn:disabled { cursor: default; }
-.sbs-mode-btn:focus-visible { outline: 2px solid #7fe9f6; outline-offset: 1px; }
-.sbs-mode-btn.is-on { color: #0b0e13; background: var(--c); box-shadow: 0 0 8px color-mix(in srgb, var(--c) 55%, transparent); }
+.sbs-monitor:hover:not(:disabled) { color: rgba(255, 255, 255, .75); }
+.sbs-monitor:disabled { cursor: default; }
+.sbs-monitor:focus-visible { outline: 2px solid #7fe9f6; outline-offset: 2px; }
+.sbs-monitor-dot { width: 7px; height: 7px; border-radius: 50%; background: #3a3d43; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .7); }
+.sbs-monitor.is-on { color: #eaf6f8; }
+.sbs-monitor.is-on .sbs-monitor-dot { background: var(--c); box-shadow: 0 0 6px var(--c); }
+.sbs-dim { position: absolute; top: 0; bottom: 0; background: rgba(11, 14, 19, .7); pointer-events: none; }
 
+/* The frequency labels sit inside the well, along its floor. */
 .sbs-axis {
-  position: relative;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
   height: 10px;
-  margin-top: 4px;
-  font: 600 8px/1 var(--m-font-mono);
-  letter-spacing: .08em;
-  color: var(--m-ink-4);
+  pointer-events: none;
+  font: 500 10px/1 var(--m-font-mono);
+  color: #a0a8b0;
 }
 .sbs-axis span { position: absolute; top: 0; }
 </style>

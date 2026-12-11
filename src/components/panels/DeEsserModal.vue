@@ -42,7 +42,6 @@ import {
 } from '../../audio/deEsserParams.js'
 import { EVENT_LOOKAHEAD_MS } from '../../audio/dsp/eventDeEsser.js'
 import ModulaSegmented from '../modula/ModulaSegmented.vue'
-import { SOFTEN_MAX } from '../../audio/deEsserSoftenStage.js'
 import ModulaKnob from '../modula/ModulaKnob.vue'
 import ModulaFillSlider from '../modula/ModulaFillSlider.vue'
 import LevelMeter from '../meters/LevelMeter.vue'
@@ -62,7 +61,7 @@ const pluginApi = useDeEsser()
 const {
   hfAmount, hfSplit, hfTotal, hfGuard, hfBand, hfSoften, hfSoftenCut, hfAir, hfAirLossDb, hfComp, hfDetect, hfDetectHigh, hfAudition, hfDuck, hfBroadband, hfDelta, hfPreview,
   hfLevelOffset, refreshLevel,
-  hfReduction, hfOutputLevels, hfTotalReduction, hfSoftenDepthDb,
+  hfReduction, hfInputLevels, hfOutputLevels, hfTotalReduction, hfSoftenDepthDb,
   togglePreview, syncSoften, syncAir, syncComp, syncDetect, syncDetectHigh, scheduleAutoAir, syncTotal, syncSplit, syncGuard, applyParams, toggleDelta, toggleAudition,
   hfAirLamp, getScope, holdScope, clearScope, getInputSpectrum,
   hfMode, hfEventAmount, hfEventSplit, hfEventCut,
@@ -91,8 +90,14 @@ useScopeTransportHold({ engaged: hfPreview, holdScope, clearScope })
 // The kit's amber. LISTEN takes the kit's second hue (a "where", not an amount).
 const ACCENT = '#e8a33d'
 const LISTEN_COLOR = '#3fd0de'
-const METER_H = 150
-const AIR_LAMP_COLOR = '#9fd3c7'
+// The display row: the strip is as tall as each meter (readout well, ladder,
+// caption — 211 px with a 145 px ladder).
+const DISPLAY_H = 211
+const METER_H = 145
+// The GR bar: 0 dB at the top, full at 24 dB, falling from the top as the cut deepens.
+const GR_FULL_DB = 24
+// The scope's own key is off: the redesign puts it in the timeline's header.
+const NO_LEGEND = { treated: null, plosive: null, guard: null }
 
 /** A lamp: dark at 0, lit and glowing at 1. */
 function lampStyle(level, colour) {
@@ -109,12 +114,12 @@ const envelope = useTimelineEnvelope()
 
 // The Amount and its Split are a view over the two stages (useDeEsser): what
 // each stage actually got, as a note under the knob.
-const stageNote = computed(() => `WIDE ${Math.round(hfDuck.value)} · SPLIT ${Math.round(hfAmount.value)}`)
 const isEvent = computed(() => hfMode.value === 'event')
 const MODE_OPTIONS = [
-  // Shown as SMOOTH / CLASSIC (owner, December 2026); the ids stay.
-  { value: 'event', label: 'SMOOTH', title: `Turns each whole S down by one steady amount, so it keeps its shape and tone. Preview plays ${EVENT_LOOKAHEAD_MS} ms late` },
+  // Shown as CLASSIC / SMOOTH (owner, December 2026); the ids stay. CLASSIC
+  // first, as the redesign has it; SMOOTH is still the default.
   { value: 'dynamic', label: 'CLASSIC', title: 'A classic de-esser: the cut follows the S as it rises and falls. No delay' },
+  { value: 'event', label: 'SMOOTH', title: `Turns each whole S down by one steady amount, so it keeps its shape and tone. Preview plays ${EVENT_LOOKAHEAD_MS} ms late` },
 ]
 // The Amount knob and the Split slider drive whichever mode is on.
 const amountValue = computed(() => (isEvent.value ? hfEventAmount.value : hfTotal.value))
@@ -132,13 +137,10 @@ const formatSplit = v => (v <= 0 ? 'ALL WIDE' : v >= 100 ? 'ALL SPLIT' : `${100 
 // The strip's axis starts at 500 Hz, not 100: the two handles live between
 // 3 and 8 kHz, and the octaves below the voice's top end are what the space
 // is spent on otherwise.
-const CURVE_W = 400
-// The well fills the row: the OUT meter sets the row's height (211 px with its
-// readout and caption), less the strip's 14 px axis.
-const CURVE_H = 197
+const CURVE_W = 800
 const F_MIN = 500
 const F_MAX = 20000
-const GRID_FREQS = [1000, 2000, 3000, 4000, 6000, 8000, 12000, 16000]
+const GRID_FREQS = [1000, 2000, 3000, 5000, 8000, 12000, 16000]
 
 /**
  * THE READOUT IS HELD, NOT LIVE. Read raw, each figure changed every frame —
@@ -160,16 +162,12 @@ const lampHeld = useHeldReadings({
   cut: () => Math.max(hfBroadband.value, hfReduction.value, isEvent.value ? hfEventCut.value : 0),
 }, { holdMs: 120, fallPerSec: 20 })
 const deessLamp = computed(() => Math.round(Math.min(1, lampHeld.value.cut / 3) * 20) / 20)
-const formatSoften = v => (v <= 0 ? 'OFF' : v.toFixed(1))
-// AUTO: the knob is the measurement, so say what it measured; manual says so.
-const airCaption = computed(() => (hfComp.value
-  ? (hfAirLossDb.value == null ? 'auto' : `auto · ${hfAirLossDb.value.toFixed(1)} dB`)
-  : 'manual'))
-// What the Soften knob currently allows on one attack.
-const softenCaption = computed(() => {
-  const d = hfSoftenDepthDb.value
-  return d > 0 ? `onsets · up to −${Math.round(d)} dB` : 'off'
-})
+// The GR bar's own fast hold: a 30 ms "s" lights it for a moment, then it falls.
+const grHeld = useHeldReadings({ gr: () => hfTotalReduction.value }, { holdMs: 150, fallPerSec: 30 })
+const grPct = computed(() => Math.min(100, (grHeld.value.gr / GR_FULL_DB) * 100))
+// The Air bars share one scale: twice HF Restore's top, since AUTO puts back half the loss.
+const airPct = v => (v == null || v <= 0 ? 0 : Math.min(100, (v / (2 * AIR_MAKEUP_MAX_DB)) * 100))
+const fmtHz = hz => `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)}k Hz`
 
 function fmtCut(v) {
   return v >= 0.05 ? `−${v.toFixed(1)} dB` : '0.0 dB'
@@ -192,7 +190,7 @@ function formatGuard(v) {
   <FloatingWindow
     window-id="de-esser"
     :z="z"
-    :width="820"
+    :width="1080"
     :accent="ACCENT"
     design="modula"
     brand-lead="DE-ESSER"
@@ -216,174 +214,215 @@ function formatGuard(v) {
     @apply="applyAndClose"
     @close="close"
   >
-    <!-- ── Frequency strip, beside the output meter ──────────────────────── -->
-    <div class="hs-top">
+    <!-- ── DISPLAY: the detector's band over the input spectrum, and IN / GR / OUT ── -->
+    <div class="de-display">
       <DeEsserBandStrip
         :detect="hfDetect" :detect-high="hfDetectHigh"
         :detect-min="DETECT_HZ_MIN" :detect-max="DETECT_HZ_MAX"
         :high-min="DETECT_HI_MIN" :high-max="DETECT_HI_MAX" :min-ratio="DETECT_MIN_RATIO"
         :detect-default="D.detect" :high-default="D.detectHigh"
-        :min-hz="F_MIN" :max-hz="F_MAX" :height="CURVE_H" :view-w="CURVE_W"
+        :min-hz="F_MIN" :max-hz="F_MAX" :height="DISPLAY_H" :view-w="CURVE_W"
         :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum"
         :listen-color="LISTEN_COLOR" :disabled="!hfPreview"
         :audition="hfAudition"
         @update:detect="syncDetect" @update:detect-high="syncDetectHigh" @update:audition="toggleAudition"
       />
-      <div class="hs-meter" data-help="out-meter">
+      <div class="de-meters" data-help="out-meter">
+        <LevelMeter variant="modula" scale-side="left" :levels="hfInputLevels" label="IN" :height="METER_H" />
+        <div class="de-gr" title="Gain reduction: how far the de-esser is turning the audio down right now">
+          <span class="de-gr-num">{{ grHeld.gr >= 0.05 ? `−${grHeld.gr.toFixed(1)}` : '0.0' }}</span>
+          <div class="de-gr-well">
+            <div class="de-gr-track">
+              <div class="de-gr-fill" :style="{ height: `${grPct}%` }"></div>
+              <div class="de-gr-rungs"></div>
+            </div>
+          </div>
+          <span class="de-gr-cap">GR</span>
+        </div>
         <LevelMeter variant="modula" scale-side="right" :levels="hfOutputLevels" label="OUT" :height="METER_H" />
       </div>
     </div>
 
-    <!-- ── The controls, grouped by what they do ─────────────────────────── -->
-    <div class="hs-panel">
-      <!-- DE-ESS: one Amount, split between the two cutting stages. -->
-      <div class="hs-group">
-        <span class="m-caption hs-caption" data-help="deess-lamp">
-          De-ess
+    <!-- ── CONTROLS: Detect → Reduce → Restore ───────────────────────────── -->
+    <div class="de-sections">
+      <!-- 01 DETECT: when it cuts. -->
+      <section class="de-sec">
+        <header class="de-sec-head">
+          <span class="de-num">01</span>
+          <h2 class="de-title">Detect</h2>
           <span
-            class="hs-lamp" :style="lampStyle(deessLamp, ACCENT)"
+            data-help="deess-lamp" class="de-lamp" :style="lampStyle(deessLamp, LISTEN_COLOR)"
+            role="img" aria-label="Sibilance being reduced"
             title="Lit while the de-esser is cutting"
           ></span>
-        </span>
-        <div data-help="mode">
-          <ModulaSegmented
-            :model-value="hfMode" :options="MODE_OPTIONS"
-            aria-label="De-ess mode" :disabled="!hfPreview"
-            @update:model-value="syncMode"
-          />
-        </div>
-        <div class="hs-knobs">
-          <div class="hs-knob" data-help="amount">
+        </header>
+        <div class="de-knob-row">
+          <div class="de-knob" data-help="sensitivity" :class="{ 'is-dim': !hfAdvanced }">
             <ModulaKnob
-              variant="arc" :size="100" editable
+              variant="arc" :size="108" show-value editable bipolar
+              :model-value="hfSensitivity" :min="-SENSITIVITY_MAX_DB" :max="SENSITIVITY_MAX_DB" :step="0.5" :default-value="D.sensitivity"
+              label="Sensitivity" :color="ACCENT" :format-value="v => (hfAdvanced ? formatSensitivity(v) : 'AUTO')" :disabled="!hfPreview || !hfAdvanced"
+              title="Moves the threshold Amount sets, in either mode. Up catches quieter S sounds, down leaves borderline ones alone. Turn AUTO off to use it. Double-click to reset"
+              @update:model-value="syncSensitivity"
+            />
+          </div>
+          <button
+            data-help="advanced"
+            type="button" class="de-pill" :class="{ 'is-on': !hfAdvanced }" :disabled="!hfPreview"
+            role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
+            title="AUTO: the threshold is the one Amount sets. Turn AUTO off to move it by hand with Sensitivity"
+            @click="syncAdvanced(!hfAdvanced)"
+          ><span class="de-pill-dot"></span>AUTO</button>
+        </div>
+        <div class="de-hz" title="The band the detector listens to. Drag its edges in the display above, or turn on MONITOR to hear it">
+          <div class="de-hz-cell">
+            <span class="de-well">{{ fmtHz(hfDetect) }}</span>
+            <span class="m-caption">Low</span>
+          </div>
+          <div class="de-hz-cell">
+            <span class="de-well">{{ hfDetectHigh >= DETECT_HI_MAX ? 'OFF' : fmtHz(hfDetectHigh) }}</span>
+            <span class="m-caption">High</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02 REDUCE: how much, how, and where the floor is. -->
+      <section class="de-sec">
+        <header class="de-sec-head">
+          <span class="de-num">02</span>
+          <h2 class="de-title">Reduce</h2>
+          <div class="de-head-end" data-help="mode">
+            <ModulaSegmented
+              :model-value="hfMode" :options="MODE_OPTIONS"
+              aria-label="De-ess mode" :disabled="!hfPreview" :color="LISTEN_COLOR"
+              @update:model-value="syncMode"
+            />
+          </div>
+        </header>
+        <div class="de-reduce">
+          <div class="de-knob" data-help="amount">
+            <ModulaKnob
+              variant="ticks" :size="150" show-value editable
               :model-value="amountValue" :min="0" :max="100" :step="1" :default-value="amountDefault"
               label="Amount" :color="ACCENT" :format-value="formatPct" :disabled="!hfPreview"
               :title="isEvent
                 ? 'How much de-essing. Like the CLASSIC Amount it lowers the threshold and takes more off each S as you turn it up, so both modes cut about the same at the same setting. One gain for the whole S. Double-click to reset'
-                : 'How much de-essing, shared between the two stages by the Split below: the wide band Duck (turns the whole S down, keeping its shape and tone) and the split band EQ (a dynamic cut of the top end, on whatever the Duck left hot). Double-click to reset'"
+                : 'How much de-essing, shared between the two stages by Band Focus: the wide band Duck (turns the whole S down, keeping its shape and tone) and the split band EQ (a dynamic cut of the top end, on whatever the Duck left hot). Double-click to reset'"
               @update:model-value="onAmount"
             />
           </div>
+          <div class="de-reduce-side">
+            <div class="de-knob" data-help="lisp-guard">
+              <ModulaKnob
+                variant="arc" :size="80" show-value editable
+                :model-value="hfGuard" :min="0" :max="100" :step="1" :default-value="D.guard"
+                label="Lisp Guard" :color="ACCENT" :format-value="formatGuard" :disabled="!hfPreview"
+                title="Lisp guard strength. No cut may take an S further below the voice than this floor, so it never ends up quieter than a normal S sits. Higher is stricter; 0 turns it off. Double-click to reset"
+                @update:model-value="syncGuard"
+              />
+            </div>
+            <div class="de-focus" data-help="split">
+              <div class="de-focus-head">
+                <span class="m-caption">Band Focus</span>
+                <span class="de-focus-num">{{ formatSplit(splitValue) }}</span>
+              </div>
+              <ModulaFillSlider
+                orientation="horizontal" :length="226"
+                :model-value="splitValue" :min="0" :max="100" :step="1" :default-value="splitDefault"
+                label="" :ends="['WIDE', 'SPLIT']" flat :format-value="formatSplit"
+                :color="ACCENT" :disabled="!hfPreview"
+                aria-label="Band focus: wide band or split band"
+                :title="isEvent
+                  ? 'Left: the whole S is turned down. Right: only its top end, above 2.5 kHz, with the same one gain for the whole S. Double-click to reset'
+                  : 'Where the Amount goes. Left: all to the wide band Duck, which turns the whole S down and keeps its tone. Right: all to the split band EQ, which cuts only the top end. Double-click to reset'"
+                @update:model-value="onSplit"
+              />
+            </div>
+          </div>
         </div>
-        <ModulaFillSlider
-          data-help="split"
-          orientation="horizontal" :length="200"
-          :model-value="splitValue" :min="0" :max="100" :step="1" :default-value="splitDefault"
-          label="" :ends="['WIDE BAND', 'SPLIT BAND']" flat :format-value="formatSplit"
-          color="var(--m-accent)" :disabled="!hfPreview"
-          aria-label="Split between wide band and split band"
-          :title="isEvent
-            ? 'Left: the whole S is turned down. Right: only its top end, above 2.5 kHz, with the same one gain for the whole S. Double-click to reset'
-            : 'Where the Amount goes. Left: all to the wide band Duck, which turns the whole S down and keeps its tone. Right: all to the split band EQ, which cuts only the top end. Double-click to reset'"
-          @update:model-value="onSplit"
-        />
-      </div>
+      </section>
 
-      <span class="hs-rule" aria-hidden="true"></span>
-
-      <!-- AIR: what goes back on top after the cut — on the vowels only. -->
-      <div class="hs-group">
-        <span class="m-caption hs-caption hs-caption-blank" aria-hidden="true">&nbsp;</span>
-        <div class="hs-knob" data-help="hf-restore">
-          <ModulaKnob
-            variant="arc" :size="80" show-value editable
-            :model-value="hfAir" :min="0" :max="AIR_MAKEUP_MAX_DB" :step="0.1" :default-value="D.air"
-            label="HF Restore" :color="ACCENT" :format-value="formatAir" :disabled="!hfPreview"
-            title="Add top after the cut, on Air Boost's curve, on the vowels only. While AUTO is lit this is the measured amount; turn it to take over (AUTO drops and the value stays). Double-click to reset"
-            @update:model-value="syncAir"
-          />
+      <!-- 03 RESTORE: what goes back on top after the cut — on the vowels only. -->
+      <section class="de-sec">
+        <header class="de-sec-head">
+          <span class="de-num">03</span>
+          <h2 class="de-title">Restore</h2>
+        </header>
+        <div class="de-knob-row">
+          <div class="de-knob" data-help="hf-restore">
+            <ModulaKnob
+              variant="arc" :size="108" show-value editable
+              :model-value="hfAir" :min="0" :max="AIR_MAKEUP_MAX_DB" :step="0.1" :default-value="D.air"
+              label="HF Restore" :color="ACCENT" :format-value="formatAir" :disabled="!hfPreview"
+              title="Add top after the cut, on Air Boost's curve, on the vowels only. While AUTO is lit this is the measured amount; turn it to take over (AUTO drops and the value stays). Double-click to reset"
+              @update:model-value="syncAir"
+            />
+          </div>
+          <button
+            data-help="air-auto"
+            type="button" class="de-pill" :class="{ 'is-on': hfComp }" :disabled="!hfPreview"
+            role="switch" :aria-checked="hfComp" :style="{ '--pill': ACCENT }"
+            title="Set HF Restore automatically: half of the top end the cut is measured to take off the selection is put back on the vowels, and it follows the other controls. Turn the knob to take over; AUTO drops and keeps the value"
+            @click="syncComp(!hfComp)"
+          ><span class="de-pill-dot"></span>AUTO</button>
         </div>
-        <button
-          data-help="air-auto"
-          type="button" class="hs-auto" :class="{ 'is-on': hfComp }" :disabled="!hfPreview"
-          role="switch" :aria-checked="hfComp" :style="{ '--hs-auto': ACCENT }"
-          title="Set HF Restore automatically: half of the top end the cut is measured to take off the selection is put back on the vowels, and it follows the other controls. Turn the knob to take over; AUTO drops and keeps the value"
-          @click="syncComp(!hfComp)"
-        ><span class="hs-auto-dot"></span>AUTO</button>
-      </div>
-
-      <span class="hs-rule" aria-hidden="true"></span>
-
-      <!-- PROTECT: what the cut is not allowed to do. -->
-      <div class="hs-group">
-        <span class="m-caption hs-caption hs-caption-blank" aria-hidden="true">&nbsp;</span>
-        <div class="hs-knob" data-help="lisp-guard">
-          <ModulaKnob
-            variant="arc" :size="80" show-value editable
-            :model-value="hfGuard" :min="0" :max="100" :step="1" :default-value="D.guard"
-            label="Lisp Guard" :color="ACCENT" :format-value="formatGuard" :disabled="!hfPreview"
-            title="Lisp guard strength. No cut may take an S further below the voice than this floor, so it never ends up quieter than a normal S sits. Higher is stricter; 0 turns it off. Double-click to reset"
-            @update:model-value="syncGuard"
-          />
+        <div class="de-air">
+          <div class="de-air-cell" title="The top end (above 5 kHz) the cut is measured to take off the selection">
+            <div class="de-air-head">
+              <span class="m-caption">Air lost</span>
+              <span class="de-air-num is-lost">{{ hfAirLossDb == null ? '—' : fmtCut(hfAirLossDb) }}</span>
+            </div>
+            <div class="de-bar"><div class="de-bar-track">
+              <div class="de-bar-fill is-lost" :style="{ width: `${airPct(hfAirLossDb)}%` }"></div>
+              <div class="de-bar-rungs"></div>
+            </div></div>
+          </div>
+          <div class="de-air-cell" title="What HF Restore puts back, on the vowels">
+            <div class="de-air-head">
+              <span class="m-caption">Added back</span>
+              <span class="de-air-num is-added">{{ hfAir > 0 ? `+${hfAir.toFixed(1)} dB` : 'OFF' }}</span>
+            </div>
+            <div class="de-bar"><div class="de-bar-track">
+              <div class="de-bar-fill is-added" :style="{ width: `${airPct(hfAir)}%` }"></div>
+              <div class="de-bar-rungs"></div>
+            </div></div>
+          </div>
         </div>
-      </div>
-
-      <span class="hs-rule" aria-hidden="true"></span>
-
-      <!-- ADVANCED: a manual offset on the threshold Amount sets, both modes. -->
-      <div class="hs-group">
-        <span class="m-caption hs-caption hs-caption-blank" aria-hidden="true">&nbsp;</span>
-        <div class="hs-knob" data-help="sensitivity" :class="{ 'is-dim': !hfAdvanced }">
-          <ModulaKnob
-            variant="arc" :size="80" show-value editable bipolar
-            :model-value="hfSensitivity" :min="-SENSITIVITY_MAX_DB" :max="SENSITIVITY_MAX_DB" :step="0.5" :default-value="D.sensitivity"
-            label="Sensitivity" :color="ACCENT" :format-value="formatSensitivity" :disabled="!hfPreview || !hfAdvanced"
-            title="Moves the threshold Amount sets, in either mode. Up catches quieter S sounds, down leaves borderline ones alone. Only acts while ADVANCED is lit. Double-click to reset"
-            @update:model-value="syncSensitivity"
-          />
-        </div>
-        <button
-          data-help="advanced"
-          type="button" class="hs-auto" :class="{ 'is-on': hfAdvanced }" :disabled="!hfPreview"
-          role="switch" :aria-checked="hfAdvanced" :style="{ '--hs-auto': ACCENT }"
-          title="Set the threshold by hand with Sensitivity. Off, the De-Esser uses Amount's threshold alone"
-          @click="syncAdvanced(!hfAdvanced)"
-        ><span class="hs-auto-dot"></span>ADVANCED</button>
-      </div>
-
-      <span class="hs-rule" aria-hidden="true"></span>
-
-      <!-- SOFTEN: onsets, not sibilance — last in the chain. -->
-      <div class="hs-group" style="display:none">
-        <span class="m-caption"></span>
-        <div class="hs-knob">
-          <ModulaKnob
-            variant="small" :size="40" show-value editable
-            :model-value="hfSoften" :min="0" :max="SOFTEN_MAX" :step="0.1" :default-value="D.soften"
-            label="Soften Transients" :color="ACCENT" :format-value="formatSoften" :disabled="!hfPreview"
-            title="Softens sudden attacks: when the band above 500 Hz rises suddenly — a click, a lip smack, a hard T or K — it is turned down for a few milliseconds. It reacts to how suddenly the voice rises, not how loud it is. 0 is off. Double-click to reset"
-            @update:model-value="syncSoften"
-          />
-          <span class="m-note">{{ softenCaption }}</span>
-        </div>
-      </div>
+      </section>
     </div>
 
-    <!-- ── What it took, and where ───────────────────────────────────────── -->
-    <div class="hs-readout" data-help="reduction">
-      <span class="hs-total">
-        <span class="m-caption">Reduction</span>
-        <span class="hs-total-num">{{ fmtCut(shown.total) }}</span>
-      </span>
-      <span class="hs-split">
-        <template v-if="isEvent">
-          <span :title="`SMOOTH plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard`">SMOOTH {{ fmtCut(shown.event) }} · +{{ EVENT_LOOKAHEAD_MS }} ms</span>
-        </template>
-        <template v-else>
-          <span>DUCK {{ fmtCut(shown.duck) }}</span>
-          <span>EQ {{ fmtCut(shown.eq) }}</span>
-        </template>
-        <span title="Soften's deepest recent onset cut — a few milliseconds at a time, on top of the reduction. Held for a second so it can be read">SOFT <template v-if="hfSoften > 0">{{ fmtCut(shown.soft) }}</template><span v-else class="hs-off">OFF</span></span>
-      </span>
+    <!-- ── TIMELINE: what it took, and where ─────────────────────────────── -->
+    <div class="de-timeline-head">
+      <div class="de-total" data-help="reduction">
+        <span class="m-caption de-total-cap">Reduction</span>
+        <span class="de-total-num">{{ fmtCut(shown.total) }}</span>
+        <span class="de-well de-stage">
+          <template v-if="isEvent">
+            <span class="de-cyan" :title="`SMOOTH plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard`">{{ fmtCut(shown.event) }}</span>
+            <span class="de-sep">·</span><span>+{{ EVENT_LOOKAHEAD_MS }} ms</span>
+          </template>
+          <template v-else>
+            <span class="de-cyan">DUCK {{ fmtCut(shown.duck) }}</span>
+            <span class="de-sep">·</span><span class="de-cyan">EQ {{ fmtCut(shown.eq) }}</span>
+          </template>
+          <span class="de-sep">·</span>
+          <span class="de-dim" title="Soften's deepest recent onset cut — a few milliseconds at a time, on top of the reduction">SOFT <template v-if="hfSoften > 0">{{ fmtCut(shown.soft) }}</template><template v-else>OFF</template></span>
+        </span>
+      </div>
+      <div class="de-legend" aria-hidden="true">
+        <span class="de-key"><span class="de-key-sw is-reduced"></span>Reduced</span>
+        <span class="de-key"><span class="de-key-sw is-guarded"></span>Guarded</span>
+      </div>
     </div>
-    <div class="hs-scope" data-help="scope">
+    <div class="de-scope" data-help="scope">
       <DeEsserScope
         :data-fn="getScope"
         :envelope-fn="envelope"
         :window-seconds="HF_SCOPE_SECONDS * 2"
-        :accent="ACCENT"
+        :accent="LISTEN_COLOR"
+        :legend="NO_LEGEND"
         :held="!isPlaying"
-        :height="124"
+        :height="150"
         title="De-Esser activity: the waveform, shaded wherever it de-essed — playhead at the centre, played audio to its left, audio about to play to its right"
         @request-play="togglePlayback"
       />
@@ -392,95 +431,154 @@ function formatGuard(v) {
 </template>
 
 <style scoped>
-.hs-top {
+/* Laid out after the De-Esser faceplate redesign (owner, December 2026):
+   display row, three numbered sections, then the reduction timeline. */
+.de-display {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: start;
-}
-.hs-meter {
-  display: flex;
-  justify-content: center;
-  padding: 0 4px;
-}
-.hs-panel {
-  margin-top: 12px;
-  display: flex;
+  gap: 12px;
   align-items: stretch;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 12px 18px 14px;
-  border-radius: 16px;
-  background: var(--m-panel);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .5);
 }
-.hs-group {
+.de-meters { display: flex; align-items: flex-start; gap: 6px; padding: 0 2px; }
+/* GR between IN and OUT, built to their measure: a readout well on top (as
+   LevelMeter's), the bar from the clip lamp's row to the ladder's foot, the
+   caption under it — so the three read as one bank. */
+.de-gr { display: flex; flex-direction: column; align-items: center; }
+.de-gr-num {
+  box-sizing: content-box; width: 5ch; padding: 4px; border-radius: 5px; text-align: center;
+  font: 500 11px/1 var(--m-font-mono); font-variant-numeric: tabular-nums; color: #7fe9f6;
+  background: #1a1c20; box-shadow: inset 0 2px 5px rgba(0, 0, 0, .8), 0 1px 0 rgba(255, 255, 255, .05);
+}
+.de-gr-cap { margin-top: 14px; font: 600 9px/1 var(--m-font-ui); letter-spacing: .14em; color: #7fe9f6; }
+.de-gr-well {
+  margin-top: 14px;
+  width: 22px; box-sizing: border-box; padding: 3px; border-radius: 6px;
+  background: #0b0e13; box-shadow: inset 0 0 0 1px #1c222c;
+  height: 155px;
+}
+.de-gr-track { position: relative; height: 100%; border-radius: 3px; background: #2a313b; overflow: hidden; }
+.de-gr-fill {
+  position: absolute; left: 0; right: 0; top: 0;
+  background: #3fd0de; box-shadow: 0 0 6px #3fd0de;
+}
+.de-gr-rungs { position: absolute; inset: 0; background: repeating-linear-gradient(180deg, transparent 0 4px, #0b0e13 4px 6px); }
+
+.de-sections {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 322fr 480fr 322fr;
+  gap: 16px;
+}
+.de-sec {
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 14px 16px 16px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, .14);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .5), inset 0 2px 5px rgba(0, 0, 0, .3), 0 1px 0 rgba(255, 255, 255, .06);
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
-.hs-caption { display: flex; align-items: center; gap: 6px; }
-.hs-knobs { display: flex; gap: 16px; }
-.hs-knob {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
+.de-sec-head { display: flex; align-items: center; gap: 8px; height: 34px; }
+.de-num { font: 500 10px/1 var(--m-font-mono); color: #7fe9f6; }
+.de-title {
+  margin: 0;
+  font: 700 10px/1 var(--m-font-ui);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: #c9d0d6;
 }
-.hs-knob.is-dim { opacity: .45; }
-.hs-rule {
-  align-self: stretch;
-  width: 1px;
-  background: rgba(0, 0, 0, .35);
-  box-shadow: 1px 0 0 rgba(255, 255, 255, .04);
+.de-head-end { margin-left: auto; }
+.de-lamp { margin-left: 4px; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+
+.de-knob-row { display: flex; align-items: flex-start; justify-content: center; gap: 24px; }
+.de-knob { display: flex; flex-direction: column; align-items: center; }
+.de-knob.is-dim { opacity: .4; transition: opacity .15s; }
+.de-knob-row .de-pill { margin-top: 40px; }
+
+.de-pill {
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 9px 16px; border: 0; border-radius: 999px; cursor: pointer;
+  background: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 1px rgba(0, 0, 0, .6), 0 6px 12px -6px rgba(0, 0, 0, .9);
+  font: 700 10px/1 var(--m-font-ui); letter-spacing: .14em; color: rgba(255, 255, 255, .5);
 }
-.hs-auto {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 4px 9px; border: 0; border-radius: 6px; cursor: pointer;
-  background: linear-gradient(180deg, #34383e, #25282d);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .1), 0 0 0 1px rgba(0, 0, 0, .5);
-  font: 600 10px/1 var(--m-font-mono); letter-spacing: .08em; color: var(--m-ink-3, #8a929a);
-  transition: color .12s ease, background .12s ease;
+.de-pill:hover:not(:disabled) { filter: brightness(1.08); color: rgba(255, 255, 255, .7); }
+.de-pill:disabled { opacity: .4; cursor: default; }
+.de-pill:focus-visible { outline: 2px solid #7fe9f6; outline-offset: 2px; }
+.de-pill-dot { width: 7px; height: 7px; border-radius: 50%; background: #3a3d43; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .7); }
+.de-pill.is-on { color: #eaf6f8; }
+.de-pill.is-on .de-pill-dot { background: var(--pill); box-shadow: 0 0 6px var(--pill); }
+
+.de-well {
+  border-radius: 5px;
+  background: #1a1c20;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, .8), 0 1px 0 rgba(255, 255, 255, .05);
+  font: 500 11px/1 var(--m-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: #eaf6f8;
 }
-.hs-auto:hover:not(:disabled) { color: var(--m-ink-2, #c3c9cf); background: linear-gradient(180deg, #3b4047, #2a2e33); }
-.hs-auto:active:not(:disabled) { box-shadow: inset 0 1px 3px rgba(0, 0, 0, .7), 0 0 0 1px rgba(0, 0, 0, .5); }
-.hs-auto:disabled { opacity: .4; cursor: default; }
-.hs-auto-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(0, 0, 0, .5); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18); }
-.hs-auto.is-on { color: var(--hs-auto); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .6), 0 0 0 1px color-mix(in oklab, var(--hs-auto) 45%, #000); }
-.hs-auto.is-on .hs-auto-dot { background: var(--hs-auto); box-shadow: 0 0 6px var(--hs-auto); }
-.hs-lamp {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
+.de-hz { margin-top: auto; display: flex; gap: 10px; }
+.de-hz-cell { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.de-hz-cell .de-well { width: 100%; box-sizing: border-box; padding: 6px 2px; text-align: center; }
+
+.de-reduce { display: flex; gap: 18px; align-items: flex-start; flex: 1; }
+.de-reduce-side {
+  flex: 1; min-width: 0; align-self: stretch;
+  display: flex; flex-direction: column; justify-content: space-between; align-items: center;
+  gap: 12px;
 }
-.hs-readout {
+.de-focus { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.de-focus-head { display: flex; justify-content: space-between; align-items: baseline; }
+.de-focus-num { font: 500 11px/1 var(--m-font-mono); color: #eaf6f8; font-variant-numeric: tabular-nums; }
+
+.de-air { margin-top: auto; display: flex; gap: 14px; }
+.de-air-cell { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.de-air-head { display: flex; justify-content: space-between; align-items: baseline; }
+.de-air-num { font: 500 10.5px/1 var(--m-font-mono); font-variant-numeric: tabular-nums; }
+.de-air-num.is-lost { color: #7fe9f6; }
+.de-air-num.is-added { color: #f2ba62; }
+.de-bar { padding: 2px; border-radius: 6px; background: #0a0806; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); }
+.de-bar-track { position: relative; height: 8px; border-radius: 4px; background: rgba(0, 0, 0, .5); overflow: hidden; }
+.de-bar-fill { position: absolute; left: 0; top: 0; bottom: 0; transition: width .2s ease; }
+.de-bar-fill.is-lost { background: linear-gradient(90deg, #9fe6ee, #3fd0de); }
+.de-bar-fill.is-added { background: linear-gradient(90deg, #f5d29e, #e8a33d); }
+.de-bar-rungs { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 9px, rgba(10, 8, 6, .85) 9px 11px); }
+
+.de-timeline-head {
   margin: 14px 2px 8px;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  gap: 14px;
+  min-height: 24px;
 }
-.hs-total { display: flex; align-items: baseline; gap: 12px; }
-.hs-total-num {
+.de-total { display: flex; align-items: center; gap: 12px; }
+.de-total-cap { color: #c9d0d6; }
+.de-total-num {
   min-width: 92px;
-  font: 700 19px/1 var(--m-font-mono);
+  font: 700 20px/1 var(--m-font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--m-accent);
+  color: #8ce3eb;
+  text-shadow: 0 0 8px rgba(63, 208, 222, .55);
 }
-.hs-split {
-  display: flex;
-  gap: 18px;
-  font: 600 10px/1 var(--m-font-mono);
-  letter-spacing: .08em;
-  font-variant-numeric: tabular-nums;
-  color: var(--m-ink-3);
+.de-stage { display: inline-flex; align-items: center; gap: 8px; height: 24px; box-sizing: border-box; padding: 0 10px; }
+.de-cyan { color: #7fe9f6; }
+.de-sep { color: #5d6670; }
+.de-dim { color: #a0a8b0; }
+.de-legend { display: flex; align-items: center; gap: 14px; }
+.de-key {
+  display: flex; align-items: center; gap: 6px;
+  font: 600 9px/1 var(--m-font-ui); letter-spacing: .14em; text-transform: uppercase; color: #b6bdc4;
 }
-.hs-off { color: var(--m-ink-4); }
-.hs-scope {
+.de-key-sw { width: 9px; height: 9px; border-radius: 2px; }
+.de-key-sw.is-reduced { background: rgba(63, 208, 222, .45); box-shadow: inset 0 0 0 1px #3fd0de; }
+.de-key-sw.is-guarded { background: rgba(234, 246, 248, .85); height: 3px; border-radius: 1px; }
+.de-scope {
   padding: 3px;
-  border-radius: 9px;
+  border-radius: 12px;
   background: #0b0e13;
-  box-shadow: var(--m-shadow-well), 0 0 0 1px #1c222c;
+  box-shadow: inset 0 0 0 1px #1c222c, inset 0 2px 8px rgba(0, 0, 0, .85);
 }
 </style>

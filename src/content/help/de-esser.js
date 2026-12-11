@@ -10,7 +10,7 @@ export default {
     'Select the passage and press Preview — the plugin opens engaged.',
     'Turn on DELTA and raise AMOUNT until what you hear is sibilance and nothing else.',
     'If bright vowels come through in DELTA, drag LOW up until they drop out.',
-    'Move the WIDE BAND / SPLIT BAND slider to taste: left keeps the tone of each S, right takes only its top end.',
+    'Move BAND FOCUS to taste: WIDE keeps the tone of each S, SPLIT takes only its top end.',
     'Turn DELTA off, leave AUTO lit on HF RESTORE, compare against bypass and apply.',
   ],
 
@@ -40,33 +40,36 @@ export default {
       default: 'OFF',
     },
     {
-      label: 'LIVE / MONITOR',
+      label: 'MONITOR',
       shot: 'monitor',
-      text: 'Chooses between the processed audio and only what the detector hears.',
+      text: 'Plays only what the detector hears; off, you hear the processed audio.',
       details: [
-        'MONITOR plays the shaded band on its own, so a vowel or breath leaking into it is obvious.',
+        'MONITOR plays the shaded band on its own and dims the display outside it, so a vowel or breath leaking into the band is obvious.',
         'It is for listening only. Apply always renders the processed audio.',
       ],
-      range: 'LIVE, MONITOR',
-      default: 'LIVE',
+      range: 'On, Off',
+      default: 'Off',
     },
     {
-      label: 'OUT',
+      label: 'IN / GR / OUT',
       shot: 'out-meter',
-      text: 'The output level after de-essing, in dBFS.',
+      text: 'The input and output levels in dBFS, with the gain reduction between them.',
+      details: [
+        'GR falls from the top as the cut deepens, full at 24 dB, and holds each S for a moment so it can be seen.',
+      ],
     },
     {
-      label: 'DE-ESS lamp',
-      group: 'DE-ESS',
+      label: 'DETECT lamp',
+      group: 'DETECT',
       shot: 'deess-lamp',
-      text: 'The lamp beside DE-ESS lights while either stage is cutting.',
+      text: 'The lamp beside DETECT lights while the de-esser is cutting.',
       details: [
         'It is held for a moment so a short S still shows, and is fully lit at 3 dB of cut.',
       ],
     },
     {
-      label: 'SMOOTH / CLASSIC',
-      group: 'DE-ESS',
+      label: 'CLASSIC / SMOOTH',
+      group: 'REDUCE',
       shot: 'mode',
       text: 'Chooses how each S is turned down: by one steady cut per S (SMOOTH), or by a gain that follows it (CLASSIC).',
       details: [
@@ -79,9 +82,9 @@ export default {
     },
     {
       label: 'AMOUNT',
-      group: 'DE-ESS',
+      group: 'REDUCE',
       shot: 'amount',
-      text: 'How much de-essing you get, shared between the two cutting stages by the slider under it.',
+      text: 'How much de-essing you get, shared between the two cutting stages by BAND FOCUS.',
       details: [
         'The wide band stage turns the whole S down while it lasts, keeping its shape and tone. At full strength it reaches a 4:1 ratio and up to 12 dB of cut.',
         'The split band stage then cuts only the top end above 4.5 kHz, on whatever the wide band stage left hot. At full strength it reaches 6:1 and up to 24 dB.',
@@ -93,8 +96,8 @@ export default {
       default: '60 %',
     },
     {
-      label: 'WIDE BAND / SPLIT BAND',
-      group: 'DE-ESS',
+      label: 'BAND FOCUS',
+      group: 'REDUCE',
       shot: 'split',
       text: 'Decides where AMOUNT goes: to the wide band stage, the split band stage, or a mix of the two.',
       details: [
@@ -108,18 +111,21 @@ export default {
     },
     {
       label: 'HF RESTORE',
+      group: 'RESTORE',
       shot: 'hf-restore',
       text: 'Adds a little top end back after the cut, on the vowels only.',
       details: [
         'Removing sibilance makes the whole file sound duller even when no vowel changed, because the S carried most of the file’s top end. This puts some of that impression back.',
         'It uses Air Boost’s curve and fades out as each S arrives and in the pauses, so it neither hands the cut back to the sibilants nor lifts room noise.',
         'It reads OFF at 0.',
+        'Under it, AIR LOST shows the top end the cut was measured to take off the selection and ADDED BACK what HF RESTORE puts back, on one scale.',
       ],
       range: 'OFF to +6.0 dB in 0.1 dB steps',
       default: 'Set by AUTO',
     },
     {
-      label: 'AUTO',
+      label: 'AUTO (HF RESTORE)',
+      group: 'RESTORE',
       shot: 'air-auto',
       text: 'Lets the plugin set HF RESTORE from a measurement of the selection.',
       details: [
@@ -131,6 +137,7 @@ export default {
     },
     {
       label: 'LISP GUARD',
+      group: 'REDUCE',
       shot: 'lisp-guard',
       text: 'Stops any S being pulled further below the voice than a normal S sits, so heavy settings cannot turn S into TH.',
       details: [
@@ -143,8 +150,9 @@ export default {
     },
     {
       label: 'SENSITIVITY',
+      group: 'DETECT',
       shot: 'sensitivity',
-      text: 'Moves the threshold that Amount sets, so you can choose how quiet an S has to be before it is cut. Only acts while ADVANCED is lit.',
+      text: 'Moves the threshold that Amount sets, so you can choose how quiet an S has to be before it is cut. Only acts while AUTO beside it is off.',
       details: [
         'Turning Amount up already lowers the threshold. Sensitivity moves it further from there, in either mode, so Amount keeps its meaning.',
         'Up (+) catches quieter S sounds, for a narrator whose S sits low but still sounds sharp. Down (−) leaves borderline ones alone.',
@@ -154,17 +162,19 @@ export default {
       default: '0.0 dB',
     },
     {
-      label: 'ADVANCED',
+      label: 'AUTO (SENSITIVITY)',
+      group: 'DETECT',
       shot: 'advanced',
-      text: 'Turns on Sensitivity. Off, the De-Esser uses the threshold Amount sets and the Sensitivity knob does nothing.',
+      text: 'Lit, the De-Esser uses the threshold Amount sets and Sensitivity reads AUTO. Turn it off to move the threshold by hand with Sensitivity.',
       range: 'On, Off',
-      default: 'Off',
+      default: 'On',
     },
     {
       label: 'REDUCTION',
       shot: 'reduction',
-      text: 'How much the plugin just took off an S, in total and split into DUCK (the wide band stage) and EQ (the split band stage).',
+      text: 'How much the plugin just took off an S, in total, and beside it what each part took.',
       details: [
+        'In SMOOTH the well shows the cut on the current S and the 200 ms the preview runs late. In CLASSIC it shows DUCK (the wide band stage) and EQ (the split band stage).',
         'Each figure holds its peak for a second and then falls at 6 dB per second, so a 30 ms S stays on screen long enough to read.',
         'SOFT reads OFF: the onset softener is not in use on this panel.',
       ],
@@ -175,7 +185,7 @@ export default {
       text: 'The output waveform around the playhead, shaded wherever the plugin de-essed.',
       details: [
         'The playhead is at the centre: what has played is to its left, what is coming to its right. How strongly a region is shaded follows how deep the cut went.',
-        'A white bar along the bottom marks where the lisp guard held a cut back.',
+        'Reduced regions are shaded cyan. A white bar along the bottom marks where the lisp guard held a cut back (Guarded).',
         'It freezes on what last played while the transport is stopped, and starts over if playback resumes somewhere else. Click it to start playback.',
       ],
     },

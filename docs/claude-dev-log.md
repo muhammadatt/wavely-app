@@ -7659,3 +7659,30 @@ The owner asked why EVENT missed the quieter S sounds that DYNAMIC catches. Lowe
 
 Owner: "Dynamic/Event is probably descriptive of the DSP, not too descriptive from a user perspective". Chosen: SMOOTH (EVENT, one gain per S) / CLASSIC (DYNAMIC), SMOOTH first and the default. Display only: the param ids `dynamic` / `event` stay so presets, saved chains, share links and per-file settings keep working. `DE_ESSER_DEFAULTS.mode` is now `'event'`; the preset normalizer reads a missing `mode` as `'dynamic'` explicitly (a preset saved before EVENT existed is a CLASSIC patch, not the new default). The marketing page's two samples pin `mode: 'dynamic'`, since their published takes were rendered in it and their `?try=` links write those settings. Help shots not re-taken.
 ⚠ Changing the default caught one real dependency: VoxPressor's De-ess stage builds its de-esser params from `DE_ESSER_DEFAULTS`, and EVENT's softener params zero the Duck and EQ (the EVENT stage does the cutting, and VoxPressor runs none), so its De-ess knob would have done nothing. It now pins `mode: 'dynamic'`, with a test. Tests that exercise the CLASSIC path through the defaults (chunk stitching's "De-Esser, defaults" / Soften / Reso entries, the Sensitivity test) pin it too.
+
+## De-Esser faceplate redesign (December 2026)
+
+Owner's design canvas "De-Esser faceplate redesign" (board "De-Esser — redesign",
+1200 × 926) built into `DeEsserModal.vue` at 1080 px, same controls, same bindings:
+
+- DISPLAY row: the band strip fills it (211 px, frequency labels inside the well,
+  band tint 7 %, the LIVE / MONITOR pair replaced by ONE MONITOR pill with a lamp;
+  while it is lit the strip dims outside the band), beside IN / GR / OUT. IN and OUT
+  are the modula LevelMeter; GR is drawn in the panel to the meters' measure
+  (readout well, bar from the clip lamp's row to the ladder's foot, caption), cyan
+  from the top, full at 24 dB, on its own fast hold (150 ms, 30 dB/s).
+- 01 DETECT: the de-ess lamp, Sensitivity (108 px arc, bipolar) with an AUTO pill —
+  AUTO is ADVANCED inverted, the knob dims and reads AUTO —, LOW / HIGH readouts.
+- 02 REDUCE: CLASSIC | SMOOTH in the header (CLASSIC first, as drawn; SMOOTH stays
+  the default), Amount as a 150 px ticks knob, Lisp Guard, BAND FOCUS (the Split).
+- 03 RESTORE: HF Restore + AUTO, AIR LOST (`hfAirLossDb`) and ADDED BACK (`hfAir`)
+  bars on one scale (2 × AIR_MAKEUP_MAX_DB, since AUTO puts back half the loss).
+- Timeline: REDUCTION total, a well with the SMOOTH cut and +200 ms (CLASSIC: DUCK /
+  EQ) and SOFT, a Reduced / Guarded key; the scope shades cyan and its canvas key is
+  off (`legend` all null — `drawLegend` now returns with no entries).
+
+Not built from the design: its fake per-event lanes and the CLASSIC GR curve over the
+waveform (the scope already shades by depth); Soften, which the design leaves out,
+stays off the panel as before. The help screenshots are stale until
+`npm run help:shots -- de-esser` is re-run with the owner's clips.
+

@@ -262,6 +262,8 @@ function drawLegend(ctx, h) {
     [props.plosiveColor, props.legend.plosive, false],
     ['rgba(255,255,255,.85)', props.legend.guard, true],
   ].filter(e => e[1])
+  // A caller that draws its own key (the De-Esser's timeline header) blanks every entry.
+  if (entries.length === 0) return
   // A dark backing, so the key reads over a shaded region.
   let width = 8
   for (const [, text, bar] of entries) width += (bar ? 13 : 11) + ctx.measureText(text).width + 14
