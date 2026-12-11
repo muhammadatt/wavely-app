@@ -95,6 +95,7 @@ import spectralDenoise from './spectral-denoise.js'
 import loudness from './loudness.js'
 import manualEq from './manual-eq.js'
 import noiseReduction from './noise-reduction.js'
+import dereverb from './dereverb.js'
 import normalize from './normalize.js'
 import optoSmooth from './opto-smooth.js'
 import phatass from './phatass.js'
@@ -123,6 +124,7 @@ export const HELP = {
   loudness,
   'manual-eq': manualEq,
   'noise-reduction': noiseReduction,
+  dereverb,
   normalize,
   'opto-smooth': optoSmooth,
   phatass,

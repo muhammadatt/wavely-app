@@ -54,6 +54,7 @@ export const HELP_META = {
   'resonance-suppressor': { title: 'Reso Tame', category: 'tone', oldSlugs: ['reso-soothe'] },
   plosive: { title: 'Plosive Tamer', category: 'clean' },
   'spectral-denoise': { title: 'Spectral Denoise', category: 'clean' },
+  dereverb: { title: 'Dereverb', category: 'clean', release: 'dev' },
   'hum-remover': { title: 'Hum Remover', category: 'clean' },
   'spectrum-analyzer': { title: 'Spectrum Analyzer', category: 'clean' },
   'plugin-chain': { title: 'Effect Chain', category: null },

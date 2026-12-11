@@ -42,6 +42,7 @@ test('every operation sits in its menu, in order', () => {
     clean: [
       'Noise: noise-reduction',
       'Noise: spectral-denoise',
+      'Noise: dereverb',
       'Harshness: de-esser', 'Harshness: clip-gain-deesser', 'Harshness: hf-limiter',
       'Pops & Hum: plosive', 'Pops & Hum: hum-remover',
       'Analysis: spectrum-analyzer', 'Analysis: modula-kit',
