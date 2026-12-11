@@ -7675,7 +7675,8 @@ Owner's design canvas "De-Esser faceplate redesign" (board "De-Esser — redesig
   AUTO is ADVANCED inverted, the knob dims and reads AUTO —, LOW / HIGH readouts.
 - 02 REDUCE: CLASSIC | SMOOTH in the header (CLASSIC first, as drawn; SMOOTH stays
   the default), Amount as a 150 px ticks knob, Lisp Guard, BAND FOCUS (the Split).
-- 03 RESTORE: HF Restore + AUTO, AIR LOST (`hfAirLossDb`) and ADDED BACK (`hfAir`)
+- 03 RESTORE: HF Restore + AUTO, HF LOST (`hfAirLossDb`) and HF RESTORE (`hfAir`) — first shipped as AIR LOST / ADDED BACK; renamed so the labels fit one line. ⚠ The loss bar was always EMPTY: `measureTopLossDb` returns a NEGATIVE dB (a cut) and the bar and readout took a positive one, and the loss was measured only with AUTO on. Now negated in the panel, and `scheduleAutoAir` measures whenever the preview runs; with AUTO off it updates the readout and never the knob (`autoOwnerSeq`, bumped when the knob is taken back)
+- The CLASSIC / SMOOTH selector is ModulaSegmented's new `flat` variant (the reference's: 28 px, 86 px-wide options at 11 px in a #1a1c20 tray, the lit option a flat #2f3844 fill), also shown in the Modula Kit gallery; the raised `inline` cap stays the kit's default
   bars on one scale (2 × AIR_MAKEUP_MAX_DB, since AUTO puts back half the loss).
 - Timeline: REDUCTION total, a well with the SMOOTH cut and +200 ms (CLASSIC: DUCK /
   EQ) and SOFT, a Reduced / Guarded key; the scope shades cyan and its canvas key is

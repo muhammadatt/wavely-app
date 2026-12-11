@@ -293,7 +293,7 @@ function formatGuard(v) {
           <h2 class="de-title">Reduce</h2>
           <div class="de-head-end" data-help="mode">
             <ModulaSegmented
-              :model-value="hfMode" :options="MODE_OPTIONS"
+              :model-value="hfMode" :options="MODE_OPTIONS" variant="flat"
               aria-label="De-ess mode" :disabled="!hfPreview" :color="LISTEN_COLOR"
               @update:model-value="syncMode"
             />
@@ -369,17 +369,17 @@ function formatGuard(v) {
         <div class="de-air">
           <div class="de-air-cell" title="The top end (above 5 kHz) the cut is measured to take off the selection">
             <div class="de-air-head">
-              <span class="m-caption">Air lost</span>
-              <span class="de-air-num is-lost">{{ hfAirLossDb == null ? '—' : fmtCut(hfAirLossDb) }}</span>
+              <span class="m-caption">HF Lost</span>
+              <span class="de-air-num is-lost">{{ hfAirLossDb == null ? '—' : fmtCut(-hfAirLossDb) }}</span>
             </div>
             <div class="de-bar"><div class="de-bar-track">
-              <div class="de-bar-fill is-lost" :style="{ width: `${airPct(hfAirLossDb)}%` }"></div>
+              <div class="de-bar-fill is-lost" :style="{ width: `${airPct(hfAirLossDb == null ? null : -hfAirLossDb)}%` }"></div>
               <div class="de-bar-rungs"></div>
             </div></div>
           </div>
           <div class="de-air-cell" title="What HF Restore puts back, on the vowels">
             <div class="de-air-head">
-              <span class="m-caption">Added back</span>
+              <span class="m-caption">HF Restore</span>
               <span class="de-air-num is-added">{{ hfAir > 0 ? `+${hfAir.toFixed(1)} dB` : 'OFF' }}</span>
             </div>
             <div class="de-bar"><div class="de-bar-track">
@@ -535,7 +535,7 @@ function formatGuard(v) {
 
 .de-air { margin-top: auto; display: flex; gap: 14px; }
 .de-air-cell { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.de-air-head { display: flex; justify-content: space-between; align-items: baseline; }
+.de-air-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; white-space: nowrap; }
 .de-air-num { font: 500 10.5px/1 var(--m-font-mono); font-variant-numeric: tabular-nums; }
 .de-air-num.is-lost { color: #7fe9f6; }
 .de-air-num.is-added { color: #f2ba62; }

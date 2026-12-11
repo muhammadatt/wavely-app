@@ -5,6 +5,9 @@ import { computed } from 'vue'
  *
  *   inline  the compact tray under a knob (PHATaSS's CLEAN / PHAT)
  *   tile    the kit's big tiles (GRID / WAVE / SPEC / CLIP)
+ *   flat    a section header's mode selector (the De-Esser's CLASSIC / SMOOTH):
+ *           larger, equal-width options in a tray, the lit one a FLAT fill —
+ *           no raised cap, so it reads as a setting of the section, not a key
  *
  * The lit option takes the SECOND hue: a segmented switch states a mode, not
  * the value of a parameter.
@@ -93,4 +96,15 @@ function onKey(e, i) {
   background: linear-gradient(180deg, #3c4149, #2a2e34);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 8px 16px -8px rgba(0, 0, 0, .9), 0 0 0 1px rgba(0, 0, 0, .6);
 }
+.m-seg--flat { gap: 0; padding: 3px; border-radius: 9px; background: #1a1c20; box-shadow: inset 0 2px 5px rgba(0, 0, 0, .8), 0 0 0 1px rgba(255, 255, 255, .04); }
+.m-seg--flat .m-seg-opt {
+  min-width: 86px;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 11px;
+  letter-spacing: .06em;
+  color: #b6bdc4;
+}
+.m-seg--flat .m-seg-opt:not(.is-on):not(:disabled):hover { color: #dfe4e8; }
+.m-seg--flat .m-seg-opt.is-on { background: #2f3844; box-shadow: none; }
 </style>

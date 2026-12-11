@@ -43,6 +43,9 @@ const copies = pluginCopies((copy, life) => {
   const hfAirLossDb = ref(null)
   let autoAirTimer = null
   let autoAirSeq = 0
+  // Bumped when the user takes the Air knob back from AUTO: a measurement that
+  // started under AUTO may still report the loss, but must not move the knob.
+  let autoOwnerSeq = 0
   // The detector's high-pass corner, Hz: raise it when bright vowels trip the cut.
   const hfDetect = ref(DE_ESSER_DEFAULTS.detect)
   const hfDetectHigh = ref(DE_ESSER_DEFAULTS.detectHigh)
@@ -275,19 +278,22 @@ const copies = pluginCopies((copy, life) => {
      * newer request went out, or AUTO was dropped meanwhile — are discarded.
      */
     async function refreshAutoAir(segments = state.segments) {
-      if (!state.currentFile || !hfComp.value) return
+      if (!state.currentFile) return
       const sel = state.selection
       const start = sel ? sel.start : 0
       const end = sel ? sel.end : totalDuration.value
       if (!(end > start)) return
       const seq = ++autoAirSeq
+      const owner = autoOwnerSeq
       try {
         const { lossDb, airDb } = await measureDeEsserAutoAir(
           segments, start, end, currentParams(),
           state.currentFile.sampleRate, state.currentFile.channels,
         )
-        if (seq !== autoAirSeq || !hfComp.value) return
+        if (seq !== autoAirSeq) return
+        // The HF LOST readout follows the cut whether or not AUTO is on.
         hfAirLossDb.value = lossDb
+        if (!hfComp.value || owner !== autoOwnerSeq) return
         // AUTO owns the knob: the measurement IS its value.
         hfAir.value = airDb
         pushParam('air', airDb)
@@ -298,7 +304,8 @@ const copies = pluginCopies((copy, life) => {
 
     /** Re-measure shortly after the last change: every control that moves the cut moves the answer. */
     function scheduleAutoAir() {
-      if (!hfComp.value) return
+      // Runs with AUTO off too: the panel's HF LOST bar reads the measured loss.
+      if (!hfComp.value && !hfPreview.value) return
       clearTimeout(autoAirTimer)
       autoAirTimer = setTimeout(refreshAutoAir, 250)
     }
@@ -369,8 +376,7 @@ const copies = pluginCopies((copy, life) => {
 
     function disableAuto() {
       hfComp.value = false
-      autoAirSeq++
-      clearTimeout(autoAirTimer)
+      autoOwnerSeq++
       pushParam('comp', false)
     }
 

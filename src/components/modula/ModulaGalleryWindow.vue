@@ -40,7 +40,7 @@ defineProps({ z: { type: Number, default: 500 } })
 const v = reactive({
   gain: 0, drive: 42, attack: 10, release: 300, tone: 1.5, mix: 80,
   thr: -18, pan: 0, freq: 1200, ratio: 4,
-  fin: -6, fout: -12, xover: 400, step: 4, tile: 'spec',
+  fin: -6, fout: -12, xover: 400, step: 4, tile: 'spec', mode: 'event',
   swA: true, swB: false, mute: false, solo: true, link: true, phase: false, loop: false,
   input: 0, sendA: -10, sendB: -20, output: -3, mixF: 1, tape: 'phat', speed: 'ips15', reelOn: true, inTrim: 0, outTrim: 0,
   pill: true, chipOn: true, chipSolo: false, typed: 1200,
@@ -163,6 +163,7 @@ onUnmounted(() => clearInterval(timer))
           <div class="row">
             <ModulaSegmented v-model="v.tape" :options="[{ value: 'clean', label: 'CLEAN' }, { value: 'phat', label: 'PHAT' }]" />
             <ModulaLedPill v-model="v.pill" label="BAND SPLIT" />
+            <ModulaSegmented v-model="v.mode" variant="flat" :options="[{ value: 'dynamic', label: 'CLASSIC' }, { value: 'event', label: 'SMOOTH' }]" />
             <ModulaDetent v-model="v.speed" :options="[{ value: 'ips7', label: '7.5' }, { value: 'ips15', label: '15' }, { value: 'ips30', label: '30' }]" label="Tape speed (IPS)" />
           </div>
         </div>
