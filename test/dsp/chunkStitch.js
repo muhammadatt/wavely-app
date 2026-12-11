@@ -201,9 +201,9 @@ export const PLUGINS = [
       latency: la2aPatchLatencySamples(merged, SR), preRollS: LA2A_PREROLL_S,
     }
   }],
-  ['De-Esser, defaults', deEsser({})],
-  ['De-Esser, Soften 6', deEsser({ soften: 6 })],
-  ['De-Esser, Reso and Soften', deEsser({ soften: 6, resoAmount: 50 })],
+  ['De-Esser, defaults', deEsser({ mode: 'dynamic' })], // CLASSIC; its trackers are the slow-settling case
+  ['De-Esser, Soften 6', deEsser({ mode: 'dynamic', soften: 6 })],
+  ['De-Esser, Reso and Soften', deEsser({ mode: 'dynamic', soften: 6, resoAmount: 50 })],
   ['De-Esser, EVENT', deEsser({ mode: 'event' })],
   ['De-Esser, EVENT split and Soften', deEsser({ mode: 'event', eventSplit: 50, soften: 6 })],
   ['LA Classic 76 at Input 70', () => ({

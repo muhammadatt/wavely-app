@@ -1,7 +1,7 @@
 /**
  * De-Esser presets.
  *
- * The panel's controls and nothing else: the mode (DYNAMIC / EVENT) and
+ * The panel's controls and nothing else: the mode (DYNAMIC / EVENT, shown as CLASSIC / SMOOTH) and
  * EVENT's Amount, Threshold and Split, Duck and EQ (the panel's Amount and
  * Split are a view over this pair; Shape is pinned to shelf), Guard,
  * Band (no longer on the panel), Detect (low and high), Air, AUTO (stored as
@@ -53,8 +53,9 @@ function normalize(p) {
     air: clamp(p.air, 0, AIR_MAKEUP_MAX_DB, d.air),
     comp: p.comp === undefined ? d.comp : !!p.comp,
     soften: clamp(p.soften, 0, SOFTEN_MAX, d.soften),
-    // A preset saved before EVENT mode existed is a DYNAMIC patch.
-    mode: DE_ESSER_MODES.includes(p.mode) ? p.mode : d.mode,
+    // A preset saved before EVENT mode existed is a DYNAMIC (CLASSIC) patch —
+    // NOT the default, which is now EVENT (SMOOTH).
+    mode: DE_ESSER_MODES.includes(p.mode) ? p.mode : 'dynamic',
     eventAmount: clamp(p.eventAmount, 0, 100, d.eventAmount),
     eventSplit: clamp(p.eventSplit, 0, 100, d.eventSplit),
     // A preset saved before Advanced existed has it off, Sensitivity 0.

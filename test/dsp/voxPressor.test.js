@@ -717,7 +717,7 @@ test('De-ess Split: shares the Amount between the Duck and the EQ, 33 = the De-E
   const at = split => toKernelParams({ ...VOX_DEFAULTS, alignDb: 0, deEss: 60, deEssSplit: split }).deEss
   for (const s of [0, 33, 100]) {
     const { duck, amount } = splitAmount(60, s)
-    const w = deEsserKernel({ ...DE_ESSER_DEFAULTS, duck, amount })
+    const w = deEsserKernel({ ...DE_ESSER_DEFAULTS, mode: 'dynamic', duck, amount })
     const got = at(s)
     assert.equal(got.duck, w.duck, `duck at split ${s}`)
     assert.equal(got.amount, w.amount, `EQ amount at split ${s}`)
@@ -1071,4 +1071,13 @@ test('Measurement caches are kept per owner: another copy measuring in between e
   const plain = S.measureVoxPressorGuides([a], SR, { ...kpFor(a, 'A'), owner: undefined })
   assert.deepEqual(plain.peaksGuide, gA.peaksGuide)
   assert.deepEqual(plain.bodyGuide, gA.bodyGuide)
+})
+
+test('the De-ess stage keeps the CLASSIC (DYNAMIC) de-esser whatever the De-Esser plugin defaults to', async () => {
+  // The De-Esser ships SMOOTH (mode 'event'), whose softener params zero the
+  // Duck and EQ; VoxPressor runs no EVENT stage, so it must pin 'dynamic'.
+  const { toKernelParams: voxKernel, VOX_DEFAULTS } = await import('../../src/audio/effects/voxPressorParams.js')
+  const k = voxKernel({ ...VOX_DEFAULTS, alignDb: 0 })
+  assert.ok(k.deEssOn)
+  assert.ok(k.deEss.duck > 0, 'the De-ess stage would cut nothing')
 })

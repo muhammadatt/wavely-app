@@ -102,7 +102,10 @@ export const DE_ESSER_DEFAULTS = {
   airMode: 'voiced',
   // Measured from the whole file, not a user setting — see useDeEsser.
   levelOffset: 0, // dB, file gated RMS minus nominal
-  mode: 'dynamic', // 'dynamic' | 'event' — see DE_ESSER_MODES
+  // 'event' (shown as SMOOTH) ships; 'dynamic' is shown as CLASSIC (owner,
+  // December 2026: the panel names say what you hear, the ids stay for
+  // presets, chains and links). See DE_ESSER_MODES.
+  mode: 'event',
   // EVENT mode: Amount = % of the "s" peak's excess over Threshold taken off
   // (the decision's ratio), Threshold = dB of that peak over the voice around
   // it, Split = how much of the cut stays above EVENT_SPLIT_HZ (0 all wide,

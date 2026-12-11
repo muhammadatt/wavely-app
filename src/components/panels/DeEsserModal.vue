@@ -24,7 +24,7 @@
  * "when" lives; the strip only says "where and how far".
  * DELTA sits in the header and never reaches the apply path.
  *
- * MODE (December 2026): DYNAMIC is the above. EVENT gives each "s" ONE gain,
+ * MODE (December 2026; shown as CLASSIC / SMOOTH, SMOOTH ships): DYNAMIC is the above. EVENT gives each "s" ONE gain,
  * decided with lookahead (dsp/eventDeEsser.js), so it keeps its shape and tone;
  * the Amount and Split then drive EVENT's own decision (Amount lowers its
  * threshold as DYNAMIC's does — no Threshold knob, owner), and the readout shows EVENT's cut. EVENT plays EVENT_LOOKAHEAD_MS late.
@@ -112,8 +112,9 @@ const envelope = useTimelineEnvelope()
 const stageNote = computed(() => `WIDE ${Math.round(hfDuck.value)} · SPLIT ${Math.round(hfAmount.value)}`)
 const isEvent = computed(() => hfMode.value === 'event')
 const MODE_OPTIONS = [
-  { value: 'dynamic', label: 'DYNAMIC', title: 'A fast compressor on the S: the wide band Duck and the split band EQ follow it as it rises and falls' },
-  { value: 'event', label: 'EVENT', title: `One gain for each whole S, decided ${EVENT_LOOKAHEAD_MS} ms ahead: the S comes out a quieter copy of itself, its shape and tone kept. Playback runs ${EVENT_LOOKAHEAD_MS} ms late while it is on` },
+  // Shown as SMOOTH / CLASSIC (owner, December 2026); the ids stay.
+  { value: 'event', label: 'SMOOTH', title: `Turns each whole S down by one steady amount, so it keeps its shape and tone. Preview plays ${EVENT_LOOKAHEAD_MS} ms late` },
+  { value: 'dynamic', label: 'CLASSIC', title: 'A classic de-esser: the cut follows the S as it rises and falls. No delay' },
 ]
 // The Amount knob and the Split slider drive whichever mode is on.
 const amountValue = computed(() => (isEvent.value ? hfEventAmount.value : hfTotal.value))
@@ -258,7 +259,7 @@ function formatGuard(v) {
               :model-value="amountValue" :min="0" :max="100" :step="1" :default-value="amountDefault"
               label="Amount" :color="ACCENT" :format-value="formatPct" :disabled="!hfPreview"
               :title="isEvent
-                ? 'How much de-essing. Like the DYNAMIC Amount it lowers the threshold and takes more off each S as you turn it up, so both modes cut about the same at the same setting. One gain for the whole S. Double-click to reset'
+                ? 'How much de-essing. Like the CLASSIC Amount it lowers the threshold and takes more off each S as you turn it up, so both modes cut about the same at the same setting. One gain for the whole S. Double-click to reset'
                 : 'How much de-essing, shared between the two stages by the Split below: the wide band Duck (turns the whole S down, keeping its shape and tone) and the split band EQ (a dynamic cut of the top end, on whatever the Duck left hot). Double-click to reset'"
               @update:model-value="onAmount"
             />
@@ -366,7 +367,7 @@ function formatGuard(v) {
       </span>
       <span class="hs-split">
         <template v-if="isEvent">
-          <span :title="`EVENT plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard`">EVENT {{ fmtCut(shown.event) }} · +{{ EVENT_LOOKAHEAD_MS }} ms</span>
+          <span :title="`SMOOTH plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard`">SMOOTH {{ fmtCut(shown.event) }} · +{{ EVENT_LOOKAHEAD_MS }} ms</span>
         </template>
         <template v-else>
           <span>DUCK {{ fmtCut(shown.duck) }}</span>

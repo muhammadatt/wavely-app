@@ -7653,3 +7653,9 @@ The owner asked why EVENT missed the quieter S sounds that DYNAMIC catches. Lowe
 - **Behind a toggle:** the knob acts only while the ADVANCED pill is lit (`sensitivityDbOf`); off, it is dimmed and the render is what ships, bit for bit, whatever it reads (`test/dsp/deEsserSensitivity.test.js`, both modes). Presets carry `advanced` / `sensitivity`; an older preset reads as off / 0.
 - **Panel:** its own group after the Lisp Guard, a bipolar arc knob with the pill under it as AUTO sits under HF Restore; the 820 px window still fits (measured, no overflow). Help entries added; the help screenshots have not been re-shot, so the tour has no hotspot for the two new controls yet.
 - Not auditioned.
+
+
+## De-Esser modes renamed SMOOTH / CLASSIC, SMOOTH ships (December 2026)
+
+Owner: "Dynamic/Event is probably descriptive of the DSP, not too descriptive from a user perspective". Chosen: SMOOTH (EVENT, one gain per S) / CLASSIC (DYNAMIC), SMOOTH first and the default. Display only: the param ids `dynamic` / `event` stay so presets, saved chains, share links and per-file settings keep working. `DE_ESSER_DEFAULTS.mode` is now `'event'`; the preset normalizer reads a missing `mode` as `'dynamic'` explicitly (a preset saved before EVENT existed is a CLASSIC patch, not the new default). The marketing page's two samples pin `mode: 'dynamic'`, since their published takes were rendered in it and their `?try=` links write those settings. Help shots not re-taken.
+⚠ Changing the default caught one real dependency: VoxPressor's De-ess stage builds its de-esser params from `DE_ESSER_DEFAULTS`, and EVENT's softener params zero the Duck and EQ (the EVENT stage does the cutting, and VoxPressor runs none), so its De-ess knob would have done nothing. It now pins `mode: 'dynamic'`, with a test. Tests that exercise the CLASSIC path through the defaults (chunk stitching's "De-Esser, defaults" / Soften / Reso entries, the Sensitivity test) pin it too.

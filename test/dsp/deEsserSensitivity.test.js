@@ -41,7 +41,7 @@ const energy = ch => { assert.ok(ch?.length > 0); return ch.reduce((a, v) => a +
 const P = (extra = {}) => ({ ...DE_ESSER_DEFAULTS, guard: 0, ...extra })
 
 function dynamic(params) {
-  return processDeEsserBuffer([voice()], SR, toKernelParams(params)).channelData[0]
+  return processDeEsserBuffer([voice()], SR, toKernelParams({ ...params, mode: 'dynamic' })).channelData[0]
 }
 function event(params) {
   return renderEventDeEsserAligned([voice()], SR, eventKernelParams({ ...params, mode: 'event' })).channelData[0]
