@@ -273,7 +273,7 @@ const reductionResult = computed(() => {
     depth: `${Math.round(drop)} of ${Math.round(reduction.value)} dB`,
     limited,
     title: limited
-      ? `The noise goes down ${Math.round(drop)} dB of the ${Math.round(reduction.value)} asked for. Raise Sensitivity to go deeper.`
+      ? `The noise goes down ${Math.round(drop)} dB of the ${Math.round(reduction.value)} asked for. Pull THRESH further down to go deeper.`
       : `The noise goes down ${Math.round(drop)} dB at these settings.`,
   }
 })
@@ -294,7 +294,7 @@ const voiceResult = computed(() => {
     value: `${shown} dB`,
     level: d >= VOICE_LOSS_WARN_DB ? 'warn' : d >= VOICE_LOSS_TOUCH_DB ? 'touch' : 'ok',
     busy: voiceLossBusy.value,
-    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Lower THRESH or REDUCTION to cut less.`,
+    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Move THRESH or REDUCTION back up to cut less.`,
   }
 })
 

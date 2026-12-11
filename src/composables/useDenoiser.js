@@ -706,9 +706,12 @@ const copies = pluginCopies((copy, life) => {
           worker = new Worker(new URL('../workers/voiceLossWorker.js', import.meta.url), { type: 'module' })
           worker.onmessage = (e) => {
             if (e.data.type === 'decay') {
-              if (e.data.seq !== decaySeq) return
-              const [docId, revision] = decayKey.split('|')
-              roomDecays.set(docId, { revision: +revision, result: e.data.result })
+              // Stored under the file it was MEASURED on, carried through the
+              // worker: the active file may have changed while it ran.
+              const { docId, revision, result } = e.data
+              const had = roomDecays.get(docId)
+              if (had && had.revision >= revision) return
+              roomDecays.set(docId, { revision, result })
               syncRoomDecay()
               return
             }
@@ -732,6 +735,12 @@ const copies = pluginCopies((copy, life) => {
           if (!(dur > 0)) return
           const parts = voiceProfileSpans(0, dur, DECAY_SAMPLE_S, DECAY_SAMPLE_BLOCKS)
             .map(sp => renderRegionToBuffer(state.segments, sp.start, sp.end, file.sampleRate, file.channels))
+          const mono = monoOf(parts)
+          decayKey = key
+          w.postMessage({ type: 'decay', seq: ++decaySeq, docId, revision, samples: mono, sampleRate: file.sampleRate }, [mono.buffer])
+        }
+        /** Mono mix of `parts` (channel arrays), end to end. */
+        function monoOf(parts) {
           const n = parts.reduce((a, pt) => a + (pt[0]?.length ?? 0), 0)
           const mono = new Float32Array(n)
           let at = 0
@@ -740,10 +749,9 @@ const copies = pluginCopies((copy, life) => {
             for (const ch of pt) for (let i = 0; i < len; i++) mono[at + i] += ch[i] / pt.length
             at += len
           }
-          decayKey = key
-          w.postMessage({ type: 'decay', seq: ++decaySeq, samples: mono, sampleRate: file.sampleRate }, [mono.buffer])
+          return mono
         }
-        function measure() {
+        async function measure() {
           const file = state.currentFile
           const p = currentParams()
           // While on, or while its window is open even with it off: the panel's
@@ -756,32 +764,60 @@ const copies = pluginCopies((copy, life) => {
             return
           }
           const { start, end } = region()
-          if (!(end > start)) { voiceLoss.value = null; return }
+          if (!(end > start)) {
+            seq++
+            voiceLoss.value = null
+            voiceLossBusy.value = false
+            return
+          }
           const docId = appState.activeDocumentId
-          const key = `${docId}|${getDocument(docId)?.revision}|${start}|${end}`
+          // In a chain slot the sample is what REACHES the slot (the live slots
+          // ahead rendered over it), as the profile was learned: measured on the
+          // raw file, a slot ahead that moves the level put the voice and the
+          // profile at different levels and the figure read nothing like it.
+          const upstream = upstreamSignature(effect.id)
+          const key = `${docId}|${getDocument(docId)?.revision}|${start}|${end}|${upstream}`
           const w = ensureWorker()
+          const my = ++seq
+          voiceLossBusy.value = true
           if (key !== sampleKey) {
-            const parts = voiceProfileSpans(start, end, VOICE_SAMPLE_S, VOICE_SAMPLE_BLOCKS)
-              .map(sp => renderRegionToBuffer(state.segments, sp.start, sp.end, file.sampleRate, file.channels))
-            const n = parts.reduce((a, pt) => a + (pt[0]?.length ?? 0), 0)
-            const mono = new Float32Array(n)
-            let at = 0
-            for (const pt of parts) {
-              const len = pt[0]?.length ?? 0
-              for (const ch of pt) for (let i = 0; i < len; i++) mono[at + i] += ch[i] / pt.length
-              at += len
+            const spans = voiceProfileSpans(start, end, VOICE_SAMPLE_S, VOICE_SAMPLE_BLOCKS)
+            const segments = state.segments
+            const { sampleRate, channels } = file
+            let parts
+            if (upstreamDefs(effect.id).length === 0) {
+              parts = spans.map(sp => renderRegionToBuffer(segments, sp.start, sp.end, sampleRate, channels))
+            } else {
+              parts = []
+              try {
+                for (const sp of spans) {
+                  const segs = await renderUpstream(effect.id, segments, sp.start, sp.end)
+                  // Superseded (a setting, the region, the file or a slot ahead
+                  // moved): the newer call renders its own.
+                  if (my !== seq) return
+                  parts.push(renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels))
+                }
+              } catch (err) {
+                if (my !== seq) return
+                console.error('Voice-loss sample through the chain failed:', err)
+                voiceLoss.value = null
+                voiceLossBusy.value = false
+                return
+              }
+              if (my !== seq) return
             }
-            w.postMessage({ type: 'sample', samples: mono, sampleRate: file.sampleRate }, [mono.buffer])
+            const mono = monoOf(parts)
+            w.postMessage({ type: 'sample', samples: mono, sampleRate }, [mono.buffer])
             sampleKey = key
           }
           measureDecay(w)
-          voiceLossBusy.value = true
-          w.postMessage({ type: 'measure', seq: ++seq, params: toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }) })
+          w.postMessage({ type: 'measure', seq: my, params: toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }) })
         }
         watch(
           [reduction, threshold, smoothing, reverb, roomDecay, noiseMode, profile, engaged, () => isOpen(windowId),
             () => state.selection?.start, () => state.selection?.end,
-            () => appState.activeDocumentId, () => getDocument(appState.activeDocumentId)?.revision],
+            () => appState.activeDocumentId, () => getDocument(appState.activeDocumentId)?.revision,
+            () => upstreamSignature(effect.id)],
           () => {
             clearTimeout(timer)
             timer = setTimeout(measure, voiceLoss.value == null ? 0 : 150)

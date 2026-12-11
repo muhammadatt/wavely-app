@@ -8,7 +8,7 @@
  *
  * And the room's decay for the REVERB control (dsp/roomDecay.js), on its own
  * sample of the file, once per file version (~0.4 s per 20 s):
- *   { type: 'decay', seq, samples, sampleRate }  →  { type: 'decay', seq, result } (result null: too few decays)
+ *   { type: 'decay', seq, docId, revision, samples, sampleRate }  →  { type: 'decay', seq, docId, revision, result } (result null: too few decays)
  */
 
 import { measureVoiceLoss } from '../audio/denoiserVoiceLoss.js'
@@ -27,7 +27,7 @@ self.onmessage = (e) => {
   if (d.type === 'decay') {
     let result = null
     try { result = estimateRoomDecay(d.samples, d.sampleRate) } catch (err) { console.error('Room decay failed:', err) }
-    self.postMessage({ type: 'decay', seq: d.seq, result })
+    self.postMessage({ type: 'decay', seq: d.seq, docId: d.docId, revision: d.revision, result })
     return
   }
   if (d.type !== 'measure') return

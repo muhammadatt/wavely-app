@@ -11,7 +11,7 @@ export default {
     'Select the part of the file to clean, or the whole file.',
     'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
     'Play, and pull the REDUCTION fader down until the noise in the pauses is low enough. Both faders run downward: lower on the fader is more.',
-    'Pull THRESH down to take the noise further down (the amber NOISE sinks), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower THRESH or REDUCTION if it does. If the noise will not go down as far as REDUCTION asks (REACHED, "36 of 50 dB", turns amber), raise THRESH.',
+    'Pull THRESH down to take the noise further down (the amber NOISE sinks), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or move THRESH or REDUCTION back up if it does. If the noise will not go down as far as REDUCTION asks (REACHED, "36 of 50 dB", turns amber), pull THRESH further down.',
     'If the room echoes, pull ROOM down until the gaps between words sound drier, watching the voice figure: removing echo costs the voice a little level. To learn the noise again, press CHANGE on the NOISE PROFILE card.',
     'Apply.',
   ],
@@ -22,9 +22,9 @@ export default {
       shot: 'spectrum',
       text: 'How far these settings push the noise down, and in red along the top, how much of the voice they cut into.',
       details: [
-        'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. At REDUCTION 0 it sits where the noise started; raising REDUCTION or THRESH sinks it, and a dashed amber line (NOISE PROFILE) stays where it began: the noise the plugin works from, learned from the pauses or your selection, or on ADAPTIVE the level it is tracking. CHANGE on the NOISE PROFILE card learns it again.',
+        'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. At REDUCTION 0 it sits where the noise started; pulling REDUCTION or THRESH down sinks it, and a dashed amber line (NOISE PROFILE) stays where it began: the noise the plugin works from, learned from the pauses or your selection, or on ADAPTIVE the level it is tracking. CHANGE on the NOISE PROFILE card learns it again.',
         'While the file plays, a thin grey line (INPUT) shows the sound coming in at each frequency right now: in a pause it drops onto the noise profile, in speech the voice rises above it. It is hidden while stopped.',
-        'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Raising THRESH or REDUCTION grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
+        'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Pulling THRESH or REDUCTION down grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
       ],
     },
     {
@@ -84,7 +84,7 @@ export default {
       text: 'The fader beside THRESH: how far the noise is turned down; its setting shows above it. The RESULT card, below the faders, shows where the noise actually ends up at these settings.',
       details: [
         'Lower on the fader (a higher number) removes more noise. Past about 20 dB the voice can start to sound thin or watery.',
-        'The NOISE and REACHED rows of the RESULT card are measured, not worked out from the fader: where the noise ends up, and how much of the REDUCTION asked for it actually got ("36 of 50 dB"). REDUCTION is how deep the noise may go; THRESH decides how much of the sound counts as noise. At a low THRESH the louder noise is left alone, so a deep REDUCTION is not reached and the second line turns amber; raise THRESH to go deeper.',
+        'The NOISE and REACHED rows of the RESULT card are measured, not worked out from the fader: where the noise ends up, and how much of the REDUCTION asked for it actually got ("36 of 50 dB"). REDUCTION is how deep the noise may go; THRESH decides how much of the sound counts as noise. At a low THRESH the louder noise is left alone, so a deep REDUCTION is not reached and the second line turns amber; pull THRESH further down to go deeper.',
       ],
       range: '0 to 60 dB',
       default: '12 dB',
