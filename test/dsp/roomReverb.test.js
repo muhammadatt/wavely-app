@@ -1,0 +1,175 @@
+/**
+ * Spectral Denoise's ROOM control (the REVERB term in denoiserProcessor.js)
+ * and the blind room-decay estimate behind it (dsp/roomDecay.js).
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import { processDenoiserBuffer, DenoiserKernel } from '../../src/audio/denoiserProcessor.js'
+import { getFFT } from '../../src/audio/dsp/fft.js'
+import { learnNoiseProfile } from '../../src/audio/dsp/spectralDenoise.js'
+import { estimateRoomDecay } from '../../src/audio/dsp/roomDecay.js'
+
+const SR = 44100
+
+function rng(seed) {
+  let s = seed >>> 0
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return (s / 4294967296) * 2 - 1 }
+}
+
+/** Syllables that stop dead: harmonics of 130 Hz with a little noise, 0.25 s on, 0.45 s off. */
+function syllables(n, seed = 3) {
+  const r = rng(seed)
+  const out = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    const t = i / SR
+    if (t % 0.7 > 0.25) continue
+    let v = 0
+    for (let h = 1; h <= 24; h++) v += Math.sin(2 * Math.PI * 130 * h * t + h) / h
+    out[i] = 0.12 * v + 0.01 * r()
+  }
+  return out
+}
+
+/** Linear convolution of x with h by one FFT (lengths summed, next power of two). */
+function convolve(x, h) {
+  let size = 1
+  while (size < x.length + h.length) size *= 2
+  const fft = getFFT(size)
+  const bins = size / 2 + 1
+  const xa = new Float64Array(size); xa.set(x)
+  const ha = new Float64Array(size); ha.set(h)
+  const xr = new Float64Array(bins), xi = new Float64Array(bins), hr = new Float64Array(bins), hi = new Float64Array(bins)
+  fft.rfft(xa, xr, xi)
+  fft.rfft(ha, hr, hi)
+  for (let k = 0; k < bins; k++) {
+    const r = xr[k] * hr[k] - xi[k] * hi[k]
+    xi[k] = xr[k] * hi[k] + xi[k] * hr[k]
+    xr[k] = r
+  }
+  const out = new Float64Array(size)
+  fft.irfft(xr, xi, out)
+  return Float32Array.from(out.subarray(0, x.length))
+}
+
+/**
+ * A room: the direct sound plus an exponentially decaying noise tail (60 dB
+ * in `t60`) from 5 ms, whose energy is `drr` dB under the direct sound's.
+ * Returns the mix (with a little steady noise), the part under 50 ms (direct
+ * + early) and the late part — the split ROOM is meant to act on.
+ */
+function inRoom(dry, t60, drr = 0) {
+  const r = rng(7)
+  const len = Math.round(SR * Math.min(1.2, 2 * t60))
+  const tail = new Float64Array(len)
+  let e = 0
+  for (let i = Math.round(SR * 0.005); i < len; i++) {
+    tail[i] = r() * Math.exp((-6.9078 * i) / (t60 * SR))
+    e += tail[i] * tail[i]
+  }
+  const k = Math.sqrt(10 ** (-drr / 10) / e)
+  const cut = Math.round(SR * 0.05)
+  const early = new Float64Array(cut)
+  const late = new Float64Array(len)
+  early[0] = 1
+  for (let i = 1; i < len; i++) (i < cut ? early : late)[i] = tail[i] * k
+  const e1 = convolve(dry, early)
+  const l1 = convolve(dry, late)
+  const mix = new Float32Array(dry.length)
+  const nz = rng(11)
+  for (let i = 0; i < mix.length; i++) mix[i] = e1[i] + l1[i] + 3e-4 * nz()
+  return { mix, early: e1, late: l1 }
+}
+
+/** The kernel's per-frame gains on `mix`, then the SAME gains on each part: exactly what happens to each. */
+function splitRender(parts, params) {
+  const gains = []
+  class Rec extends DenoiserKernel {
+    _decide(re, im, n) { super._decide(re, im, n); gains.push(Float64Array.from(this.gain)) }
+  }
+  class Replay extends DenoiserKernel {
+    _decide() { this.gain.set(gains[this.at++] ?? this.gain) }
+  }
+  const run = (k, x) => {
+    const y = new Float32Array(x.length)
+    for (let o = 0; o < x.length; o += 128) {
+      const n = Math.min(128, x.length - o)
+      k.process([x.subarray(o, o + n)], [y.subarray(o, o + n)], n)
+    }
+    return y.subarray(k.latencySamples)
+  }
+  const rec = new Rec(SR)
+  rec.setParams(params)
+  run(rec, parts.mix)
+  return Object.fromEntries(Object.entries(parts).filter(([name]) => name !== 'mix').map(([name, x]) => {
+    const k = new Replay(SR)
+    k.at = 0
+    k.setParams({ profile: new Float64Array(1025).fill(1e-14), reductionDb: 0 }) // applies whatever gain it is given
+    return [name, { before: x.subarray(0, x.length - k.latencySamples), after: run(k, x) }]
+  }))
+}
+
+const energy = (x, mask) => { let e = 0; for (let i = 0; i < x.length; i++) if (mask(i)) e += x[i] * x[i]; return e }
+
+test('ROOM 0 renders bit-identically to a kernel that has never heard of it', () => {
+  const { mix } = inRoom(syllables(SR * 3), 0.4)
+  const base = { profile: learnNoiseProfile(mix).profile, reductionDb: 18, thresholdDb: 3, smoothing: 100 }
+  const a = processDenoiserBuffer([mix], SR, base).channelData[0]
+  const b = processDenoiserBuffer([mix], SR, { ...base, reverbAmount: 0, reverbDecayS: 0.7 }).channelData[0]
+  assert.deepEqual(a, b)
+})
+
+test('ROOM cuts the late tail and spares the direct sound and early reflections', () => {
+  // Speech-aware: the tail is weighted by how far the sound has FALLEN from its
+  // recent peak, so on this room (tail as loud as the direct sound, mostly
+  // under the syllables) ROOM takes much less than it did unweighted — late
+  // 10.7 / direct + early 7.9 dB at ROOM 50 before, ~0.7 / 0.6 now — and the
+  // voice is what it no longer cuts.
+  const room = inRoom(syllables(SR * 6), 0.5)
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100 }
+  const db = ({ before, after }) => 10 * Math.log10(energy(before, () => true) / energy(after, () => true))
+  const off = splitRender(room, params)
+  const half = splitRender(room, { ...params, reverbAmount: 50, reverbDecayS: 0.5 })
+  const full = splitRender(room, { ...params, reverbAmount: 100, reverbDecayS: 0.5 })
+  const earlyHalf = db(half.early) - db(off.early)
+  const lateFull = db(full.late) - db(off.late)
+  const earlyFull = db(full.early) - db(off.early)
+  assert.ok(earlyHalf < 1.5, `ROOM 50 took ${earlyHalf.toFixed(1)} dB off the direct + early sound`)
+  assert.ok(lateFull > 2.5, `ROOM 100 took the late tail down ${lateFull.toFixed(1)} dB`)
+  assert.ok(lateFull > earlyFull, `late ${lateFull.toFixed(1)} dB vs direct + early ${earlyFull.toFixed(1)} dB`)
+})
+
+test('ROOM leaves a held vowel alone (it is not dying away)', () => {
+  const n = SR * 3
+  const r = rng(5)
+  const v = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    let s = 0
+    for (let h = 1; h <= 24; h++) s += Math.sin(2 * Math.PI * 130 * h * i / SR + h) / h
+    v[i] = 0.12 * s * (1 + 0.1 * Math.sin(2 * Math.PI * 5 * i / SR)) + 3e-4 * r()
+  }
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbDecayS: 0.5 }
+  const e = (amount) => {
+    const y = processDenoiserBuffer([v], SR, { ...params, reverbAmount: amount }).channelData[0]
+    return energy(y, i => i >= SR)
+  }
+  // Unweighted, ROOM 100 took 0.53 dB off it.
+  const lost = 10 * Math.log10(e(0) / e(100))
+  assert.ok(Math.abs(lost) < 0.2, `ROOM 100 changed a held vowel by ${lost.toFixed(2)} dB`)
+})
+
+test('room decay: reads a synthetic room near its T60, a dry voice short', () => {
+  const dry = syllables(SR * 10)
+  for (const t60 of [0.4, 0.7]) {
+    const r = estimateRoomDecay(inRoom(dry, t60).mix, SR)
+    assert.ok(r, `found decays in a ${t60} s room`)
+    assert.ok(Math.abs(r.decayS - t60) < 0.15, `${t60} s room read ${r.decayS.toFixed(2)} s`)
+  }
+  const d = estimateRoomDecay(dry, SR)
+  assert.ok(d == null || d.decayS < 0.3, `dry voice read ${d?.decayS}`)
+})
+
+test('room decay: too short or too quiet to say is null, not a guess', () => {
+  assert.equal(estimateRoomDecay(new Float32Array(1000), SR), null)
+  assert.equal(estimateRoomDecay(new Float32Array(SR * 2), SR), null)
+})

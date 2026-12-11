@@ -80,6 +80,8 @@ export const FEATURES = {
   // `audioAnalysis` route; the browser asks for `autoLevel` before it calls it.
   autoLevel: { requires: 'pro', label: 'Auto Leveler', offline: true },
   noiseReduction: { requires: 'pro', label: 'Noise Reduction', server: true, offline: true },
+  // In the browser (WPE on worker threads), but offline like the two above.
+  dereverb: { requires: 'pro', label: 'Dereverb', offline: true },
 
   // Server RENDERING: Pro, with a short preview for any other account.
   spotEffects: { requires: 'pro', label: 'Server spot effects', server: true, preview: 'account' },

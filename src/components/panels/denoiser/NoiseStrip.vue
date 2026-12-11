@@ -21,6 +21,8 @@ const props = defineProps({
   playhead: { type: Number, default: 0 },
   kind: { type: String, default: 'auto' }, // 'auto' | 'selection' | 'adaptive'
   accent: { type: String, default: '#e8a33d' },
+  /** A learn is running: the label says so rather than "not learned yet". */
+  learning: { type: Boolean, default: false },
 })
 
 /** One height for every mode, so switching tiles never moves the knobs below. */
@@ -71,8 +73,12 @@ const selectionIsLearned = computed(() => {
 
 const label = computed(() => {
   const s = props.strip
-  if (props.kind === 'auto') return s?.quiet ? 'QUIETEST 10% · USED AS THE NOISE' : 'QUIETEST 10% · NOT LEARNED YET'
+  if (props.kind === 'auto') {
+    if (props.learning) return 'QUIETEST 10% · LEARNING…'
+    return s?.quiet ? 'QUIETEST 10% · USED AS THE NOISE' : 'QUIETEST 10% · NOT LEARNED YET'
+  }
   if (props.kind === 'selection') {
+    if (props.learning) return 'SELECTED · LEARNING…'
     if (s?.selection && !selectionIsLearned.value) return 'SELECTED · NOT LEARNED YET'
     if (s?.learnedSpan) return 'NOISE LEARNED HERE'
     return 'NOTHING SELECTED'

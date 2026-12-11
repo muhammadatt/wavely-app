@@ -16,6 +16,7 @@ import ResonanceModal from '../components/panels/ResonanceModal.vue'
 import HumRemoverModal from '../components/panels/HumRemoverModal.vue'
 import DenoiserModal from '../components/panels/DenoiserModal.vue'
 import NoiseReductionModal from '../components/panels/NoiseReductionModal.vue'
+import DereverbModal from '../components/panels/DereverbModal.vue'
 import SibilanceEditorModal from '../components/panels/SibilanceEditorModal.vue'
 import DeEsserModal from '../components/panels/DeEsserModal.vue'
 import HFLimiterModal from '../components/panels/HFLimiterModal.vue'
@@ -584,6 +585,24 @@ const ALL_OPERATIONS = [
     chain: true,
     surface: 'window',
     component: DenoiserModal,
+  },
+  {
+    // WPE dereverberation in the browser (src/audio/dsp/wpe.js). Solved over
+    // the whole selection, so an OFFLINE process with no live node and no
+    // chain slot. Meant to run BEFORE Spectral Denoise, not after.
+    id: 'dereverb',
+    label: 'Dereverb',
+    desc: 'Remove room echo',
+    category: 'clean',
+    group: 'Noise',
+    icon: 'reverb',
+    keywords: ['reverb', 'echo', 'room', 'dereverb', 'de-reverb', 'reflections', 'boxy', 'wpe', 'room sound', 'clean'],
+    requires: 'selection',
+    feature: 'dereverb',
+    offline: true,
+    release: 'dev',
+    surface: 'window',
+    component: DereverbModal,
   },
   {
     // The real-time de-esser: dips the top end only while a consonant spikes.

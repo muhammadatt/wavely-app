@@ -39,7 +39,7 @@ const URL_ = `http://localhost:${PORT}/`
 const PANELS = [
   'LA Vintage 2A', 'LA Classic 76', 'Soft Clipper', 'Scheps Parallel',
   'Reso Soothe', 'EQ', 'Air Boost', 'De-Esser', 'Hi-Freq Limiter', 'PHATaSS', 'Saturation Bench', 'Cambridge Inflator', 'Tube Sat',
-  'Loudness Normalize', 'Auto Leveler', 'Plosive Tamer', 'Noise Reduction', 'Spectral Denoise', 'VoxPressor',
+  'Loudness Normalize', 'Auto Leveler', 'Plosive Tamer', 'Noise Reduction', 'Spectral Denoise', 'Dereverb', 'VoxPressor',
 ]
 
 function writeProbeWav(path) {
@@ -330,7 +330,8 @@ try {
       await page.keyboard.type(label); await page.waitForTimeout(250)
       await page.keyboard.press('Enter'); await page.waitForTimeout(2000)
     }
-    const status = async () => ((await dnWin.locator('.dn-status').innerText().catch(() => '')) || '').trim()
+    // The status line's details live in its tooltip (one sentence on the face).
+    const status = async () => ((await dnWin.locator('.dn-status-text').first().getAttribute('title').catch(() => '')) || '').trim()
     const learned = async () => {
       for (let i = 0; i < 60; i++) {
         const t = await status()
@@ -368,14 +369,14 @@ try {
     }
     const fresh = errors.slice(before)
     const ok = /after AirBoost/.test(heard) && /changed/.test(stale) && /after AirBoost/.test(back)
-      && /changed/.test(knob) && /Track/.test(adaptive) && fresh.length === 0
+      && /changed/.test(knob) && /Following/.test(adaptive) && fresh.length === 0
     if (!ok) failures++
     const why = [
       /after AirBoost/.test(heard) ? '' : `did not learn through the slot ahead ("${heard}"); `,
       /changed/.test(stale) ? '' : `bypassing the slot ahead did not mark the profile out of date ("${stale}"); `,
       /after AirBoost/.test(back) ? '' : `turning it back on did not clear that ("${back}"); `,
       /changed/.test(knob) ? '' : `a knob ahead did not mark it out of date ("${knob}"); `,
-      /Track/.test(adaptive) ? '' : `ADAPTIVE should track, not go out of date ("${adaptive}"); `,
+      /Following/.test(adaptive) ? '' : `ADAPTIVE should track, not go out of date ("${adaptive}"); `,
     ].join('')
     console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Denoise in chain'.padEnd(16)} ${why}${fresh.join(' | ')}`)
   }

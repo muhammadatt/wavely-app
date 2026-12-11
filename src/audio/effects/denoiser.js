@@ -14,18 +14,22 @@
 import { ensureDenoiserWorklet } from '../denoiserWorkletLoader.js'
 import { createLevelTap } from './levelTap.js'
 import { DENOISE_DISPLAY_BANDS } from '../dsp/spectralDenoise.js'
+import { DENOISER_KERNEL_DEFAULTS } from '../denoiserProcessor.js'
 
 export const DENOISER_DEFAULTS = {
   profile: null, // Float32Array |X|² per bin, from learnNoiseProfile
   noiseMode: 'learned', // 'learned' (the profile, frozen) | 'adaptive' (tracked, seeded from it)
   reduction: 12, // dB
   threshold: 3, // dB above the learned profile
-  smoothing: 50, // 0–100
+  smoothing: 100, // 0–100 (100 since December 2026: lower cut in and out in DELTA)
+  reverb: 0, // 0–100: late-reverb reduction, 0 = off (50 = the model's own estimate of the tail)
+  reverbDecay: null, // s: the room's measured decay (dsp/roomDecay.js), null = the kernel's 0.4 — never saved
 }
 
 /** UI param name → kernel param name (toKernelParams). */
 const KERNEL_KEY = {
   profile: 'profile', noiseMode: 'noiseMode', reduction: 'reductionDb', threshold: 'thresholdDb', smoothing: 'smoothing',
+  reverb: 'reverbAmount', reverbDecay: 'reverbDecayS',
 }
 
 /** Map UI param names to kernel param names. */
@@ -36,6 +40,8 @@ export function toKernelParams(params) {
     reductionDb: params.reduction,
     thresholdDb: params.threshold,
     smoothing: params.smoothing,
+    reverbAmount: params.reverb ?? 0,
+    reverbDecayS: params.reverbDecay ?? DENOISER_KERNEL_DEFAULTS.reverbDecayS,
   }
 }
 

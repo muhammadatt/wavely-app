@@ -103,6 +103,14 @@ const PLAY_SETTLE_MS = 3000
 const SETTLE_MS = { 'vox-pressor': 10000 }
 /** A button pressed before playing, so the panel shows what it found. */
 const PRESS_FIRST = { 'hum-remover': 'Analyse' }
+/**
+ * Panels with two screens: the button that leaves the first (pressed once it is
+ * enabled, before playing) and the one that goes back to it. The second screen
+ * is the picture; controls only the first screen shows are cropped after
+ * going back, with no `at` box — panel.jpg does not show them, so the tour
+ * gives them no hotspot.
+ */
+const TWO_SCREENS = { 'spectral-denoise': { forward: 'Continue →', back: '[data-help="noise-profile"]' } }
 
 /** The rack the Effect Chain's help picture shows: picker queries, in order. */
 const CHAIN_SAMPLE = ['EQ', 'LA Classic 76', 'LA Vintage 2A', 'De-Esser', 'Air Boost']
@@ -410,6 +418,12 @@ try {
 
     // Play through the open window so meters, scopes and reduction displays are
     // lit; measurements settle while it runs.
+    if (TWO_SCREENS[id]) {
+      // Spectral Denoise learns on turn-on; Continue is enabled once it has.
+      const fwd = frame.getByRole('button', { name: TWO_SCREENS[id].forward, exact: true }).first()
+      await fwd.click({ timeout: 30000 })
+      await page.waitForTimeout(1500)
+    }
     if (PRESS_FIRST[id]) {
       await frame.getByRole('button', { name: PRESS_FIRST[id], exact: true }).first().click().catch(() => {})
       await page.waitForTimeout(4000)
@@ -464,34 +478,47 @@ try {
       }
     }
 
-    const missing = []
-    for (const c of [...entry.controls, ...WINDOW_CONTROLS]) {
-      if (!c.shot || manifest.controls[c.shot]) continue
-      const el = frame.locator(`[data-help="${c.shot}"]`).first()
-      if (WINDOW_SHOTS.has(c.shot) && !(await el.count())) continue // this window has no such control
-      // The union of the element and every visible descendant: a lamp or
-      // label positioned outside its wrapper's box still belongs in the crop.
-      // The visible union of the element and its descendants (`lib/controlBox.mjs`).
-      const b = (await el.count()) ? await el.evaluate(measureControlBox) : null
-      if (!b || b.width < 2 || b.height < 2) {
-        // An empty window slot (Peak Normalize has no Preview) is not a missing control.
-        if (!WINDOW_SHOTS.has(c.shot)) missing.push(c.shot)
-        continue
+    // Crops every documented control this screen shows. `withAt`: record where
+    // it sits on panel.jpg (false for a screen panel.jpg does not show).
+    async function cropControls(withAt) {
+      const missing = []
+      for (const c of [...entry.controls, ...WINDOW_CONTROLS]) {
+        if (!c.shot || manifest.controls[c.shot]) continue
+        const el = frame.locator(`[data-help="${c.shot}"]`).first()
+        if (WINDOW_SHOTS.has(c.shot) && !(await el.count())) continue // this window has no such control
+        // The visible union of the element and its descendants (`lib/controlBox.mjs`):
+        // a lamp or label positioned outside its wrapper's box still belongs in the crop.
+        const b = (await el.count()) ? await el.evaluate(measureControlBox) : null
+        if (!b || b.width < 2 || b.height < 2) {
+          // An empty window slot (Peak Normalize has no Preview) is not a missing control.
+          if (!WINDOW_SHOTS.has(c.shot)) missing.push(c.shot)
+          continue
+        }
+        const clip = {
+          x: Math.max(0, b.x - PAD), y: Math.max(0, b.y - PAD),
+          width: b.width + 2 * PAD, height: b.height + 2 * PAD,
+        }
+        await busyShot(id, frame, { path: join(outDir, `${c.shot}.png`), clip })
+        manifest.controls[c.shot] = {
+          src: `/help/shots/${slug}/${c.shot}.png`, w: Math.round(clip.width), h: Math.round(clip.height),
+          // Where the control sits on panel.jpg, in its CSS pixels (unpadded):
+          // the marketing page's interactive screenshot places a hotspot here.
+          ...(withAt ? {
+            at: {
+              x: Math.round(b.x - box.x), y: Math.round(b.y - box.y),
+              w: Math.round(b.width), h: Math.round(b.height),
+            },
+          } : {}),
+        }
       }
-      const clip = {
-        x: Math.max(0, b.x - PAD), y: Math.max(0, b.y - PAD),
-        width: b.width + 2 * PAD, height: b.height + 2 * PAD,
-      }
-      await busyShot(id, frame, { path: join(outDir, `${c.shot}.png`), clip })
-      manifest.controls[c.shot] = {
-        src: `/help/shots/${slug}/${c.shot}.png`, w: Math.round(clip.width), h: Math.round(clip.height),
-        // Where the control sits on panel.jpg, in its CSS pixels (unpadded):
-        // the marketing page's interactive screenshot places a hotspot here.
-        at: {
-          x: Math.round(b.x - box.x), y: Math.round(b.y - box.y),
-          w: Math.round(b.width), h: Math.round(b.height),
-        },
-      }
+      return missing
+    }
+    let missing = await cropControls(true)
+    if (TWO_SCREENS[id] && missing.length) {
+      await setPlaying(id, frame, false)
+      await frame.locator(TWO_SCREENS[id].back).first().click()
+      await page.waitForTimeout(1000)
+      missing = await cropControls(false)
     }
 
     // Written after the browser closes: a file under src/ changing makes the dev

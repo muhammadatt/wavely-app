@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { expint1, lsaGain, learnNoiseProfile } from '../../src/audio/dsp/spectralDenoise.js'
+import { expint1, lsaGain, learnNoiseProfile, overSubtractionFor } from '../../src/audio/dsp/spectralDenoise.js'
 import { processDenoiserBuffer, DENOISER_LATENCY_SAMPLES } from '../../src/audio/denoiserProcessor.js'
 
 const SR = 44100
@@ -426,4 +426,101 @@ test('adaptive kernel: a knob move keeps the tracked noise; dropping the seed an
   assert.equal(k.seededWith, null)
   k.reset()
   assert.equal(k.tracker.started, false, 'tracks from nothing, not the old seed or estimate')
+})
+
+import { xiMinFor, XI_MIN } from '../../src/audio/dsp/spectralDenoise.js'
+
+test('xiMin follows Reduction: unchanged where the old floor reached it, lower past it', () => {
+  // Default Reduction 12 / Threshold +3: the old −25 dB.
+  assert.equal(xiMinFor(10 ** (-12 / 20), 10 ** (3 / 10)), XI_MIN)
+  const deep = xiMinFor(10 ** (-40 / 20), 10 ** (6 / 10))
+  assert.ok(deep < XI_MIN / 100, `ξmin ${10 * Math.log10(deep)} dB`)
+  // …and the median noise bin then gets a gain under the floor.
+  assert.ok(lsaGain(deep, Math.LN2 / 10 ** (6 / 10)) < 10 ** (-40 / 20))
+})
+
+test('deep Reduction reaches deeper than the old ξmin allowed, the voice untouched', () => {
+  const n = SR * 8
+  const v = phrases(n)
+  const nz = noise(n, 0.01, 7)
+  const x = new Float32Array(n)
+  for (let i = 0; i < n; i++) x[i] = v[i] + nz[i]
+  const { profile } = learnNoiseProfile(x)
+  const L = DENOISER_LATENCY_SAMPLES
+  const a = Math.round(5.9 * SR), b = Math.round(6.3 * SR)
+  const c = Math.round(4.9 * SR), d = Math.round(5.5 * SR)
+  const run = (p) => processDenoiserBuffer([x], SR, { profile, thresholdDb: 6, ...p }).channelData[0].subarray(L)
+  const drop = y => rmsDb(x, a, b) - rmsDb(y, a, b)
+  const oldY = run({ reductionDb: 40, xiRule: 'fixed' })
+  const newY = run({ reductionDb: 40 })
+  // Measured: 18.1 dB before, 31.1 now.
+  assert.ok(drop(oldY) < 20, `old drop ${drop(oldY).toFixed(2)}`)
+  assert.ok(drop(newY) > 28, `new drop ${drop(newY).toFixed(2)}`)
+  assert.ok(Math.abs(rmsDb(x, c, d) - rmsDb(newY, c, d)) < 0.5)
+  // Where the old floor was already reached the render is bit-identical.
+  const same = run({ reductionDb: 12, thresholdDb: 3 })
+  const sameOld = run({ reductionDb: 12, thresholdDb: 3, xiRule: 'fixed' })
+  assert.deepEqual(same, sameOld)
+})
+
+import { noiseDropDb, cachedNoiseDropDb } from '../../src/audio/denoiserNoiseDrop.js'
+
+test('noise floor readout: the measured drop, not the Reduction knob', () => {
+  const p = (reductionDb, thresholdDb) => ({ reductionDb, thresholdDb, smoothing: 50 })
+  // Measured: R40 / +6 36.0 dB, R40 / 0 29.9, R60 / +3 47.1 (Threshold 0 still falls short of the knob).
+  const deep = noiseDropDb(p(40, 6))
+  assert.ok(deep > 33 && deep < 39, `R40 / +6: ${deep.toFixed(2)}`)
+  const shallow = noiseDropDb(p(40, 0))
+  assert.ok(shallow > 27 && shallow < 33, `R40 / 0: ${shallow.toFixed(2)}`)
+  const def = noiseDropDb(p(12, 3))
+  assert.ok(def > 8 && def < 12, `R12 / +3: ${def.toFixed(2)}`)
+  assert.equal(cachedNoiseDropDb(p(40, 6)), deep)
+})
+
+test('over-subtraction: past Reduction 20 the knob sets the depth at the default Threshold, the voice kept', () => {
+  assert.equal(overSubtractionFor(20), 1)
+  assert.ok(Math.abs(overSubtractionFor(40) - 5) < 1e-12)
+  const n = SR * 8
+  const v = phrases(n)
+  const nz = noise(n, 0.01, 7)
+  const x = new Float32Array(n)
+  for (let i = 0; i < n; i++) x[i] = v[i] + nz[i]
+  const { profile } = learnNoiseProfile(x)
+  const L = DENOISER_LATENCY_SAMPLES
+  const a = Math.round(5.9 * SR), b = Math.round(6.3 * SR)
+  const c = Math.round(4.9 * SR), d = Math.round(5.5 * SR)
+  const run = (p) => processDenoiserBuffer([x], SR, { profile, thresholdDb: 3, smoothing: 50, ...p }).channelData[0].subarray(L)
+  const drop = y => rmsDb(x, a, b) - rmsDb(y, a, b)
+  const off = run({ reductionDb: 40, deepRule: 'off' })
+  const on = run({ reductionDb: 40 })
+  assert.ok(drop(off) < 27, `off ${drop(off).toFixed(2)}`)
+  assert.ok(drop(on) > 31, `on ${drop(on).toFixed(2)}`)
+  assert.ok(Math.abs(rmsDb(x, c, d) - rmsDb(on, c, d)) < 0.5)
+  // Reduction 20 and under: bit-identical to the rule before it.
+  assert.deepEqual(run({ reductionDb: 20 }), run({ reductionDb: 20, deepRule: 'off' }))
+  // The readout follows the knob: more depth for every step past 20.
+  const steps = [20, 25, 30, 40, 50, 60].map(r => noiseDropDb({ reductionDb: r, thresholdDb: 3, smoothing: 50 }))
+  for (let i = 1; i < steps.length; i++) assert.ok(steps[i] > steps[i - 1] + 2, `steps ${steps.map(s => s.toFixed(1))}`)
+})
+
+import { selectionCheck, SELECTION_SPEECH_GAP_DB, SELECTION_LONG_S } from '../../src/audio/dsp/spectralDenoise.js'
+
+test('selectionCheck: room tone passes, speech and long selections are flagged before Learn', () => {
+  // The file: speech peaks near −6 dBFS in most columns, room tone at −55 between.
+  const file = new Float32Array(144).map((_, i) => (i % 4 === 0 ? 0.0018 : 0.5))
+  const room = new Float32Array(64).fill(0.0018)
+  assert.equal(selectionCheck(room, file, 1.5), null)
+  // A word inside the selection: a few loud columns.
+  const word = room.slice(); for (let i = 20; i < 30; i++) word[i] = 0.45
+  const sp = selectionCheck(word, file, 1.5)
+  assert.equal(sp.kind, 'speech')
+  assert.ok(sp.gapDb < SELECTION_SPEECH_GAP_DB)
+  // One click (a single loud column) is not speech.
+  const click = room.slice(); click[10] = 0.5
+  assert.equal(selectionCheck(click, file, 1.5), null)
+  // Long room tone: flagged as long; the whole file: speech wins.
+  assert.equal(selectionCheck(room, file, SELECTION_LONG_S + 1).kind, 'long')
+  assert.equal(selectionCheck(file, file, 60).kind, 'speech')
+  // Nothing to read: no verdict.
+  assert.equal(selectionCheck(null, file, 1), null)
 })

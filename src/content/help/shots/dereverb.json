@@ -1,0 +1,50 @@
+{
+  "panel": {
+    "src": "/help/shots/dereverb/panel.jpg",
+    "w": 520,
+    "h": 350,
+    "radius": 22
+  },
+  "controls": {
+    "strength": {
+      "src": "/help/shots/dereverb/strength.png",
+      "w": 504,
+      "h": 82,
+      "at": {
+        "x": 14,
+        "y": 72,
+        "w": 492,
+        "h": 70
+      }
+    },
+    "mix": {
+      "src": "/help/shots/dereverb/mix.png",
+      "w": 504,
+      "h": 96,
+      "at": {
+        "x": 14,
+        "y": 192,
+        "w": 492,
+        "h": 84
+      }
+    },
+    "apply": {
+      "src": "/help/shots/dereverb/apply.png",
+      "w": 109,
+      "h": 44,
+      "at": {
+        "x": 407,
+        "y": 305,
+        "w": 97,
+        "h": 32
+      }
+    }
+  },
+  "face": {
+    "src": "/help/shots/dereverb/face.jpg",
+    "w": 520,
+    "h": 232,
+    "x": 0,
+    "y": 58
+  }
+}
