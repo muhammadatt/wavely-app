@@ -67,7 +67,7 @@ const {
   hfLevelOffset, refreshLevel,
   hfReduction, hfInputLevels, hfOutputLevels, hfTotalReduction, hfSoftenDepthDb,
   togglePreview, syncSoften, syncAir, syncComp, syncDetect, syncDetectHigh, scheduleAutoAir, syncTotal, syncSplit, syncGuard, applyParams, toggleDelta, toggleAudition,
-  hfAirLamp, getScope, getDetector, holdScope, clearScope, getInputSpectrum, getOutputSpectrum,
+  hfAirLamp, getScope, getDetector, holdScope, clearScope, getInputSpectrum,
   hfMode, hfEventAmount, hfEventSplit, hfEventCut,
   syncMode, syncEventAmount, syncEventSplit,
   hfAdvanced, hfSensitivity, syncAdvanced, turnSensitivity,
@@ -281,7 +281,7 @@ function formatGuard(v) {
             :high-min="DETECT_HI_MIN" :high-max="DETECT_HI_MAX" :min-ratio="DETECT_MIN_RATIO"
             :detect-default="D.detect" :high-default="D.detectHigh"
             :min-hz="F_MIN" :max-hz="F_MAX" :height="stripH" :view-w="CURVE_W"
-            :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum" :out-tap-fn="getOutputSpectrum" :cut-active-fn="reductionNow"
+            :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum" :trigger-fn="reductionNow"
             :listen-color="LISTEN_COLOR" :disabled="!hfPreview"
             :audition="hfAudition"
             :det-fn="getDetector"

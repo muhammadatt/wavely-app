@@ -230,7 +230,6 @@ export function createDeEsser(audioContext) {
   // The input's spectrum, drawn behind the response curve with the Detect and
   // Band corners over it. Created on first read, so a closed panel costs no FFT.
   let spectrumTap = null
-  let outSpectrumTap = null
 
   return {
     input,
@@ -345,11 +344,6 @@ export function createDeEsser(audioContext) {
       return spectrumTap
     },
 
-    /** The output's spectrum tap, created on first call: in − out is what was cut, per frequency. */
-    getOutputSpectrum() {
-      if (!outSpectrumTap && !destroyed) outSpectrumTap = createSpectrumTap(audioContext, outputMonitor)
-      return outSpectrumTap
-    },
 
     /** How far Context is currently holding the threshold up, dB. */
     getThresholdLift() {
@@ -385,7 +379,6 @@ export function createDeEsser(audioContext) {
       inputTap.destroy()
       outputTap.destroy()
       spectrumTap?.destroy()
-      outSpectrumTap?.destroy()
       spectrumDelay.disconnect()
     },
   }

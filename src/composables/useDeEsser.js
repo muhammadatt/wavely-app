@@ -223,16 +223,6 @@ const copies = pluginCopies((copy, life) => {
       return nodesOf(getEffectChain(getAudioContext()))?.getInputSpectrum?.() ?? null
     }
 
-    /**
-     * The output's spectrum tap, for the cut shading (in − out per frequency),
-     * or null while MONITOR or DELTA put something other than the processed
-     * audio on the output.
-     */
-    function getOutputSpectrum() {
-      if (!hfPreview.value || hfAudition.value || hfDelta.value) return null
-      return nodesOf(getEffectChain(getAudioContext()))?.getOutputSpectrum?.() ?? null
-    }
-
     function stopMeters() {
       if (meterId !== null) {
         cancelAnimationFrame(meterId)
@@ -687,7 +677,6 @@ const copies = pluginCopies((copy, life) => {
       holdScope,
       clearScope,
       getInputSpectrum,
-      getOutputSpectrum,
       hfThresholdLift,
       hfInputLevels,
       hfOutputLevels,

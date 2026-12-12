@@ -29,65 +29,43 @@ const props = defineProps({
    */
   highlight: { type: Object, default: null },
   /**
-   * Returns the OUTPUT's spectrum tap, latency-aligned with the input's, or
-   * null. Given, the display shades the CUT: per frequency, from the input
-   * trace down by how far the output sits under it, held so a short "s"
-   * stays readable. A broadband Duck honestly shades the whole width.
-   */
-  outTapFn: { type: Function, default: null },
-  cutColor: { type: String, default: '#38d6e8' },
-  /**
    * Returns the de-esser's reduction right now, dB (positive; the GR meter's
-   * value). The shading only grows while it is cutting: with nothing cut, any
-   * gap between the two analysers is their own noise, not a cut.
+   * value), or null. While it is cutting, the spectrum INSIDE `triggerBand`
+   * lights up in `triggerColor`: what the detector heard that set it off, not
+   * where the cut lands (a broadband Duck cuts the whole width).
    */
-  activeFn: { type: Function, default: null },
+  triggerFn: { type: Function, default: null },
+  /** The detector's band, { lo, hi } (Hz). */
+  triggerBand: { type: Object, default: null },
+  triggerColor: { type: String, default: '#38d6e8' },
 })
 
 const canvasEl = ref(null)
 const CELLS = 180
 const TILT_DB_PER_OCT = 4.5
-/** Cuts under this are not drawn: the two analysers never agree exactly. */
-const CUT_MIN_DB = 2
-/** A cell's cut holds this long at its peak, then falls at CUT_FALL_DB_S. */
-const CUT_HOLD_S = 0.1
-const CUT_FALL_DB_S = 60
-/** Cells this close to the display floor are noise on both sides: no cut. */
-const CUT_GATE_DB = 8
-/** Reduction (dB) at which the plugin counts as cutting. */
-const ACTIVE_DB = 1
+/** Reduction (dB) at which the detector counts as triggered. */
+const TRIGGER_DB = 1
 /**
- * How long a cut stays "active" after the reduction lets go: the analysers
- * read a ~93 ms window, so the spectrum shows an S a little after it.
+ * The light holds this long after the reduction lets go — the analyser reads
+ * a ~93 ms window, so the spectrum shows an S a little after it — then fades
+ * over TRIGGER_FADE_S, so a run of S's reads as steady rather than flicker.
  */
-const ACTIVE_HOLD_S = 0.15
-let activeAge = Infinity
+const TRIGGER_HOLD_S = 0.15
+const TRIGGER_FADE_S = 0.25
+let triggerAge = Infinity
 let mapper = null
 let mapperKey = ''
-const cutHeld = new Float32Array(CELLS)
-const cutAge = new Float32Array(CELLS)
 
 useMeterFrame((dtMs) => draw(dtMs / 1000))
 
-function updateCut(values, outValues, dt) {
+/** 1 while triggered (and held), fading to 0 after. */
+function triggerLevel(dt) {
   const step = Math.min(0.1, Math.max(0, dt || 0))
-  if (!props.activeFn || props.activeFn() >= ACTIVE_DB) activeAge = 0
-  else activeAge += step
-  const active = activeAge <= ACTIVE_HOLD_S
-  for (let d = 0; d < cutHeld.length; d++) {
-    let cut = 0
-    if (active && outValues && values[d] > props.floorDb + CUT_GATE_DB) {
-      cut = values[d] - outValues[d]
-      if (cut < CUT_MIN_DB) cut = 0
-    }
-    if (cut >= cutHeld[d]) {
-      cutHeld[d] = cut
-      cutAge[d] = 0
-    } else {
-      cutAge[d] += step
-      if (cutAge[d] > CUT_HOLD_S) cutHeld[d] = Math.max(cut, cutHeld[d] - CUT_FALL_DB_S * step)
-    }
-  }
+  if (!props.triggerFn) triggerAge = Infinity
+  else if (props.triggerFn() >= TRIGGER_DB) triggerAge = 0
+  else triggerAge += step
+  if (triggerAge <= TRIGGER_HOLD_S) return 1
+  return Math.max(0, 1 - (triggerAge - TRIGGER_HOLD_S) / TRIGGER_FADE_S)
 }
 
 function draw(dt) {
@@ -110,14 +88,8 @@ function draw(dt) {
     mapper = createLogMapper({ binCount: tap.binCount, binWidthHz: tap.binWidthHz, cells: CELLS, minHz: props.minHz, maxHz: props.maxHz })
     mapperKey = key
   }
-  // mapper.map fills ONE buffer it owns: copy the input's before the output's
-  // read overwrites it.
-  const values = Float32Array.from(applyTilt(mapper.map(tap.getSpectrumDb(), props.floorDb - 40), mapper.centers, TILT_DB_PER_OCT))
-  const outTap = props.outTapFn?.() ?? null
-  const outValues = outTap && outTap.binCount === tap.binCount
-    ? applyTilt(mapper.map(outTap.getSpectrumDb(), props.floorDb - 40), mapper.centers, TILT_DB_PER_OCT)
-    : null
-  updateCut(values, outValues, dt)
+  const values = applyTilt(mapper.map(tap.getSpectrumDb(), props.floorDb - 40), mapper.centers, TILT_DB_PER_OCT)
+  const trigger = triggerLevel(dt)
   const span = Math.log2(props.maxHz / props.minHz)
   const xFor = (f) => (Math.log2(f / props.minHz) / span) * w
   const yFor = (db) => Math.min(h, Math.max(0, ((props.topDb - db) / (props.topDb - props.floorDb)) * h))
@@ -146,61 +118,30 @@ function draw(dt) {
   ctx.lineWidth = 1
   ctx.stroke()
 
-  const hl = props.highlight
-  if (hl && hl.hi > hl.lo) {
-    const x0 = xFor(Math.max(hl.lo, props.minHz))
-    const x1 = xFor(Math.min(hl.hi, props.maxHz))
+  // A band painted in colour: MONITOR's (`highlight`, steady) or the
+  // detector's while it triggers (`triggerBand`, at the trigger's level).
+  const paintBand = (lo, hi, color, fillAlpha, lineAlpha) => {
+    const x0 = xFor(Math.max(lo, props.minHz))
+    const x1 = xFor(Math.min(hi, props.maxHz))
     ctx.save()
     ctx.beginPath()
     ctx.rect(x0, 0, x1 - x0, h)
     ctx.clip()
     fillPath()
-    ctx.globalAlpha = 0.22
-    ctx.fillStyle = hl.color
+    ctx.globalAlpha = fillAlpha
+    ctx.fillStyle = color
     ctx.fill()
     tracePath()
-    ctx.globalAlpha = 1
-    ctx.strokeStyle = hl.color
+    ctx.globalAlpha = lineAlpha
+    ctx.strokeStyle = color
     ctx.lineWidth = 1.5
     ctx.stroke()
     ctx.restore()
   }
-
-  // The cut: a band hanging from the input trace, as deep as the output
-  // sits under it. Drawn run by run so cells with no cut leave no sliver.
-  ctx.fillStyle = props.cutColor
-  ctx.strokeStyle = props.cutColor
-  ctx.lineWidth = 1
-  let d = 0
-  while (d < mapper.cells) {
-    if (cutHeld[d] <= 0) { d++; continue }
-    let e = d
-    while (e + 1 < mapper.cells && cutHeld[e + 1] > 0) e++
-    const lo = Math.max(0, d - 1)
-    const hi = Math.min(mapper.cells - 1, e + 1)
-    const edge = (k) => (k < d || k > e ? 0 : cutHeld[k])
-    ctx.beginPath()
-    for (let k = lo; k <= hi; k++) {
-      const x = xFor(mapper.centers[k])
-      if (k === lo) ctx.moveTo(x, yFor(values[k]))
-      else ctx.lineTo(x, yFor(values[k]))
-    }
-    for (let k = hi; k >= lo; k--) ctx.lineTo(xFor(mapper.centers[k]), yFor(values[k] - edge(k)))
-    ctx.closePath()
-    ctx.globalAlpha = 0.35
-    ctx.fill()
-    ctx.beginPath()
-    for (let k = lo; k <= hi; k++) {
-      const x = xFor(mapper.centers[k])
-      const y = yFor(values[k] - edge(k))
-      if (k === lo) ctx.moveTo(x, y)
-      else ctx.lineTo(x, y)
-    }
-    ctx.globalAlpha = 0.6
-    ctx.stroke()
-    ctx.globalAlpha = 1
-    d = e + 1
-  }
+  const hl = props.highlight
+  if (hl && hl.hi > hl.lo) paintBand(hl.lo, hl.hi, hl.color, 0.22, 1)
+  const tb = props.triggerBand
+  if (trigger > 0 && tb && tb.hi > tb.lo) paintBand(tb.lo, tb.hi, props.triggerColor, 0.38 * trigger, trigger)
 }
 </script>
 

@@ -41,10 +41,11 @@ const props = defineProps({
   viewW: { type: Number, default: 360 },
   gridFreqs: { type: Array, default: () => [] },
   tapFn: { type: Function, default: null },
-  /** The output's spectrum tap, for the cut shading; see DeEsserSpectrum. */
-  outTapFn: { type: Function, default: null },
-  /** The de-esser's reduction now, dB: the cut shading grows only while it cuts. */
-  cutActiveFn: { type: Function, default: null },
+  /**
+   * The de-esser's reduction now, dB: while it is cutting, the spectrum inside
+   * the detector's band lights up, showing what triggered it.
+   */
+  triggerFn: { type: Function, default: null },
   listenColor: { type: String, default: 'var(--m-second)' },
   /** AUDITION: the monitor is playing the detector's band. */
   audition: { type: Boolean, default: false },
@@ -150,6 +151,10 @@ const spectrumHighlight = computed(() => (props.audition
   ? { lo: props.detect, hi: props.detectHigh, color: props.listenColor }
   : null))
 
+// What the detector hears, lit while it triggers (not shown under MONITOR,
+// which already paints this band).
+const triggerBand = computed(() => ({ lo: props.detect, hi: props.detectHigh }))
+
 const shade = computed(() => ({
   left: `${pctFor(props.detect)}%`,
   width: `${pctFor(props.detectHigh) - pctFor(props.detect)}%`,
@@ -160,7 +165,7 @@ const shade = computed(() => ({
 <template>
   <div class="sbs" :class="{ 'is-disabled': disabled }">
     <div ref="stripEl" class="sbs-well" :class="{ 'is-monitoring': audition }" :style="{ height: `${height}px`, '--c': listenColor }">
-      <DeEsserSpectrum v-if="tapFn" :tap-fn="tapFn" :out-tap-fn="outTapFn" :active-fn="cutActiveFn" :min-hz="minHz" :max-hz="maxHz" :highlight="spectrumHighlight" />
+      <DeEsserSpectrum v-if="tapFn" :tap-fn="tapFn" :trigger-fn="audition ? null : triggerFn" :trigger-band="triggerBand" :min-hz="minHz" :max-hz="maxHz" :highlight="spectrumHighlight" />
       <svg
         :viewBox="`0 0 ${viewW} ${height}`"
         class="sbs-curve"

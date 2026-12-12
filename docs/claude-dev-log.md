@@ -7829,3 +7829,9 @@ are now two separate pictures.
 ### De-Esser: REDUCE / RESTORE split 7 : 3 (December 2026)
 
 Owner: split the two sections by a fixed ratio instead of fixing RESTORE at 220 px and giving REDUCE every extra pixel of a widened window. The grid is now `minmax(0, 7fr) minmax(0, 3fr)`. Measured at the default 778 px it renders 514 / 220 px, the same as the fixed layout, so only a resized window looks different.
+
+### De-Esser: the spectrum lights what triggered, not what was cut (December 2026)
+
+Owner: the cyan cut shading spread across the whole width whenever the broadband Duck acted. That shows where the cut lands, and the owner wanted to see what triggers the detector. Now, while the reduction is ≥ 1 dB, `DeEsserSpectrum` fills the input spectrum in cyan between the detector's LOW and HIGH (`triggerFn` / `triggerBand`). The light holds 150 ms for the analyser's window, then fades over 250 ms so a run of S's reads steady. It is not drawn under MONITOR, which already paints that band.
+
+The in − out cut shading is gone, and so is the output spectrum tap that fed it (`getOutputSpectrum` in the effect and the composable). The input's latency delay stays, so the light lines up with the S being heard.
