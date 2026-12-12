@@ -11,14 +11,12 @@
  *   and in CLASSIC also with the voice (the adaptive lift). Drag it, or use the
  *   arrow keys, to set Sensitivity. Up raises it, so fewer S's are cut.
  *   Double-click returns it to AUTO.
- * - The TICKS are the recent S's (newest right), each at the level it reached:
- *   cyan where it was cut, grey where it stayed under, and ringed where the lisp
- *   guard held the cut back.
  *
  * Axis: dB relative to the threshold Amount sets, Sensitivity not counted. So
- * moving the line never moves the bar or the ticks. Both kernels report on it
- * (`det` / `takeS`); the ticks and bar hold still while the transport is
- * stopped (the scope's `holdScope`).
+ * moving the line never moves the bar. Both kernels report on it (`det`); the
+ * bar falls away while the transport is stopped. WHERE the de-esser cut is the
+ * reduction timeline's job (the waveform, shaded wherever it cut); recent-S
+ * ticks were tried here and dropped as busy.
  */
 import { ref } from 'vue'
 import { useMeterFrame } from '../meters/ballistics.js'
@@ -26,8 +24,6 @@ import { useMeterFrame } from '../meters/ballistics.js'
 const props = defineProps({
   /** Returns the detector's last reading `{ lvl, thr, sib }` or null. */
   detFn: { type: Function, default: null },
-  /** The recent S's, oldest first: `{ over, cut, held, lvl }`. */
-  sEvents: { type: Array, default: () => [] },
   /** The Sensitivity in effect, dB (0 while AUTO); the line sits at minus this when nothing plays. */
   sensitivity: { type: Number, default: 0 },
   auto: { type: Boolean, default: true },
@@ -47,7 +43,6 @@ const AMBER = '#e8a33d'
 const HOLD_MS = 160
 const FALL_DB_PER_S = 40
 const LINE_TAU_MS = 60
-const TICKS = 24
 
 const rootEl = ref(null)
 const canvasEl = ref(null)
@@ -129,30 +124,6 @@ function draw(dt) {
     ctx.fillRect(x0, yb, x1 - x0, bottom - yb)
     ctx.fillStyle = barHot ? props.color : `rgba(190,198,206,${barSib ? 0.6 : 0.35})`
     ctx.fillRect(x0, yb, x1 - x0, 2)
-  }
-
-  // The recent S's, newest right.
-  const evs = props.sEvents
-  const n = Math.min(evs.length, TICKS)
-  if (n) {
-    const slot = (x1 - x0) / TICKS
-    const dw = Math.max(3, Math.min(10, slot * 0.6))
-    for (let i = 0; i < n; i++) {
-      const e = evs[evs.length - n + i]
-      if (!Number.isFinite(e.lvl)) continue
-      const age = n - 1 - i
-      const a = 0.85 - 0.6 * (age / TICKS)
-      const cx = x1 - slot * (age + 0.5)
-      const ty = Math.round(y(e.lvl))
-      const cut = e.cut > 0.3
-      ctx.fillStyle = cut ? withAlpha(props.color, a) : `rgba(175,184,194,${a * 0.8})`
-      ctx.fillRect(cx - dw / 2, ty - 1, dw, 2)
-      if (e.held >= 1) {
-        ctx.strokeStyle = `rgba(255,255,255,${a})`
-        ctx.lineWidth = 1
-        ctx.strokeRect(cx - dw / 2 - 1.5, ty - 3.5, dw + 3, 7)
-      }
-    }
   }
 
   // The threshold.
@@ -239,7 +210,7 @@ function onKey(e) {
     aria-label="Threshold"
     :aria-valuemin="-range" :aria-valuemax="range" :aria-valuenow="-sensitivity"
     :aria-valuetext="auto ? 'AUTO' : fmt(-sensitivity)"
-    title="Threshold. The bar is the level the detector hears in its band, and it turns cyan when an S crosses the line and is cut. The ticks are the recent S's. Drag the line up to cut fewer S's, down to cut more; double-click for AUTO"
+    title="Threshold. The bar is the level the detector hears in its band, and it turns cyan when an S crosses the line and is cut. Drag the line up to cut fewer S's, down to cut more; double-click for AUTO"
     @pointerdown="onDown"
     @pointermove="onMove"
     @pointerup="onUp" @pointercancel="onUp"

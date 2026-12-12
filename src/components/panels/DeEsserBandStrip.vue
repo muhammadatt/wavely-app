@@ -47,10 +47,9 @@ const props = defineProps({
   disabled: { type: Boolean, default: false },
   /**
    * The threshold over the band (DeEsserThresholdOverlay): the detector's
-   * reading, the recent S's and the Sensitivity in effect. No `detFn`, no overlay.
+   * reading and the Sensitivity in effect. No `detFn`, no overlay.
    */
   detFn: { type: Function, default: null },
-  sEvents: { type: Array, default: () => [] },
   sensitivity: { type: Number, default: 0 },
   sensitivityAuto: { type: Boolean, default: true },
   sensitivityRange: { type: Number, default: 12 },
@@ -179,7 +178,6 @@ const shade = computed(() => ({
         data-help="sensitivity"
         :style="{ left: shade.left, width: shade.width }"
         :det-fn="detFn"
-        :s-events="sEvents"
         :sensitivity="sensitivity"
         :auto="sensitivityAuto"
         :range="sensitivityRange"

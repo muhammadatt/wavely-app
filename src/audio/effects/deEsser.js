@@ -140,33 +140,14 @@ export function createDeEsser(audioContext) {
       })
   }
 
-  // The recent S's, for the panel's "over threshold" meter: each as how far
-  // it went past the threshold Amount sets (Sensitivity not counted), the cut
-  // it took and how much of it the lisp guard held back. Both kernels report
-  // them (`takeS`), whichever is making the cut; `sSeq` counts every S so the
-  // panel can tell a new one from a repeat.
-  const S_KEEP = 24
-  const sEvents = []
-  let sSeq = 0
-  function pushS(flat) {
-    if (!flat || scopeHeld) return
-    for (let i = 0; i + 3 < flat.length; i += 4) {
-      sEvents.push({ over: flat[i], cut: flat[i + 1], held: flat[i + 2], lvl: flat[i + 3] })
-      sSeq++
-    }
-    if (sEvents.length > S_KEEP) sEvents.splice(0, sEvents.length - S_KEEP)
-  }
-  function clearS() {
-    sEvents.length = 0
-    sSeq++
-    det = null
-  }
-
   // The detector against its threshold, both in dB on the axis the S reports
   // use (0 = the threshold Amount sets): `lvl` the loudest reading since the
   // last post, `thr` the live threshold (it moves with Sensitivity and, in
   // CLASSIC, with the voice), `sib` whether that reading counted as an S.
   let det = null
+  function clearDet() {
+    det = null
+  }
   function pushDet(d) {
     if (d && !scopeHeld) det = d
   }
@@ -184,7 +165,7 @@ export function createDeEsser(audioContext) {
           eventDb = e.data.cutDb ?? 0
           // In EVENT mode the scope reads the EVENT stage: the softener cuts nothing.
           if (eventOn(params) && !scopeHeld) scope.push(e.data.scope)
-          if (eventOn(params)) { pushS(e.data.s); pushDet(e.data.det) }
+          if (eventOn(params)) pushDet(e.data.det)
         }
         rewire()
       })
@@ -227,7 +208,7 @@ export function createDeEsser(audioContext) {
         broadbandDb = e.data.broadbandDb ?? 0
         airLamp = e.data.air ?? 0
         if (!scopeHeld && !eventOn(params)) scope.push(e.data.scope)
-        if (!eventOn(params)) { pushS(e.data.s); pushDet(e.data.det) }
+        if (!eventOn(params)) pushDet(e.data.det)
       }
       ensureEvent()
       ensureReso()
@@ -263,7 +244,7 @@ export function createDeEsser(audioContext) {
         worklet?.port.postMessage({ type: 'params', params: toKernelParams(params) })
         if (eventOn(params) !== wasEvent) {
           scope.clear()
-          clearS()
+          clearDet()
           ensureEvent()
           rewire()
         }
@@ -334,10 +315,6 @@ export function createDeEsser(audioContext) {
       return scope.view()
     },
 
-    /** The recent S's (oldest first) and a counter that moves with each new one. Read, do not retain. */
-    getSEvents() {
-      return { seq: sSeq, events: sEvents }
-    },
 
     /** The detector's last reading `{ lvl, thr, sib }` (dB re the Amount threshold), or null. */
     getDetector() {
@@ -352,7 +329,7 @@ export function createDeEsser(audioContext) {
     /** Drop the scope's history, e.g. after a seek made it describe other audio. */
     clearScope() {
       scope.clear()
-      clearS()
+      clearDet()
     },
 
     /** The input's spectrum tap, created on first call. */

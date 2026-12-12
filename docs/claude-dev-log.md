@@ -7750,3 +7750,11 @@ Tests (`deEsserSensitivity.test.js`), in both modes:
 - Sensitivity +6 moves the median line −6 dB (±1) and leaves the reading alone (< 0.5 dB).
 
 Not auditioned. The help screenshots are stale (the owner's shot clips are not in this checkout).
+
+### Follow-up: ticks removed, window resizable (December 2026)
+
+The owner found the recent-S ticks busy and hard to read. They also asked whether shading the waveform where the de-esser acts would make more sense. It would, and the REDUCTION timeline under the controls already does this: the output waveform is shaded full height wherever a cut was made, with a white bar where the guard held, frozen while stopped. So the ticks repeated what the timeline shows, in a harder form, and were removed: the overlay, the composable's `hfSEvents` and the wrapper's ring are gone. The kernels' `takeS` reports remain (tested) but nothing on the panel reads them now. The over-the-band display is now just the bar and the threshold line.
+
+The window is now `resizable`, like the Soft Clipper, Reso Tame and EQ:
+- Width flows into the strip and RESTORE, both `1fr` columns.
+- The drag's extra height is split evenly. Half goes to the display row: the strip, the IN / OUT ladders and the GR well grow together so they stay level. The other half goes to the reduction timeline.

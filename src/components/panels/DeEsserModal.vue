@@ -32,11 +32,10 @@
  * either mode, acting only while AUTO is off (AUTO lit = ADVANCED off). It is
  * the amber THRESHOLD line drawn over the detector's band in 01 DETECT
  * (DeEsserThresholdOverlay, as Weiss DeEss and the Oxford SuprEsser draw it),
- * against the detector's own reading (a bar) and ticks for the recent S's;
- * dragging the line takes over from AUTO. It was a knob in its own DETECT
+ * against the detector's own reading (a bar); dragging the line takes over from AUTO. It was a knob in its own DETECT
  * panel, then a separate S-over-threshold stem meter beside the strip.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useDeEsser } from '../../composables/useDeEsser.js'
 import {
   AIR_MAKEUP_MAX_DB,
@@ -71,7 +70,7 @@ const {
   hfAirLamp, getScope, getDetector, holdScope, clearScope, getInputSpectrum,
   hfMode, hfEventAmount, hfEventSplit, hfEventCut,
   syncMode, syncEventAmount, syncEventSplit,
-  hfAdvanced, hfSensitivity, hfSEvents, syncAdvanced, turnSensitivity,
+  hfAdvanced, hfSensitivity, syncAdvanced, turnSensitivity,
   apply, teardown, closeModal,
 } = pluginApi
 
@@ -108,6 +107,15 @@ const REDUCE_SEC_W = 32 + 150 + 20 + FOCUS_W
 const SECTION_COLUMNS = `${REDUCE_SEC_W}px minmax(0, 1fr)`
 const STRIP_H = 168
 const METER_H = 145
+// Resizable like the other display plugins: a wider window widens the strip
+// and RESTORE (both 1fr); extra height is split between the display row (the
+// strip with the meters beside it, kept level) and the reduction timeline.
+const SCOPE_H = 150
+const heightDelta = ref(0)
+const rowGrow = computed(() => Math.round(heightDelta.value / 2))
+const stripH = computed(() => STRIP_H + rowGrow.value)
+const meterH = computed(() => METER_H + rowGrow.value)
+const scopeH = computed(() => SCOPE_H + heightDelta.value - rowGrow.value)
 // The GR bar: 0 dB at the top, full at 24 dB, falling from the top as the cut deepens.
 const GR_FULL_DB = 24
 // The scope's own key is off: the redesign puts it in the timeline's header.
@@ -206,6 +214,8 @@ function formatGuard(v) {
     window-id="de-esser"
     :z="z"
     :width="WINDOW_W"
+    resizable
+    @update:height-delta="heightDelta = $event"
     :accent="ACCENT"
     design="modula"
     brand-lead="DE-ESSER"
@@ -266,11 +276,11 @@ function formatGuard(v) {
             :detect-min="DETECT_HZ_MIN" :detect-max="DETECT_HZ_MAX"
             :high-min="DETECT_HI_MIN" :high-max="DETECT_HI_MAX" :min-ratio="DETECT_MIN_RATIO"
             :detect-default="D.detect" :high-default="D.detectHigh"
-            :min-hz="F_MIN" :max-hz="F_MAX" :height="STRIP_H" :view-w="CURVE_W"
+            :min-hz="F_MIN" :max-hz="F_MAX" :height="stripH" :view-w="CURVE_W"
             :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum"
             :listen-color="LISTEN_COLOR" :disabled="!hfPreview"
             :audition="hfAudition"
-            :det-fn="getDetector" :s-events="hfSEvents"
+            :det-fn="getDetector"
             :sensitivity="hfAdvanced ? hfSensitivity : 0" :sensitivity-auto="!hfAdvanced" :sensitivity-range="SENSITIVITY_MAX_DB"
             @update:detect="syncDetect" @update:detect-high="syncDetectHigh" @update:audition="toggleAudition"
             @update:sensitivity="turnSensitivity" @auto="syncAdvanced(false)"
@@ -278,10 +288,10 @@ function formatGuard(v) {
         </div>
       </section>
       <div class="de-meters" data-help="out-meter">
-        <LevelMeter variant="modula" scale-side="left" :levels="hfInputLevels" label="IN" :height="METER_H" />
+        <LevelMeter variant="modula" scale-side="left" :levels="hfInputLevels" label="IN" :height="meterH" />
         <div class="de-gr" title="Gain reduction: how far the de-esser is turning the audio down right now">
           <span class="de-gr-num">{{ grHeld.gr >= 0.05 ? `−${grHeld.gr.toFixed(1)}` : '0.0' }}</span>
-          <div class="de-gr-well">
+          <div class="de-gr-well" :style="{ height: `${meterH + 10}px` }">
             <div class="de-gr-track">
               <div class="de-gr-fill" :style="{ height: `${grPct}%` }"></div>
               <div class="de-gr-rungs"></div>
@@ -291,7 +301,7 @@ function formatGuard(v) {
         </div>
         <!-- While MONITOR plays the detector's band, OUT is not the processed output: say so. -->
         <LevelMeter
-          variant="modula" scale-side="right" :levels="hfOutputLevels" :height="METER_H"
+          variant="modula" scale-side="right" :levels="hfOutputLevels" :height="meterH"
           :label="hfAudition ? 'DET' : 'OUT'" :label-color="hfAudition ? LISTEN_COLOR : undefined"
           :title="hfAudition ? 'MONITOR is on: this meter shows the band the detector hears, not the processed output' : undefined"
         />
@@ -427,7 +437,7 @@ function formatGuard(v) {
         :accent="LISTEN_COLOR"
         :legend="NO_LEGEND"
         :held="!isPlaying"
-        :height="150"
+        :height="scopeH"
         title="De-Esser activity: the waveform, shaded wherever it de-essed — playhead at the centre, played audio to its left, audio about to play to its right"
         @request-play="togglePlayback"
       />
@@ -465,7 +475,6 @@ function formatGuard(v) {
   margin-top: 14px;
   width: 22px; box-sizing: border-box; padding: 3px; border-radius: 6px;
   background: #0b0e13; box-shadow: inset 0 0 0 1px #1c222c;
-  height: 155px;
 }
 .de-gr-track { position: relative; height: 100%; border-radius: 3px; background: #2a313b; overflow: hidden; }
 .de-gr-fill {

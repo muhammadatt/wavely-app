@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
 import { registerChainPlugin } from './usePluginChain.js'
@@ -73,10 +73,6 @@ const copies = pluginCopies((copy, life) => {
   const hfAdvanced = ref(DE_ESSER_DEFAULTS.advanced)
   const hfSensitivity = ref(DE_ESSER_DEFAULTS.sensitivity)
   const hfEventCut = ref(0)
-  // The recent S's as the meter draws them (see the wrapper's getSEvents);
-  // shallowRef'd array replaced whole when a new S arrives.
-  const hfSEvents = shallowRef([])
-  let sSeqSeen = -1
   // The file's gated RMS and the offset it puts on every detector level. A
   // property of the audio, measured, never a user setting.
   const hfFileLevelDb = ref(null)
@@ -187,11 +183,6 @@ const copies = pluginCopies((copy, life) => {
           hfReso.value = nodes.getReso?.() ?? 0
           hfSoftenCut.value = nodes.getSoften?.() ?? 0
           hfEventCut.value = nodes.getEvent?.() ?? 0
-          const sv = nodes.getSEvents?.()
-          if (sv && sv.seq !== sSeqSeen) {
-            sSeqSeen = sv.seq
-            hfSEvents.value = sv.events.slice()
-          }
           const lamps = nodes.getLamps?.()
           hfAirLamp.value = lamps?.air ?? 0
         }
@@ -662,7 +653,6 @@ const copies = pluginCopies((copy, life) => {
       hfAdvanced,
       hfSensitivity,
       hfEventCut,
-      hfSEvents,
       syncMode,
       syncEventAmount,
       syncEventThreshold,
