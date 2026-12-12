@@ -51,8 +51,9 @@ const props = defineProps({
   audition: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
   /**
-   * The threshold over the band (DeEsserThresholdOverlay): the detector's
-   * reading and the Sensitivity in effect. No `detFn`, no overlay.
+   * The threshold over the band: the detector's reading and the Sensitivity in
+   * effect. DeEsserSpectrum draws the line on the spectrum;
+   * DeEsserThresholdOverlay takes the drag. No `detFn`, no threshold.
    */
   detFn: { type: Function, default: null },
   sensitivity: { type: Number, default: 0 },
@@ -63,6 +64,11 @@ const props = defineProps({
 const emit = defineEmits(['update:detect', 'update:detectHigh', 'update:audition', 'update:sensitivity', 'auto'])
 
 const stripEl = ref(null)
+/** The spectrum's dB range, bottom to top; the threshold line is drawn on it. */
+const SPEC_FLOOR_DB = -100
+const SPEC_TOP_DB = -20
+/** The threshold is being dragged or has focus. */
+const thresholdHot = ref(false)
 const span = () => Math.log2(props.maxHz / props.minHz)
 const pctFor = hz => (Math.log2(hz / props.minHz) / span()) * 100
 const quantize = (hz, step) => Math.round(hz / step) * step
@@ -165,7 +171,11 @@ const shade = computed(() => ({
 <template>
   <div class="sbs" :class="{ 'is-disabled': disabled }">
     <div ref="stripEl" class="sbs-well" :class="{ 'is-monitoring': audition }" :style="{ height: `${height}px`, '--c': listenColor }">
-      <DeEsserSpectrum v-if="tapFn" :tap-fn="tapFn" :trigger-fn="audition ? null : triggerFn" :trigger-band="triggerBand" :min-hz="minHz" :max-hz="maxHz" :highlight="spectrumHighlight" />
+      <DeEsserSpectrum
+        v-if="tapFn" :tap-fn="tapFn" :trigger-fn="audition ? null : triggerFn" :trigger-band="triggerBand"
+        :min-hz="minHz" :max-hz="maxHz" :floor-db="SPEC_FLOOR_DB" :top-db="SPEC_TOP_DB" :highlight="spectrumHighlight"
+        :det-fn="detFn" :sensitivity="sensitivity" :threshold-hot="thresholdHot"
+      />
       <svg
         :viewBox="`0 0 ${viewW} ${height}`"
         class="sbs-curve"
@@ -186,12 +196,12 @@ const shade = computed(() => ({
         v-if="detFn"
         data-help="sensitivity"
         :style="{ left: shade.left, width: shade.width }"
-        :det-fn="detFn"
         :sensitivity="sensitivity"
         :auto="sensitivityAuto"
         :range="sensitivityRange"
-        :color="listenColor"
         :disabled="disabled"
+        :db-span="SPEC_TOP_DB - SPEC_FLOOR_DB"
+        @hot="thresholdHot = $event"
         @update:sensitivity="emit('update:sensitivity', $event)"
         @auto="emit('auto')"
       />

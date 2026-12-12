@@ -7835,3 +7835,11 @@ Owner: split the two sections by a fixed ratio instead of fixing RESTORE at 220 
 Owner: the cyan cut shading spread across the whole width whenever the broadband Duck acted. That shows where the cut lands, and the owner wanted to see what triggers the detector. Now, while the reduction is ≥ 1 dB, `DeEsserSpectrum` fills the input spectrum in cyan between the detector's LOW and HIGH (`triggerFn` / `triggerBand`). The light holds 150 ms for the analyser's window, then fades over 250 ms so a run of S's reads steady. It is not drawn under MONITOR, which already paints that band.
 
 The in − out cut shading is gone, and so is the output spectrum tap that fed it (`getOutputSpectrum` in the effect and the composable). The input's latency delay stays, so the light lines up with the S being heard.
+
+## De-Esser: the threshold drawn on the spectrum (December 2026)
+
+Owner: "shade the spectrum curve above the threshold line … show the threshold in relation to the spectrum so the user can see where to set the threshold." The band-level bar (on the detector's own axis, coral above the line, dashed peak marker) is gone; `DeEsserSpectrum` now draws the line on the spectrum, and `DeEsserThresholdOverlay` is only the drag layer.
+
+- The detector's level is not on the spectrum's per-bin dB scale, so the line is CALIBRATED: on each S post within 15 dB of the threshold, (held band peak) − (held detector level), clamped ±6 dB per step, EMA 0.9 s. On narration at the defaults the raw pairs cluster at −47 to −52 dB, with the first post of each S reading ~10 dB low (the analyser lags), hence holding both sides; the held calibration settled at −50 to −51.7.
+- First try shaded the LIVE spectrum above the line: in most frames the detector fired (cyan) while the jagged live trace sat under the line. A per-cell peak-held trace (60 dB/s fall, the same held values the line is calibrated on) pokes through on the frames where it fires.
+- The dashed peak marker went: placed at the detector's figure (+9 to +18 dB over), it floated well above where the spectrum pokes, since the calibration is a median and the scales do not match in slope. The figure stays as a LAST S label by the line.
