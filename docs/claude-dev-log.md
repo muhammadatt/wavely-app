@@ -7808,3 +7808,20 @@ them at the same 320 px, its ends under the two knobs' outer edges. Lisp Guard
 no longer prints its value under the caption (the drag tip shows it, as Amount
 and HF Restore already did), so the two captions can share a line. The panel is
 ~60 px taller.
+
+### Follow-up: S over the threshold shown on the bar (December 2026)
+
+Owner: the cut shading shows the cut, not where an S triggers the detector,
+and the grey level line read as a second threshold. The band level is a bar
+again (a quiet grey fill), and its part ABOVE the amber threshold is coral:
+an S crossing the line pokes through it by as much as it is over. A dashed
+peak marker holds the last S for 1.5 s with its offset from the threshold
+(+ over, − under), so a short S stays readable after the bar falls.
+
+Only readings the detector calls an S move the bar and the marker. In SMOOTH
+the reading is the full-band peak and vowels — never judged — sat over the line
+most of the time (narration, one preview: 212 posts, 161 over the line, 72
+S's, 51 of them over); drawn, the bar stayed above the line through every
+vowel. CLASSIC's detector reports every sample as judged, so all count. The
+cut shading on the spectrum stays: crossing (the bar) and cut (the shading)
+are now two separate pictures.

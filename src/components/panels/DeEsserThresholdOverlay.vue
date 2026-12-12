@@ -5,10 +5,14 @@
  * where the detector listens and how loud it hears.
  *
  * - The BAND LEVEL bar is the detector's own reading - the reading the cut
- *   decision compares - peak-held, drawn as its top edge only. It never changes
- *   colour on a cut (it did, and the band blinked on every S: the GR meter and
- *   the DETECT lamp already say when it cuts). In SMOOTH it is brighter while
- *   the detector calls the sound an S.
+ *   decision compares - peak-held, a quiet grey fill from the floor. Only the
+ *   part of it ABOVE the threshold is coloured (coral), so an S crossing the
+ *   line visibly pokes through it, by as much as it is over. (The whole band
+ *   once turned cyan on a cut and blinked on every S; this marks the crossing,
+ *   not the cut.) Only readings the detector calls an S move it: in SMOOTH the
+ *   level is the full-band peak and vowels, never judged, would hold it over.
+ * - The PEAK marker holds the loudest recent S for 1.5 s, dashed, with
+ *   how far over (+) or under (−) the threshold it was.
  * - The THRESHOLD line is the live threshold. It moves when Sensitivity moves,
  *   and in CLASSIC also with the voice (the adaptive lift). Drag it, or use the
  *   arrow keys, to set Sensitivity. Up raises it, so fewer S's are cut.
@@ -43,9 +47,13 @@ const props = defineProps({
 const emit = defineEmits(['update:sensitivity', 'auto'])
 
 const AMBER = '#e8a33d'
+/** The part of the level over the threshold: an S that will be cut. */
+const OVER = '#ff6b57'
 const HOLD_MS = 160
 const FALL_DB_PER_S = 40
 const LINE_TAU_MS = 60
+/** The peak marker holds the loudest reading this long, then lets it go. */
+const PEAK_HOLD_MS = 1500
 
 const rootEl = ref(null)
 const canvasEl = ref(null)
@@ -54,7 +62,10 @@ const dragging = ref(null)
 let lastDet = null
 let barDb = -Infinity
 let barHold = 0
-let barSib = false
+let barThr = 0
+let peakDb = -Infinity
+let peakOver = 0
+let peakAge = Infinity
 let lineDb = null
 let focusOn = false
 const onFocus = () => { focusOn = true }
@@ -88,12 +99,22 @@ function draw(dt) {
 
   // The detector: a fresh post replaces a lower held reading; otherwise hold, then fall.
   const d = props.detFn?.() ?? null
-  if (d && d !== lastDet) {
-    lastDet = d
+  // Only readings the detector calls an S move the bar and the peak: in SMOOTH
+  // the level is the full-band peak, and vowels sit over the line ~3/4 of the
+  // time without ever being judged (measured on narration: 161 of 212 posts
+  // over, 51 of them S's). CLASSIC judges every sample, so all count there.
+  const fresh = d && d !== lastDet
+  if (fresh) lastDet = d
+  if (fresh && d.sib) {
     if (d.lvl >= barDb || barHold <= 0) {
       barDb = d.lvl
       barHold = HOLD_MS
-      barSib = !!d.sib
+      barThr = d.thr
+    }
+    if (d.lvl > props.floorDb && (d.lvl >= peakDb || peakAge > PEAK_HOLD_MS)) {
+      peakDb = d.lvl
+      peakOver = d.lvl - d.thr
+      peakAge = 0
     }
   } else if (barHold > 0) {
     barHold -= dt
@@ -102,6 +123,8 @@ function draw(dt) {
     if (barDb < props.floorDb - 1) barDb = -Infinity
   }
   if (!d) lastDet = null
+  peakAge += dt
+  if (peakAge > PEAK_HOLD_MS + 600) peakDb = -Infinity
   const target = d && !dragging.value ? d.thr : -props.sensitivity
   lineDb = lineDb == null || dragging.value ? target : lineDb + (target - lineDb) * (1 - Math.exp(-dt / LINE_TAU_MS))
 
@@ -117,12 +140,51 @@ function draw(dt) {
     ctx.fillRect(x0, yy, x1 - x0, 1)
   }
 
-  // The band level, from the floor of the plot up to the reading.
+  // The band level: a quiet bar from the floor of the plot up to the reading.
+  // The part of it ABOVE the threshold is drawn in OVER — an S crossing the
+  // line pokes through it, and how far it pokes is how far over it is.
   if (barDb > props.floorDb) {
     const yb = y(barDb)
-    // Its top edge only: a filled bar would cover the spectrum's cut shading.
-    ctx.fillStyle = `rgba(190,198,206,${barSib ? 0.6 : 0.35})`
+    const yt = y(lineDb)
+    const over = barDb > barThr
+    const ySplit = over ? Math.max(yb, yt) : bottom
+    ctx.fillStyle = 'rgba(190,198,206,.09)'
+    ctx.fillRect(x0, ySplit, x1 - x0, bottom - ySplit)
+    if (over && yt > yb) {
+      ctx.fillStyle = withAlpha(OVER, 0.42)
+      ctx.fillRect(x0, yb, x1 - x0, yt - yb)
+    } else if (!over) {
+      ctx.fillStyle = 'rgba(190,198,206,.09)'
+      ctx.fillRect(x0, yb, x1 - x0, ySplit - yb)
+    }
+    ctx.fillStyle = over ? OVER : 'rgba(190,198,206,.55)'
     ctx.fillRect(x0, yb, x1 - x0, 2)
+  }
+
+  // The last peak, held: a thin line at the loudest recent reading with how
+  // far over (+) or under (−) the threshold it was, so a short S stays
+  // readable after the bar has fallen.
+  if (peakDb > props.floorDb) {
+    const fade = peakAge <= PEAK_HOLD_MS ? 1 : Math.max(0, 1 - (peakAge - PEAK_HOLD_MS) / 600)
+    const yp = Math.round(y(peakDb)) + 0.5
+    const hit = peakOver > 0
+    ctx.globalAlpha = fade
+    ctx.strokeStyle = hit ? OVER : 'rgba(210,216,222,.6)'
+    ctx.setLineDash([3, 3])
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(x0, yp)
+    ctx.lineTo(x1 - 24, yp)
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.font = '600 9px var(--m-font-mono, monospace)'
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'alphabetic'
+    ctx.fillStyle = hit ? OVER : 'rgba(210,216,222,.75)'
+    const ty = yp - 4 < top + 8 ? yp + 11 : yp - 4
+    ctx.fillText(fmt(peakOver), x1 - 26, ty)
+    ctx.textAlign = 'left'
+    ctx.globalAlpha = 1
   }
 
   // The threshold.
@@ -149,6 +211,11 @@ function draw(dt) {
   ctx.fillStyle = AMBER
   const label = dragging.value ? `THRESHOLD ${fmt(-props.sensitivity)}` : 'THRESHOLD'
   ctx.fillText(label, x0 + 2, yl - 4 < top + 8 ? yl + 12 : yl - 4)
+}
+
+function withAlpha(hex, a) {
+  const v = parseInt(hex.slice(1), 16)
+  return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},${a})`
 }
 
 const fmt = db => (Math.abs(db) < 0.05 ? '0.0 dB' : `${db > 0 ? '+' : '−'}${Math.abs(db).toFixed(1)} dB`)
