@@ -43,6 +43,8 @@ const props = defineProps({
   tapFn: { type: Function, default: null },
   /** The output's spectrum tap, for the cut shading; see DeEsserSpectrum. */
   outTapFn: { type: Function, default: null },
+  /** The de-esser's reduction now, dB: the cut shading grows only while it cuts. */
+  cutActiveFn: { type: Function, default: null },
   listenColor: { type: String, default: 'var(--m-second)' },
   /** AUDITION: the monitor is playing the detector's band. */
   audition: { type: Boolean, default: false },
@@ -158,7 +160,7 @@ const shade = computed(() => ({
 <template>
   <div class="sbs" :class="{ 'is-disabled': disabled }">
     <div ref="stripEl" class="sbs-well" :class="{ 'is-monitoring': audition }" :style="{ height: `${height}px`, '--c': listenColor }">
-      <DeEsserSpectrum v-if="tapFn" :tap-fn="tapFn" :out-tap-fn="outTapFn" :min-hz="minHz" :max-hz="maxHz" :highlight="spectrumHighlight" />
+      <DeEsserSpectrum v-if="tapFn" :tap-fn="tapFn" :out-tap-fn="outTapFn" :active-fn="cutActiveFn" :min-hz="minHz" :max-hz="maxHz" :highlight="spectrumHighlight" />
       <svg
         :viewBox="`0 0 ${viewW} ${height}`"
         class="sbs-curve"

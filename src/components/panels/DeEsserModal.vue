@@ -188,6 +188,8 @@ const lampHeld = useHeldReadings({
 }, { holdMs: 120, fallPerSec: 20 })
 const deessLamp = computed(() => Math.round(Math.min(1, lampHeld.value.cut / 3) * 20) / 20)
 // The GR bar's own fast hold: a 30 ms "s" lights it for a moment, then it falls.
+/** The reduction right now (the GR meter's value), for the spectrum's cut shading. */
+const reductionNow = () => hfTotalReduction.value
 const grHeld = useHeldReadings({ gr: () => hfTotalReduction.value }, { holdMs: 150, fallPerSec: 30 })
 const grPct = computed(() => Math.min(100, (grHeld.value.gr / GR_FULL_DB) * 100))
 // The Air bars share one scale: twice HF Restore's top, since AUTO puts back half the loss.
@@ -279,7 +281,7 @@ function formatGuard(v) {
             :high-min="DETECT_HI_MIN" :high-max="DETECT_HI_MAX" :min-ratio="DETECT_MIN_RATIO"
             :detect-default="D.detect" :high-default="D.detectHigh"
             :min-hz="F_MIN" :max-hz="F_MAX" :height="stripH" :view-w="CURVE_W"
-            :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum" :out-tap-fn="getOutputSpectrum"
+            :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum" :out-tap-fn="getOutputSpectrum" :cut-active-fn="reductionNow"
             :listen-color="LISTEN_COLOR" :disabled="!hfPreview"
             :audition="hfAudition"
             :det-fn="getDetector"

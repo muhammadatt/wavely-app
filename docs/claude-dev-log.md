@@ -7787,3 +7787,13 @@ scale with their readouts. RESTORE is now a fixed 220 px and REDUCE takes the
 rest of the row (it was 382 px against RESTORE's ~340, so the two read as
 equal); REDUCE's controls are spread evenly and Band Focus grows to 200 px. A
 wider window now widens REDUCE, not RESTORE.
+
+### Follow-up: the cut shading only while it cuts (December 2026)
+
+Owner: the shading should show only when an S is being cut. It was drawn
+wherever in − out passed 2 dB, so analyser mismatch and a 300 ms hold + 30
+dB/s fall kept it up between S's. It now GROWS only while the plugin's
+reduction (the GR meter's value) is ≥ 1 dB, with a 150 ms grace for the
+analysers' ~93 ms window, and each cell holds 100 ms then falls 60 dB/s.
+Measured on narration over 400 frames: shaded frames 255 → 184 against 173
+frames with reduction; what is left is that grace and the fade.

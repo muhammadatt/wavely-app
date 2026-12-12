@@ -36,6 +36,12 @@ const props = defineProps({
    */
   outTapFn: { type: Function, default: null },
   cutColor: { type: String, default: '#38d6e8' },
+  /**
+   * Returns the de-esser's reduction right now, dB (positive; the GR meter's
+   * value). The shading only grows while it is cutting: with nothing cut, any
+   * gap between the two analysers is their own noise, not a cut.
+   */
+  activeFn: { type: Function, default: null },
 })
 
 const canvasEl = ref(null)
@@ -44,10 +50,18 @@ const TILT_DB_PER_OCT = 4.5
 /** Cuts under this are not drawn: the two analysers never agree exactly. */
 const CUT_MIN_DB = 2
 /** A cell's cut holds this long at its peak, then falls at CUT_FALL_DB_S. */
-const CUT_HOLD_S = 0.3
-const CUT_FALL_DB_S = 30
+const CUT_HOLD_S = 0.1
+const CUT_FALL_DB_S = 60
 /** Cells this close to the display floor are noise on both sides: no cut. */
 const CUT_GATE_DB = 8
+/** Reduction (dB) at which the plugin counts as cutting. */
+const ACTIVE_DB = 1
+/**
+ * How long a cut stays "active" after the reduction lets go: the analysers
+ * read a ~93 ms window, so the spectrum shows an S a little after it.
+ */
+const ACTIVE_HOLD_S = 0.15
+let activeAge = Infinity
 let mapper = null
 let mapperKey = ''
 const cutHeld = new Float32Array(CELLS)
@@ -57,9 +71,12 @@ useMeterFrame((dtMs) => draw(dtMs / 1000))
 
 function updateCut(values, outValues, dt) {
   const step = Math.min(0.1, Math.max(0, dt || 0))
+  if (!props.activeFn || props.activeFn() >= ACTIVE_DB) activeAge = 0
+  else activeAge += step
+  const active = activeAge <= ACTIVE_HOLD_S
   for (let d = 0; d < cutHeld.length; d++) {
     let cut = 0
-    if (outValues && values[d] > props.floorDb + CUT_GATE_DB) {
+    if (active && outValues && values[d] > props.floorDb + CUT_GATE_DB) {
       cut = values[d] - outValues[d]
       if (cut < CUT_MIN_DB) cut = 0
     }
