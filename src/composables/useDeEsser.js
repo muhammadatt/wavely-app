@@ -455,6 +455,17 @@ const copies = pluginCopies((copy, life) => {
       if (hfAdvanced.value) scheduleAutoAir()
     }
 
+    /**
+     * The panel's Sensitivity knob, which works like HF Restore's: while AUTO is
+     * lit (ADVANCED off) it shows the offset in effect, 0 dB, and turning it takes
+     * over — AUTO drops and the knob's value is the offset. Preset loads go
+     * through syncAdvanced / syncSensitivity, which never flip each other.
+     */
+    function turnSensitivity(v) {
+      if (!hfAdvanced.value) syncAdvanced(true)
+      syncSensitivity(v)
+    }
+
     /** Spread an Amount over the two stages by the Split (the % that goes to the EQ). */
     function spread(total, split) {
       const { duck, amount } = splitAmount(total, split)
@@ -642,6 +653,7 @@ const copies = pluginCopies((copy, life) => {
       syncEventSplit,
       syncAdvanced,
       syncSensitivity,
+      turnSensitivity,
       hfSplit,
       hfTotal,
       hfGuard,

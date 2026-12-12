@@ -66,7 +66,7 @@ const {
   hfAirLamp, getScope, holdScope, clearScope, getInputSpectrum,
   hfMode, hfEventAmount, hfEventSplit, hfEventCut,
   syncMode, syncEventAmount, syncEventSplit,
-  hfAdvanced, hfSensitivity, syncAdvanced, syncSensitivity,
+  hfAdvanced, hfSensitivity, syncAdvanced, turnSensitivity,
   apply, teardown, closeModal,
 } = pluginApi
 
@@ -270,20 +270,20 @@ function formatGuard(v) {
           ></span>
         </header>
         <div class="de-knob-row">
-          <div class="de-knob" data-help="sensitivity" :class="{ 'is-dim': !hfAdvanced }">
+          <div class="de-knob" data-help="sensitivity">
             <ModulaKnob
               variant="arc" :size="108" bipolar
-              :model-value="hfSensitivity" :min="-SENSITIVITY_MAX_DB" :max="SENSITIVITY_MAX_DB" :step="0.5" :default-value="D.sensitivity"
-              label="Sensitivity" :color="ACCENT" :format-value="v => (hfAdvanced ? formatSensitivity(v) : 'AUTO')" :disabled="!hfPreview || !hfAdvanced"
-              title="Moves the threshold Amount sets, in either mode. Up catches quieter S sounds, down leaves borderline ones alone. Turn AUTO off to use it. Double-click to reset"
-              @update:model-value="syncSensitivity"
+              :model-value="hfAdvanced ? hfSensitivity : 0" :min="-SENSITIVITY_MAX_DB" :max="SENSITIVITY_MAX_DB" :step="0.5" :default-value="D.sensitivity"
+              label="Sensitivity" :color="ACCENT" :format-value="formatSensitivity" :disabled="!hfPreview"
+              title="Moves the threshold Amount sets, in either mode. Up catches quieter S sounds, down leaves borderline ones alone. While AUTO is lit it reads 0 dB; turn it to take over (AUTO drops and the value stays). Double-click to reset"
+              @update:model-value="turnSensitivity"
             />
           </div>
           <button
             data-help="advanced"
             type="button" class="de-pill" :class="{ 'is-on': !hfAdvanced }" :disabled="!hfPreview"
             role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
-            title="AUTO: the threshold is the one Amount sets. Turn AUTO off to move it by hand with Sensitivity"
+            title="AUTO: the threshold is the one Amount sets. Turn the knob to take over; AUTO drops and keeps the value"
             @click="syncAdvanced(!hfAdvanced)"
           ><span class="de-pill-dot"></span>AUTO</button>
         </div>
@@ -506,7 +506,6 @@ function formatGuard(v) {
 
 .de-knob-row { display: flex; align-items: flex-start; justify-content: center; gap: 24px; }
 .de-knob { display: flex; flex-direction: column; align-items: center; }
-.de-knob.is-dim { opacity: .4; transition: opacity .15s; }
 .de-knob-row .de-pill { margin-top: 40px; }
 
 .de-pill {

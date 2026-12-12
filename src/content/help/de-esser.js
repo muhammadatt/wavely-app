@@ -152,7 +152,7 @@ export default {
       label: 'SENSITIVITY',
       group: 'DETECT',
       shot: 'sensitivity',
-      text: 'Moves the threshold that Amount sets, so you can choose how quiet an S has to be before it is cut. Only acts while AUTO beside it is off.',
+      text: 'Moves the threshold that Amount sets, so you can choose how quiet an S has to be before it is cut. While AUTO beside it is lit it reads 0 dB; turning it takes over.',
       details: [
         'Turning Amount up already lowers the threshold. Sensitivity moves it further from there, in either mode, so Amount keeps its meaning.',
         'Up (+) catches quieter S sounds, for a narrator whose S sits low but still sounds sharp. Down (−) leaves borderline ones alone.',
@@ -165,7 +165,7 @@ export default {
       label: 'AUTO (SENSITIVITY)',
       group: 'DETECT',
       shot: 'advanced',
-      text: 'Lit, the De-Esser uses the threshold Amount sets and Sensitivity reads AUTO. Turn it off to move the threshold by hand with Sensitivity.',
+      text: 'Lit, the De-Esser uses the threshold Amount sets and Sensitivity reads 0 dB. Turning the Sensitivity knob takes over: AUTO goes out and the value stays. Light it again to go back to the threshold Amount sets.',
       range: 'On, Off',
       default: 'On',
     },
