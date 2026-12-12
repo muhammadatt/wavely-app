@@ -68,7 +68,7 @@ export default {
       ],
     },
     {
-      label: 'CLASSIC / SMOOTH',
+      label: 'SMOOTH / CLASSIC',
       group: 'REDUCE',
       shot: 'mode',
       text: 'Chooses how each S is turned down: by one steady cut per S (SMOOTH), or by a gain that follows it (CLASSIC).',

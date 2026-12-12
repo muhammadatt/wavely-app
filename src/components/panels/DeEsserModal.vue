@@ -92,6 +92,14 @@ const ACCENT = '#e8a33d'
 const LISTEN_COLOR = '#3fd0de'
 // The display row: the strip is as tall as each meter (readout well, ladder,
 // caption — 211 px with a 145 px ladder).
+// Sized to what the faceplate holds (owner, December 2026: no wider than it must
+// be): the outer sections fit the HF LOST / HF RESTORE bars on one line, REDUCE
+// the 150 px Amount beside Lisp Guard and a FOCUS_W Band Focus slider.
+const SIDE_SEC_W = 288
+const FOCUS_W = 140
+const REDUCE_SEC_W = 32 + 150 + 16 + FOCUS_W
+const WINDOW_W = 2 * 14 + 2 * SIDE_SEC_W + REDUCE_SEC_W + 2 * 16
+const SECTION_COLUMNS = `${SIDE_SEC_W}px ${REDUCE_SEC_W}px ${SIDE_SEC_W}px`
 const DISPLAY_H = 211
 const METER_H = 145
 // The GR bar: 0 dB at the top, full at 24 dB, falling from the top as the cut deepens.
@@ -116,10 +124,10 @@ const envelope = useTimelineEnvelope()
 // each stage actually got, as a note under the knob.
 const isEvent = computed(() => hfMode.value === 'event')
 const MODE_OPTIONS = [
-  // Shown as CLASSIC / SMOOTH (owner, December 2026); the ids stay. CLASSIC
-  // first, as the redesign has it; SMOOTH is still the default.
-  { value: 'dynamic', label: 'CLASSIC', title: 'A classic de-esser: the cut follows the S as it rises and falls. No delay' },
+  // Shown as SMOOTH / CLASSIC (owner, December 2026); the ids stay. SMOOTH,
+  // the default, comes first.
   { value: 'event', label: 'SMOOTH', title: `Turns each whole S down by one steady amount, so it keeps its shape and tone. Preview plays ${EVENT_LOOKAHEAD_MS} ms late` },
+  { value: 'dynamic', label: 'CLASSIC', title: 'A classic de-esser: the cut follows the S as it rises and falls. No delay' },
 ]
 // The Amount knob and the Split slider drive whichever mode is on.
 const amountValue = computed(() => (isEvent.value ? hfEventAmount.value : hfTotal.value))
@@ -190,7 +198,7 @@ function formatGuard(v) {
   <FloatingWindow
     window-id="de-esser"
     :z="z"
-    :width="1080"
+    :width="WINDOW_W"
     :accent="ACCENT"
     design="modula"
     brand-lead="DE-ESSER"
@@ -244,7 +252,7 @@ function formatGuard(v) {
     </div>
 
     <!-- ── CONTROLS: Detect → Reduce → Restore ───────────────────────────── -->
-    <div class="de-sections">
+    <div class="de-sections" :style="{ gridTemplateColumns: SECTION_COLUMNS }">
       <!-- 01 DETECT: when it cuts. -->
       <section class="de-sec">
         <header class="de-sec-head">
@@ -311,7 +319,7 @@ function formatGuard(v) {
               @update:model-value="onAmount"
             />
           </div>
-          <div class="de-reduce-side">
+          <div class="de-reduce-side" :style="{ width: `${FOCUS_W}px` }">
             <div class="de-knob" data-help="lisp-guard">
               <ModulaKnob
                 variant="arc" :size="80" show-value editable
@@ -327,7 +335,7 @@ function formatGuard(v) {
                 <span class="de-focus-num">{{ formatSplit(splitValue) }}</span>
               </div>
               <ModulaFillSlider
-                orientation="horizontal" :length="226"
+                orientation="horizontal" :length="FOCUS_W"
                 :model-value="splitValue" :min="0" :max="100" :step="1" :default-value="splitDefault"
                 label="" :ends="['WIDE', 'SPLIT']" flat :format-value="formatSplit"
                 :color="ACCENT" :disabled="!hfPreview"
@@ -466,7 +474,6 @@ function formatGuard(v) {
 .de-sections {
   margin-top: 12px;
   display: grid;
-  grid-template-columns: 322fr 480fr 322fr;
   gap: 16px;
 }
 .de-sec {
@@ -523,9 +530,9 @@ function formatGuard(v) {
 .de-hz-cell { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .de-hz-cell .de-well { width: 100%; box-sizing: border-box; padding: 6px 2px; text-align: center; }
 
-.de-reduce { display: flex; gap: 18px; align-items: flex-start; flex: 1; }
+.de-reduce { display: flex; gap: 16px; align-items: flex-start; flex: 1; }
 .de-reduce-side {
-  flex: 1; min-width: 0; align-self: stretch;
+  flex: none; min-width: 0; align-self: stretch;
   display: flex; flex-direction: column; justify-content: space-between; align-items: center;
   gap: 12px;
 }

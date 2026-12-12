@@ -7677,6 +7677,7 @@ Owner's design canvas "De-Esser faceplate redesign" (board "De-Esser — redesig
   the default), Amount as a 150 px ticks knob, Lisp Guard, BAND FOCUS (the Split).
 - 03 RESTORE: HF Restore + AUTO, HF LOST (`hfAirLossDb`) and HF RESTORE (`hfAir`) — first shipped as AIR LOST / ADDED BACK; renamed so the labels fit one line. ⚠ The loss bar was always EMPTY: `measureTopLossDb` returns a NEGATIVE dB (a cut) and the bar and readout took a positive one, and the loss was measured only with AUTO on. Now negated in the panel, and `scheduleAutoAir` measures whenever the preview runs; with AUTO off it updates the readout and never the knob (`autoOwnerSeq`, bumped when the knob is taken back)
 - The CLASSIC / SMOOTH selector is ModulaSegmented's new `flat` variant (the reference's: 28 px, 86 px-wide options at 11 px in a #1a1c20 tray, the lit option a flat #2f3844 fill), also shown in the Modula Kit gallery; the raised `inline` cap stays the kit's default
+- SMOOTH moved to the LEFT of the selector (it is the default). The window went 1080 → 974 px: the sections are fixed at 288 / 338 / 288 (`SIDE_SEC_W`, `REDUCE_SEC_W` from the 150 px Amount + a 140 px Band Focus, `FOCUS_W`), the outer ones set by the HF LOST / HF RESTORE bars, the narrowest that keeps every label on one line
   bars on one scale (2 × AIR_MAKEUP_MAX_DB, since AUTO puts back half the loss).
 - Timeline: REDUCTION total, a well with the SMOOTH cut and +200 ms (CLASSIC: DUCK /
   EQ) and SOFT, a Reduced / Guarded key; the scope shades cyan and its canvas key is
