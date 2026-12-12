@@ -102,13 +102,15 @@ const LISTEN_COLOR = '#3fd0de'
 // Lisp Guard and a FOCUS_W Band Focus slider) and 03 RESTORE (the rest).
 const WINDOW_W = 778
 const SIDE_KNOB = 84
-const FOCUS_W = 180
-const REDUCE_SEC_W = 32 + 150 + 20 + FOCUS_W
-const SECTION_COLUMNS = `${REDUCE_SEC_W}px minmax(0, 1fr)`
+const FOCUS_W = 200
+// REDUCE takes the width, RESTORE keeps what its knob and two bars need
+// (owner, December 2026: they were about equal).
+const RESTORE_SEC_W = 220
+const SECTION_COLUMNS = `minmax(0, 1fr) ${RESTORE_SEC_W}px`
 const STRIP_H = 168
 const METER_H = 145
 // Resizable like the other display plugins: a wider window widens the strip
-// and RESTORE (both 1fr); extra height is split between the display row (the
+// and REDUCE (both 1fr); extra height is split between the display row (the
 // strip with the meters beside it, kept level) and the reduction timeline.
 const SCOPE_H = 150
 const heightDelta = ref(0)
@@ -390,18 +392,30 @@ function formatGuard(v) {
             />
           </div>
         </div>
-        <!-- One bar on one 12 dB scale: what the cut took off the top (cyan) with
-             what HF Restore puts back drawn over it (amber). -->
-        <div class="de-air" title="HF LOST: the top end (above 5 kHz) the cut is measured to take off the selection. BACK: what HF Restore puts back, on the vowels">
-          <div class="de-air-head">
-            <span><span class="m-caption">Lost</span> <span class="de-air-num is-lost">{{ hfAirLossDb == null ? '—' : fmtCut(-hfAirLossDb) }}</span></span>
-            <span><span class="m-caption">Back</span> <span class="de-air-num is-added">{{ hfAir > 0 ? `+${hfAir.toFixed(1)} dB` : 'OFF' }}</span></span>
+        <!-- Two bars stacked on one 12 dB scale (owner, December 2026: the one
+             bar with BACK drawn over LOST was split): what the cut took off the
+             top (cyan), then what HF Restore puts back (amber). -->
+        <div class="de-air">
+          <div class="de-air-row" title="HF Lost: the top end (above 5 kHz) the cut is measured to take off the selection">
+            <div class="de-air-head">
+              <span class="m-caption">HF Lost</span>
+              <span class="de-air-num is-lost">{{ hfAirLossDb == null ? '—' : fmtCut(-hfAirLossDb) }}</span>
+            </div>
+            <div class="de-bar"><div class="de-bar-track">
+              <div class="de-bar-fill is-lost" :style="{ width: `${airPct(hfAirLossDb == null ? null : -hfAirLossDb)}%` }"></div>
+              <div class="de-bar-rungs"></div>
+            </div></div>
           </div>
-          <div class="de-bar"><div class="de-bar-track">
-            <div class="de-bar-fill is-lost" :style="{ width: `${airPct(hfAirLossDb == null ? null : -hfAirLossDb)}%` }"></div>
-            <div class="de-bar-fill is-added" :style="{ width: `${airPct(hfAir)}%` }"></div>
-            <div class="de-bar-rungs"></div>
-          </div></div>
+          <div class="de-air-row" title="HF Restore: what the knob puts back on top, on the vowels, on the same scale">
+            <div class="de-air-head">
+              <span class="m-caption">HF Restore</span>
+              <span class="de-air-num is-added">{{ hfAir > 0 ? `+${hfAir.toFixed(1)} dB` : 'OFF' }}</span>
+            </div>
+            <div class="de-bar"><div class="de-bar-track">
+              <div class="de-bar-fill is-added" :style="{ width: `${airPct(hfAir)}%` }"></div>
+              <div class="de-bar-rungs"></div>
+            </div></div>
+          </div>
         </div>
       </section>
     </div>
@@ -549,7 +563,7 @@ function formatGuard(v) {
 .de-band-well .m-caption { margin-right: 2px; }
 .de-band-sep { color: #5d6670; }
 
-.de-reduce { display: flex; gap: 16px; align-items: flex-start; flex: 1; }
+.de-reduce { display: flex; gap: 16px; align-items: flex-start; justify-content: space-evenly; flex: 1; }
 .de-reduce-side {
   flex: none; min-width: 0; align-self: stretch;
   display: flex; flex-direction: column; justify-content: space-between; align-items: center;
@@ -559,7 +573,8 @@ function formatGuard(v) {
 .de-focus-head { display: flex; justify-content: space-between; align-items: baseline; }
 .de-focus-num { font: 500 11px/1 var(--m-font-mono); color: #eaf6f8; font-variant-numeric: tabular-nums; }
 
-.de-air { margin-top: auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.de-air { margin-top: auto; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.de-air-row { display: flex; flex-direction: column; gap: 6px; }
 .de-air-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; white-space: nowrap; }
 .de-air-num { font: 500 10.5px/1 var(--m-font-mono); font-variant-numeric: tabular-nums; }
 .de-air-num.is-lost { color: #7fe9f6; }

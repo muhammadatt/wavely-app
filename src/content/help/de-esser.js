@@ -143,7 +143,7 @@ export default {
         'Removing sibilance makes the whole file sound duller even when no vowel changed, because the S carried most of the file’s top end. This puts some of that impression back.',
         'It uses Air Boost’s curve and fades out as each S arrives and in the pauses, so it neither hands the cut back to the sibilants nor lifts room noise.',
         'It reads OFF at 0.',
-        'Under it, one bar shows the top end the cut was measured to take off the selection in cyan (LOST, with AUTO on or off) and what the knob puts back drawn over it in amber (BACK), on one scale.',
+        'Under it, two bars on one scale: HF Lost (cyan) is the top end the cut was measured to take off the selection, with AUTO on or off; HF Restore (amber) is what the knob puts back. With AUTO on, the second sits at half the first.',
       ],
       range: 'OFF to +6.0 dB in 0.1 dB steps',
       default: 'Set by AUTO',

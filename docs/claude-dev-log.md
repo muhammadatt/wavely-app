@@ -7778,3 +7778,12 @@ processed audio, so no cut is drawn. Measured in the browser on narration:
 peak cut per frame 0–12 dB, S's 4–9 dB. A first build read 0 everywhere —
 `createLogMapper().map` fills one buffer it owns, so the input's values were
 overwritten by the output's; the input is now copied first.
+
+### Follow-up: HF Lost and HF Restore as two bars; REDUCE wider (December 2026)
+
+Owner: the one RESTORE bar (HF Restore's BACK drawn in amber over the cyan
+LOST) becomes two stacked bars, HF LOST over HF RESTORE, on the same 12 dB
+scale with their readouts. RESTORE is now a fixed 220 px and REDUCE takes the
+rest of the row (it was 382 px against RESTORE's ~340, so the two read as
+equal); REDUCE's controls are spread evenly and Band Focus grows to 200 px. A
+wider window now widens REDUCE, not RESTORE.
