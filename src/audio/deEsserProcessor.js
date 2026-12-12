@@ -337,6 +337,20 @@ export const LISTEN_MODES = ['off', 'delta', 'sidechain', 'preair']
  */
 export const ROTATOR_DETECTOR_TRIM_DB = -0.5
 
+/**
+ * S REPORT (December 2026, the panel's DETECT meter): an "s" is a run where the
+ * detector stands within S_RUN_FLOOR_DB of the lower of the two stages'
+ * thresholds (as Amount sets them, without Sensitivity) while the voice does
+ * not lead (the voice-led weight under 0.5), held across gaps shorter than
+ * S_RUN_GAP_MS and kept when it lasts S_RUN_MIN_MS. It reports its peak over
+ * that threshold, the deepest cut it took and the most the lisp guard held
+ * back. Reasoned, not fitted; it never touches the audio.
+ */
+const S_RUN_FLOOR_DB = -15
+const S_RUN_GAP_MS = 20
+const S_RUN_MIN_MS = 10
+const S_REPORT_MAX = 32
+
 const LN10_OVER_20 = Math.LN10 / 20
 const DB_PER_NEPER = 20 / Math.LN10
 const FOLLOWER_FLOOR = 1e-15
@@ -765,6 +779,11 @@ export class DeEsserKernel {
     this.meterMaxReduction = 0
     this.meterMaxBroadband = 0
     this.lastThresholdLiftDb = 0
+    this.sensDb = 0
+    this.sRun = null
+    this.sReady = []
+    this.sGapN = Math.max(1, Math.round(S_RUN_GAP_MS * sampleRate / 1000))
+    this.sMinN = Math.max(1, Math.round(S_RUN_MIN_MS * sampleRate / 1000))
 
     this.params = { ...DE_ESSER_KERNEL_DEFAULTS }
     this.setParams({}, true)
@@ -821,6 +840,7 @@ export class DeEsserKernel {
     // Sensitivity shifts both macro thresholds down; it is not a level, so the
     // voiced floor and Module C's reference (which read levelOffsetDb) stay put.
     const sens = clamp(Number(p.sensitivityDb) || 0, -SENSITIVITY_MAX_DB, SENSITIVITY_MAX_DB)
+    this.sensDb = sens
     // 0 % still means "never engages", whatever the file's level.
     this.tBase.set(p.amount > 0 ? amountToThresholdDb(p.amount, this.tuning) + off - sens : 0, immediate)
     this.dMax.set(amountToMaxDepthDb(p.amount, this.tuning), immediate)
@@ -1029,8 +1049,9 @@ export class DeEsserKernel {
 
         let duckTarget = 0
         let duckHeld = 0
+        let tDuck = Infinity
         if (dSlope > 0) {
-          const tDuck = adaptiveThresholdDb(dBase, lmDb, kappa, lRef, tuning.maxShiftDb)
+          tDuck = adaptiveThresholdDb(dBase, lmDb, kappa, lRef, tuning.maxShiftDb)
           const hfD = this.relDuckVowel !== null ? hfDuckDb : hfDb
           duckTarget = gainComputerDb(hfD, tDuck, 1 / dSlope, dDepth, tuning.kneeDb)
           if (this.lispGuard && duckTarget < 0) {
@@ -1062,12 +1083,14 @@ export class DeEsserKernel {
         // stages together reach −9.8 dB where it should hold ~−5.
         const hfEqDb = hfDb + this.bbGainDb
         let target = slope > 0 ? gainComputerDb(hfEqDb, tEff, 1 / slope, dMax, tuning.kneeDb) : 0
+        let eqHeld = 0
         if (this.lispGuard && target < 0) {
           // Read post-duck, so the guard caps the TOTAL of both stages.
           const allowed = hfEqDb - voiceDb - floor
           const cap = allowed > 0 ? allowed : 0
           if (target < -cap) {
-            if (duckHeld + (-cap - target) > scHeld) scHeld = duckHeld + (-cap - target)
+            eqHeld = -cap - target
+            if (duckHeld + eqHeld > scHeld) scHeld = duckHeld + eqHeld
             target = -cap
           }
         }
@@ -1077,6 +1100,31 @@ export class DeEsserKernel {
         this.lastThresholdLiftDb = tEff - base
         if (gainOut) gainOut[off + i] = this.shelfGainDb + this.bbGainDb
         if (-this.shelfGainDb > this.meterMaxReduction) this.meterMaxReduction = -this.shelfGainDb
+
+        // ── S report (never touches the audio; see S_RUN_FLOOR_DB) ─────────
+        const tLow = Math.min(slope > 0 ? tEff : Infinity, tDuck)
+        if (tLow !== Infinity || this.sRun) {
+          const over = tLow === Infinity ? -300 : hfDb - (tLow + this.sensDb)
+          const r = this.sRun
+          if (over > S_RUN_FLOOR_DB && wl < 0.5) {
+            const cut = -(this.shelfGainDb + this.bbGainDb)
+            const held = duckHeld + eqHeld
+            if (!r) this.sRun = { over, cut, held, len: 1, gap: 0 }
+            else {
+              if (over > r.over) r.over = over
+              if (cut > r.cut) r.cut = cut
+              if (held > r.held) r.held = held
+              r.len += r.gap + 1
+              r.gap = 0
+            }
+          } else if (r && ++r.gap >= this.sGapN) {
+            if (r.len >= this.sMinN) {
+              this.sReady.push(r.over, r.cut > 0 ? r.cut : 0, r.held)
+              if (this.sReady.length > 3 * S_REPORT_MAX) this.sReady.splice(0, 3)
+            }
+            this.sRun = null
+          }
+        }
       }
 
       if (this.detectOnly) {
@@ -1184,6 +1232,14 @@ export class DeEsserKernel {
     this.meterCount += n
   }
 
+  /** The "s" sounds ended since the last call, flat [over, cut, held, …] dB, or null. */
+  takeS() {
+    if (!this.sReady.length) return null
+    const r = this.sReady
+    this.sReady = []
+    return r
+  }
+
   /**
    * Metering snapshot, at most every `meterPeriod` samples; null otherwise.
    * Reports the MAX reduction since the last snapshot, so a brief sibilant
@@ -1196,6 +1252,9 @@ export class DeEsserKernel {
       reductionDb: this.meterMaxReduction,
       broadbandDb: this.meterMaxBroadband,
       thresholdLiftDb: this.lastThresholdLiftDb,
+      // The "s" sounds ended since the last snapshot, flat [over, cut, held, …]
+      // (see S_RUN_FLOOR_DB), or null.
+      s: this.takeS(),
       // The Air lamp (0–1: the voicing weight in VOICED mode, 1 in STATIC, 0
       // with Air off).
       air: this.airDb > 0 && this.listen === 'off' ? (this.airVoiced ? this.airW : 1) : 0,

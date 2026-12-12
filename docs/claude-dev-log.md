@@ -7705,3 +7705,15 @@ Owner asked how to make the two side sections more compact, then for all four su
 3. DETECT's two LOW / HIGH wells became one split well (cyan, "4.00 kHz | OFF") with LOW / HIGH captions under each half. The `detect-low` / `detect-high` help shots stay on the display's handles.
 4. RESTORE's two bars became one: LOST (cyan) with BACK (amber) drawn over it on the same 12 dB scale, figures on one line above.
 Side sections 288 → 190 px, window 974 → 778 px; height unchanged (REDUCE sets it). Help screenshots for the De-Esser need re-shooting.
+
+## De-Esser: S over threshold — 01 DETECT becomes the display (December 2026)
+
+Owner: "show how far each S goes past the threshold and allow the user to visually adjust", keeping 778 px. A draggable horizontal line on the spectrum was raised and dropped: the threshold is not a level on that picture (it follows the file's gated RMS, and in CLASSIC the adaptive voice-relative threshold), and the spectrum is an average, so a line there would claim a comparison the detector never makes.
+
+Instead each kernel now REPORTS every S (`takeS`, flat triples over / cut / held, ≤ 32 per post):
+- EVENT (`dsp/eventDeEsser.js`): at `_commit`, `over = excess − sensitivityDb` (the kernel now receives `sensitivityDb`, information only — its threshold already carries it), released once the S has played (`at ≤ n − D`), so the dot appears as it is heard.
+- DYNAMIC (`DeEsserKernel`): a RUN while `hfDb − (min(tEff, tDuck) + sens)` is above −15 dB and the voicing weight < 0.5; it keeps the max over, the max cut (shelf + broadband) and the max guard-held, closes after 20 ms below, and is reported if ≥ 10 ms. `over` adds the Sensitivity back, so both modes read on the axis of the threshold Amount sets.
+
+Measured on the two marketing narration clips (male / narration, defaults): CLASSIC 77 / 77 S's, over −12 to +26 dB; SMOOTH 52 / 59, −10 to +20; the readings are identical at Sensitivity 0 and +6 (only the cut moves). Axis −15 to +25 dB.
+
+Panel: `DeEsserSMeter.vue` (150 × 152), a stem per S from the amber line (= −Sensitivity) to its reading, newest right, cyan above the line, grey below, white ring where the guard held ≥ 1 dB, fading with age; drag / arrow keys move the line (`turnSensitivity`, so AUTO drops), double-click restores AUTO. The wrapper keeps the last 24 (`getSEvents`, a seq counter; cleared on a mode change and on clearScope; frozen with the scope while stopped), the composable copies them into `hfSEvents` when the seq moves. The display row is now the framed 01 DETECT section (lamp, BAND readout, Sensitivity figure, AUTO in its header), the old DETECT panel and its knob are gone, and REDUCE (382 px, Band Focus 180) and RESTORE (the rest) are 02 / 03. Tests: `deEsserSensitivity.test.js` — three S's reported once each in both modes, in level order, the ones over the line cut, readings unmoved by Sensitivity. Help screenshots not re-shot (the owner's clips are not in this sandbox). Not auditioned.

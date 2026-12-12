@@ -28,8 +28,11 @@
  * decided with lookahead (dsp/eventDeEsser.js), so it keeps its shape and tone;
  * the Amount and Split then drive EVENT's own decision (Amount lowers its
  * threshold as DYNAMIC's does — no Threshold knob, owner), and the readout shows EVENT's cut. EVENT plays EVENT_LOOKAHEAD_MS late.
- * ADVANCED (December 2026): a Sensitivity knob, dB on the threshold Amount sets
- * in either mode, acting only while the ADVANCED pill is lit.
+ * ADVANCED (December 2026): Sensitivity, dB on the threshold Amount sets in
+ * either mode, acting only while AUTO is off (AUTO lit = ADVANCED off). It is
+ * the amber LINE of the S-over-threshold meter in 01 DETECT (DeEsserSMeter):
+ * each recent S is a stem to how far it went past the threshold, and dragging
+ * the line takes over from AUTO. It was a knob in its own DETECT panel.
  */
 import { computed } from 'vue'
 import { useDeEsser } from '../../composables/useDeEsser.js'
@@ -47,6 +50,7 @@ import ModulaFillSlider from '../modula/ModulaFillSlider.vue'
 import LevelMeter from '../meters/LevelMeter.vue'
 import DeEsserScope from '../meters/DeEsserScope.vue'
 import DeEsserBandStrip from './DeEsserBandStrip.vue'
+import DeEsserSMeter from './DeEsserSMeter.vue'
 import { deEsserSettings } from '../../composables/pluginSettings.js'
 import { usePluginPresets } from '../../composables/usePluginPresets.js'
 import { DE_ESSER_PRESET_PLUGIN } from '../../audio/pluginPresets/deEsser.js'
@@ -66,7 +70,7 @@ const {
   hfAirLamp, getScope, holdScope, clearScope, getInputSpectrum,
   hfMode, hfEventAmount, hfEventSplit, hfEventCut,
   syncMode, syncEventAmount, syncEventSplit,
-  hfAdvanced, hfSensitivity, syncAdvanced, turnSensitivity,
+  hfAdvanced, hfSensitivity, hfSEvents, syncAdvanced, turnSensitivity,
   apply, teardown, closeModal,
 } = pluginApi
 
@@ -92,17 +96,17 @@ const ACCENT = '#e8a33d'
 const LISTEN_COLOR = '#3fd0de'
 // The display row: the strip is as tall as each meter (readout well, ladder,
 // caption — 211 px with a 145 px ladder).
-// Sized to what the faceplate holds (owner, December 2026: no wider than it must
-// be): REDUCE fits the 150 px Amount beside Lisp Guard and a FOCUS_W Band Focus
-// slider; DETECT and RESTORE are compact (owner, December 2026) — AUTO in the
-// header, an 84 px knob, one readout line under it.
-const SIDE_SEC_W = 190
+// 778 px (owner, December 2026: keep the width). 01 DETECT is the display row
+// itself — the band strip and the S-over-threshold meter, whose line is
+// Sensitivity — so the controls below are 02 REDUCE (the 150 px Amount beside
+// Lisp Guard and a FOCUS_W Band Focus slider) and 03 RESTORE (the rest).
+const WINDOW_W = 778
 const SIDE_KNOB = 84
-const FOCUS_W = 140
-const REDUCE_SEC_W = 32 + 150 + 16 + FOCUS_W
-const WINDOW_W = 2 * 14 + 2 * SIDE_SEC_W + REDUCE_SEC_W + 2 * 16
-const SECTION_COLUMNS = `${SIDE_SEC_W}px ${REDUCE_SEC_W}px ${SIDE_SEC_W}px`
-const DISPLAY_H = 211
+const FOCUS_W = 180
+const REDUCE_SEC_W = 32 + 150 + 20 + FOCUS_W
+const SECTION_COLUMNS = `${REDUCE_SEC_W}px minmax(0, 1fr)`
+const STRIP_H = 168
+const S_METER_W = 150
 const METER_H = 145
 // The GR bar: 0 dB at the top, full at 24 dB, falling from the top as the cut deepens.
 const GR_FULL_DB = 24
@@ -138,8 +142,8 @@ const splitValue = computed(() => (isEvent.value ? hfEventSplit.value : hfSplit.
 const splitDefault = computed(() => (isEvent.value ? D.eventSplit : SPLIT_DEFAULT))
 function onAmount(v) { if (isEvent.value) syncEventAmount(v); else syncTotal(v) }
 function onSplit(v) { if (isEvent.value) syncEventSplit(v); else syncSplit(v) }
-// ADVANCED: Sensitivity, dB on the threshold Amount sets (either mode). The knob
-// is dimmed and does nothing until ADVANCED is lit (sensitivityDbOf).
+// ADVANCED: Sensitivity, dB on the threshold Amount sets (either mode); it acts
+// only while AUTO is off (sensitivityDbOf).
 const formatSensitivity = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)} dB`
 const formatSplit = v => (v <= 0 ? 'ALL WIDE' : v >= 100 ? 'ALL SPLIT' : `${100 - Math.round(v)} / ${Math.round(v)}`)
 
@@ -224,19 +228,60 @@ function formatGuard(v) {
     @apply="applyAndClose"
     @close="close"
   >
-    <!-- ── DISPLAY: the detector's band over the input spectrum, and IN / GR / OUT ── -->
+    <!-- ── 01 DETECT: the detector's band over the input spectrum, and the recent
+         S's against the threshold — the line there is Sensitivity. ── -->
     <div class="de-display">
-      <DeEsserBandStrip
-        :detect="hfDetect" :detect-high="hfDetectHigh"
-        :detect-min="DETECT_HZ_MIN" :detect-max="DETECT_HZ_MAX"
-        :high-min="DETECT_HI_MIN" :high-max="DETECT_HI_MAX" :min-ratio="DETECT_MIN_RATIO"
-        :detect-default="D.detect" :high-default="D.detectHigh"
-        :min-hz="F_MIN" :max-hz="F_MAX" :height="DISPLAY_H" :view-w="CURVE_W"
-        :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum"
-        :listen-color="LISTEN_COLOR" :disabled="!hfPreview"
-        :audition="hfAudition"
-        @update:detect="syncDetect" @update:detect-high="syncDetectHigh" @update:audition="toggleAudition"
-      />
+      <section class="de-sec de-detect">
+        <header class="de-sec-head">
+          <span class="de-num">01</span>
+          <h2 class="de-title">Detect</h2>
+          <span
+            data-help="deess-lamp" class="de-lamp" :style="lampStyle(deessLamp, LISTEN_COLOR)"
+            role="img" aria-label="Sibilance being reduced"
+            title="Lit while the de-esser is cutting"
+          ></span>
+          <!-- The detector's band, kept with the rest of the detector (owner):
+               the same values the strip's handles show. -->
+          <span class="de-band-well" title="The band the detector listens to: drag its edges in the strip, or turn on MONITOR to hear it">
+            <span class="m-caption">Band</span>
+            <span class="de-band-val">{{ fmtHz(hfDetect) }}</span>
+            <span class="de-band-sep" aria-hidden="true">–</span>
+            <span class="de-band-val">{{ hfDetectHigh >= DETECT_HI_MAX ? 'OPEN' : fmtHz(hfDetectHigh) }}</span>
+          </span>
+          <span class="de-sens-read m-caption" title="Sensitivity: where the threshold line sits">
+            Sens <span class="de-sens-num" :class="{ 'is-auto': !hfAdvanced }">{{ hfAdvanced ? formatSensitivity(hfSensitivity) : 'AUTO' }}</span>
+          </span>
+          <button
+            data-help="advanced"
+            type="button" class="de-pill is-small" :class="{ 'is-on': !hfAdvanced }" :disabled="!hfPreview"
+            role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
+            title="AUTO: the threshold is the one Amount sets. Drag the line to take over; AUTO drops and keeps the value"
+            @click="syncAdvanced(!hfAdvanced)"
+          ><span class="de-pill-dot"></span>AUTO</button>
+        </header>
+        <div class="de-detect-body">
+          <DeEsserBandStrip
+            :detect="hfDetect" :detect-high="hfDetectHigh"
+            :detect-min="DETECT_HZ_MIN" :detect-max="DETECT_HZ_MAX"
+            :high-min="DETECT_HI_MIN" :high-max="DETECT_HI_MAX" :min-ratio="DETECT_MIN_RATIO"
+            :detect-default="D.detect" :high-default="D.detectHigh"
+            :min-hz="F_MIN" :max-hz="F_MAX" :height="STRIP_H" :view-w="CURVE_W"
+            :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum"
+            :listen-color="LISTEN_COLOR" :disabled="!hfPreview"
+            :audition="hfAudition"
+            @update:detect="syncDetect" @update:detect-high="syncDetectHigh" @update:audition="toggleAudition"
+          />
+          <div class="de-smeter" data-help="sensitivity">
+            <DeEsserSMeter
+              :events="hfSEvents" :sensitivity="hfAdvanced ? hfSensitivity : 0" :auto="!hfAdvanced"
+              :max="SENSITIVITY_MAX_DB" :disabled="!hfPreview" :width="S_METER_W" :height="STRIP_H - 16"
+              title="Each recent S, as how far it went past the threshold: above the amber line it is cut. Drag the line down to catch quieter S sounds, up to leave borderline ones alone. Double-click for AUTO"
+              @update:sensitivity="turnSensitivity" @auto="syncAdvanced(false)"
+            />
+            <span class="m-caption de-smeter-cap">S over threshold</span>
+          </div>
+        </div>
+      </section>
       <div class="de-meters" data-help="out-meter">
         <LevelMeter variant="modula" scale-side="left" :levels="hfInputLevels" label="IN" :height="METER_H" />
         <div class="de-gr" title="Gain reduction: how far the de-esser is turning the audio down right now">
@@ -258,49 +303,8 @@ function formatGuard(v) {
       </div>
     </div>
 
-    <!-- ── CONTROLS: Detect → Reduce → Restore ───────────────────────────── -->
+    <!-- ── CONTROLS: Reduce → Restore ─────────────────────────────────────── -->
     <div class="de-sections" :style="{ gridTemplateColumns: SECTION_COLUMNS }">
-      <!-- 01 DETECT: when it cuts. -->
-      <section class="de-sec">
-        <header class="de-sec-head">
-          <span class="de-num">01</span>
-          <h2 class="de-title">Detect</h2>
-          <span
-            data-help="deess-lamp" class="de-lamp" :style="lampStyle(deessLamp, LISTEN_COLOR)"
-            role="img" aria-label="Sibilance being reduced"
-            title="Lit while the de-esser is cutting"
-          ></span>
-          <button
-            data-help="advanced"
-            type="button" class="de-pill is-small de-head-end" :class="{ 'is-on': !hfAdvanced }" :disabled="!hfPreview"
-            role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
-            title="AUTO: the threshold is the one Amount sets. Turn the knob to take over; AUTO drops and keeps the value"
-            @click="syncAdvanced(!hfAdvanced)"
-          ><span class="de-pill-dot"></span>AUTO</button>
-        </header>
-        <div class="de-knob-row">
-          <div class="de-knob" data-help="sensitivity">
-            <ModulaKnob
-              variant="arc" :size="SIDE_KNOB" bipolar
-              :model-value="hfAdvanced ? hfSensitivity : 0" :min="-SENSITIVITY_MAX_DB" :max="SENSITIVITY_MAX_DB" :step="0.5" :default-value="D.sensitivity"
-              label="Sensitivity" :color="ACCENT" :format-value="formatSensitivity" :disabled="!hfPreview"
-              title="Moves the threshold Amount sets, in either mode. Up catches quieter S sounds, down leaves borderline ones alone. While AUTO is lit it reads 0 dB; turn it to take over (AUTO drops and the value stays). Double-click to reset"
-              @update:model-value="turnSensitivity"
-            />
-          </div>
-        </div>
-        <!-- The detector's band, kept here with the rest of the detector (owner):
-             one split well, LOW | HIGH, the same values the display's handles show. -->
-        <div class="de-band" title="The band the detector listens to. Drag its edges in the display above, or turn on MONITOR to hear it">
-          <div class="de-band-well">
-            <span class="de-band-val">{{ fmtHz(hfDetect) }}</span>
-            <span class="de-band-sep" aria-hidden="true"></span>
-            <span class="de-band-val">{{ hfDetectHigh >= DETECT_HI_MAX ? 'OFF' : fmtHz(hfDetectHigh) }}</span>
-          </div>
-          <div class="de-band-caps"><span class="m-caption">Low</span><span class="m-caption">High</span></div>
-        </div>
-      </section>
-
       <!-- 02 REDUCE: how much, how, and where the floor is. -->
       <section class="de-sec">
         <header class="de-sec-head">
@@ -443,8 +447,16 @@ function formatGuard(v) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
-  align-items: stretch;
+  align-items: center;
 }
+.de-detect { padding: 10px 12px 12px; gap: 8px; }
+.de-detect .de-sec-head { height: 26px; }
+.de-detect-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.de-smeter { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.de-smeter-cap { line-height: 10px; }
+.de-sens-read { margin-left: auto; display: inline-flex; align-items: baseline; gap: 6px; }
+.de-sens-num { font: 500 11px/1 var(--m-font-mono); font-variant-numeric: tabular-nums; color: #f2ba62; letter-spacing: 0; }
+.de-sens-num.is-auto { color: #eaf6f8; }
 .de-meters { display: flex; align-items: flex-start; gap: 6px; padding: 0 2px; }
 /* GR between IN and OUT, built to their measure: a readout well on top (as
    LevelMeter's), the bar from the clip lamp's row to the ladder's foot, the
@@ -525,17 +537,15 @@ function formatGuard(v) {
   font-variant-numeric: tabular-nums;
   color: #eaf6f8;
 }
-.de-band { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
 .de-band-well {
-  display: flex; align-items: center;
+  margin-left: 10px;
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px;
   border-radius: 5px; background: #1a1c20;
   box-shadow: inset 0 2px 5px rgba(0, 0, 0, .8), 0 1px 0 rgba(255, 255, 255, .05);
-  font: 500 11px/1 var(--m-font-mono); font-variant-numeric: tabular-nums; color: #7fe9f6;
+  font: 500 11px/1 var(--m-font-mono); font-variant-numeric: tabular-nums; color: #7fe9f6; white-space: nowrap;
 }
-.de-band-val { flex: 1; padding: 6px 2px; text-align: center; white-space: nowrap; }
-.de-band-sep { align-self: stretch; width: 1px; margin: 4px 0; background: rgba(255, 255, 255, .1); }
-.de-band-caps { display: flex; }
-.de-band-caps .m-caption { flex: 1; text-align: center; }
+.de-band-well .m-caption { margin-right: 2px; }
+.de-band-sep { color: #5d6670; }
 
 .de-reduce { display: flex; gap: 16px; align-items: flex-start; flex: 1; }
 .de-reduce-side {

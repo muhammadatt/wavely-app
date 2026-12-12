@@ -179,6 +179,7 @@ export function eventKernelParams(params) {
     detectHiHz: params.detectHigh ?? d.detectHigh,
     guardFloorDb: g > 0 ? guardToFloorDb(g) : null,
     voiceLevelDb: DE_ESSER_TUNING.nominalLevelDbfs + (params.levelOffset ?? 0),
+    sensitivityDb: sensitivityDbOf(params),
   }
 }
 

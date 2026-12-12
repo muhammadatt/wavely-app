@@ -3,9 +3,10 @@
  * one gain per "s", decided with lookahead. A post-stage after the softener
  * kernel, like Soften; the apply path trims its constant latency.
  *
- * Meter message ~30 Hz: { type: 'gr', cutDb, scope } — the deepest cut since
+ * Meter message ~30 Hz: { type: 'gr', cutDb, scope, s } — the deepest cut since
  * the last message, and one activity-scope point per quantum in the
- * De-Esser's layout ([input peak, output peak, held dB, 0], SCOPE_STRIDE).
+ * De-Esser's layout ([input peak, output peak, held dB, 0], SCOPE_STRIDE),
+ * and `s`, the "s" sounds heard since the last message (kernel.takeS) or null.
  */
 
 import { EventDeEsserKernel } from './dsp/eventDeEsser.js'
@@ -57,7 +58,7 @@ if (typeof registerProcessor === 'function') {
       }
       if (++this.quanta >= this.period) {
         this.quanta = 0
-        this.port.postMessage({ type: 'gr', cutDb: k.takeCut(), scope: sc.subarray(0, this.scopeCount * STRIDE) })
+        this.port.postMessage({ type: 'gr', cutDb: k.takeCut(), scope: sc.subarray(0, this.scopeCount * STRIDE), s: k.takeS() })
         this.scopeCount = 0
       }
       return true

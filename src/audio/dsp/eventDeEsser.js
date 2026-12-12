@@ -85,7 +85,14 @@ export const EVENT_KERNEL_DEFAULTS = {
   detectHiHz: DETECT_OPEN_HZ,
   guardFloorDb: null,
   voiceLevelDb: -20,
+  // The advanced Sensitivity already folded into thresholdDb. INFORMATION ONLY:
+  // it never touches the audio; the S report subtracts it, so each S reads
+  // against the threshold Amount sets whatever Sensitivity is (see takeS).
+  sensitivityDb: 0,
 }
+
+/** Most S reports a kernel holds between two takes. */
+export const S_REPORT_MAX = 32
 
 /** The stage's constant latency, samples. */
 export function eventLatencySamples(sampleRate) {
@@ -154,6 +161,10 @@ export class EventDeEsserKernel {
     this.lastHeld = 0
     this.scopeIn = 0; this.scopeOut = 0; this.scopeHeld = 0
     this.meterCountdown = 0
+    // S report (the panel's DETECT meter): one entry per decided "s", released
+    // when its start reaches the output so it lands with the sound.
+    this.sPending = []
+    this.sReady = []
 
     // The lisp guard: DYNAMIC's kernel, detector only (see the header).
     this.guard = new DeEsserKernel(sampleRate)
@@ -251,6 +262,9 @@ export class EventDeEsserKernel {
     if (this.events.length > 4096) this.events.splice(0, 2048)
     c.ev = ev
     this.lastHeld = heldDb
+    // dB over the threshold Amount sets: thresholdDb holds −sensitivity.
+    this.sPending.push({ at: c.s, over: excess - (p.sensitivityDb || 0), cut: cutDb, held: heldDb })
+    if (this.sPending.length > S_REPORT_MAX) this.sPending.shift()
     if (cutDb <= 0) return
     c.seg = { a: c.s - this.pad, b: c.e === Infinity ? Infinity : c.e + this.pad, g: 10 ** (-cutDb / 20), held: heldDb }
     this.segs.push(c.seg)
@@ -338,6 +352,25 @@ export class EventDeEsserKernel {
     }
     if (cutMax > this.meterCut) this.meterCut = cutMax
     this.scopeIn = inPk; this.scopeOut = outPk; this.scopeHeld = heldMax
+    const tOut = this.n - D
+    while (this.sPending.length && this.sPending[0].at <= tOut) {
+      const e = this.sPending.shift()
+      this.sReady.push(e.over, e.cut, e.held)
+      if (this.sReady.length > 3 * S_REPORT_MAX) this.sReady.splice(0, 3)
+    }
+  }
+
+  /**
+   * The "s" sounds that reached the output since the last call, flat
+   * [over, cut, held, …] in dB: over = the event's peak over the threshold
+   * Amount sets (Sensitivity not included), cut = what it took, held = what the
+   * lisp guard held back. Null when there are none.
+   */
+  takeS() {
+    if (!this.sReady.length) return null
+    const r = this.sReady
+    this.sReady = []
+    return r
   }
 
   /** The deepest cut since the last call, dB (≥ 0). */

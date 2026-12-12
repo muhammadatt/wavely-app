@@ -85,3 +85,36 @@ test('presets carry Advanced and Sensitivity; an old preset reads as off, 0 dB',
   assert.equal(hot.advanced, true)
   assert.equal(hot.sensitivity, SENSITIVITY_MAX_DB)
 })
+
+// ── The S-over-threshold meter's reports (takeS) ────────────────────────────
+import { DeEsserKernel } from '../../src/audio/deEsserProcessor.js'
+import { EventDeEsserKernel } from '../../src/audio/dsp/eventDeEsser.js'
+
+function reports(mode, params) {
+  const x = voice(), out = [new Float32Array(128)], got = []
+  let k
+  if (mode === 'dynamic') { k = new DeEsserKernel(SR); k.setParams(toKernelParams({ ...params, mode }), true) }
+  else { k = new EventDeEsserKernel(SR, 1); k.setParams(eventKernelParams({ ...params, mode })) }
+  const take = () => { const r = k.takeS(); if (r) for (let j = 0; j < r.length; j += 3) got.push({ over: r[j], cut: r[j + 1], held: r[j + 2] }) }
+  for (let i = 0; i + 128 <= x.length; i += 128) { k.process([x.subarray(i, i + 128)], out, 128); take() }
+  // Flush what is still pending past the end: EVENT reports an S once it has played.
+  const z = new Float32Array(128)
+  for (let i = 0; i < SR / 128; i++) { k.process([z], out, 128); take() }
+  return got
+}
+
+for (const mode of ['dynamic', 'event']) {
+  test(`${mode}: each S is reported once, louder S's further over, and Sensitivity moves the cut, not the reading`, () => {
+    const base = reports(mode, P())
+    assert.equal(base.length, 3, JSON.stringify(base))
+    assert.ok(base[0].over < base[1].over && base[1].over < base[2].over, JSON.stringify(base))
+    // An S the meter shows over the line is one that was cut.
+    for (const s of base) if (s.over > 1) assert.ok(s.cut > 0, JSON.stringify(s))
+    const up = reports(mode, P({ advanced: true, sensitivity: 6 }))
+    assert.equal(up.length, base.length)
+    for (let i = 0; i < base.length; i++) {
+      assert.ok(Math.abs(up[i].over - base[i].over) < 0.5, `over moved: ${base[i].over} → ${up[i].over}`)
+      assert.ok(up[i].cut >= base[i].cut - 1e-6)
+    }
+  })
+}
