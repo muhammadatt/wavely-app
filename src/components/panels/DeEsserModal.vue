@@ -102,7 +102,7 @@ const LISTEN_COLOR = '#3fd0de'
 // Lisp Guard and a FOCUS_W Band Focus slider) and 03 RESTORE (the rest).
 const WINDOW_W = 778
 const SIDE_KNOB = 84
-const FOCUS_W = 200
+const FOCUS_W = 320
 // REDUCE takes the width, RESTORE keeps what its knob and two bars need
 // (owner, December 2026: they were about equal).
 const RESTORE_SEC_W = 220
@@ -327,45 +327,47 @@ function formatGuard(v) {
             />
           </div>
         </header>
-        <div class="de-reduce">
-          <div class="de-knob" data-help="amount">
-            <ModulaKnob
-              variant="ticks" :size="150"
-              :model-value="amountValue" :min="0" :max="100" :step="1" :default-value="amountDefault"
-              label="Amount" :color="ACCENT" :format-value="formatPct" :disabled="!hfPreview"
-              :title="isEvent
-                ? 'How much de-essing. Like the CLASSIC Amount it lowers the threshold and takes more off each S as you turn it up, so both modes cut about the same at the same setting. One gain for the whole S. Double-click to reset'
-                : 'How much de-essing, shared between the two stages by Band Focus: the wide band Duck (turns the whole S down, keeping its shape and tone) and the split band EQ (a dynamic cut of the top end, on whatever the Duck left hot). Double-click to reset'"
-              @update:model-value="onAmount"
-            />
-          </div>
-          <div class="de-reduce-side" :style="{ width: `${FOCUS_W}px` }">
+        <!-- Amount and Lisp Guard on one row, their captions on one line;
+             Band Focus under them across the same width (owner, December 2026). -->
+        <div class="de-reduce" :style="{ width: `${FOCUS_W}px` }">
+          <div class="de-reduce-knobs">
+            <div class="de-knob" data-help="amount">
+              <ModulaKnob
+                variant="ticks" :size="150"
+                :model-value="amountValue" :min="0" :max="100" :step="1" :default-value="amountDefault"
+                label="Amount" :color="ACCENT" :format-value="formatPct" :disabled="!hfPreview"
+                :title="isEvent
+                  ? 'How much de-essing. Like the CLASSIC Amount it lowers the threshold and takes more off each S as you turn it up, so both modes cut about the same at the same setting. One gain for the whole S. Double-click to reset'
+                  : 'How much de-essing, shared between the two stages by Band Focus: the wide band Duck (turns the whole S down, keeping its shape and tone) and the split band EQ (a dynamic cut of the top end, on whatever the Duck left hot). Double-click to reset'"
+                @update:model-value="onAmount"
+              />
+            </div>
             <div class="de-knob" data-help="lisp-guard">
               <ModulaKnob
-                variant="arc" :size="80" show-value editable
+                variant="arc" :size="80" editable
                 :model-value="hfGuard" :min="0" :max="100" :step="1" :default-value="D.guard"
                 label="Lisp Guard" :color="ACCENT" :format-value="formatGuard" :disabled="!hfPreview"
                 title="Lisp guard strength. No cut may take an S further below the voice than this floor, so it never ends up quieter than a normal S sits. Higher is stricter; 0 turns it off. Double-click to reset"
                 @update:model-value="syncGuard"
               />
             </div>
-            <div class="de-focus" data-help="split">
-              <div class="de-focus-head">
-                <span class="m-caption">Band Focus</span>
-                <span class="de-focus-num">{{ formatSplit(splitValue) }}</span>
-              </div>
-              <ModulaFillSlider
-                orientation="horizontal" :length="FOCUS_W"
-                :model-value="splitValue" :min="0" :max="100" :step="1" :default-value="splitDefault"
-                label="" :ends="['WIDE', 'SPLIT']" flat :format-value="formatSplit"
-                :color="ACCENT" :disabled="!hfPreview"
-                aria-label="Band focus: wide band or split band"
-                :title="isEvent
-                  ? 'Left: the whole S is turned down. Right: only its top end, above 2.5 kHz, with the same one gain for the whole S. Double-click to reset'
-                  : 'Where the Amount goes. Left: all to the wide band Duck, which turns the whole S down and keeps its tone. Right: all to the split band EQ, which cuts only the top end. Double-click to reset'"
-                @update:model-value="onSplit"
-              />
+          </div>
+          <div class="de-focus" data-help="split">
+            <div class="de-focus-head">
+              <span class="m-caption">Band Focus</span>
+              <span class="de-focus-num">{{ formatSplit(splitValue) }}</span>
             </div>
+            <ModulaFillSlider
+              orientation="horizontal" :length="FOCUS_W"
+              :model-value="splitValue" :min="0" :max="100" :step="1" :default-value="splitDefault"
+              label="" :ends="['WIDE', 'SPLIT']" flat :format-value="formatSplit"
+              :color="ACCENT" :disabled="!hfPreview"
+              aria-label="Band focus: wide band or split band"
+              :title="isEvent
+                ? 'Left: the whole S is turned down. Right: only its top end, above 2.5 kHz, with the same one gain for the whole S. Double-click to reset'
+                : 'Where the Amount goes. Left: all to the wide band Duck, which turns the whole S down and keeps its tone. Right: all to the split band EQ, which cuts only the top end. Double-click to reset'"
+              @update:model-value="onSplit"
+            />
           </div>
         </div>
       </section>
@@ -565,7 +567,8 @@ function formatGuard(v) {
 .de-band-well .m-caption { margin-right: 2px; }
 .de-band-sep { color: #5d6670; }
 
-.de-reduce { display: flex; gap: 16px; align-items: flex-start; justify-content: space-evenly; flex: 1; }
+.de-reduce { align-self: center; flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+.de-reduce-knobs { display: flex; justify-content: space-between; align-items: flex-end; padding: 0 8px; }
 .de-reduce-side {
   flex: none; min-width: 0; align-self: stretch;
   display: flex; flex-direction: column; justify-content: space-between; align-items: center;

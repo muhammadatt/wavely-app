@@ -7797,3 +7797,14 @@ reduction (the GR meter's value) is ≥ 1 dB, with a 150 ms grace for the
 analysers' ~93 ms window, and each cell holds 100 ms then falls 60 dB/s.
 Measured on narration over 400 frames: shaded frames 255 → 184 against 173
 frames with reduction; what is left is that grace and the fade.
+
+### Follow-up: REDUCE re-laid on a grid (December 2026)
+
+Owner: the REDUCE controls' alignment felt odd — Amount on its own beside a
+column of Lisp Guard over Band Focus, spread with space-evenly, so no caption,
+centre or edge lined up with anything. Now Amount and Lisp Guard sit on one
+row with their captions on one line (bottom-aligned), and Band Focus runs under
+them at the same 320 px, its ends under the two knobs' outer edges. Lisp Guard
+no longer prints its value under the caption (the drag tip shows it, as Amount
+and HF Restore already did), so the two captions can share a line. The panel is
+~60 px taller.
