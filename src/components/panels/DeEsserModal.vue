@@ -99,14 +99,14 @@ const LISTEN_COLOR = '#3fd0de'
 // 778 px (owner, December 2026: keep the width). 01 DETECT is the display row
 // itself — the band strip with the threshold drawn over its band, the line
 // being Sensitivity — so the controls below are 02 REDUCE (the 150 px Amount beside
-// Lisp Guard and a FOCUS_W Band Focus slider) and 03 RESTORE (the rest).
+// Lisp Guard and a FOCUS_W Band Focus slider) and 03 RESTORE, split 7 : 3.
 const WINDOW_W = 778
 const SIDE_KNOB = 84
 const FOCUS_W = 320
-// REDUCE takes the width, RESTORE keeps what its knob and two bars need
-// (owner, December 2026: they were about equal).
-const RESTORE_SEC_W = 220
-const SECTION_COLUMNS = `minmax(0, 1fr) ${RESTORE_SEC_W}px`
+// REDUCE and RESTORE share the width 7 : 3, so a wider window widens both
+// (owner, December 2026: they were about equal, then RESTORE was a fixed
+// 220 px and REDUCE took every extra pixel). At 778 px this is 514 / 220.
+const SECTION_COLUMNS = 'minmax(0, 7fr) minmax(0, 3fr)'
 const STRIP_H = 168
 const METER_H = 145
 // Resizable like the other display plugins: a wider window widens the strip

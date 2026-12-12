@@ -7825,3 +7825,7 @@ S's, 51 of them over); drawn, the bar stayed above the line through every
 vowel. CLASSIC's detector reports every sample as judged, so all count. The
 cut shading on the spectrum stays: crossing (the bar) and cut (the shading)
 are now two separate pictures.
+
+### De-Esser: REDUCE / RESTORE split 7 : 3 (December 2026)
+
+Owner: split the two sections by a fixed ratio instead of fixing RESTORE at 220 px and giving REDUCE every extra pixel of a widened window. The grid is now `minmax(0, 7fr) minmax(0, 3fr)`. Measured at the default 778 px it renders 514 / 220 px, the same as the fixed layout, so only a resized window looks different.
