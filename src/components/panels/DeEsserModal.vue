@@ -93,9 +93,11 @@ const LISTEN_COLOR = '#3fd0de'
 // The display row: the strip is as tall as each meter (readout well, ladder,
 // caption — 211 px with a 145 px ladder).
 // Sized to what the faceplate holds (owner, December 2026: no wider than it must
-// be): the outer sections fit the HF LOST / HF RESTORE bars on one line, REDUCE
-// the 150 px Amount beside Lisp Guard and a FOCUS_W Band Focus slider.
-const SIDE_SEC_W = 288
+// be): REDUCE fits the 150 px Amount beside Lisp Guard and a FOCUS_W Band Focus
+// slider; DETECT and RESTORE are compact (owner, December 2026) — AUTO in the
+// header, an 84 px knob, one readout line under it.
+const SIDE_SEC_W = 190
+const SIDE_KNOB = 84
 const FOCUS_W = 140
 const REDUCE_SEC_W = 32 + 150 + 16 + FOCUS_W
 const WINDOW_W = 2 * 14 + 2 * SIDE_SEC_W + REDUCE_SEC_W + 2 * 16
@@ -175,7 +177,7 @@ const grHeld = useHeldReadings({ gr: () => hfTotalReduction.value }, { holdMs: 1
 const grPct = computed(() => Math.min(100, (grHeld.value.gr / GR_FULL_DB) * 100))
 // The Air bars share one scale: twice HF Restore's top, since AUTO puts back half the loss.
 const airPct = v => (v == null || v <= 0 ? 0 : Math.min(100, (v / (2 * AIR_MAKEUP_MAX_DB)) * 100))
-const fmtHz = hz => `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)}k Hz`
+const fmtHz = hz => `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)} kHz`
 
 function fmtCut(v) {
   return v >= 0.05 ? `−${v.toFixed(1)} dB` : '0.0 dB'
@@ -268,34 +270,34 @@ function formatGuard(v) {
             role="img" aria-label="Sibilance being reduced"
             title="Lit while the de-esser is cutting"
           ></span>
+          <button
+            data-help="advanced"
+            type="button" class="de-pill is-small de-head-end" :class="{ 'is-on': !hfAdvanced }" :disabled="!hfPreview"
+            role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
+            title="AUTO: the threshold is the one Amount sets. Turn the knob to take over; AUTO drops and keeps the value"
+            @click="syncAdvanced(!hfAdvanced)"
+          ><span class="de-pill-dot"></span>AUTO</button>
         </header>
         <div class="de-knob-row">
           <div class="de-knob" data-help="sensitivity">
             <ModulaKnob
-              variant="arc" :size="108" bipolar
+              variant="arc" :size="SIDE_KNOB" bipolar
               :model-value="hfAdvanced ? hfSensitivity : 0" :min="-SENSITIVITY_MAX_DB" :max="SENSITIVITY_MAX_DB" :step="0.5" :default-value="D.sensitivity"
               label="Sensitivity" :color="ACCENT" :format-value="formatSensitivity" :disabled="!hfPreview"
               title="Moves the threshold Amount sets, in either mode. Up catches quieter S sounds, down leaves borderline ones alone. While AUTO is lit it reads 0 dB; turn it to take over (AUTO drops and the value stays). Double-click to reset"
               @update:model-value="turnSensitivity"
             />
           </div>
-          <button
-            data-help="advanced"
-            type="button" class="de-pill" :class="{ 'is-on': !hfAdvanced }" :disabled="!hfPreview"
-            role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
-            title="AUTO: the threshold is the one Amount sets. Turn the knob to take over; AUTO drops and keeps the value"
-            @click="syncAdvanced(!hfAdvanced)"
-          ><span class="de-pill-dot"></span>AUTO</button>
         </div>
-        <div class="de-hz" title="The band the detector listens to. Drag its edges in the display above, or turn on MONITOR to hear it">
-          <div class="de-hz-cell">
-            <span class="de-well">{{ fmtHz(hfDetect) }}</span>
-            <span class="m-caption">Low</span>
+        <!-- The detector's band, kept here with the rest of the detector (owner):
+             one split well, LOW | HIGH, the same values the display's handles show. -->
+        <div class="de-band" title="The band the detector listens to. Drag its edges in the display above, or turn on MONITOR to hear it">
+          <div class="de-band-well">
+            <span class="de-band-val">{{ fmtHz(hfDetect) }}</span>
+            <span class="de-band-sep" aria-hidden="true"></span>
+            <span class="de-band-val">{{ hfDetectHigh >= DETECT_HI_MAX ? 'OFF' : fmtHz(hfDetectHigh) }}</span>
           </div>
-          <div class="de-hz-cell">
-            <span class="de-well">{{ hfDetectHigh >= DETECT_HI_MAX ? 'OFF' : fmtHz(hfDetectHigh) }}</span>
-            <span class="m-caption">High</span>
-          </div>
+          <div class="de-band-caps"><span class="m-caption">Low</span><span class="m-caption">High</span></div>
         </div>
       </section>
 
@@ -360,46 +362,37 @@ function formatGuard(v) {
         <header class="de-sec-head">
           <span class="de-num">03</span>
           <h2 class="de-title">Restore</h2>
+          <button
+            data-help="air-auto"
+            type="button" class="de-pill is-small de-head-end" :class="{ 'is-on': hfComp }" :disabled="!hfPreview"
+            role="switch" :aria-checked="hfComp" :style="{ '--pill': ACCENT }"
+            title="Set HF Restore automatically: half of the top end the cut is measured to take off the selection is put back on the vowels, and it follows the other controls. Turn the knob to take over; AUTO drops and keeps the value"
+            @click="syncComp(!hfComp)"
+          ><span class="de-pill-dot"></span>AUTO</button>
         </header>
         <div class="de-knob-row">
           <div class="de-knob" data-help="hf-restore">
             <ModulaKnob
-              variant="arc" :size="108"
+              variant="arc" :size="SIDE_KNOB"
               :model-value="hfAir" :min="0" :max="AIR_MAKEUP_MAX_DB" :step="0.1" :default-value="D.air"
               label="HF Restore" :color="ACCENT" :format-value="formatAir" :disabled="!hfPreview"
               title="Add top after the cut, on Air Boost's curve, on the vowels only. While AUTO is lit this is the measured amount; turn it to take over (AUTO drops and the value stays). Double-click to reset"
               @update:model-value="syncAir"
             />
           </div>
-          <button
-            data-help="air-auto"
-            type="button" class="de-pill" :class="{ 'is-on': hfComp }" :disabled="!hfPreview"
-            role="switch" :aria-checked="hfComp" :style="{ '--pill': ACCENT }"
-            title="Set HF Restore automatically: half of the top end the cut is measured to take off the selection is put back on the vowels, and it follows the other controls. Turn the knob to take over; AUTO drops and keeps the value"
-            @click="syncComp(!hfComp)"
-          ><span class="de-pill-dot"></span>AUTO</button>
         </div>
-        <div class="de-air">
-          <div class="de-air-cell" title="The top end (above 5 kHz) the cut is measured to take off the selection">
-            <div class="de-air-head">
-              <span class="m-caption">HF Lost</span>
-              <span class="de-air-num is-lost">{{ hfAirLossDb == null ? '—' : fmtCut(-hfAirLossDb) }}</span>
-            </div>
-            <div class="de-bar"><div class="de-bar-track">
-              <div class="de-bar-fill is-lost" :style="{ width: `${airPct(hfAirLossDb == null ? null : -hfAirLossDb)}%` }"></div>
-              <div class="de-bar-rungs"></div>
-            </div></div>
+        <!-- One bar on one 12 dB scale: what the cut took off the top (cyan) with
+             what HF Restore puts back drawn over it (amber). -->
+        <div class="de-air" title="HF LOST: the top end (above 5 kHz) the cut is measured to take off the selection. BACK: what HF Restore puts back, on the vowels">
+          <div class="de-air-head">
+            <span><span class="m-caption">Lost</span> <span class="de-air-num is-lost">{{ hfAirLossDb == null ? '—' : fmtCut(-hfAirLossDb) }}</span></span>
+            <span><span class="m-caption">Back</span> <span class="de-air-num is-added">{{ hfAir > 0 ? `+${hfAir.toFixed(1)} dB` : 'OFF' }}</span></span>
           </div>
-          <div class="de-air-cell" title="What HF Restore puts back, on the vowels">
-            <div class="de-air-head">
-              <span class="m-caption">HF Restore</span>
-              <span class="de-air-num is-added">{{ hfAir > 0 ? `+${hfAir.toFixed(1)} dB` : 'OFF' }}</span>
-            </div>
-            <div class="de-bar"><div class="de-bar-track">
-              <div class="de-bar-fill is-added" :style="{ width: `${airPct(hfAir)}%` }"></div>
-              <div class="de-bar-rungs"></div>
-            </div></div>
-          </div>
+          <div class="de-bar"><div class="de-bar-track">
+            <div class="de-bar-fill is-lost" :style="{ width: `${airPct(hfAirLossDb == null ? null : -hfAirLossDb)}%` }"></div>
+            <div class="de-bar-fill is-added" :style="{ width: `${airPct(hfAir)}%` }"></div>
+            <div class="de-bar-rungs"></div>
+          </div></div>
         </div>
       </section>
     </div>
@@ -506,7 +499,7 @@ function formatGuard(v) {
 
 .de-knob-row { display: flex; align-items: flex-start; justify-content: center; gap: 24px; }
 .de-knob { display: flex; flex-direction: column; align-items: center; }
-.de-knob-row .de-pill { margin-top: 40px; }
+
 
 .de-pill {
   display: inline-flex; align-items: center; gap: 9px;
@@ -519,6 +512,8 @@ function formatGuard(v) {
 .de-pill:disabled { opacity: .4; cursor: default; }
 .de-pill:focus-visible { outline: 2px solid #7fe9f6; outline-offset: 2px; }
 .de-pill-dot { width: 7px; height: 7px; border-radius: 50%; background: #3a3d43; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .7); }
+.de-pill.is-small { gap: 6px; padding: 6px 10px; font-size: 9px; }
+.de-pill.is-small .de-pill-dot { width: 6px; height: 6px; }
 .de-pill.is-on { color: #eaf6f8; }
 .de-pill.is-on .de-pill-dot { background: var(--pill); box-shadow: 0 0 6px var(--pill); }
 
@@ -530,9 +525,17 @@ function formatGuard(v) {
   font-variant-numeric: tabular-nums;
   color: #eaf6f8;
 }
-.de-hz { margin-top: auto; display: flex; gap: 10px; }
-.de-hz-cell { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.de-hz-cell .de-well { width: 100%; box-sizing: border-box; padding: 6px 2px; text-align: center; }
+.de-band { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.de-band-well {
+  display: flex; align-items: center;
+  border-radius: 5px; background: #1a1c20;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, .8), 0 1px 0 rgba(255, 255, 255, .05);
+  font: 500 11px/1 var(--m-font-mono); font-variant-numeric: tabular-nums; color: #7fe9f6;
+}
+.de-band-val { flex: 1; padding: 6px 2px; text-align: center; white-space: nowrap; }
+.de-band-sep { align-self: stretch; width: 1px; margin: 4px 0; background: rgba(255, 255, 255, .1); }
+.de-band-caps { display: flex; }
+.de-band-caps .m-caption { flex: 1; text-align: center; }
 
 .de-reduce { display: flex; gap: 16px; align-items: flex-start; flex: 1; }
 .de-reduce-side {
@@ -544,8 +547,7 @@ function formatGuard(v) {
 .de-focus-head { display: flex; justify-content: space-between; align-items: baseline; }
 .de-focus-num { font: 500 11px/1 var(--m-font-mono); color: #eaf6f8; font-variant-numeric: tabular-nums; }
 
-.de-air { margin-top: auto; display: flex; gap: 14px; }
-.de-air-cell { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.de-air { margin-top: auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .de-air-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; white-space: nowrap; }
 .de-air-num { font: 500 10.5px/1 var(--m-font-mono); font-variant-numeric: tabular-nums; }
 .de-air-num.is-lost { color: #7fe9f6; }

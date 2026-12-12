@@ -7696,3 +7696,12 @@ stays off the panel as before. The help screenshots are stale until
 ## De-Esser: Sensitivity's AUTO works like HF Restore's (December 2026)
 
 Owner: clicking AUTO behaved differently on the two knobs. HF Restore's knob was always live and turning it dropped AUTO; Sensitivity's knob was dimmed, disabled and read "AUTO" until the pill was turned off. Now Sensitivity matches: while AUTO is lit the knob is live and reads the offset in effect (0 dB); turning it (or double-clicking) turns ADVANCED on and the value becomes the offset (`turnSensitivity` in `useDeEsser.js`). Lighting AUTO again goes back to the threshold Amount sets. Preset loads still use `syncAdvanced` / `syncSensitivity`, which never flip each other, so a preset saved with AUTO lit and a non-zero stored Sensitivity loads with AUTO lit.
+
+## De-Esser: compact DETECT and RESTORE (December 2026)
+
+Owner asked how to make the two side sections more compact, then for all four suggestions, keeping a compact LOW / HIGH readout ("helpful to keep all the detector details in one box, even if somewhat redundant"):
+1. Both AUTO pills moved into their section headers (a smaller pill, `is-small`).
+2. Sensitivity and HF Restore knobs 108 → 84 px (`SIDE_KNOB`).
+3. DETECT's two LOW / HIGH wells became one split well (cyan, "4.00 kHz | OFF") with LOW / HIGH captions under each half. The `detect-low` / `detect-high` help shots stay on the display's handles.
+4. RESTORE's two bars became one: LOST (cyan) with BACK (amber) drawn over it on the same 12 dB scale, figures on one line above.
+Side sections 288 → 190 px, window 974 → 778 px; height unchanged (REDUCE sets it). Help screenshots for the De-Esser need re-shooting.
