@@ -7835,7 +7835,3 @@ Owner: split the two sections by a fixed ratio instead of fixing RESTORE at 220 
 Owner: the cyan cut shading spread across the whole width whenever the broadband Duck acted. That shows where the cut lands, and the owner wanted to see what triggers the detector. Now, while the reduction is ≥ 1 dB, `DeEsserSpectrum` fills the input spectrum in cyan between the detector's LOW and HIGH (`triggerFn` / `triggerBand`). The light holds 150 ms for the analyser's window, then fades over 250 ms so a run of S's reads steady. It is not drawn under MONITOR, which already paints that band.
 
 The in − out cut shading is gone, and so is the output spectrum tap that fed it (`getOutputSpectrum` in the effect and the composable). The input's latency delay stays, so the light lines up with the S being heard.
-
-### De-Esser: a dark zone above the threshold (December 2026)
-
-Owner: shade the area from the threshold line to the top of the plot darker, in place of the coral fill on the bar's part over the line. `DeEsserThresholdOverlay` fills that zone in `rgba(2,3,6,.78)`. A first try at .55 was hard to see over the band's own shading. The bar is one grey fill (.16) from the floor, so an S crossing the line pokes into the dark zone. Its top edge is still coral while it is over, and the peak marker is unchanged.

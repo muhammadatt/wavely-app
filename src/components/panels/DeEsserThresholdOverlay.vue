@@ -5,10 +5,9 @@
  * where the detector listens and how loud it hears.
  *
  * - The BAND LEVEL bar is the detector's own reading - the reading the cut
- *   decision compares - peak-held, a quiet grey fill from the floor. The
- *   plot above the threshold is a DARKER ZONE, so an S crossing the line
- *   visibly pokes into it, by as much as it is over, and the bar's top edge
- *   turns coral (a coral fill on the part over the line came first). (The whole band
+ *   decision compares - peak-held, a quiet grey fill from the floor. Only the
+ *   part of it ABOVE the threshold is coloured (coral), so an S crossing the
+ *   line visibly pokes through it, by as much as it is over. (The whole band
  *   once turned cyan on a cut and blinked on every S; this marks the crossing,
  *   not the cut.) Only readings the detector calls an S move it: in SMOOTH the
  *   level is the full-band peak and vowels, never judged, would hold it over.
@@ -22,8 +21,8 @@
  * Axis: dB relative to the threshold Amount sets, Sensitivity not counted. So
  * moving the line never moves the bar. Both kernels report on it (`det`); the
  * bar falls away while the transport is stopped. WHERE in time the de-esser
- * cut is the reduction timeline's job; the spectrum under this overlay lights
- * the band while it triggers. Recent-S ticks were tried here and dropped
+ * cut is the reduction timeline's job; WHERE in frequency is the spectrum's
+ * cut shading under this overlay. Recent-S ticks were tried here and dropped
  * as busy.
  */
 import { ref } from 'vue'
@@ -50,8 +49,6 @@ const emit = defineEmits(['update:sensitivity', 'auto'])
 const AMBER = '#e8a33d'
 /** The part of the level over the threshold: an S that will be cut. */
 const OVER = '#ff6b57'
-/** The zone above the threshold. */
-const ZONE = 'rgba(2, 3, 6, .78)'
 const HOLD_MS = 160
 const FALL_DB_PER_S = 40
 const LINE_TAU_MS = 60
@@ -143,21 +140,23 @@ function draw(dt) {
     ctx.fillRect(x0, yy, x1 - x0, 1)
   }
 
-  // The zone ABOVE the threshold, darkened from the line to the top of the
-  // plot: what reaches into it is over (owner, December 2026: in place of a
-  // coral fill on the bar's part above the line).
-  const yZone = Math.max(top, Math.min(bottom, y(lineDb)))
-  ctx.fillStyle = ZONE
-  ctx.fillRect(x0, top, x1 - x0, yZone - top)
-
   // The band level: a quiet bar from the floor of the plot up to the reading.
-  // An S crossing the line pokes into the dark zone, and how far it pokes is
-  // how far over it is; its top edge turns coral while it is over.
+  // The part of it ABOVE the threshold is drawn in OVER — an S crossing the
+  // line pokes through it, and how far it pokes is how far over it is.
   if (barDb > props.floorDb) {
     const yb = y(barDb)
+    const yt = y(lineDb)
     const over = barDb > barThr
-    ctx.fillStyle = 'rgba(190,198,206,.16)'
-    ctx.fillRect(x0, yb, x1 - x0, bottom - yb)
+    const ySplit = over ? Math.max(yb, yt) : bottom
+    ctx.fillStyle = 'rgba(190,198,206,.09)'
+    ctx.fillRect(x0, ySplit, x1 - x0, bottom - ySplit)
+    if (over && yt > yb) {
+      ctx.fillStyle = withAlpha(OVER, 0.42)
+      ctx.fillRect(x0, yb, x1 - x0, yt - yb)
+    } else if (!over) {
+      ctx.fillStyle = 'rgba(190,198,206,.09)'
+      ctx.fillRect(x0, yb, x1 - x0, ySplit - yb)
+    }
     ctx.fillStyle = over ? OVER : 'rgba(190,198,206,.55)'
     ctx.fillRect(x0, yb, x1 - x0, 2)
   }
@@ -212,6 +211,11 @@ function draw(dt) {
   ctx.fillStyle = AMBER
   const label = dragging.value ? `THRESHOLD ${fmt(-props.sensitivity)}` : 'THRESHOLD'
   ctx.fillText(label, x0 + 2, yl - 4 < top + 8 ? yl + 12 : yl - 4)
+}
+
+function withAlpha(hex, a) {
+  const v = parseInt(hex.slice(1), 16)
+  return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},${a})`
 }
 
 const fmt = db => (Math.abs(db) < 0.05 ? '0.0 dB' : `${db > 0 ? '+' : '−'}${Math.abs(db).toFixed(1)} dB`)
