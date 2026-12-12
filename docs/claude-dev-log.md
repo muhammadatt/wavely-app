@@ -7690,3 +7690,5 @@ stays off the panel as before. The help screenshots are stale until
 
 
 **De-Esser faceplate, December 2026 (owner):** the band strip's single MONITOR pill went back to the previous LIVE / MONITOR switch (MONITOR still dims outside the band), and the Sensitivity, Amount and HF Restore knobs no longer print a value under them — their drag tips show it (typing a value went with the printed value).
+
+**De-Esser MONITOR cues (December 2026, owner):** switching to MONITOR now changes the display, not only the switch: the well takes a cyan outline and glow, the band brightens, the spectrum inside it is drawn cyan (`DeEsserSpectrum`'s new `highlight`), and the OUT meter is relabelled DET in cyan (LevelMeter's new `labelColor`, vertical Modula caption only; its default is the old colour, so every other meter is unchanged). A text label and a blinking lamp were offered and not built.

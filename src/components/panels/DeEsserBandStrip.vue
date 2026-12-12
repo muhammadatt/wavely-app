@@ -131,6 +131,12 @@ const gridLabel = f => (f >= 1000 ? `${f / 1000}k` : String(f))
 /** A tab sits right of its line, and flips left near the right edge. */
 const flip = hz => pctFor(hz) > 78
 
+// MONITOR plays the band alone, so the display shows it three ways: the well
+// takes a cyan outline, the band brightens and the spectrum inside it turns cyan.
+const spectrumHighlight = computed(() => (props.audition
+  ? { lo: props.detect, hi: props.detectHigh, color: props.listenColor }
+  : null))
+
 const shade = computed(() => ({
   left: `${pctFor(props.detect)}%`,
   width: `${pctFor(props.detectHigh) - pctFor(props.detect)}%`,
@@ -140,8 +146,8 @@ const shade = computed(() => ({
 
 <template>
   <div class="sbs" :class="{ 'is-disabled': disabled }">
-    <div ref="stripEl" class="sbs-well" :style="{ height: `${height}px` }">
-      <DeEsserSpectrum v-if="tapFn" :tap-fn="tapFn" :min-hz="minHz" :max-hz="maxHz" />
+    <div ref="stripEl" class="sbs-well" :class="{ 'is-monitoring': audition }" :style="{ height: `${height}px`, '--c': listenColor }">
+      <DeEsserSpectrum v-if="tapFn" :tap-fn="tapFn" :min-hz="minHz" :max-hz="maxHz" :highlight="spectrumHighlight" />
       <svg
         :viewBox="`0 0 ${viewW} ${height}`"
         class="sbs-curve"
@@ -241,6 +247,10 @@ const shade = computed(() => ({
   background: #0b0e13;
   box-shadow: inset 0 0 0 1px #1c222c, inset 0 2px 8px rgba(0, 0, 0, .85);
 }
+.sbs-well.is-monitoring {
+  box-shadow: inset 0 0 0 1px var(--c), inset 0 2px 8px rgba(0, 0, 0, .85), 0 0 12px color-mix(in srgb, var(--c) 35%, transparent);
+}
+.sbs-well.is-monitoring .sbs-shade { background: color-mix(in srgb, var(--c) 16%, transparent); }
 .sbs-well > :deep(canvas) { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sbs-curve { position: absolute; inset: 0; width: 100%; height: 100%; }
 

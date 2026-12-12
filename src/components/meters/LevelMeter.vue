@@ -20,6 +20,8 @@ const props = defineProps({
    */
   levels: { type: Array, default: () => [] },
   label: { type: String, default: '' },
+  /** The vertical Modula caption's colour (the De-Esser tints OUT while it monitors). */
+  labelColor: { type: String, default: '#aeb6bd' },
   height: { type: Number, default: 150 },
   // Bottom of the scale. The top is always 0 dBFS.
   floorDb: { type: Number, default: -60 },
@@ -558,7 +560,7 @@ function ariaText(bar) {
     <!-- Modula: the caption under the ladder, then whatever is attached. -->
     <template v-if="modula">
       <div v-if="label" class="flex justify-center" :style="modulaColumn">
-        <span style="font:600 9px/1 'Inter',system-ui,sans-serif;letter-spacing:.14em;color:#aeb6bd">{{ label }}</span>
+        <span :style="{ font: `600 9px/1 'Inter',system-ui,sans-serif`, letterSpacing: '.14em', color: labelColor }">{{ label }}</span>
       </div>
       <div v-if="$slots.below" class="flex justify-center" :style="modulaColumn">
         <slot name="below" />

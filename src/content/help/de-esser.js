@@ -44,7 +44,7 @@ export default {
       shot: 'monitor',
       text: 'LIVE plays the processed audio; MONITOR plays only what the detector hears.',
       details: [
-        'LIVE plays the processed audio. MONITOR plays the shaded band on its own and dims the display outside it, so a vowel or breath leaking into the band is obvious.',
+        'LIVE plays the processed audio. MONITOR plays the shaded band on its own: the display takes a cyan outline, the band and the spectrum inside it light up cyan and the rest dims, so a vowel or breath leaking into the band is obvious. The OUT meter reads DET while it monitors, since it shows the detector\'s band, not the output.',
         'It is for listening only. Apply always renders the processed audio.',
       ],
       range: 'LIVE, MONITOR',

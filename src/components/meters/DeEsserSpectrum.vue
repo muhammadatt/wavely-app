@@ -22,6 +22,12 @@ const props = defineProps({
   /** dB range of the trace after tilt, bottom to top. */
   floorDb: { type: Number, default: -100 },
   topDb: { type: Number, default: -20 },
+  /**
+   * A band to draw in colour, { lo, hi, color } (Hz): the De-Esser's MONITOR
+   * paints the part of the spectrum the detector hears, so the display says
+   * what is playing. Null draws the whole trace quiet.
+   */
+  highlight: { type: Object, default: null },
 })
 
 const canvasEl = ref(null)
@@ -57,23 +63,49 @@ function draw() {
   const xFor = (f) => (Math.log2(f / props.minHz) / span) * w
   const yFor = (db) => Math.min(h, Math.max(0, ((props.topDb - db) / (props.topDb - props.floorDb)) * h))
 
-  ctx.beginPath()
-  ctx.moveTo(xFor(mapper.centers[0]), h)
-  for (let d = 0; d < mapper.cells; d++) ctx.lineTo(xFor(mapper.centers[d]), yFor(values[d]))
-  ctx.lineTo(xFor(mapper.centers[mapper.cells - 1]), h)
-  ctx.closePath()
+  const fillPath = () => {
+    ctx.beginPath()
+    ctx.moveTo(xFor(mapper.centers[0]), h)
+    for (let d = 0; d < mapper.cells; d++) ctx.lineTo(xFor(mapper.centers[d]), yFor(values[d]))
+    ctx.lineTo(xFor(mapper.centers[mapper.cells - 1]), h)
+    ctx.closePath()
+  }
+  const tracePath = () => {
+    ctx.beginPath()
+    for (let d = 0; d < mapper.cells; d++) {
+      const x = xFor(mapper.centers[d])
+      const y = yFor(values[d])
+      if (d === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+  }
+  fillPath()
   ctx.fillStyle = 'rgba(255,255,255,.07)'
   ctx.fill()
-  ctx.beginPath()
-  for (let d = 0; d < mapper.cells; d++) {
-    const x = xFor(mapper.centers[d])
-    const y = yFor(values[d])
-    if (d === 0) ctx.moveTo(x, y)
-    else ctx.lineTo(x, y)
-  }
+  tracePath()
   ctx.strokeStyle = 'rgba(255,255,255,.22)'
   ctx.lineWidth = 1
   ctx.stroke()
+
+  const hl = props.highlight
+  if (hl && hl.hi > hl.lo) {
+    const x0 = xFor(Math.max(hl.lo, props.minHz))
+    const x1 = xFor(Math.min(hl.hi, props.maxHz))
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(x0, 0, x1 - x0, h)
+    ctx.clip()
+    fillPath()
+    ctx.globalAlpha = 0.22
+    ctx.fillStyle = hl.color
+    ctx.fill()
+    tracePath()
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = hl.color
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+    ctx.restore()
+  }
 }
 </script>
 

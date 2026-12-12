@@ -247,7 +247,12 @@ function formatGuard(v) {
           </div>
           <span class="de-gr-cap">GR</span>
         </div>
-        <LevelMeter variant="modula" scale-side="right" :levels="hfOutputLevels" label="OUT" :height="METER_H" />
+        <!-- While MONITOR plays the detector's band, OUT is not the processed output: say so. -->
+        <LevelMeter
+          variant="modula" scale-side="right" :levels="hfOutputLevels" :height="METER_H"
+          :label="hfAudition ? 'DET' : 'OUT'" :label-color="hfAudition ? LISTEN_COLOR : undefined"
+          :title="hfAudition ? 'MONITOR is on: this meter shows the band the detector hears, not the processed output' : undefined"
+        />
       </div>
     </div>
 
