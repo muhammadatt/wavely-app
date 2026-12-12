@@ -19,6 +19,7 @@
  */
 import { computed, ref } from 'vue'
 import DeEsserSpectrum from '../meters/DeEsserSpectrum.vue'
+import DeEsserThresholdOverlay from './DeEsserThresholdOverlay.vue'
 
 const props = defineProps({
   /** The detector's band: LOW is its high-pass corner, HIGH its low-pass (top of range = off). */
@@ -44,9 +45,18 @@ const props = defineProps({
   /** AUDITION: the monitor is playing the detector's band. */
   audition: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
+  /**
+   * The threshold over the band (DeEsserThresholdOverlay): the detector's
+   * reading, the recent S's and the Sensitivity in effect. No `detFn`, no overlay.
+   */
+  detFn: { type: Function, default: null },
+  sEvents: { type: Array, default: () => [] },
+  sensitivity: { type: Number, default: 0 },
+  sensitivityAuto: { type: Boolean, default: true },
+  sensitivityRange: { type: Number, default: 12 },
 })
 
-const emit = defineEmits(['update:detect', 'update:detectHigh', 'update:audition'])
+const emit = defineEmits(['update:detect', 'update:detectHigh', 'update:audition', 'update:sensitivity', 'auto'])
 
 const stripEl = ref(null)
 const span = () => Math.log2(props.maxHz / props.minHz)
@@ -163,6 +173,21 @@ const shade = computed(() => ({
 
       <!-- The detector's band, shaded: only what is inside is heard by it. -->
       <div class="sbs-shade" :style="shade"></div>
+      <!-- The threshold against the detector's reading, over the band it reads. -->
+      <DeEsserThresholdOverlay
+        v-if="detFn"
+        data-help="sensitivity"
+        :style="{ left: shade.left, width: shade.width }"
+        :det-fn="detFn"
+        :s-events="sEvents"
+        :sensitivity="sensitivity"
+        :auto="sensitivityAuto"
+        :range="sensitivityRange"
+        :color="listenColor"
+        :disabled="disabled"
+        @update:sensitivity="emit('update:sensitivity', $event)"
+        @auto="emit('auto')"
+      />
       <!-- MONITOR plays the band alone, so what lies outside it is dimmed. -->
       <template v-if="audition">
         <div class="sbs-dim" :style="{ left: 0, width: shade.left }"></div>

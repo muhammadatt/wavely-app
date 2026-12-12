@@ -210,6 +210,12 @@ const copies = pluginCopies((copy, life) => {
       return nodesOf(getEffectChain(getAudioContext()))?.getScope?.() ?? null
     }
 
+    /** The detector against its threshold, `{ lvl, thr, sib }` in dB, or null; read every frame. */
+    function getDetector() {
+      if (!hfPreview.value) return null
+      return nodesOf(getEffectChain(getAudioContext()))?.getDetector?.() ?? null
+    }
+
     /** Freeze the scope while the transport is stopped; see the effect wrapper. */
     function holdScope(on) {
       if (!hfPreview.value) return
@@ -677,6 +683,7 @@ const copies = pluginCopies((copy, life) => {
       hfReso,
       hfAirLamp,
       getScope,
+      getDetector,
       holdScope,
       clearScope,
       getInputSpectrum,

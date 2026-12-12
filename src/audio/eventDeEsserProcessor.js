@@ -58,7 +58,7 @@ if (typeof registerProcessor === 'function') {
       }
       if (++this.quanta >= this.period) {
         this.quanta = 0
-        this.port.postMessage({ type: 'gr', cutDb: k.takeCut(), scope: sc.subarray(0, this.scopeCount * STRIDE), s: k.takeS() })
+        this.port.postMessage({ type: 'gr', cutDb: k.takeCut(), scope: sc.subarray(0, this.scopeCount * STRIDE), s: k.takeS(), det: k.takeDet() })
         this.scopeCount = 0
       }
       return true

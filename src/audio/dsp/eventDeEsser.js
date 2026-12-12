@@ -165,6 +165,13 @@ export class EventDeEsserKernel {
     // when its start reaches the output so it lands with the sound.
     this.sPending = []
     this.sReady = []
+    // The DETECT display (see takeDet): per process() call, the loudest peak
+    // the detector saw, the threshold it is compared with (context + threshold)
+    // and whether it was hearing an S — queued for D samples so the display
+    // moves with the audio it describes.
+    this.detQ = []
+    this.detLvl = -Infinity; this.detThr = 0; this.detSib = false; this.detLastThr = 0
+    this._sibNow = false
 
     // The lisp guard: DYNAMIC's kernel, detector only (see the header).
     this.guard = new DeEsserKernel(sampleRate)
@@ -215,6 +222,7 @@ export class EventDeEsserKernel {
     const r = this.eHi / (this.eFull + 1e-20)
     const sib = r > ON_RATIO && this.eHi > this.floor
     const offNow = r < OFF_RATIO || this.eHi < this.floor
+    this._sibNow = sib || !!this.cur
 
     if (!this.cur) {
       this.onRun = sib ? this.onRun + 1 : 0
@@ -263,7 +271,7 @@ export class EventDeEsserKernel {
     c.ev = ev
     this.lastHeld = heldDb
     // dB over the threshold Amount sets: thresholdDb holds −sensitivity.
-    this.sPending.push({ at: c.s, over: excess - (p.sensitivityDb || 0), cut: cutDb, held: heldDb })
+    this.sPending.push({ at: c.s, over: excess - (p.sensitivityDb || 0), cut: cutDb, held: heldDb, lvl: peakDb - this._detRefDb() })
     if (this.sPending.length > S_REPORT_MAX) this.sPending.shift()
     if (cutDb <= 0) return
     c.seg = { a: c.s - this.pad, b: c.e === Infinity ? Infinity : c.e + this.pad, g: 10 ** (-cutDb / 20), held: heldDb }
@@ -306,6 +314,7 @@ export class EventDeEsserKernel {
     const { nch, ring, mask, D, half, fir } = this
     const split = Math.min(1, Math.max(0, this.p.split))
     let inPk = 0, outPk = 0, cutMax = 0, heldMax = 0
+    let dPk = 0, dSibPk = 0, dSib = false
     const tap = this.guardOn ? this._runGuard(inputs, length) : null
     for (let i = 0; i < length; i++) {
       const n = this.n
@@ -317,6 +326,8 @@ export class EventDeEsserKernel {
         const a = Math.abs(v); if (a > pk) pk = a
       }
       this._detect(n, m / nch, pk, tap ? tap[i] : 300)
+      if (this._sibNow) { dSib = true; if (pk > dSibPk) dSibPk = pk }
+      else if (pk > dPk) dPk = pk
 
       const t = n - D
       const g = t >= 0 && this.segs.length ? this._gainAt(t) : 1
@@ -355,14 +366,54 @@ export class EventDeEsserKernel {
     const tOut = this.n - D
     while (this.sPending.length && this.sPending[0].at <= tOut) {
       const e = this.sPending.shift()
-      this.sReady.push(e.over, e.cut, e.held)
-      if (this.sReady.length > 3 * S_REPORT_MAX) this.sReady.splice(0, 3)
+      this.sReady.push(e.over, e.cut, e.held, e.lvl)
+      if (this.sReady.length > 4 * S_REPORT_MAX) this.sReady.splice(0, 4)
+    }
+    // The DETECT display, delayed to the output.
+    const ref = this._detRefDb()
+    this.detQ.push({
+      n: this.n,
+      lvl: 20 * Math.log10((dSib ? dSibPk : dPk) + 1e-12) - ref,
+      thr: 10 * Math.log10(this.ctx + 1e-20) + this.p.thresholdDb - ref,
+      sib: dSib,
+    })
+    while (this.detQ.length && this.detQ[0].n <= tOut) {
+      const d = this.detQ.shift()
+      this.detLastThr = d.thr
+      // An S outranks a louder non-S in the same window: it is what is cut.
+      if ((d.sib && !this.detSib) || (d.sib === this.detSib && d.lvl > this.detLvl)) {
+        this.detLvl = d.lvl; this.detThr = d.thr; this.detSib = d.sib
+      }
     }
   }
 
   /**
+   * The axis of the DETECT display: the threshold at the file's own level as
+   * Amount sets it, Sensitivity not included (thresholdDb carries −sensitivity),
+   * so moving Sensitivity moves the line, not the axis.
+   */
+  _detRefDb() {
+    return this.p.voiceLevelDb + this.p.thresholdDb + (this.p.sensitivityDb || 0)
+  }
+
+  /**
+   * The DETECT display since the last call, at output time: { lvl, thr, sib }
+   * — the loudest full-band peak (an S's, if one was heard), the threshold it
+   * met (context + threshold, Sensitivity included), both dB re _detRefDb, and
+   * whether the detector was hearing an S. SMOOTH cuts an S whose peak passes
+   * the line; a louder vowel is never cut.
+   */
+  takeDet() {
+    const d = Number.isFinite(this.detLvl)
+      ? { lvl: this.detLvl, thr: this.detThr, sib: this.detSib }
+      : { lvl: -300, thr: this.detLastThr, sib: false }
+    this.detLvl = -Infinity; this.detSib = false
+    return d
+  }
+
+  /**
    * The "s" sounds that reached the output since the last call, flat
-   * [over, cut, held, …] in dB: over = the event's peak over the threshold
+   * [over, cut, held, lvl, …] in dB (lvl: its peak on the DETECT display's axis): over = the event's peak over the threshold
    * Amount sets (Sensitivity not included), cut = what it took, held = what the
    * lisp guard held back. Null when there are none.
    */

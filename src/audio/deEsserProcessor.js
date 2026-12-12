@@ -780,6 +780,13 @@ export class DeEsserKernel {
     this.meterMaxBroadband = 0
     this.lastThresholdLiftDb = 0
     this.sensDb = 0
+    // The panel's DETECT display: the detector's reading and the threshold it
+    // is compared with, both in dB relative to detRefDb (the threshold Amount
+    // sets before the voice moves it and before Sensitivity) — see takeMeter.
+    this.detRefDb = null
+    this.detMax = -Infinity
+    this.detThr = 0
+    this.detLastThr = 0
     this.sRun = null
     this.sReady = []
     this.sGapN = Math.max(1, Math.round(S_RUN_GAP_MS * sampleRate / 1000))
@@ -848,6 +855,9 @@ export class DeEsserKernel {
     this.slope.set(amountToSlope(p.amount, this.tuning), immediate)
     const duck = clamp(Number(p.duck) || 0, 0, 1)
     this.duckBase.set(duck > 0 ? duckToThresholdDb(duck, this.tuning) + off - sens : 0, immediate)
+    const refEq = p.amount > 0 ? amountToThresholdDb(p.amount, this.tuning) + off : Infinity
+    const refDuck = duck > 0 ? duckToThresholdDb(duck, this.tuning) + off : Infinity
+    this.detRefDb = Math.min(refEq, refDuck) === Infinity ? null : Math.min(refEq, refDuck)
     this.duckMax.set(duckToMaxDepthDb(duck, this.tuning), immediate)
     this.duckSlope.set(duckToSlope(duck, this.tuning), immediate)
     this.detRot.set(p.rotator === 'off' ? 0 : 1, immediate)
@@ -1103,15 +1113,19 @@ export class DeEsserKernel {
 
         // ── S report (never touches the audio; see S_RUN_FLOOR_DB) ─────────
         const tLow = Math.min(slope > 0 ? tEff : Infinity, tDuck)
+        if (tLow !== Infinity) {
+          this.detLastThr = tLow
+          if (hfDb > this.detMax) { this.detMax = hfDb; this.detThr = tLow }
+        }
         if (tLow !== Infinity || this.sRun) {
           const over = tLow === Infinity ? -300 : hfDb - (tLow + this.sensDb)
           const r = this.sRun
           if (over > S_RUN_FLOOR_DB && wl < 0.5) {
             const cut = -(this.shelfGainDb + this.bbGainDb)
             const held = duckHeld + eqHeld
-            if (!r) this.sRun = { over, cut, held, len: 1, gap: 0 }
+            if (!r) this.sRun = { over, cut, held, lvl: hfDb, len: 1, gap: 0 }
             else {
-              if (over > r.over) r.over = over
+              if (over > r.over) { r.over = over; r.lvl = hfDb }
               if (cut > r.cut) r.cut = cut
               if (held > r.held) r.held = held
               r.len += r.gap + 1
@@ -1119,8 +1133,8 @@ export class DeEsserKernel {
             }
           } else if (r && ++r.gap >= this.sGapN) {
             if (r.len >= this.sMinN) {
-              this.sReady.push(r.over, r.cut > 0 ? r.cut : 0, r.held)
-              if (this.sReady.length > 3 * S_REPORT_MAX) this.sReady.splice(0, 3)
+              this.sReady.push(r.over, r.cut > 0 ? r.cut : 0, r.held, this.detRefDb == null ? r.over : r.lvl - this.detRefDb)
+              if (this.sReady.length > 4 * S_REPORT_MAX) this.sReady.splice(0, 4)
             }
             this.sRun = null
           }
@@ -1232,7 +1246,10 @@ export class DeEsserKernel {
     this.meterCount += n
   }
 
-  /** The "s" sounds ended since the last call, flat [over, cut, held, …] dB, or null. */
+  /**
+   * The "s" sounds ended since the last call, flat [over, cut, held, lvl, …] dB
+   * (lvl: the detector's peak on the DETECT display's axis, re detRefDb), or null.
+   */
   takeS() {
     if (!this.sReady.length) return null
     const r = this.sReady
@@ -1255,12 +1272,21 @@ export class DeEsserKernel {
       // The "s" sounds ended since the last snapshot, flat [over, cut, held, …]
       // (see S_RUN_FLOOR_DB), or null.
       s: this.takeS(),
+      // The DETECT display: the detector's loudest reading since the last
+      // snapshot and the threshold it met then, dB re detRefDb; sib is always
+      // true here (CLASSIC cuts whatever crosses). Null with both stages off.
+      det: this.detRefDb == null ? null : {
+        lvl: Number.isFinite(this.detMax) ? this.detMax - this.detRefDb : -300,
+        thr: (Number.isFinite(this.detMax) ? this.detThr : this.detLastThr) - this.detRefDb,
+        sib: true,
+      },
       // The Air lamp (0–1: the voicing weight in VOICED mode, 1 in STATIC, 0
       // with Air off).
       air: this.airDb > 0 && this.listen === 'off' ? (this.airVoiced ? this.airW : 1) : 0,
     }
     this.meterMaxReduction = 0
     this.meterMaxBroadband = 0
+    this.detMax = -Infinity
     return m
   }
 }

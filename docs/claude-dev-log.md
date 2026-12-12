@@ -7717,3 +7717,36 @@ Instead each kernel now REPORTS every S (`takeS`, flat triples over / cut / held
 Measured on the two marketing narration clips (male / narration, defaults): CLASSIC 77 / 77 S's, over −12 to +26 dB; SMOOTH 52 / 59, −10 to +20; the readings are identical at Sensitivity 0 and +6 (only the cut moves). Axis −15 to +25 dB.
 
 Panel: `DeEsserSMeter.vue` (150 × 152), a stem per S from the amber line (= −Sensitivity) to its reading, newest right, cyan above the line, grey below, white ring where the guard held ≥ 1 dB, fading with age; drag / arrow keys move the line (`turnSensitivity`, so AUTO drops), double-click restores AUTO. The wrapper keeps the last 24 (`getSEvents`, a seq counter; cleared on a mode change and on clearScope; frozen with the scope while stopped), the composable copies them into `hfSEvents` when the seq moves. The display row is now the framed 01 DETECT section (lamp, BAND readout, Sensitivity figure, AUTO in its header), the old DETECT panel and its knob are gone, and REDUCE (382 px, Band Focus 180) and RESTORE (the rest) are 02 / 03. Tests: `deEsserSensitivity.test.js` — three S's reported once each in both modes, in level order, the ones over the line cut, readings unmoved by Sensitivity. Help screenshots not re-shot (the owner's clips are not in this sandbox). Not auditioned.
+
+## De-Esser: the threshold over the band (December 2026)
+
+The S-over-threshold stem meter above lasted one round. The owner: "The Sens display is difficult to interpret." It had four problems:
+- The line's sign ran backwards: down was more sensitive.
+- Nothing on the meter was labelled.
+- The stems flipped direction at the line.
+- It sat beside the frequency strip as a second display of the same detector.
+
+The owner then pointed at Weiss DeEss and the Oxford SuprEsser. Both draw the threshold over the frequency range on one display. That design replaced the stem meter (`DeEsserThresholdOverlay.vue`, inside `DeEsserBandStrip`, over the shaded detect band):
+
+- **The band-level bar** is the detector's own reading, the value the cut decision compares, posted by both kernels as `det: { lvl, thr, sib }`:
+  - DYNAMIC: the HF-band peak follower `hfDb` at its loudest since the last post, against the live `tLow`, which includes Sensitivity and the adaptive voice lift.
+  - EVENT: the event's full-band peak against `context + thresholdDb`. The decision is made D (200 ms) ahead of the output, so the reading is queued and released at `tOut` to line up with what is heard. Within a post, an S outranks a louder non-S, and `sib` says whether the HF-ratio detector counted it as an S. So in SMOOTH a loud vowel can stand over the line and stay grey: it is not a candidate.
+  - Display: held 160 ms, then falling at 40 dB/s; cyan when an S crosses the line.
+- **The threshold line** is amber and live: it moves with Sensitivity, and in CLASSIC also with the voice. A drag is RELATIVE (from wherever the line is, 0.5 dB steps, 0.1 with Shift), so pressing anywhere over the band never makes it jump; arrow keys move it too. Double-click or Delete returns to AUTO. The header reads `THRESHOLD AUTO`, or the offset with up as positive (= −Sensitivity), fixing the backwards sign.
+- **The ticks** are the last 24 S's from `takeS`. Its reports are now quads `[over, cut, held, lvl]`, where `lvl` is the S's peak on the display axis. Newest is on the right. A tick is cyan if the S was cut and grey if not, ringed white where the guard held, and fades with age.
+
+**Axis.** dB relative to the threshold Amount sets, Sensitivity not counted (DYNAMIC: `min(eqThr, duckThr) + levelOffset`; EVENT: `voice + thresholdDb + sensitivityDb`). So the readings never move when the line does. Range −36 to +30. On the narration marketing clip (`det.mjs`, scratch):
+
+| Mode | Bar 5 / 50 / 95 % / max | Line | S ticks, median / max |
+|---|---|---|---|
+| DYNAMIC | −53 / −4 / +20 / +28 | 0 to +4.7 (voice lift) | +14.5 / +28 |
+| EVENT | −55 / +4.5 / +13.5 / +19.7 | −4.7 to +7.1 (context) | +9.4 / +19.7 |
+
+**Why this answers the earlier objection** to a threshold over the spectrum: the line is compared with the DETECTOR'S READING, drawn as the bar, not with the averaged spectrum, which stays behind as context only.
+
+Tests (`deEsserSensitivity.test.js`), in both modes:
+- `lvl` rises S by S and does not move with Sensitivity.
+- The reading crosses the line on an S and sits under it elsewhere.
+- Sensitivity +6 moves the median line −6 dB (±1) and leaves the reading alone (< 0.5 dB).
+
+Not auditioned. The help screenshots are stale (the owner's shot clips are not in this checkout).
