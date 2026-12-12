@@ -85,6 +85,11 @@ export function createDeEsser(audioContext) {
   const postDelay = audioContext.createDelay(postDelayMaxS)
   const invert = audioContext.createGain()
   invert.gain.value = -1
+  // The input spectrum is read through a delay of the chain's latency, so it
+  // lines up with the output spectrum (and with what is heard): the panel
+  // shades in − out per frequency, and in EVENT the output is 200 ms behind.
+  const spectrumDelay = audioContext.createDelay(postDelayMaxS)
+  inputMonitor.connect(spectrumDelay)
 
   function rewire() {
     for (const n of [input, eventNode, resoNode, softenNode, worklet, postDelay, invert]) n?.disconnect()
@@ -106,6 +111,7 @@ export function createDeEsser(audioContext) {
     // With a post-stage in, the softener hands over its output WITHOUT the air
     // makeup ('preair'), so the wrapper's delta is only what was removed.
     worklet.port.postMessage({ type: 'listen', mode: audition ? 'sidechain' : delta ? (post.length ? 'preair' : 'delta') : 'off' })
+    spectrumDelay.delayTime.value = (audition ? 0 : post.reduce((s, [, l]) => s + l, 0)) / audioContext.sampleRate
     let last = worklet
     for (const [node] of audition ? [] : post) {
       last.connect(node)
@@ -224,6 +230,7 @@ export function createDeEsser(audioContext) {
   // The input's spectrum, drawn behind the response curve with the Detect and
   // Band corners over it. Created on first read, so a closed panel costs no FFT.
   let spectrumTap = null
+  let outSpectrumTap = null
 
   return {
     input,
@@ -332,10 +339,16 @@ export function createDeEsser(audioContext) {
       clearDet()
     },
 
-    /** The input's spectrum tap, created on first call. */
+    /** The input's spectrum tap (delayed to line up with the output), created on first call. */
     getInputSpectrum() {
-      if (!spectrumTap && !destroyed) spectrumTap = createSpectrumTap(audioContext, inputMonitor)
+      if (!spectrumTap && !destroyed) spectrumTap = createSpectrumTap(audioContext, spectrumDelay)
       return spectrumTap
+    },
+
+    /** The output's spectrum tap, created on first call: in − out is what was cut, per frequency. */
+    getOutputSpectrum() {
+      if (!outSpectrumTap && !destroyed) outSpectrumTap = createSpectrumTap(audioContext, outputMonitor)
+      return outSpectrumTap
     },
 
     /** How far Context is currently holding the threshold up, dB. */
@@ -372,6 +385,8 @@ export function createDeEsser(audioContext) {
       inputTap.destroy()
       outputTap.destroy()
       spectrumTap?.destroy()
+      outSpectrumTap?.destroy()
+      spectrumDelay.disconnect()
     },
   }
 }

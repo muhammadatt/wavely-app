@@ -7758,3 +7758,23 @@ The owner found the recent-S ticks busy and hard to read. They also asked whethe
 The window is now `resizable`, like the Soft Clipper, Reso Tame and EQ:
 - Width flows into the strip and RESTORE, both `1fr` columns.
 - The drag's extra height is split evenly. Half goes to the display row: the strip, the IN / OUT ladders and the GR well grow together so they stay level. The other half goes to the reduction timeline.
+
+### Follow-up: the cut shaded on the spectrum, the bar's cyan flash removed (December 2026)
+
+The owner asked for the DETECT display to shade, per frequency, where the
+de-esser cuts, and then for the band to stop blinking: the bar turned cyan
+(and filled the band at 30 %) on every S, which repeated the GR meter and the
+DETECT lamp. The bar is now a grey top edge only, brighter while SMOOTH's
+detector calls the sound an S, and never recoloured.
+
+The cut is drawn from two spectrum taps: the input's (now read through a delay
+equal to the post-stage latency — EVENT's 200 ms, Soften's 3 ms — so it lines
+up with the output) and the output's. Per log cell, cut = in − out, shaded from
+the input trace down. Cuts under 2 dB are dropped (the two analysers disagree
+by ~1 dB on unchanged audio; 1.2 dB showed a speckle across the voice band),
+each cell holds its peak 300 ms then falls 30 dB/s, and cells within 8 dB of
+the display floor are skipped. While MONITOR or DELTA the output is not the
+processed audio, so no cut is drawn. Measured in the browser on narration:
+peak cut per frame 0–12 dB, S's 4–9 dB. A first build read 0 everywhere —
+`createLogMapper().map` fills one buffer it owns, so the input's values were
+overwritten by the output's; the input is now copied first.

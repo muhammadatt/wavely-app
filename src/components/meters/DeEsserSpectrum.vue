@@ -28,17 +28,52 @@ const props = defineProps({
    * what is playing. Null draws the whole trace quiet.
    */
   highlight: { type: Object, default: null },
+  /**
+   * Returns the OUTPUT's spectrum tap, latency-aligned with the input's, or
+   * null. Given, the display shades the CUT: per frequency, from the input
+   * trace down by how far the output sits under it, held so a short "s"
+   * stays readable. A broadband Duck honestly shades the whole width.
+   */
+  outTapFn: { type: Function, default: null },
+  cutColor: { type: String, default: '#38d6e8' },
 })
 
 const canvasEl = ref(null)
 const CELLS = 180
 const TILT_DB_PER_OCT = 4.5
+/** Cuts under this are not drawn: the two analysers never agree exactly. */
+const CUT_MIN_DB = 2
+/** A cell's cut holds this long at its peak, then falls at CUT_FALL_DB_S. */
+const CUT_HOLD_S = 0.3
+const CUT_FALL_DB_S = 30
+/** Cells this close to the display floor are noise on both sides: no cut. */
+const CUT_GATE_DB = 8
 let mapper = null
 let mapperKey = ''
+const cutHeld = new Float32Array(CELLS)
+const cutAge = new Float32Array(CELLS)
 
-useMeterFrame(() => draw())
+useMeterFrame((dtMs) => draw(dtMs / 1000))
 
-function draw() {
+function updateCut(values, outValues, dt) {
+  const step = Math.min(0.1, Math.max(0, dt || 0))
+  for (let d = 0; d < cutHeld.length; d++) {
+    let cut = 0
+    if (outValues && values[d] > props.floorDb + CUT_GATE_DB) {
+      cut = values[d] - outValues[d]
+      if (cut < CUT_MIN_DB) cut = 0
+    }
+    if (cut >= cutHeld[d]) {
+      cutHeld[d] = cut
+      cutAge[d] = 0
+    } else {
+      cutAge[d] += step
+      if (cutAge[d] > CUT_HOLD_S) cutHeld[d] = Math.max(cut, cutHeld[d] - CUT_FALL_DB_S * step)
+    }
+  }
+}
+
+function draw(dt) {
   const canvas = canvasEl.value
   if (!canvas) return
   const dpr = window.devicePixelRatio || 1
@@ -58,7 +93,14 @@ function draw() {
     mapper = createLogMapper({ binCount: tap.binCount, binWidthHz: tap.binWidthHz, cells: CELLS, minHz: props.minHz, maxHz: props.maxHz })
     mapperKey = key
   }
-  const values = applyTilt(mapper.map(tap.getSpectrumDb(), props.floorDb - 40), mapper.centers, TILT_DB_PER_OCT)
+  // mapper.map fills ONE buffer it owns: copy the input's before the output's
+  // read overwrites it.
+  const values = Float32Array.from(applyTilt(mapper.map(tap.getSpectrumDb(), props.floorDb - 40), mapper.centers, TILT_DB_PER_OCT))
+  const outTap = props.outTapFn?.() ?? null
+  const outValues = outTap && outTap.binCount === tap.binCount
+    ? applyTilt(mapper.map(outTap.getSpectrumDb(), props.floorDb - 40), mapper.centers, TILT_DB_PER_OCT)
+    : null
+  updateCut(values, outValues, dt)
   const span = Math.log2(props.maxHz / props.minHz)
   const xFor = (f) => (Math.log2(f / props.minHz) / span) * w
   const yFor = (db) => Math.min(h, Math.max(0, ((props.topDb - db) / (props.topDb - props.floorDb)) * h))
@@ -105,6 +147,42 @@ function draw() {
     ctx.lineWidth = 1.5
     ctx.stroke()
     ctx.restore()
+  }
+
+  // The cut: a band hanging from the input trace, as deep as the output
+  // sits under it. Drawn run by run so cells with no cut leave no sliver.
+  ctx.fillStyle = props.cutColor
+  ctx.strokeStyle = props.cutColor
+  ctx.lineWidth = 1
+  let d = 0
+  while (d < mapper.cells) {
+    if (cutHeld[d] <= 0) { d++; continue }
+    let e = d
+    while (e + 1 < mapper.cells && cutHeld[e + 1] > 0) e++
+    const lo = Math.max(0, d - 1)
+    const hi = Math.min(mapper.cells - 1, e + 1)
+    const edge = (k) => (k < d || k > e ? 0 : cutHeld[k])
+    ctx.beginPath()
+    for (let k = lo; k <= hi; k++) {
+      const x = xFor(mapper.centers[k])
+      if (k === lo) ctx.moveTo(x, yFor(values[k]))
+      else ctx.lineTo(x, yFor(values[k]))
+    }
+    for (let k = hi; k >= lo; k--) ctx.lineTo(xFor(mapper.centers[k]), yFor(values[k] - edge(k)))
+    ctx.closePath()
+    ctx.globalAlpha = 0.35
+    ctx.fill()
+    ctx.beginPath()
+    for (let k = lo; k <= hi; k++) {
+      const x = xFor(mapper.centers[k])
+      const y = yFor(values[k] - edge(k))
+      if (k === lo) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.globalAlpha = 0.6
+    ctx.stroke()
+    ctx.globalAlpha = 1
+    d = e + 1
   }
 }
 </script>

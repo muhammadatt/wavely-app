@@ -5,8 +5,10 @@
  * where the detector listens and how loud it hears.
  *
  * - The BAND LEVEL bar is the detector's own reading - the reading the cut
- *   decision compares - peak-held. It turns cyan when it crosses the line on
- *   an S. In SMOOTH, a vowel that does not count as an S stays grey however loud.
+ *   decision compares - peak-held, drawn as its top edge only. It never changes
+ *   colour on a cut (it did, and the band blinked on every S: the GR meter and
+ *   the DETECT lamp already say when it cuts). In SMOOTH it is brighter while
+ *   the detector calls the sound an S.
  * - The THRESHOLD line is the live threshold. It moves when Sensitivity moves,
  *   and in CLASSIC also with the voice (the adaptive lift). Drag it, or use the
  *   arrow keys, to set Sensitivity. Up raises it, so fewer S's are cut.
@@ -14,9 +16,10 @@
  *
  * Axis: dB relative to the threshold Amount sets, Sensitivity not counted. So
  * moving the line never moves the bar. Both kernels report on it (`det`); the
- * bar falls away while the transport is stopped. WHERE the de-esser cut is the
- * reduction timeline's job (the waveform, shaded wherever it cut); recent-S
- * ticks were tried here and dropped as busy.
+ * bar falls away while the transport is stopped. WHERE in time the de-esser
+ * cut is the reduction timeline's job; WHERE in frequency is the spectrum's
+ * cut shading under this overlay. Recent-S ticks were tried here and dropped
+ * as busy.
  */
 import { ref } from 'vue'
 import { useMeterFrame } from '../meters/ballistics.js'
@@ -51,7 +54,6 @@ const dragging = ref(null)
 let lastDet = null
 let barDb = -Infinity
 let barHold = 0
-let barHot = false
 let barSib = false
 let lineDb = null
 let focusOn = false
@@ -91,7 +93,6 @@ function draw(dt) {
     if (d.lvl >= barDb || barHold <= 0) {
       barDb = d.lvl
       barHold = HOLD_MS
-      barHot = !!d.sib && d.lvl > d.thr
       barSib = !!d.sib
     }
   } else if (barHold > 0) {
@@ -99,7 +100,6 @@ function draw(dt) {
   } else if (barDb > -Infinity) {
     barDb -= FALL_DB_PER_S * dt / 1000
     if (barDb < props.floorDb - 1) barDb = -Infinity
-    barHot = false
   }
   if (!d) lastDet = null
   const target = d && !dragging.value ? d.thr : -props.sensitivity
@@ -120,9 +120,8 @@ function draw(dt) {
   // The band level, from the floor of the plot up to the reading.
   if (barDb > props.floorDb) {
     const yb = y(barDb)
-    ctx.fillStyle = barHot ? withAlpha(props.color, 0.3) : `rgba(160,170,180,${barSib ? 0.16 : 0.09})`
-    ctx.fillRect(x0, yb, x1 - x0, bottom - yb)
-    ctx.fillStyle = barHot ? props.color : `rgba(190,198,206,${barSib ? 0.6 : 0.35})`
+    // Its top edge only: a filled bar would cover the spectrum's cut shading.
+    ctx.fillStyle = `rgba(190,198,206,${barSib ? 0.6 : 0.35})`
     ctx.fillRect(x0, yb, x1 - x0, 2)
   }
 
@@ -150,13 +149,6 @@ function draw(dt) {
   ctx.fillStyle = AMBER
   const label = dragging.value ? `THRESHOLD ${fmt(-props.sensitivity)}` : 'THRESHOLD'
   ctx.fillText(label, x0 + 2, yl - 4 < top + 8 ? yl + 12 : yl - 4)
-}
-
-function withAlpha(hex, a) {
-  const m = /^#([0-9a-f]{6})$/i.exec(hex)
-  if (!m) return hex
-  const v = parseInt(m[1], 16)
-  return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},${a})`
 }
 
 const fmt = db => (Math.abs(db) < 0.05 ? '0.0 dB' : `${db > 0 ? '+' : '−'}${Math.abs(db).toFixed(1)} dB`)
