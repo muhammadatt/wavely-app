@@ -7688,3 +7688,5 @@ waveform (the scope already shades by depth); Soften, which the design leaves ou
 stays off the panel as before. The help screenshots are stale until
 `npm run help:shots -- de-esser` is re-run with the owner's clips.
 
+
+**De-Esser faceplate, December 2026 (owner):** the band strip's single MONITOR pill went back to the previous LIVE / MONITOR switch (MONITOR still dims outside the band), and the Sensitivity, Amount and HF Restore knobs no longer print a value under them — their drag tips show it (typing a value went with the printed value).

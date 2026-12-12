@@ -2,7 +2,7 @@
 /**
  * The De-Esser's frequency strip: the input's spectrum and the DETECTOR's
  * band - what it listens to - as a shaded range with a LOW and a HIGH handle,
- * plus a MONITOR pill that plays only that band (and dims what lies outside it).
+ * plus a LIVE / MONITOR switch: MONITOR plays only that band (and dims what lies outside it).
  *
  * It shows the detector and nothing about the cut. It drew the cut's range
  * first (and the live cut before that, raw and then damped) and both were
@@ -205,14 +205,21 @@ const shade = computed(() => ({
         <span class="sbs-tab"><b>HIGH</b> {{ atTop ? 'OFF' : fmtHz(detectHigh) }}</span>
       </div>
 
-      <!-- MONITOR: play only what the detector hears; off, the processed audio. -->
-      <button
-        data-help="monitor"
-        type="button" class="sbs-monitor" :class="{ 'is-on': audition }" :style="{ '--c': listenColor }"
-        :disabled="disabled" :aria-pressed="audition"
-        title="MONITOR - play only what the detector hears (the shaded band), so you can hear whether vowels or breath leak into it. Off plays the processed audio. Monitoring only; Apply always renders the processed audio"
-        @click="emit('update:audition', !audition)"
-      ><span class="sbs-monitor-dot"></span>MONITOR</button>
+      <!-- LIVE / MONITOR: the processed audio, or only what the detector hears. -->
+      <div class="sbs-mode" data-help="monitor" role="group" aria-label="Output monitor" :style="{ '--c': listenColor }">
+        <button
+          type="button" class="sbs-mode-btn" :class="{ 'is-on': !audition }"
+          :disabled="disabled" :aria-pressed="!audition"
+          title="LIVE - the processed audio, as Apply will render it"
+          @click="audition && emit('update:audition', false)"
+        >LIVE</button>
+        <button
+          type="button" class="sbs-mode-btn" :class="{ 'is-on': audition }"
+          :disabled="disabled" :aria-pressed="audition"
+          title="MONITOR - play only what the detector hears (the shaded band). Use it to check that vowels and breath stay out of the range. Monitoring only; Apply always renders the processed audio"
+          @click="!audition && emit('update:audition', true)"
+        >MONITOR</button>
+      </div>
 
       <div class="sbs-axis" aria-hidden="true">
         <span
@@ -301,32 +308,32 @@ const shade = computed(() => ({
 .sbs-handle.is-dragging .sbs-line { opacity: 1; width: 2px; left: 6px; }
 .sbs-handle:focus-visible .sbs-tab { outline: 2px solid #7fe9f6; outline-offset: 1px; }
 
-/* One pill with a lamp, top left: lit while the monitor plays the band. */
-.sbs-monitor {
+/* Two halves of one pill: the lit half is the mode you are hearing. */
+.sbs-mode {
   position: absolute;
   top: 12px;
   left: 12px;
   display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  height: 30px;
-  box-sizing: border-box;
-  padding: 0 14px;
-  border: 0;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid rgba(255, 255, 255, .14);
   border-radius: 999px;
-  background: rgba(11, 14, 19, .6);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 1px rgba(0, 0, 0, .6), 0 6px 12px -6px rgba(0, 0, 0, .9);
-  font: 700 10px/1 var(--m-font-ui);
+  background: rgba(11, 14, 19, .8);
+}
+.sbs-mode-btn {
+  padding: 5px 11px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--m-ink-3);
+  font: 700 9.5px/1 var(--m-font-ui);
   letter-spacing: .14em;
-  color: rgba(255, 255, 255, .5);
   cursor: pointer;
 }
-.sbs-monitor:hover:not(:disabled) { color: rgba(255, 255, 255, .75); }
-.sbs-monitor:disabled { cursor: default; }
-.sbs-monitor:focus-visible { outline: 2px solid #7fe9f6; outline-offset: 2px; }
-.sbs-monitor-dot { width: 7px; height: 7px; border-radius: 50%; background: #3a3d43; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .7); }
-.sbs-monitor.is-on { color: #eaf6f8; }
-.sbs-monitor.is-on .sbs-monitor-dot { background: var(--c); box-shadow: 0 0 6px var(--c); }
+.sbs-mode-btn:hover:not(:disabled):not(.is-on) { color: #fff; }
+.sbs-mode-btn:disabled { cursor: default; }
+.sbs-mode-btn:focus-visible { outline: 2px solid #7fe9f6; outline-offset: 1px; }
+.sbs-mode-btn.is-on { color: #0b0e13; background: var(--c); box-shadow: 0 0 8px color-mix(in srgb, var(--c) 55%, transparent); }
 .sbs-dim { position: absolute; top: 0; bottom: 0; background: rgba(11, 14, 19, .7); pointer-events: none; }
 
 /* The frequency labels sit inside the well, along its floor. */

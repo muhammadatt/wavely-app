@@ -267,7 +267,7 @@ function formatGuard(v) {
         <div class="de-knob-row">
           <div class="de-knob" data-help="sensitivity" :class="{ 'is-dim': !hfAdvanced }">
             <ModulaKnob
-              variant="arc" :size="108" show-value editable bipolar
+              variant="arc" :size="108" bipolar
               :model-value="hfSensitivity" :min="-SENSITIVITY_MAX_DB" :max="SENSITIVITY_MAX_DB" :step="0.5" :default-value="D.sensitivity"
               label="Sensitivity" :color="ACCENT" :format-value="v => (hfAdvanced ? formatSensitivity(v) : 'AUTO')" :disabled="!hfPreview || !hfAdvanced"
               title="Moves the threshold Amount sets, in either mode. Up catches quieter S sounds, down leaves borderline ones alone. Turn AUTO off to use it. Double-click to reset"
@@ -310,7 +310,7 @@ function formatGuard(v) {
         <div class="de-reduce">
           <div class="de-knob" data-help="amount">
             <ModulaKnob
-              variant="ticks" :size="150" show-value editable
+              variant="ticks" :size="150"
               :model-value="amountValue" :min="0" :max="100" :step="1" :default-value="amountDefault"
               label="Amount" :color="ACCENT" :format-value="formatPct" :disabled="!hfPreview"
               :title="isEvent
@@ -359,7 +359,7 @@ function formatGuard(v) {
         <div class="de-knob-row">
           <div class="de-knob" data-help="hf-restore">
             <ModulaKnob
-              variant="arc" :size="108" show-value editable
+              variant="arc" :size="108"
               :model-value="hfAir" :min="0" :max="AIR_MAKEUP_MAX_DB" :step="0.1" :default-value="D.air"
               label="HF Restore" :color="ACCENT" :format-value="formatAir" :disabled="!hfPreview"
               title="Add top after the cut, on Air Boost's curve, on the vowels only. While AUTO is lit this is the measured amount; turn it to take over (AUTO drops and the value stays). Double-click to reset"

@@ -40,15 +40,15 @@ export default {
       default: 'OFF',
     },
     {
-      label: 'MONITOR',
+      label: 'LIVE / MONITOR',
       shot: 'monitor',
-      text: 'Plays only what the detector hears; off, you hear the processed audio.',
+      text: 'LIVE plays the processed audio; MONITOR plays only what the detector hears.',
       details: [
-        'MONITOR plays the shaded band on its own and dims the display outside it, so a vowel or breath leaking into the band is obvious.',
+        'LIVE plays the processed audio. MONITOR plays the shaded band on its own and dims the display outside it, so a vowel or breath leaking into the band is obvious.',
         'It is for listening only. Apply always renders the processed audio.',
       ],
-      range: 'On, Off',
-      default: 'Off',
+      range: 'LIVE, MONITOR',
+      default: 'LIVE',
     },
     {
       label: 'IN / GR / OUT',
