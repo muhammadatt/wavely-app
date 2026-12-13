@@ -102,6 +102,29 @@ test('stereo: one linked gain on both channels', () => {
   for (let i = 0; i < x.length; i++) assert.ok(Math.abs(channelData[1][i] + 0.5 * channelData[0][i]) < 1e-6)
 })
 
+test('stereo: an "s" out of phase between the channels is still heard (energies sum, signs do not cancel)', () => {
+  const x = voiceWithS()
+  const opts = { voiceLevelDb: -25, thresholdDb: 0, ratio: 0.5 }
+  const mono = processEventDeEsserBuffer([x], SR, opts).events
+  const anti = processEventDeEsserBuffer([x, x.map(v => -v)], SR, opts)
+  assert.equal(anti.events.length, 1)
+  assert.equal(anti.events[0].gainDb, mono[0].gainDb)
+  // and identical channels detect exactly as mono does
+  const same = processEventDeEsserBuffer([x, x.slice()], SR, opts).events
+  assert.deepEqual(same.map(e => [e.start, e.end, e.gainDb]), mono.map(e => [e.start, e.end, e.gainDb]))
+})
+
+test('a louder vowel straight after an "s" does not set that "s"\'s peak (the OFF debounce is not part of the event)', () => {
+  const x = voiceWithS(0.5, 0.62, 0.25)
+  let sPeak = 0
+  for (let i = Math.round(0.5 * SR); i < Math.round(0.62 * SR); i++) sPeak = Math.max(sPeak, Math.abs(x[i]))
+  // the vowel after the "s" comes in at twice the "s"'s peak
+  for (let i = Math.round(0.62 * SR); i < x.length; i++) x[i] *= 2 * sPeak / 0.1
+  const { events } = processEventDeEsserBuffer([x], SR, { voiceLevelDb: -25, thresholdDb: 0, ratio: 0.5 })
+  assert.equal(events.length, 1)
+  assert.ok(events[0].peakDb <= 20 * Math.log10(sPeak) + 0.01, `event peak ${events[0].peakDb} dB vs the "s"'s ${20 * Math.log10(sPeak)}`)
+})
+
 test('the panel\'s Amount lowers EVENT\'s threshold as well as raising its ratio, as DYNAMIC\'s does', async () => {
   const { eventKernelParams, DE_ESSER_DEFAULTS, EVENT_AMOUNT_THRESHOLD_DROP_DB } = await import('../../src/audio/deEsserParams.js')
   const at = a => eventKernelParams({ ...DE_ESSER_DEFAULTS, mode: 'event', eventAmount: a, eventThreshold: 6 })

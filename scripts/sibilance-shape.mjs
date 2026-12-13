@@ -275,7 +275,11 @@ const eventDeEss = (extra = {}) => (clip, ratio) => renderEventDeEsserAligned([c
   voiceLevelDb: ALIGN_TARGET_DBFS - inputAlignDbFor([clip.x], SR), ratio, thresholdDb: 0, ...extra,
 }).channelData[0]
 
-const deEss = (total, split) => (x) => renderDeEsser([x], splitAmount(total, split)).channels[0]
+// CLASSIC (DYNAMIC) explicitly: the renderer takes the panel defaults, and
+// SMOOTH (EVENT) ships, so a bare Duck / EQ pair would render EVENT at its
+// own Amount and ignore them.
+const DYN = { mode: 'dynamic' }
+const deEss = (total, split) => (x) => renderDeEsser([x], { ...DYN, ...splitAmount(total, split) }).channels[0]
 
 /** Constant gain per event (the Sibilance Editor's decision + envelope), events from this detector. */
 function clipGain(clip, ratio, padMs = 0) {
@@ -358,7 +362,7 @@ for (const path of clips) {
     const cutOf = y => median(score(clip, y).map(m => m.cut))
     const quiet = { air: 0, comp: false }
     for (const amt of FIT.amounts) {
-      const dyn = cutOf(renderDeEsser([x], { ...quiet, ...splitAmount(amt, 33) }).channels[0])
+      const dyn = cutOf(renderDeEsser([x], { ...quiet, ...DYN, ...splitAmount(amt, 33) }).channels[0])
       for (const gain of FIT.gains) for (const drop of FIT.drops) {
         // eventKernelParams already lowers the threshold by the INSTALLED law
         // at this ratio; add it back so the law under test is the whole drop.
@@ -377,7 +381,7 @@ for (const path of clips) {
     const row = (y) => { const r = score(clip, y).map(m => m.cut); return { cut: median(r), hit: r.filter(c => c < -1).length / Math.max(1, r.length) } }
     const quiet = { air: 0, comp: false }
     for (const amt of SWEEP) {
-      const dyn = row(renderDeEsser([x], { ...quiet, ...splitAmount(amt, 33) }).channels[0])
+      const dyn = row(renderDeEsser([x], { ...quiet, ...DYN, ...splitAmount(amt, 33) }).channels[0])
       const ev = row(renderDeEsser([x], { ...quiet, mode: 'event', eventAmount: amt }).channels[0])
       sweepRows.push({ clip: clip.name, amt, dyn, ev })
       const f = (o) => `${o.cut.toFixed(1).padStart(6)} dB (${Math.round(o.hit * 100)}% cut)`

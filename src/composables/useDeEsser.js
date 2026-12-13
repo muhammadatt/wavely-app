@@ -297,8 +297,10 @@ const copies = pluginCopies((copy, life) => {
           state.currentFile.sampleRate, state.currentFile.channels,
         )
         if (seq !== autoAirSeq) return
-        // The HF LOST readout follows the cut whether or not AUTO is on.
-        hfAirLossDb.value = lossDb
+        // The HF LOST readout follows the cut whether or not AUTO is on — but
+        // only while the preview runs: bypassed, the panel cleared it, and a
+        // pass that was already in flight must not put it back.
+        if (hfPreview.value) hfAirLossDb.value = lossDb
         if (!hfComp.value || owner !== autoOwnerSeq) return
         // AUTO owns the knob: the measurement IS its value.
         hfAir.value = airDb
@@ -346,6 +348,13 @@ const copies = pluginCopies((copy, life) => {
         // HF LOST reads the live chain: with nothing playing through it the
         // last figure would describe a selection (or file) no longer in view.
         hfAirLossDb.value = null
+        // With AUTO off nothing else wants the pending pass: drop it, and
+        // retire one in flight. (AUTO on still owns the knob, so it runs.)
+        if (!hfComp.value) {
+          clearTimeout(autoAirTimer)
+          autoAirTimer = null
+          autoAirSeq++
+        }
       }
     }
 

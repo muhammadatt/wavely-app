@@ -7943,3 +7943,12 @@ Also: the detector's LOW / HIGH fields get screen-reader names (DeviceField `ari
 ### De-Esser help screenshots reshot (December 2026)
 
 Reshot on the dry marketing narration (`narration-off.mp3`, used as the local, gitignored `scripts/help-shots-audio/voice.wav`), in SMOOTH, LEVEL view. The committed manifest was missing four controls since the LEVEL view became the default: LOW, HIGH and MONITOR only exist in FREQ, and the THR handle's anchor sat on its drag layer, which paints nothing and so measured as empty. `help-shots.mjs` now crops controls from another view in a second pass (`ALT_VIEWS`) and `--rebox` skips them; the `sensitivity` anchor moved to the THR meter's well. Five crops the manifest already pointed at (`advanced`, `mode`, `scope`, `view` and now `sensitivity`) had never been committed as files; they are now.
+
+### De-Esser — Copilot review on PR 224 (December 2026)
+
+Four findings, all real, all fixed:
+
+- **EVENT detector cancelled anti-phase sibilance.** It filtered the channels' signed MEAN, so an "s" out of phase between two mics read as no "s" at all. The detector filters now run per channel and the full-band / detector-band powers are averaged, as DYNAMIC's kernel does. Mono and identical channels are bit-identical to before (x² averaged over identical channels is exact); tested both ways.
+- **The OFF debounce leaked into the event.** The event's end is backdated over the 10 ms debounce, but its peak, guard allowance and RMS kept accumulating through it — so a louder vowel straight after an "s" set that "s"'s peak and deepened its cut. The debounce's samples are now held apart and merged only if the S resumes (or a forced commit decides mid-debounce, where they may be a dip inside it). Measured with `sibilance-shape.mjs --amount-sweep` on the seven default clips: EVENT's median "s" cut moves 0–0.6 dB, mostly lighter at low Amount; EVENT vs DYNAMIC 0.51 → 0.59 dB rms over 35 rows. Not refitted.
+- **`sibilance-shape.mjs` compared EVENT with itself.** Its De-Esser rows passed only Duck / EQ, and since SMOOTH became the default (a405e51) the renderer read that as EVENT at Amount 60. The DYNAMIC rows now pass `mode: 'dynamic'`. The installed Amount → threshold fit (6d507a4 / 8e44222) predates the default flip, so it was measured correctly; only reruns since were wrong.
+- **HF LOST came back after bypass.** Bypassing cleared the readout, but a pass already scheduled or in flight wrote it back. It now writes only while the preview runs, and bypassing with AUTO off drops the pending pass.

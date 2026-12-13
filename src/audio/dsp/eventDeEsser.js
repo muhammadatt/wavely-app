@@ -139,12 +139,12 @@ export class EventDeEsserKernel {
     this.fir = lowpassFir(EVENT_SPLIT_HZ, sampleRate, SPLIT_TAPS)
     this.size = 1 << Math.ceil(Math.log2(this.D + this.half + 2))
     this.mask = this.size - 1
-    this._channels(numChannels)
-    this.n = 0
-
+    // Detector coefficients (templates: each channel runs its own copy, see _channels).
     this.hp = BUTTER4_Q.map(q => bq('hp', 4000, sampleRate, q))
     this.lp = BUTTER4_Q.map(q => bq('lp', 18000, sampleRate, q))
     this.lpOn = false
+    this._channels(numChannels)
+    this.n = 0
     this.aFast = 1 - Math.exp(-1 / (0.0025 * sampleRate))
     this.aCtx = 1 - Math.exp(-1 / (CONTEXT_MS / 1000 * sampleRate))
     this.eFull = 0; this.eHi = 0
@@ -186,6 +186,12 @@ export class EventDeEsserKernel {
   _channels(n) {
     this.nch = n
     this.ring = Array.from({ length: n }, () => new Float32Array(this.size))
+    // The detector filters run PER CHANNEL and the energies are summed, as
+    // DYNAMIC's kernel does: filtering the channels' signed mean cancelled
+    // anti-phase sibilance (an S out of phase between the mics read as none).
+    const copy = s => ({ b0: s.b0, b1: s.b1, b2: s.b2, a1: s.a1, a2: s.a2, x1: 0, x2: 0, y1: 0, y2: 0 })
+    this.dhp = Array.from({ length: n }, () => this.hp.map(copy))
+    this.dlp = Array.from({ length: n }, () => this.lp.map(copy))
   }
 
   get latencySamples() { return this.D }
@@ -210,15 +216,16 @@ export class EventDeEsserKernel {
       BUTTER4_Q.forEach((q, i) => setCoeffs(this.hp[i], bq('hp', p.detectHz, this.sr, q)))
       this.lpOn = p.detectHiHz < DETECT_OPEN_HZ && p.detectHiHz < 0.45 * this.sr
       if (this.lpOn) BUTTER4_Q.forEach((q, i) => setCoeffs(this.lp[i], bq('lp', p.detectHiHz, this.sr, q)))
+      for (const ch of this.dhp) ch.forEach((s, i) => setCoeffs(s, this.hp[i]))
+      for (const ch of this.dlp) ch.forEach((s, i) => setCoeffs(s, this.lp[i]))
     }
   }
 
-  _detect(n, m, pk, allow) {
+  /** One sample: `full` / `hiE` are the channels' mean full-band / detector-band power. */
+  _detect(n, full, hiE, pk, allow) {
     const p = this.p
-    let hi = runBq(this.hp[1], runBq(this.hp[0], m))
-    if (this.lpOn) hi = runBq(this.lp[1], runBq(this.lp[0], hi))
-    this.eFull += this.aFast * (m * m - this.eFull)
-    this.eHi += this.aFast * (hi * hi - this.eHi)
+    this.eFull += this.aFast * (full - this.eFull)
+    this.eHi += this.aFast * (hiE - this.eHi)
     const r = this.eHi / (this.eFull + 1e-20)
     const sib = r > ON_RATIO && this.eHi > this.floor
     const offNow = r < OFF_RATIO || this.eHi < this.floor
@@ -231,16 +238,30 @@ export class EventDeEsserKernel {
         this._ctxSeen = true
       }
       if (this.onRun >= this.onN) {
-        this.cur = { s: n - this.onN + 1, e: Infinity, peak: 0, sum: 0, cnt: 0, aPos: 0, aCnt: 0, ctx: this.ctx, seg: null, ev: null }
+        this.cur = {
+          s: n - this.onN + 1, e: Infinity, peak: 0, sum: 0, cnt: 0, aPos: 0, aCnt: 0, ctx: this.ctx, seg: null, ev: null,
+          // The OFF debounce's samples, held apart: the end is backdated over
+          // them, so if the event ends here they are not part of it (a louder
+          // vowel straight after an S must not set that S's peak).
+          tPeak: 0, tSum: 0, tCnt: 0, tAPos: 0, tACnt: 0,
+        }
         this.offRun = 0
       }
     }
     if (this.cur) {
       const c = this.cur
-      if (pk > c.peak) c.peak = pk
-      if (allow < 300) { if (allow > 0) c.aPos += allow; c.aCnt++ }
-      c.sum += m * m; c.cnt++
-      this.offRun = offNow ? this.offRun + 1 : 0
+      if (offNow) {
+        if (pk > c.tPeak) c.tPeak = pk
+        if (allow < 300) { if (allow > 0) c.tAPos += allow; c.tACnt++ }
+        c.tSum += full; c.tCnt++
+        this.offRun++
+      } else {
+        if (this.offRun) this._mergeTail(c)
+        if (pk > c.peak) c.peak = pk
+        if (allow < 300) { if (allow > 0) c.aPos += allow; c.aCnt++ }
+        c.sum += full; c.cnt++
+        this.offRun = 0
+      }
       if (this.offRun >= this.offN) {
         c.e = n - this.offN + 1
         if (c.ev) { c.ev.end = c.e; if (c.seg) c.seg.b = c.e + this.pad }
@@ -249,9 +270,19 @@ export class EventDeEsserKernel {
         this.onRun = 0
       } else if (!c.ev && n - c.s >= this.D - this.pad - this.fade - 1) {
         // Its fade must start playing now: decide on what has been heard, hold.
+        // A debounce under way may yet be a dip inside the S, so it counts.
+        this._mergeTail(c)
         this._commit(c, true)
       }
     }
+  }
+
+  /** The debounce did not end the event: its samples belong to it after all. */
+  _mergeTail(c) {
+    if (c.tPeak > c.peak) c.peak = c.tPeak
+    c.aPos += c.tAPos; c.aCnt += c.tACnt
+    c.sum += c.tSum; c.cnt += c.tCnt
+    c.tPeak = 0; c.tSum = 0; c.tCnt = 0; c.tAPos = 0; c.tACnt = 0
   }
 
   _commit(c, forced) {
@@ -318,14 +349,17 @@ export class EventDeEsserKernel {
     const tap = this.guardOn ? this._runGuard(inputs, length) : null
     for (let i = 0; i < length; i++) {
       const n = this.n
-      let m = 0, pk = 0
+      let full = 0, hiE = 0, pk = 0
       for (let c = 0; c < nch; c++) {
         const v = inputs[c][i]
         ring[c][n & mask] = v
-        m += v
+        const hpS = this.dhp[c]
+        let hi = runBq(hpS[1], runBq(hpS[0], v))
+        if (this.lpOn) { const lpS = this.dlp[c]; hi = runBq(lpS[1], runBq(lpS[0], hi)) }
+        full += v * v; hiE += hi * hi
         const a = Math.abs(v); if (a > pk) pk = a
       }
-      this._detect(n, m / nch, pk, tap ? tap[i] : 300)
+      this._detect(n, full / nch, hiE / nch, pk, tap ? tap[i] : 300)
       if (this._sibNow) { dSib = true; if (pk > dSibPk) dSibPk = pk }
       else if (pk > dPk) dPk = pk
 
