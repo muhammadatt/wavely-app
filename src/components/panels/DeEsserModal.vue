@@ -52,6 +52,7 @@ import ModulaKnob from '../modula/ModulaKnob.vue'
 import ModulaFillSlider from '../modula/ModulaFillSlider.vue'
 import LevelMeter from '../meters/LevelMeter.vue'
 import DeEsserBandStrip from './DeEsserBandStrip.vue'
+import DeviceField from '../knobs/DeviceField.vue'
 import DeEsserDetMeter from '../meters/DeEsserDetMeter.vue'
 import { HF_SCOPE_SECONDS } from '../../audio/deEsserScope.js'
 import { deEsserSettings } from '../../composables/pluginSettings.js'
@@ -190,6 +191,20 @@ const grPct = computed(() => Math.min(100, (grHeld.value.gr / GR_FULL_DB) * 100)
 // The Air bars share one scale: twice HF Restore's top, since AUTO puts back half the loss.
 const airPct = v => (v == null || v <= 0 ? 0 : Math.min(100, (v / (2 * AIR_MAKEUP_MAX_DB)) * 100))
 const fmtHz = hz => `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)} kHz`
+// The band fields. Each edge stops short of the other by DETECT_MIN_RATIO, as the
+// strip's handles do; HIGH at its top is OPEN (off), which leaves LOW its whole range.
+const fmtHigh = hz => (hz >= DETECT_HI_MAX ? 'OPEN' : fmtHz(hz))
+const lowMaxHz = computed(() => (hfDetectHigh.value >= DETECT_HI_MAX
+  ? DETECT_HZ_MAX
+  : Math.min(DETECT_HZ_MAX, hfDetectHigh.value / DETECT_MIN_RATIO)))
+const highMinHz = computed(() => Math.max(DETECT_HI_MIN, hfDetect.value * DETECT_MIN_RATIO))
+// "4.5", "4.5k", "4500" and "4500 hz" all read; a bare number under 100 is kHz.
+function parseHz(text) {
+  const n = parseFloat(String(text).replace(',', '.'))
+  if (!Number.isFinite(n)) return NaN
+  return /k/i.test(text) || (n < 100 && !/hz/i.test(text)) ? n * 1000 : n
+}
+const parseHigh = text => (/^\s*(open|off)/i.test(text) ? DETECT_HI_MAX : parseHz(text))
 
 function fmtCut(v) {
   return v >= 0.05 ? `−${v.toFixed(1)} dB` : '0.0 dB'
@@ -252,11 +267,20 @@ function formatGuard(v) {
               <h2 class="de-title">Detect</h2>
               <!-- The detector's band, kept with the rest of the detector (owner):
                    the same values the strip's handles show. -->
-              <span class="de-band-well" title="The band the detector listens to: drag its edges in the strip, or turn on MONITOR to hear it">
-                <span class="m-caption">Band</span>
-                <span class="de-band-val">{{ fmtHz(hfDetect) }}</span>
-                <span class="de-band-sep" aria-hidden="true">–</span>
-                <span class="de-band-val">{{ hfDetectHigh >= DETECT_HI_MAX ? 'OPEN' : fmtHz(hfDetectHigh) }}</span>
+              <span class="de-band-fields" title="The band the detector listens to: drag or type the edges here, drag them in the strip, or turn on MONITOR to hear it">
+                <DeviceField
+                  :model-value="hfDetect" :min="DETECT_HZ_MIN" :max="lowMaxHz" :step="10" log
+                  label="" unit="Hz" :format-value="fmtHz" :parse="parseHz"
+                  :accent="LISTEN_COLOR" :width="72" :disabled="!hfPreview"
+                  @update:model-value="syncDetect"
+                />
+                <span class="de-band-to" aria-hidden="true">TO</span>
+                <DeviceField
+                  :model-value="hfDetectHigh" :min="highMinHz" :max="DETECT_HI_MAX" :step="10" log
+                  label="" unit="Hz" :format-value="fmtHigh" :parse="parseHigh"
+                  :accent="LISTEN_COLOR" :width="72" :disabled="!hfPreview"
+                  @update:model-value="syncDetectHigh"
+                />
               </span>
               <!-- LEVEL / FREQ (owner, December 2026: out of the display, at its right edge). -->
               <div class="de-head-end" data-help="view">
@@ -567,15 +591,11 @@ function formatGuard(v) {
   font-variant-numeric: tabular-nums;
   color: #eaf6f8;
 }
-.de-band-well {
+.de-band-fields {
   margin-left: 10px;
-  display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px;
-  border-radius: 5px; background: #1a1c20;
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, .8), 0 1px 0 rgba(255, 255, 255, .05);
-  font: 500 11px/1 var(--m-font-mono); font-variant-numeric: tabular-nums; color: #7fe9f6; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
 }
-.de-band-well .m-caption { margin-right: 2px; }
-.de-band-sep { color: #5d6670; }
+.de-band-to { font: 600 9px/1 var(--m-font-ui); letter-spacing: .14em; color: #5d6670; }
 
 .de-reduce { align-self: center; flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
 .de-reduce-knobs { display: flex; justify-content: space-between; align-items: center; padding: 0 8px; }

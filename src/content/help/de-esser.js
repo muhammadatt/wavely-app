@@ -36,7 +36,7 @@ export default {
         'Its gain is compensated, so an ordinary S reads the same at any setting and only vowel top end drops out as you raise it.',
         'Drag the handle, or focus it and use the arrow keys: 100 Hz a step, 10 Hz with Shift. Double-click resets it.',
         'Behind the handles is the live spectrum of the input, so you can see where the S energy sits. While the de-esser is cutting, the spectrum inside the band lights up cyan, showing what set it off.',
-        'The BAND readout in the DETECT header repeats both edges.',
+        'The pair of fields in the DETECT header, LOW TO HIGH, show both edges: drag a field, scroll over it, or click and type a value such as 4.5k.',
       ],
       range: '3.0 to 8.0 kHz',
       default: '4.0 kHz',

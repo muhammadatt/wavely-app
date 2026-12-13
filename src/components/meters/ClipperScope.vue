@@ -255,11 +255,16 @@ function draw(dtMs) {
   // distinction bypass is being used to investigate.
   const centreX = Math.round(w / 2)
   const halfSeconds = props.windowSeconds / 2
+  // Ahead of the playhead is dimmer; the shape is the same on both sides, so the
+  // brightness is the only thing that changes at the marker.
   const PREDICTED_ALPHA = 0.45
 
   const future = props.envelopeFn?.(0, halfSeconds, LOOKAHEAD_COLUMNS) ?? null
   const ringLive = live && scope && scope.filled > 0
-  const behind = ringLive ? null : (props.envelopeFn?.(-halfSeconds, halfSeconds, LOOKAHEAD_COLUMNS) ?? null)
+  // One source for the waveform on both sides of the marker: the timeline, read the
+  // same way either side, so a peak keeps its size and shape as it crosses. The ring
+  // is the fallback only where there is no timeline to read.
+  const behind = props.envelopeFn?.(-halfSeconds, halfSeconds, LOOKAHEAD_COLUMNS) ?? null
 
   // Both halves share one seconds-per-pixel, which is what makes the picture
   // read as a single timeline with a marker on it rather than as two panes.
@@ -280,7 +285,7 @@ function draw(dtMs) {
   // panel reads as broken.
   const frozen = !ringLive && !behind
 
-  if (ringLive || (frozen && haveRing)) {
+  if (!behind && (ringLive || (frozen && haveRing))) {
     const m = Math.min(scope.filled, historyColumns, histScratch.length)
     const start = (scope.head - m + scope.capacity) % scope.capacity
     for (let i = 0; i < m; i++) histScratch[i] = scope.peak[(start + i) % scope.capacity]
@@ -288,7 +293,7 @@ function draw(dtMs) {
       thresholdLin, ringLive ? 1 : 0.35)
   } else if (behind) {
     drawBand(ctx, behind, LOOKAHEAD_COLUMNS, centreX - (LOOKAHEAD_COLUMNS - 1) * behindStep,
-      behindStep, mid, half, thresholdLin, PREDICTED_ALPHA)
+      behindStep, mid, half, thresholdLin, ringLive ? 1 : PREDICTED_ALPHA)
   }
 
   // Idle means the stage has never passed audio, which is what the label offers

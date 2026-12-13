@@ -70,6 +70,9 @@ const SCALE_EXP = 0.45
 const ampToUnit = (a) => Math.pow(Math.min(1, Math.max(0, a)), SCALE_EXP)
 
 const LOOKAHEAD_COLUMNS = 512
+// The audio ahead of the playhead is dimmer than what the effect has already
+// processed. The waveform shape is the same on both sides (one source), so the
+// brightness is the only thing that changes at the marker.
 const PREDICTED_ALPHA = 0.45
 // Wash opacity: faint at the threshold, full at FULL_DB of cut.
 const WASH_MIN = 0.16
@@ -133,7 +136,13 @@ function draw(dtMs) {
   const centreX = Math.round(w / 2)
   const halfSeconds = props.windowSeconds / 2
   const future = props.envelopeFn?.(0, halfSeconds, LOOKAHEAD_COLUMNS) ?? null
-  const behind = ringLive ? null : (props.envelopeFn?.(-halfSeconds, halfSeconds, LOOKAHEAD_COLUMNS) ?? null)
+  // ONE SOURCE FOR THE WAVEFORM, BOTH SIDES OF THE MARKER: the grey shape left of
+  // the playhead is read from the timeline exactly as the right half is, so a peak
+  // cannot change size or shape as it crosses. (It was the effect's own ring, a
+  // different measurement — fixed 128-sample blocks, a different time base and the
+  // post-cut level — and every peak was redrawn at the marker.) The ring now only
+  // decides WHERE the shading goes.
+  const behind = props.envelopeFn?.(-halfSeconds, halfSeconds, LOOKAHEAD_COLUMNS) ?? null
   const frozen = !ringLive && !behind
   const lookStep = centreX / Math.max(1, LOOKAHEAD_COLUMNS - 1)
 
@@ -149,7 +158,8 @@ function draw(dtMs) {
     }
     shadeColumns(hIn, hOut, hBurst, hHeld, m, hDepth, hKind, hGuard)
     const step = centreX / Math.max(1, scope.capacity - 1)
-    drawHistory(ctx, m, centreX - (m - 1) * step, step, h, mid, half, ringLive ? 1 : 0.35)
+    drawHistory(ctx, m, centreX - (m - 1) * step, step, h, mid, half, ringLive ? 1 : 0.35,
+      behind && { peaks: behind, x0: centreX - (LOOKAHEAD_COLUMNS - 1) * lookStep, step: lookStep })
   } else if (behind) {
     drawEnvelope(ctx, behind, LOOKAHEAD_COLUMNS, centreX - (LOOKAHEAD_COLUMNS - 1) * lookStep, lookStep, mid, half, PREDICTED_ALPHA)
   }
@@ -181,7 +191,7 @@ function drawEnvelope(ctx, peaks, n, x0, step, mid, half, alpha) {
  * The measured half: the shading first, full height, then the output waveform
  * over it in grey so the audio stays readable through the wash.
  */
-function drawHistory(ctx, n, x0, step, h, mid, half, alpha) {
+function drawHistory(ctx, n, x0, step, h, mid, half, alpha, grey) {
   if (n <= 0) return
   const xAt = (i) => x0 + i * step
   // Each column is a slice of time, so a column is drawn half a step either
@@ -224,7 +234,8 @@ function drawHistory(ctx, n, x0, step, h, mid, half, alpha) {
   }
   ctx.globalAlpha = 1
 
-  drawEnvelope(ctx, hOut, n, x0, step, mid, half, alpha)
+  if (grey) drawEnvelope(ctx, grey.peaks, LOOKAHEAD_COLUMNS, grey.x0, grey.step, mid, half, alpha)
+  else drawEnvelope(ctx, hOut, n, x0, step, mid, half, alpha)
 
   // The guard: a bar along the bottom where it held the cut back.
   ctx.globalAlpha = alpha
