@@ -7882,3 +7882,8 @@ Owner: the THRESHOLD view (the detector's level scrolling in time, mirrored, wit
 - A THR meter (`DeEsserDetMeter.vue`, `audio/deEsserDetMeter.js`) sits between IN and GR. Each detector post `{ lvl, thr, sib }` reads as `lvl − thr − sensitivityAtPost`: dB re the threshold AUTO would use at that moment, so the handle is a fixed place on the scale (−Sensitivity) and a reading is over it exactly when the kernel's `lvl > thr`. Scale −30 to +24 dB (S's on synthetic narration read up to +22 over AUTO); coral above the handle; SMOOTH's non-S readings dim; LAST S held 1.5 s with its over / under in the readout; dashed line at the AUTO threshold; frozen while stopped so the handle can be set against the last S. The drag layer is still `DeEsserThresholdOverlay.vue`.
 - Captioned THR, not DET: OUT already relabels to DET while MONITOR plays.
 - Removed: `DeEsserDetectorView.vue`, `audio/deEsserDetectorView.js` and its test. Lost with it: dragging the line while stopped no longer re-colours past S's; the LAST S tick stands in for it.
+
+
+### De-Esser: THR meter moved into 01 DETECT (December 2026)
+
+Owner: the threshold control belongs to the detector, not the IN / OUT bank. The THR meter now sits inside 01 DETECT, right of the REDUCTION / FREQ display, its well the strip's height less 40 px (a `compact` prop tightens the readout and caption margins), under the AUTO pill. The bank is IN / GR / OUT again; the window keeps 778 px (the strip gives up the meter's width).

@@ -30,7 +30,7 @@
  * threshold as DYNAMIC's does — no Threshold knob, owner), and the readout shows EVENT's cut. EVENT plays EVENT_LOOKAHEAD_MS late.
  * ADVANCED (December 2026): Sensitivity, dB on the threshold Amount sets in
  * either mode, acting only while AUTO is off (AUTO lit = ADVANCED off). It is
- * the amber handle on the THR meter in the meter bank (DeEsserDetMeter, as
+ * the amber handle on the THR meter beside the display, in 01 DETECT (DeEsserDetMeter, as
  * FabFilter Pro-DS puts its threshold beside the waveform), against the
  * detector's own reading; dragging it takes over from AUTO. It was a knob in
  * its own DETECT panel, a stem meter, a line on the spectrum, then a line over
@@ -120,6 +120,8 @@ const METER_H = 145
 const heightDelta = ref(0)
 const stripH = computed(() => STRIP_H + heightDelta.value)
 const meterH = computed(() => METER_H + heightDelta.value)
+// The THR meter's readout and caption (compact): its well is the strip's height less these.
+const DET_METER_CHROME = 40
 // FREQ (the band; id 'spectrum') or REDUCTION (the waveform, shaded where it
 // cut; id 'reduction'); REDUCTION first.
 const detectView = ref('reduction')
@@ -255,7 +257,9 @@ function formatGuard(v) {
           ><span class="de-pill-dot"></span>AUTO</button>
         </header>
         <div class="de-detect-body">
+          <div class="de-detect-row">
           <DeEsserBandStrip
+            class="de-detect-strip"
             :detect="hfDetect" :detect-high="hfDetectHigh"
             :detect-min="DETECT_HZ_MIN" :detect-max="DETECT_HZ_MAX"
             :high-min="DETECT_HI_MIN" :high-max="DETECT_HI_MAX" :min-ratio="DETECT_MIN_RATIO"
@@ -268,6 +272,17 @@ function formatGuard(v) {
             :view="detectView" @update:view="detectView = $event" @request-play="togglePlayback"
             @update:detect="syncDetect" @update:detect-high="syncDetectHigh" @update:audition="toggleAudition"
           />
+          <!-- THR: the detector against the threshold, the threshold its handle
+               (Sensitivity) — part of DETECT, beside the display (owner), as
+               tall as the strip. -->
+          <DeEsserDetMeter
+            compact
+            :det-fn="getDetector" :held="!isPlaying" :height="stripH - DET_METER_CHROME" :reset-key="hfMode"
+            :sensitivity="hfAdvanced ? hfSensitivity : 0" :auto="!hfAdvanced" :range="SENSITIVITY_MAX_DB"
+            :disabled="!hfPreview"
+            @update:sensitivity="turnSensitivity" @auto="syncAdvanced(false)"
+          />
+          </div>
           <div class="de-timeline-head">
             <div class="de-total" data-help="reduction">
               <span class="m-caption de-total-cap">Reduction</span>
@@ -297,13 +312,6 @@ function formatGuard(v) {
       </section>
       <div class="de-meters" data-help="out-meter">
         <LevelMeter variant="modula" scale-side="left" :levels="hfInputLevels" label="IN" :height="meterH" />
-        <!-- THR: the detector against the threshold, the threshold its handle (Sensitivity). -->
-        <DeEsserDetMeter
-          :det-fn="getDetector" :held="!isPlaying" :height="meterH + 10" :reset-key="hfMode"
-          :sensitivity="hfAdvanced ? hfSensitivity : 0" :auto="!hfAdvanced" :range="SENSITIVITY_MAX_DB"
-          :disabled="!hfPreview"
-          @update:sensitivity="turnSensitivity" @auto="syncAdvanced(false)"
-        />
         <div class="de-gr" title="Gain reduction: how far the de-esser is turning the audio down right now">
           <span class="de-gr-num">{{ grHeld.gr >= 0.05 ? `−${grHeld.gr.toFixed(1)}` : '0.0' }}</span>
           <div class="de-gr-well" :style="{ height: `${meterH + 10}px` }">
@@ -450,6 +458,8 @@ function formatGuard(v) {
 .de-detect { padding: 10px 12px 12px; gap: 8px; }
 .de-detect .de-sec-head { height: 26px; }
 .de-detect-body { min-width: 0; }
+.de-detect-row { display: flex; align-items: flex-start; gap: 10px; }
+.de-detect-strip { flex: 1 1 auto; min-width: 0; }
 .de-sens-read { margin-left: auto; display: inline-flex; align-items: baseline; gap: 6px; }
 .de-sens-num { font: 500 11px/1 var(--m-font-mono); font-variant-numeric: tabular-nums; color: #f2ba62; letter-spacing: 0; text-transform: none; }
 .de-sens-num.is-auto { color: #eaf6f8; }

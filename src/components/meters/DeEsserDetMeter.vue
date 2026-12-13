@@ -3,8 +3,8 @@
  * The De-Esser's THR meter (owner, December 2026; captioned THR, not DET,
  * because OUT already reads DET while MONITOR plays): the detector's level right
  * now against the threshold, with the threshold as a handle on it — where
- * Sensitivity is set. Built to the GR bar's measure (a readout well on top,
- * the bar, a caption under it) so it sits in the IN / THR / GR / OUT bank.
+ * Sensitivity is set. It sits in 01 DETECT beside the display (owner), a
+ * readout on top, the bar, a caption under it; `compact` tightens the margins.
  *
  *   bar      — the detector's reading, dB re the threshold AUTO uses
  *              (deEsserDetMeter.js); coral above the handle. In SMOOTH a
@@ -35,6 +35,8 @@ const props = defineProps({
   held: { type: Boolean, default: false },
   /** The well's height, px (the GR well's). */
   height: { type: Number, default: 155 },
+  /** Tight margins, so readout, well and caption fit beside the band strip (its height + 40 px). */
+  compact: { type: Boolean, default: false },
   /** Changing it (the mode) clears the meter: the two modes' levels are not comparable. */
   resetKey: { type: [String, Number], default: null },
   overColor: { type: String, default: '#ff6b57' },
@@ -114,7 +116,7 @@ const fmtOver = v => (v == null ? '—' : Math.abs(v) < 0.05 ? '0.0' : `${v > 0 
 </script>
 
 <template>
-  <div class="dm" :class="{ 'is-disabled': disabled }">
+  <div class="dm" :class="{ 'is-disabled': disabled, 'is-compact': compact }">
     <span
       class="dm-num" :class="{ 'is-over': lastS != null && lastS > 0 }"
       title="LAST S: how far over (+) or under (−) the threshold the last S was"
@@ -162,6 +164,7 @@ const fmtOver = v => (v == null ? '—' : Math.abs(v) < 0.05 ? '0.0' : `${v > 0 
   width: 30px; box-sizing: border-box; border-radius: 6px;
   background: #0b0e13; box-shadow: inset 0 0 0 1px #1c222c;
 }
+.dm.is-compact .dm-well, .dm.is-compact .dm-cap { margin-top: 6px; }
 .dm-track { position: relative; height: 100%; border-radius: 3px; overflow: hidden; }
 .dm-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .dm-zero {

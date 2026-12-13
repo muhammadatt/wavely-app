@@ -86,7 +86,7 @@ export default {
       label: 'THR meter (threshold)',
       group: 'DETECT',
       shot: 'sensitivity',
-      text: 'The meter between IN and GR shows what the detector hears right now, and its amber handle is the threshold. Where the bar rises above the handle it turns coral: that is what the setting catches. Drag the handle down to cut more, up to cut fewer.',
+      text: 'The THR meter beside the display shows what the detector hears right now, and its amber handle is the threshold. Where the bar rises above the handle it turns coral: that is what the setting catches. Drag the handle down to cut more, up to cut fewer.',
       details: [
         'The bar is the detector\'s level: in CLASSIC the peak of the band between LOW and HIGH, in SMOOTH the peak of each sound against the voice around it. It is shown against the threshold the detector is really using, so in CLASSIC a loud vowel, which raises the threshold, reads lower.',
         'In SMOOTH only sounds the detector takes for an S are drawn bright. It judges nothing else, so a louder vowel is drawn dim and is never cut, even above the handle.',
