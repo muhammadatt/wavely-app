@@ -120,8 +120,8 @@ const METER_H = 145
 const heightDelta = ref(0)
 const stripH = computed(() => STRIP_H + heightDelta.value)
 const meterH = computed(() => METER_H + heightDelta.value)
-// The THR meter's readout and caption (compact): its well is the strip's height less these.
-const DET_METER_CHROME = 40
+// The THR meter's readout, caption and AUTO pill (compact): its well is the strip's height less these.
+const DET_METER_CHROME = 70
 // FREQ (the band; id 'spectrum') or REDUCTION (the waveform, shaded where it
 // cut; id 'reduction'); REDUCTION first.
 const detectView = ref('reduction')
@@ -244,13 +244,6 @@ function formatGuard(v) {
             <span class="de-band-sep" aria-hidden="true">–</span>
             <span class="de-band-val">{{ hfDetectHigh >= DETECT_HI_MAX ? 'OPEN' : fmtHz(hfDetectHigh) }}</span>
           </span>
-          <button
-            data-help="advanced"
-            type="button" class="de-pill is-small de-auto" :class="{ 'is-on': !hfAdvanced }" :disabled="!hfPreview"
-            role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
-            title="AUTO: the threshold Amount sets. Drag the handle on the THR meter to take over; AUTO drops and keeps the handle where you left it"
-            @click="syncAdvanced(!hfAdvanced)"
-          ><span class="de-pill-dot"></span>AUTO</button>
         </header>
         <div class="de-detect-body">
           <div class="de-detect-row">
@@ -277,7 +270,17 @@ function formatGuard(v) {
             :sensitivity="hfAdvanced ? hfSensitivity : 0" :auto="!hfAdvanced" :range="SENSITIVITY_MAX_DB"
             :disabled="!hfPreview"
             @update:sensitivity="turnSensitivity" @auto="syncAdvanced(false)"
-          />
+          >
+            <template #below>
+              <button
+                data-help="advanced"
+                type="button" class="de-pill is-small" :class="{ 'is-on': !hfAdvanced }" :disabled="!hfPreview"
+                role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
+                title="AUTO: the threshold Amount sets. Drag the handle on the THR meter to take over; AUTO drops and keeps the handle where you left it"
+                @click="syncAdvanced(!hfAdvanced)"
+              ><span class="de-pill-dot"></span>AUTO</button>
+            </template>
+          </DeEsserDetMeter>
           </div>
           <div class="de-timeline-head">
             <div class="de-total" data-help="reduction">
@@ -456,7 +459,6 @@ function formatGuard(v) {
 .de-detect-body { min-width: 0; }
 .de-detect-row { display: flex; align-items: flex-start; gap: 10px; }
 .de-detect-strip { flex: 1 1 auto; min-width: 0; }
-.de-auto { margin-left: auto; }
 .de-meters { display: flex; align-items: flex-start; gap: 6px; padding: 0 2px; }
 /* GR between IN and OUT, built to their measure: a readout well on top (as
    LevelMeter's), the bar from the clip lamp's row to the ladder's foot, the

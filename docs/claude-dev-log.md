@@ -7892,3 +7892,5 @@ Owner: the threshold control belongs to the detector, not the IN / OUT bank. The
 ### De-Esser: Sensitivity figure removed from the DETECT header (December 2026)
 
 Owner: the raw offset means nothing on its own now that the THR meter's LAST S readout shows the handle against a real S (how far that S went over or under it). The header keeps BAND and AUTO; the param, presets and the handle are unchanged.
+
+The AUTO pill then moved from the header's right end to UNDER the THR meter (DeEsserDetMeter's `below` slot; owner: in the header it did not read as the threshold's). The meter's compact chrome is now 70 px, so its well is the strip's height less 70.

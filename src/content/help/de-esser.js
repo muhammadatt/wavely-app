@@ -101,7 +101,7 @@ export default {
       label: 'AUTO (THRESHOLD)',
       group: 'DETECT',
       shot: 'advanced',
-      text: 'Lit, the De-Esser uses the threshold Amount sets and the handle sits at the dashed line. Dragging the handle takes over: AUTO goes out and the value stays. Light it again to go back to the threshold Amount sets.',
+      text: 'The pill under the THR meter. Lit, the De-Esser uses the threshold Amount sets and the handle sits at the dashed line. Dragging the handle takes over: AUTO goes out and the value stays. Light it again to go back to the threshold Amount sets.',
       range: 'On, Off',
       default: 'On',
     },

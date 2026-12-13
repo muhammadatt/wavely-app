@@ -145,6 +145,8 @@ const fmtOver = v => (v == null ? '—' : Math.abs(v) < 0.05 ? '0.0' : `${v > 0 
       />
     </div>
     <span class="dm-cap">THR</span>
+    <!-- The meter's own AUTO (the parent's pill), so it reads as this control's. -->
+    <div v-if="$slots.below" class="dm-below"><slot name="below" /></div>
   </div>
 </template>
 
@@ -165,6 +167,7 @@ const fmtOver = v => (v == null ? '—' : Math.abs(v) < 0.05 ? '0.0' : `${v > 0 
   background: #0b0e13; box-shadow: inset 0 0 0 1px #1c222c;
 }
 .dm.is-compact .dm-well, .dm.is-compact .dm-cap { margin-top: 6px; }
+.dm-below { margin-top: 6px; }
 .dm-track { position: relative; height: 100%; border-radius: 3px; overflow: hidden; }
 .dm-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .dm-zero {
