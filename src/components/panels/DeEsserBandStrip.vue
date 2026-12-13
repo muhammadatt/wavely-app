@@ -2,10 +2,11 @@
 /**
  * The De-Esser's frequency strip: the input's spectrum and the DETECTOR's
  * band - what it listens to - as a shaded range with a LOW and a HIGH handle,
- * plus a LIVE / MONITOR switch: MONITOR plays only that band (and dims what lies outside it).
+ * plus a LIVE / MONITOR switch on the right, FREQ view only: MONITOR plays only
+ * that band (and dims what lies outside it).
  *
- * A SPECTRUM / DETECTOR switch (owner, December 2026) turns the well into the
- * DETECTOR view (DeEsserDetectorView): the level the detector compares, in
+ * A FREQ / THRESHOLD switch (owner, December 2026; ids 'spectrum' / 'detector')
+ * turns the well into the DETECTOR view (DeEsserDetectorView): the level the detector compares, in
  * time, with the threshold line over it - where the threshold is set. The
  * spectrum view is for the band; the detector view is for the threshold.
  *
@@ -88,6 +89,14 @@ const DETECTOR_SPAN_DB = 60
 /** Clear room at the top of the DETECTOR view for the pills. */
 const PILL_ROOM = 34
 const isDetector = computed(() => props.view === 'detector' && Boolean(props.detFn))
+
+// LIVE / MONITOR is not shown in the THRESHOLD view, so leaving FREQ goes
+// back to LIVE: the audio is never left monitoring behind a hidden switch.
+function toThreshold() {
+  if (props.view === 'detector') return
+  if (props.audition) emit('update:audition', false)
+  emit('update:view', 'detector')
+}
 /** The threshold is being dragged or has focus. */
 const thresholdHot = ref(false)
 const span = () => Math.log2(props.maxHz / props.minHz)
@@ -283,23 +292,25 @@ const shade = computed(() => ({
       </template>
 
       <div class="sbs-pills">
-        <!-- SPECTRUM / DETECTOR: where the detector listens, or what it hears against the threshold. -->
+        <!-- FREQ / THRESHOLD (ids 'spectrum' / 'detector'): where the detector listens, or what it hears against the threshold. -->
         <div v-if="detFn" class="sbs-mode" data-help="view" role="group" aria-label="Display" :style="{ '--c': listenColor }">
           <button
             type="button" class="sbs-mode-btn" :class="{ 'is-on': view === 'spectrum' }"
             :aria-pressed="view === 'spectrum'"
-            title="SPECTRUM - the input's spectrum and the detector's band: drag LOW and HIGH to set where it listens"
+            title="FREQ - the input's spectrum and the detector's band: drag LOW and HIGH to set where it listens"
             @click="view !== 'spectrum' && emit('update:view', 'spectrum')"
-          >SPECTRUM</button>
+          >FREQ</button>
           <button
             type="button" class="sbs-mode-btn" :class="{ 'is-on': view === 'detector' }"
             :aria-pressed="view === 'detector'"
-            title="DETECTOR - what the detector hears, over time, against the threshold line: drag the line to set the threshold"
-            @click="view !== 'detector' && emit('update:view', 'detector')"
-          >DETECTOR</button>
+            title="THRESHOLD - what the detector hears, over time, against the threshold line: drag the line to set the threshold"
+            @click="toThreshold"
+          >THRESHOLD</button>
         </div>
-        <!-- LIVE / MONITOR: the processed audio, or only what the detector hears. -->
-        <div class="sbs-mode" data-help="monitor" role="group" aria-label="Output monitor" :style="{ '--c': listenColor }">
+        <!-- LIVE / MONITOR: the processed audio, or only what the detector hears.
+             FREQ view only, on the right (owner, December 2026): MONITOR is for
+             checking the band, so it lives with the band's handles. -->
+        <div v-if="!isDetector" class="sbs-mode sbs-mode-end" data-help="monitor" role="group" aria-label="Output monitor" :style="{ '--c': listenColor }">
           <button
             type="button" class="sbs-mode-btn" :class="{ 'is-on': !audition }"
             :disabled="disabled" :aria-pressed="!audition"
@@ -391,7 +402,8 @@ const shade = computed(() => ({
   box-shadow: 0 1px 4px rgba(0, 0, 0, .6);
 }
 .sbs-tab b { font-weight: 800; letter-spacing: .12em; margin-right: 3px; }
-.sbs-handle--hi .sbs-tab { top: 0; }
+/* Under the pill row: LIVE / MONITOR now sits at the top right, where the HIGH tab used to. */
+.sbs-handle--hi .sbs-tab { top: 50px; }
 .sbs-handle--lo .sbs-tab { bottom: 26px; }
 /* HIGH's tab always hangs to the left, into the shaded range, and from the top
    so it cannot meet LOW's tab (bottom, to the right) when the two are close. */
@@ -412,9 +424,13 @@ const shade = computed(() => ({
   z-index: 2;
   top: 12px;
   left: 12px;
+  right: 12px;
   display: flex;
   gap: 8px;
+  pointer-events: none;
 }
+.sbs-pills > * { pointer-events: auto; }
+.sbs-mode-end { margin-left: auto; }
 .sbs-mode {
   display: inline-flex;
   padding: 2px;

@@ -9,28 +9,28 @@ export default {
   quickStart: [
     'Select the passage and press Preview — the plugin opens engaged.',
     'Turn on DELTA and raise AMOUNT until what you hear is sibilance and nothing else.',
-    'If bright vowels come through in DELTA, switch the display to SPECTRUM and drag LOW up until they drop out.',
-    'Back in DETECTOR, check the S sounds poke above the amber line (coral) and the vowels stay under it; drag the line if not.',
+    'If bright vowels come through in DELTA, switch the display to FREQ and drag LOW up until they drop out.',
+    'Back in THRESHOLD, check the S sounds poke above the amber line (coral) and the vowels stay under it; drag the line if not.',
     'Move BAND FOCUS to taste: WIDE keeps the tone of each S, SPLIT takes only its top end.',
     'Turn DELTA off, leave AUTO lit on HF RESTORE, compare against bypass and apply.',
   ],
 
   controls: [
     {
-      label: 'SPECTRUM / DETECTOR',
+      label: 'FREQ / THRESHOLD',
       shot: 'view',
-      text: 'Switches the display between the band the detector listens to (SPECTRUM) and what it hears against the threshold, over time (DETECTOR).',
+      text: 'Switches the display between the band the detector listens to (FREQ) and what it hears against the threshold, over time (THRESHOLD).',
       details: [
-        'Set the band in SPECTRUM, with the LOW and HIGH handles over the input\'s spectrum. Set the threshold in DETECTOR, by dragging the amber line.',
-        'The window opens on DETECTOR.',
+        'Set the band in FREQ, with the LOW and HIGH handles over the input\'s spectrum. Set the threshold in the THRESHOLD view, by dragging the amber line.',
+        'The window opens on THRESHOLD.',
       ],
-      range: 'SPECTRUM, DETECTOR',
-      default: 'DETECTOR',
+      range: 'FREQ, THRESHOLD',
+      default: 'THRESHOLD',
     },
     {
       label: 'LOW',
       shot: 'detect-low',
-      text: 'Where the detector starts listening — the lower edge of the shaded band in the SPECTRUM view.',
+      text: 'Where the detector starts listening — the lower edge of the shaded band in the FREQ view.',
       details: [
         'The detector decides when to cut; it does not decide what is cut. Raise LOW when bright vowels trip the cut.',
         'Its gain is compensated, so an ordinary S reads the same at any setting and only vowel top end drops out as you raise it.',
@@ -57,7 +57,7 @@ export default {
       shot: 'monitor',
       text: 'LIVE plays the processed audio; MONITOR plays only what the detector hears.',
       details: [
-        'LIVE plays the processed audio. MONITOR plays the shaded band on its own: the display takes a cyan outline and, in SPECTRUM, the band and the spectrum inside it light up cyan and the rest dims, so a vowel or breath leaking into the band is obvious. The OUT meter reads DET while it monitors, since it shows the detector\'s band, not the output.',
+        'Shown in the FREQ view, on the right; switching to THRESHOLD goes back to LIVE. LIVE plays the processed audio. MONITOR plays the shaded band on its own: the display takes a cyan outline and, in FREQ, the band and the spectrum inside it light up cyan and the rest dims, so a vowel or breath leaking into the band is obvious. The OUT meter reads DET while it monitors, since it shows the detector\'s band, not the output.',
         'It is for listening only. Apply always renders the processed audio.',
       ],
       range: 'LIVE, MONITOR',
@@ -81,7 +81,7 @@ export default {
       ],
     },
     {
-      label: 'DETECTOR view',
+      label: 'THRESHOLD view',
       group: 'DETECT',
       shot: 'detector-view',
       text: 'What the detector hears, scrolling in time with the newest on the right, against the threshold it compares it with.',
@@ -96,7 +96,7 @@ export default {
       label: 'THRESHOLD',
       group: 'DETECT',
       shot: 'sensitivity',
-      text: 'The amber line in the DETECTOR view is the threshold. Where a bar rises above it, the part above turns coral: that is what the setting catches. Beside the line, LAST S holds how far over (+) or under (−) the threshold the last S was. Drag the line down to cut more, up to cut fewer.',
+      text: 'The amber line in the THRESHOLD view is the threshold. Where the waveform rises above it, the part above turns coral: that is what the setting catches. Beside the line, LAST S holds how far over (+) or under (−) the threshold the last S was. Drag the line down to cut more, up to cut fewer.',
       details: [
         'The line follows the threshold the detector is really using: in SMOOTH it rides on the voice around each sound, and in CLASSIC it rises under loud vowels.',
         'Dragging moves the whole line, including over what has already played, so you can see at once which of the last few S sounds the new setting would catch, even while stopped.',
@@ -203,7 +203,7 @@ export default {
       details: [
         'In SMOOTH the well shows the cut on the current S and the 200 ms the preview runs late. In CLASSIC it shows DUCK (the wide band stage) and EQ (the split band stage).',
         'Each figure holds its peak for a second and then falls at 6 dB per second, so a 30 ms S stays on screen long enough to read.',
-        'The key beside it names the DETECTOR view\'s colours: Over (coral) and Guarded (the white bar).',
+        'The key beside it names the THRESHOLD view\'s colours: Over (coral) and Guarded (the white bar).',
       ],
     },
     {

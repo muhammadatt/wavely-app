@@ -114,7 +114,8 @@ const METER_H = 145
 const heightDelta = ref(0)
 const stripH = computed(() => STRIP_H + heightDelta.value)
 const meterH = computed(() => METER_H + heightDelta.value)
-// SPECTRUM (the band) or DETECTOR (the threshold, in time); DETECTOR first.
+// FREQ (the band; id 'spectrum') or THRESHOLD (the detector in time; id
+// 'detector'); THRESHOLD first.
 const detectView = ref('detector')
 // The GR bar: 0 dB at the top, full at 24 dB, falling from the top as the cut deepens.
 const GR_FULL_DB = 24
@@ -237,8 +238,8 @@ function formatGuard(v) {
     @apply="applyAndClose"
     @close="close"
   >
-    <!-- ── 01 DETECT: SPECTRUM (the detector's band over the input spectrum) or
-         DETECTOR (its level in time against the threshold line — Sensitivity —
+    <!-- ── 01 DETECT: FREQ (the detector's band over the input spectrum) or
+         THRESHOLD (its level in time against the threshold line — Sensitivity —
          with the cut shaded), then the reduction readout. ── -->
     <div class="de-display">
       <section class="de-sec de-detect">
