@@ -104,19 +104,22 @@ const LISTEN_COLOR = '#3fd0de'
 // then IN / OUT (moved down so the display has the width).
 const WINDOW_W = 778
 const SIDE_KNOB = 84
+// Amount is the largest knob on purpose, but 150 px made the controls row
+// ~65 px taller than DETECT (owner, December 2026: shrink it, even the rows).
+const AMOUNT_KNOB = 120
 const FOCUS_W = 320
 // REDUCE and RESTORE share the width 7 : 3, so a wider window widens both
 // (owner, December 2026: they were about equal, then RESTORE was a fixed
 // 220 px and REDUCE took every extra pixel). At 778 px this is 514 / 220.
 const SECTION_COLUMNS = 'minmax(0, 7fr) minmax(0, 3fr) auto'
-const STRIP_H = 168
+const STRIP_H = 200
 // Resizable like the other display plugins: a wider window widens the display
 // and REDUCE / RESTORE; extra height all goes to the display (THR and GR
 // grow with it).
 const heightDelta = ref(0)
 const stripH = computed(() => STRIP_H + heightDelta.value)
 // IN / OUT sit in the controls row, which does not grow with the window.
-const LEVELS_H = 240
+const LEVELS_H = 216
 // The THR meter's readout, caption and AUTO pill (compact): its well is the strip's height less these.
 const DET_METER_CHROME = 70
 // The REDUCTION readout row under the display (its margin + height): THR and GR run beside it too.
@@ -361,7 +364,7 @@ function formatGuard(v) {
           <div class="de-reduce-knobs">
             <div class="de-knob" data-help="amount">
               <ModulaKnob
-                variant="ticks" :size="150"
+                variant="ticks" :size="AMOUNT_KNOB"
                 :model-value="amountValue" :min="0" :max="100" :step="1" :default-value="amountDefault"
                 label="Amount" :color="ACCENT" :format-value="formatPct" :disabled="!hfPreview"
                 :title="isEvent

@@ -7925,3 +7925,7 @@ Owner feedback, all done:
 - Band Focus (ModulaFillSlider, horizontal): the fill now reaches the thumb's centre, so it shows at 0, and the thumb carries a pip in the slider's colour (amber here). The WIDE / SPLIT end labels are `--m-ink-2`.
 - The threshold AUTO pill reads AUTO THR (it is centred on THR but wider than the meter).
 - The Modula footer's selection readout was 40 % white from an inline style that beat the Modula rule; it is now `--m-ink-2`.
+
+### De-Esser: Amount knob smaller, rows evened (December 2026)
+
+Owner: Amount is the largest knob on purpose but was bigger than needed. It is now 120 px (`AMOUNT_KNOB`, was 150). The controls row was 337 px against DETECT's 272. With the knob alone the row stayed tall, held up by the IN / OUT ladders (302 px), so `LEVELS_H` is 240 → 216 and the display `STRIP_H` 168 → 200 (THR and GR grow with it). Measured at 778 px: DETECT 304, controls 307. Tightening REDUCE's gap to 8 px was tried and put AMOUNT against BAND FOCUS; it stays 14.
