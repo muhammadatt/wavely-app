@@ -104,6 +104,9 @@ export const DENOISER_KERNEL_DEFAULTS = {
 export const REVERB_LATE_S = 0.05
 /** The input power the estimate decays is smoothed a little across frames (Lebart's periodogram smoothing). */
 const REVERB_PSD_SMOOTH = 0.3
+// ROOM 100 = 3× the estimate (owner, December 2026), 50 = 1×.
+const REVERB_AMOUNT_EXP = Math.log2(3)
+
 /**
  * SPEECH-AWARE weighting (owner, December 2026): a late tail only exists where
  * the sound is DYING AWAY, so the predicted tail is weighted by how far each
@@ -263,12 +266,13 @@ export class DenoiserKernel {
     this.beta = p.deepRule === 'off' ? 1 : overSubtractionFor(clamp(p.reductionDb, 0, 60))
 
     // REVERB: the power the late tail keeps after `reverbLag` hops at this
-    // decay, scaled by the amount SQUARED: 50 = the model's estimate (1×),
-    // 100 = 4× (owner, December 2026; linear, 100 was 2×), 25 = ¼×.
+    // decay, scaled by (amount / 50)^log2(3): 50 = the model's estimate (1×),
+    // 100 = 3×, 25 = ⅓× (owner, December 2026: 4× ate too much of the voice;
+    // squared, 100 was 4×; linear before that, 100 was 2×).
     const amount = clamp(+p.reverbAmount || 0, 0, 100)
     const decayS = clamp(+p.reverbDecayS || DENOISER_KERNEL_DEFAULTS.reverbDecayS, ...REVERB_DECAY_RANGE_S)
     const lagS = (this.reverbLag * this.hopSize) / this.sampleRate
-    this.reverbScale = (amount / 50) ** 2 * 10 ** (-6 * lagS / decayS)
+    this.reverbScale = (amount / 50) ** REVERB_AMOUNT_EXP * 10 ** (-6 * lagS / decayS)
     if (amount > 0 && !this.reverbRing) {
       this.reverbRing = Array.from({ length: this.reverbLag + 1 }, () => new Float64Array(this.binCount))
       this.reverbPsd = new Float64Array(this.binCount)
