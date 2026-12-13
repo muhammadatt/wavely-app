@@ -343,6 +343,9 @@ const copies = pluginCopies((copy, life) => {
         hfDelta.value = false
         hfAudition.value = false
         stopMeters()
+        // HF LOST reads the live chain: with nothing playing through it the
+        // last figure would describe a selection (or file) no longer in view.
+        hfAirLossDb.value = null
       }
     }
 
@@ -606,6 +609,9 @@ const copies = pluginCopies((copy, life) => {
         watch(() => [state.revision, appState.activeDocumentId], () => {
           if (hfPreview.value) refreshLevel()
         })
+        // Another file's HF LOST figure is not this one's: blank it until the
+        // next measurement lands.
+        watch(() => appState.activeDocumentId, () => { hfAirLossDb.value = null })
       })
     }
 

@@ -155,9 +155,6 @@ const splitValue = computed(() => (isEvent.value ? hfEventSplit.value : hfSplit.
 const splitDefault = computed(() => (isEvent.value ? D.eventSplit : SPLIT_DEFAULT))
 function onAmount(v) { if (isEvent.value) syncEventAmount(v); else syncTotal(v) }
 function onSplit(v) { if (isEvent.value) syncEventSplit(v); else syncSplit(v) }
-// ADVANCED: Sensitivity, dB on the threshold Amount sets (either mode); it acts
-// only while AUTO is off (sensitivityDbOf).
-// The header's Sensitivity figure: plus lowers the line (catches more); AUTO shows 0.0.
 const formatSplit = v => (v <= 0 ? 'ALL WIDE' : v >= 100 ? 'ALL SPLIT' : `${100 - Math.round(v)} / ${Math.round(v)}`)
 
 // ── Detector strip ──────────────────────────────────────────────────────────

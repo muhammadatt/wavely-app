@@ -18,11 +18,37 @@ const SR = 44100
 
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32) * 2 - 1 }
 
+/**
+ * Noise in about 4–10 kHz, where real sibilance sits: two Butterworth sections
+ * each way, scaled to RMS 0.41 (the level the S's were tuned at). It must stay
+ * under the De-Esser's shipping HIGH (12 kHz): a test S whose energy lies
+ * above it is not an S to the detector, which is the setting doing its job.
+ */
+function sibilantNoise(n, seed) {
+  const r = rng(seed), x = new Float64Array(n)
+  for (let i = 0; i < n; i++) x[i] = r()
+  const sections = [['hp', 4000, 0.5412], ['hp', 4000, 1.3066], ['lp', 10000, 0.5412], ['lp', 10000, 1.3066]]
+  for (const [type, f0, q] of sections) {
+    const w = 2 * Math.PI * f0 / SR, cw = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al
+    const hp = type === 'hp'
+    const b0 = (hp ? 1 + cw : 1 - cw) / 2 / a0, b1 = (hp ? -(1 + cw) : 1 - cw) / a0, a1 = -2 * cw / a0, a2 = (1 - al) / a0
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0
+    for (let i = 0; i < n; i++) {
+      const y = b0 * x[i] + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2
+      x2 = x1; x1 = x[i]; y2 = y1; y1 = y; x[i] = y
+    }
+  }
+  let e = 0
+  for (let i = 0; i < n; i++) e += x[i] * x[i]
+  const k = 0.41 / Math.sqrt(e / n)
+  for (let i = 0; i < n; i++) x[i] *= k
+  return x
+}
+
 /** Vowels with three "s" sounds of rising level. */
 function voice(dur = 3) {
-  const n = Math.round(dur * SR), x = new Float32Array(n), r = rng(11)
+  const n = Math.round(dur * SR), x = new Float32Array(n), noise = sibilantNoise(n, 11)
   const S = [[0.6, 0.72, 0.15], [1.4, 1.52, 0.3], [2.2, 2.32, 0.5]]
-  let prev = 0
   for (let i = 0; i < n; i++) {
     const t = i / SR
     const s = S.find(([a, b]) => t >= a && t < b)
@@ -30,7 +56,7 @@ function voice(dur = 3) {
     if (!s) for (let h = 1; h <= 8; h++) v += 0.05 / h * Math.sin(2 * Math.PI * 180 * h * t)
     else {
       const u = (t - s[0]) / (s[1] - s[0])
-      const w = r(); v = s[2] * Math.sin(Math.PI * u) ** 0.7 * (w - prev) * 0.5; prev = w
+      v = s[2] * Math.sin(Math.PI * u) ** 0.7 * noise[i]
     }
     x[i] = v
   }

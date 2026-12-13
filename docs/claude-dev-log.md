@@ -7908,3 +7908,10 @@ Owner's requests. The 03 RESTORE AUTO pill is gone; AUTO (`comp`) still ships on
 ### De-Esser: RESTORE's AUTO pill back, under the HF Restore knob (December 2026)
 
 Owner: restore it, below the knob rather than in the header. The double-click-to-AUTO hand-back added with its removal is gone (double-click resets again); the help entry, crop and marketing tour spot are back. The crop is from the header position and is stale until `npm run help:shots -- de-esser`.
+
+### De-Esser: review follow-ups (December 2026)
+
+- `test/dsp/deEsserSensitivity.test.js`: the synthetic "s" was differentiated white noise, most of its energy near Nyquist, so once HIGH shipped at 12 kHz SMOOTH's ratio detector (band energy over full-band energy > 0.5) no longer called it an S and three tests failed. Real sibilance sits at about 4–10 kHz; the fixture is now noise band-limited to 4–10 kHz (two Butterworth sections each way) at the same RMS, and all ten tests pass at the shipping defaults. The detector was left alone (owner): energy above HIGH counting against an S is the setting doing its job, and a user with sibilance above 12 kHz raises HIGH.
+- HF LOST is blanked when the preview stops and on a file switch, so it never shows a figure for a selection or file no longer in view.
+- Removed a comment describing the header Sensitivity figure (gone); CLAUDE.md names the display view LEVEL throughout (the readout under it is still REDUCTION).
+- Not changed (owner): the factory Default preset's description and the 12 kHz fallback for presets without `detectHigh`; the help screenshots are not reshot yet.
