@@ -7873,3 +7873,12 @@ Owner: in the current layout the lamp beside the DETECT title is no longer neede
 ## De-Esser: header figure renamed to Sensitivity (December 2026)
 
 Owner: the DETECT header's "THRESHOLD −12.0 dB" was really the Sensitivity offset with its sign flipped (the line's offset from the threshold Amount sets), and with AUTO lit it read the word AUTO. It now reads SENSITIVITY with Sensitivity's own value and sign (+ = the line lower, catching more S sounds), and under AUTO shows 0.0 dB, so it is visible that AUTO is no offset. The threshold itself is still not printed: it is file-relative in CLASSIC and follows the voice in SMOOTH. The line's own label in the THRESHOLD view drops its figure (it read THRESHOLD −12.0 dB beside SENSITIVITY +12.0 dB, the same value with the opposite sign), and the drag layer's screen-reader value now reads Sensitivity.
+
+## De-Esser: REDUCTION waveform back, threshold on a THR meter (December 2026)
+
+Owner: the THRESHOLD view (the detector's level scrolling in time, mirrored, with the threshold line over it) was accurate but an unfamiliar picture; the waveform is what users know, and what FabFilter Pro-DS shows as its main display. Pro-DS keeps the threshold out of the waveform, on a slider beside a detector meter, so the threshold moved to a meter here too.
+
+- The display row's well switches REDUCTION / FREQ (REDUCTION opens). REDUCTION is the activity scope again (`DeEsserScope.vue`): the output waveform around a centred playhead, shaded cyan where it de-essed, the guard as a white bar; the key under the well reads De-essed / Guarded.
+- A THR meter (`DeEsserDetMeter.vue`, `audio/deEsserDetMeter.js`) sits between IN and GR. Each detector post `{ lvl, thr, sib }` reads as `lvl − thr − sensitivityAtPost`: dB re the threshold AUTO would use at that moment, so the handle is a fixed place on the scale (−Sensitivity) and a reading is over it exactly when the kernel's `lvl > thr`. Scale −30 to +24 dB (S's on synthetic narration read up to +22 over AUTO); coral above the handle; SMOOTH's non-S readings dim; LAST S held 1.5 s with its over / under in the readout; dashed line at the AUTO threshold; frozen while stopped so the handle can be set against the last S. The drag layer is still `DeEsserThresholdOverlay.vue`.
+- Captioned THR, not DET: OUT already relabels to DET while MONITOR plays.
+- Removed: `DeEsserDetectorView.vue`, `audio/deEsserDetectorView.js` and its test. Lost with it: dragging the line while stopped no longer re-colours past S's; the LAST S tick stands in for it.

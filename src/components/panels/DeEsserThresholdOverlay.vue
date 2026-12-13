@@ -1,14 +1,13 @@
 <script setup>
 /**
- * The De-Esser's threshold control: an invisible layer over the DETECTOR
- * view (DeEsserDetectorView), which draws the line against the detector's own
- * level. (It sat over the band on the spectrum first, with the line placed on
- * the spectrum by calibration; the owner chose the detector's own level,
- * December 2026.)
+ * The De-Esser's threshold control: an invisible layer over the THR meter
+ * (DeEsserDetMeter), which draws the handle against the detector's own level.
+ * (It sat over the band on the spectrum first, then over a scrolling
+ * THRESHOLD view of the detector's level, December 2026.)
  *
- * Drag anywhere over the view, or use the arrow keys, to set Sensitivity. Up
- * raises the line, so fewer S's are cut. Double-click (or Delete) returns it
- * to AUTO. A drag is RELATIVE: the line follows the finger from wherever it
+ * Drag anywhere over the meter, or use the arrow keys, to set Sensitivity. Up
+ * raises the handle, so fewer S's are cut. Double-click (or Delete) returns it
+ * to AUTO. A drag is RELATIVE: the handle follows the finger from wherever it
  * was, so a press never makes it jump.
  */
 import { ref, watch } from 'vue'
@@ -19,7 +18,7 @@ const props = defineProps({
   auto: { type: Boolean, default: true },
   range: { type: Number, default: 12 },
   disabled: { type: Boolean, default: false },
-  /** The dB span of the view behind, top to bottom (the drag's scale). */
+  /** The dB span of the meter behind, top to bottom (the drag's scale). */
   dbSpan: { type: Number, default: 80 },
 })
 
@@ -80,7 +79,7 @@ function onKey(e) {
     aria-label="Threshold"
     :aria-valuemin="-range" :aria-valuemax="range" :aria-valuenow="-sensitivity"
     :aria-valuetext="`Sensitivity ${fmt(auto ? 0 : sensitivity)}${auto ? ', AUTO' : ''}`"
-    title="Threshold. Where the detector's level rises above the line it turns coral: that is what the setting catches. Drag up to cut fewer S's, down to cut more; double-click for AUTO"
+    title="Threshold. The bar is what the detector hears; where it rises above the handle it turns coral: that is what the setting catches. Drag up to cut fewer S's, down to cut more; double-click for AUTO"
     @pointerdown="onDown"
     @pointermove="onMove"
     @pointerup="onUp" @pointercancel="onUp"

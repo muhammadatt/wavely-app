@@ -3,29 +3,29 @@ export default {
 
   intro: [
     'The De-Esser turns down S, SH and CH sounds only while they sound, then puts a little air back on the vowels so the voice does not go dull. A lisp guard stops it from ever pulling an S down far enough to sound like a TH.',
-    'Use it when sibilance pokes out of an otherwise good recording and a static high cut would dull everything else. The display shows either the band the detector listens to, over the spectrum, or what the detector hears against the threshold over time, with every place it acted shaded.',
+    'Use it when sibilance pokes out of an otherwise good recording and a static high cut would dull everything else. The display shows either the waveform, shaded wherever it acted, or the band the detector listens to, over the spectrum; the THR meter beside it shows what the detector hears against the threshold.',
   ],
 
   quickStart: [
     'Select the passage and press Preview — the plugin opens engaged.',
     'Turn on DELTA and raise AMOUNT until what you hear is sibilance and nothing else.',
     'If bright vowels come through in DELTA, switch the display to FREQ and drag LOW up until they drop out.',
-    'Back in THRESHOLD, check the S sounds poke above the amber line (coral) and the vowels stay under it; drag the line if not.',
+    'While it plays, watch the THR meter: S sounds should rise above its amber handle (coral) and vowels stay under it. Drag the handle if not, and check the REDUCTION view shades the S sounds.',
     'Move BAND FOCUS to taste: WIDE keeps the tone of each S, SPLIT takes only its top end.',
     'Turn DELTA off, leave AUTO lit on HF RESTORE, compare against bypass and apply.',
   ],
 
   controls: [
     {
-      label: 'FREQ / THRESHOLD',
+      label: 'FREQ / REDUCTION',
       shot: 'view',
-      text: 'Switches the display between the band the detector listens to (FREQ) and what it hears against the threshold, over time (THRESHOLD).',
+      text: 'Switches the display between the waveform, shaded wherever the plugin de-essed (REDUCTION), and the band the detector listens to (FREQ).',
       details: [
-        'Set the band in FREQ, with the LOW and HIGH handles over the input\'s spectrum. Set the threshold in the THRESHOLD view, by dragging the amber line.',
-        'The window opens on THRESHOLD.',
+        'Set the band in FREQ, with the LOW and HIGH handles over the input\'s spectrum. The threshold is set on the THR meter, in either view.',
+        'The window opens on REDUCTION.',
       ],
-      range: 'FREQ, THRESHOLD',
-      default: 'THRESHOLD',
+      range: 'REDUCTION, FREQ',
+      default: 'REDUCTION',
     },
     {
       label: 'LOW',
@@ -57,7 +57,7 @@ export default {
       shot: 'monitor',
       text: 'LIVE plays the processed audio; MONITOR plays only what the detector hears.',
       details: [
-        'Shown in the FREQ view, on the right; switching to THRESHOLD goes back to LIVE. LIVE plays the processed audio. MONITOR plays the shaded band on its own: the display takes a cyan outline and, in FREQ, the band and the spectrum inside it light up cyan and the rest dims, so a vowel or breath leaking into the band is obvious. The OUT meter reads DET while it monitors, since it shows the detector\'s band, not the output.',
+        'Shown in the FREQ view, on the right; switching to REDUCTION goes back to LIVE. LIVE plays the processed audio. MONITOR plays the shaded band on its own: the display takes a cyan outline and, in FREQ, the band and the spectrum inside it light up cyan and the rest dims, so a vowel or breath leaking into the band is obvious. The OUT meter reads DET while it monitors, since it shows the detector\'s band, not the output.',
         'It is for listening only. Apply always renders the processed audio.',
       ],
       range: 'LIVE, MONITOR',
@@ -72,28 +72,28 @@ export default {
       ],
     },
     {
-      label: 'THRESHOLD view',
+      label: 'REDUCTION view',
       group: 'DETECT',
-      shot: 'detector-view',
-      text: 'What the detector hears, scrolling in time with the newest on the right, against the threshold it compares it with.',
+      shot: 'scope',
+      text: 'The output waveform around the playhead, shaded wherever the plugin de-essed.',
       details: [
-        'The bars are the detector\'s level, mirrored like a waveform: in CLASSIC the peak of the band between LOW and HIGH, in SMOOTH the peak of each sound against the voice around it. The centre line is silence; the faint dotted lines are the threshold Amount sets.',
-        'In SMOOTH only sounds the detector takes for an S are drawn bright. It judges nothing else, so a louder vowel is drawn dim and is never cut, even above the line.',
-        'A white bar along the bottom marks where the lisp guard held a cut back (Guarded).',
-        'It freezes on what last played while the transport is stopped. Click it to start playback.',
+        'The playhead is at the centre: what has played is to its left, what is coming to its right. How strongly a region is shaded follows how deep the cut went.',
+        'Reduced regions are shaded cyan (De-essed). A white bar along the bottom marks where the lisp guard held a cut back (Guarded).',
+        'It freezes on what last played while the transport is stopped, and starts over if playback resumes somewhere else. Click it to start playback.',
       ],
     },
     {
-      label: 'THRESHOLD',
+      label: 'THR meter (threshold)',
       group: 'DETECT',
       shot: 'sensitivity',
-      text: 'The amber line in the THRESHOLD view is the threshold. Where the waveform rises above it, the part above turns coral: that is what the setting catches. Beside the line, LAST S holds how far over (+) or under (−) the threshold the last S was. Drag the line down to cut more, up to cut fewer.',
+      text: 'The meter between IN and GR shows what the detector hears right now, and its amber handle is the threshold. Where the bar rises above the handle it turns coral: that is what the setting catches. Drag the handle down to cut more, up to cut fewer.',
       details: [
-        'The line follows the threshold the detector is really using: in SMOOTH it rides on the voice around each sound, and in CLASSIC it rises under loud vowels.',
-        'Dragging moves the whole line, including over what has already played, so you can see at once which of the last few S sounds the new setting would catch, even while stopped.',
-        'The scale is dB from the threshold Amount sets. Turning Amount up already lowers it; the line moves it further from there, in either mode, so Amount keeps its meaning.',
-        'Focus the display and use the arrow keys: 0.5 dB a step, 3 dB with Shift. Double-click, or Delete, goes back to AUTO.',
-        'The SENSITIVITY figure in the DETECT header is how far the line sits below the threshold Amount sets: plus means lower, which catches more S sounds; minus, fewer. With AUTO lit it reads 0.0 dB.',
+        'The bar is the detector\'s level: in CLASSIC the peak of the band between LOW and HIGH, in SMOOTH the peak of each sound against the voice around it. It is shown against the threshold the detector is really using, so in CLASSIC a loud vowel, which raises the threshold, reads lower.',
+        'In SMOOTH only sounds the detector takes for an S are drawn bright. It judges nothing else, so a louder vowel is drawn dim and is never cut, even above the handle.',
+        'A tick holds the last S for a moment, and the figure above the meter (LAST S) says how far over (+) or under (−) the handle it was. It freezes while the transport is stopped, so you can set the handle against it.',
+        'The scale is dB from the threshold Amount sets, marked by the faint dashed line. Turning Amount up already lowers it; the handle moves it further from there, in either mode, so Amount keeps its meaning.',
+        'Focus the meter and use the arrow keys: 0.5 dB a step, 3 dB with Shift. Double-click, or Delete, goes back to AUTO.',
+        'The SENSITIVITY figure in the DETECT header is how far the handle sits below the threshold Amount sets: plus means lower, which catches more S sounds; minus, fewer. With AUTO lit it reads 0.0 dB.',
       ],
       range: '−12.0 to +12.0 dB in 0.5 dB steps',
       default: 'AUTO (0.0 dB)',
@@ -102,7 +102,7 @@ export default {
       label: 'AUTO (THRESHOLD)',
       group: 'DETECT',
       shot: 'advanced',
-      text: 'Lit, the De-Esser uses the threshold Amount sets and the line sits where Amount puts it. Dragging the line takes over: AUTO goes out and the value stays. Light it again to go back to the threshold Amount sets.',
+      text: 'Lit, the De-Esser uses the threshold Amount sets and the handle sits at the dashed line. Dragging the handle takes over: AUTO goes out and the value stays. Light it again to go back to the threshold Amount sets.',
       range: 'On, Off',
       default: 'On',
     },
@@ -194,7 +194,7 @@ export default {
       details: [
         'In SMOOTH the well shows the cut on the current S and the 200 ms the preview runs late. In CLASSIC it shows DUCK (the wide band stage) and EQ (the split band stage).',
         'Each figure holds its peak for a second and then falls at 6 dB per second, so a 30 ms S stays on screen long enough to read.',
-        'The key beside it names the THRESHOLD view\'s colours: Over (coral) and Guarded (the white bar).',
+        'The key beside it names the REDUCTION view\'s marks: De-essed (cyan shading) and Guarded (the white bar).',
       ],
     },
     {

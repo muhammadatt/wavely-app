@@ -30,10 +30,12 @@
  * threshold as DYNAMIC's does — no Threshold knob, owner), and the readout shows EVENT's cut. EVENT plays EVENT_LOOKAHEAD_MS late.
  * ADVANCED (December 2026): Sensitivity, dB on the threshold Amount sets in
  * either mode, acting only while AUTO is off (AUTO lit = ADVANCED off). It is
- * the amber THRESHOLD line drawn over the detector's band in 01 DETECT
- * (DeEsserThresholdOverlay, as Weiss DeEss and the Oxford SuprEsser draw it),
- * against the detector's own reading (a bar); dragging the line takes over from AUTO. It was a knob in its own DETECT
- * panel, then a separate S-over-threshold stem meter beside the strip.
+ * the amber handle on the THR meter in the meter bank (DeEsserDetMeter, as
+ * FabFilter Pro-DS puts its threshold beside the waveform), against the
+ * detector's own reading; dragging it takes over from AUTO. It was a knob in
+ * its own DETECT panel, a stem meter, a line on the spectrum, then a line over
+ * a scrolling THRESHOLD view of the detector's level, which the REDUCTION
+ * waveform replaced as the more familiar picture (owner, December 2026).
  */
 import { computed, ref } from 'vue'
 import { useDeEsser } from '../../composables/useDeEsser.js'
@@ -50,12 +52,14 @@ import ModulaKnob from '../modula/ModulaKnob.vue'
 import ModulaFillSlider from '../modula/ModulaFillSlider.vue'
 import LevelMeter from '../meters/LevelMeter.vue'
 import DeEsserBandStrip from './DeEsserBandStrip.vue'
+import DeEsserDetMeter from '../meters/DeEsserDetMeter.vue'
+import { HF_SCOPE_SECONDS } from '../../audio/deEsserScope.js'
 import { deEsserSettings } from '../../composables/pluginSettings.js'
 import { usePluginPresets } from '../../composables/usePluginPresets.js'
 import { DE_ESSER_PRESET_PLUGIN } from '../../audio/pluginPresets/deEsser.js'
 import FloatingWindow from './FloatingWindow.vue'
 import { usePluginWindow } from '../../composables/usePluginWindow.js'
-import { useScopeTransportHold, useHeldReadings } from '../../composables/useScopeFeeds.js'
+import { useTimelineEnvelope, useScopeTransportHold, useHeldReadings } from '../../composables/useScopeFeeds.js'
 
 defineProps({ z: { type: Number, default: 500 } })
 
@@ -88,6 +92,8 @@ const { isPlaying, togglePlayback, close, applyAndClose } = usePluginWindow({
 // The scope freezes while the transport is stopped and starts over if
 // playback resumes elsewhere (useScopeFeeds.js).
 useScopeTransportHold({ engaged: hfPreview, holdScope, clearScope })
+/** The timeline's peak envelope around the playhead, for the REDUCTION view (useScopeFeeds.js). */
+const envelope = useTimelineEnvelope()
 
 // The kit's amber. LISTEN takes the kit's second hue (a "where", not an amount).
 const ACCENT = '#e8a33d'
@@ -114,9 +120,9 @@ const METER_H = 145
 const heightDelta = ref(0)
 const stripH = computed(() => STRIP_H + heightDelta.value)
 const meterH = computed(() => METER_H + heightDelta.value)
-// FREQ (the band; id 'spectrum') or THRESHOLD (the detector in time; id
-// 'detector'); THRESHOLD first.
-const detectView = ref('detector')
+// FREQ (the band; id 'spectrum') or REDUCTION (the waveform, shaded where it
+// cut; id 'reduction'); REDUCTION first.
+const detectView = ref('reduction')
 // The GR bar: 0 dB at the top, full at 24 dB, falling from the top as the cut deepens.
 const GR_FULL_DB = 24
 
@@ -244,7 +250,7 @@ function formatGuard(v) {
             data-help="advanced"
             type="button" class="de-pill is-small" :class="{ 'is-on': !hfAdvanced }" :disabled="!hfPreview"
             role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
-            title="AUTO: Sensitivity 0, the threshold Amount sets. Drag the line to take over; AUTO drops and keeps the value"
+            title="AUTO: Sensitivity 0, the threshold Amount sets. Drag the handle on the THR meter to take over; AUTO drops and keeps the value"
             @click="syncAdvanced(!hfAdvanced)"
           ><span class="de-pill-dot"></span>AUTO</button>
         </header>
@@ -258,11 +264,9 @@ function formatGuard(v) {
             :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum" :trigger-fn="reductionNow"
             :listen-color="LISTEN_COLOR" :disabled="!hfPreview"
             :audition="hfAudition"
-            :det-fn="getDetector" :scope-fn="getScope" :held="!isPlaying"
-            :view="detectView" :mode="hfMode" @update:view="detectView = $event" @request-play="togglePlayback"
-            :sensitivity="hfAdvanced ? hfSensitivity : 0" :sensitivity-auto="!hfAdvanced" :sensitivity-range="SENSITIVITY_MAX_DB"
+            :scope-fn="getScope" :envelope-fn="envelope" :scope-seconds="HF_SCOPE_SECONDS * 2" :held="!isPlaying"
+            :view="detectView" @update:view="detectView = $event" @request-play="togglePlayback"
             @update:detect="syncDetect" @update:detect-high="syncDetectHigh" @update:audition="toggleAudition"
-            @update:sensitivity="turnSensitivity" @auto="syncAdvanced(false)"
           />
           <div class="de-timeline-head">
             <div class="de-total" data-help="reduction">
@@ -284,8 +288,8 @@ function formatGuard(v) {
                 </template>
               </span>
             </div>
-            <div v-if="detectView === 'detector'" class="de-legend" aria-hidden="true">
-              <span class="de-key"><span class="de-key-sw is-over"></span>Over</span>
+            <div v-if="detectView === 'reduction'" class="de-legend" aria-hidden="true">
+              <span class="de-key"><span class="de-key-sw is-cut"></span>De-essed</span>
               <span class="de-key"><span class="de-key-sw is-guarded"></span>Guarded</span>
             </div>
           </div>
@@ -293,6 +297,13 @@ function formatGuard(v) {
       </section>
       <div class="de-meters" data-help="out-meter">
         <LevelMeter variant="modula" scale-side="left" :levels="hfInputLevels" label="IN" :height="meterH" />
+        <!-- THR: the detector against the threshold, the threshold its handle (Sensitivity). -->
+        <DeEsserDetMeter
+          :det-fn="getDetector" :held="!isPlaying" :height="meterH + 10" :reset-key="hfMode"
+          :sensitivity="hfAdvanced ? hfSensitivity : 0" :auto="!hfAdvanced" :range="SENSITIVITY_MAX_DB"
+          :disabled="!hfPreview"
+          @update:sensitivity="turnSensitivity" @auto="syncAdvanced(false)"
+        />
         <div class="de-gr" title="Gain reduction: how far the de-esser is turning the audio down right now">
           <span class="de-gr-num">{{ grHeld.gr >= 0.05 ? `−${grHeld.gr.toFixed(1)}` : '0.0' }}</span>
           <div class="de-gr-well" :style="{ height: `${meterH + 10}px` }">
@@ -581,6 +592,6 @@ function formatGuard(v) {
   font: 600 8.5px/1 var(--m-font-ui); letter-spacing: .1em; text-transform: uppercase; color: #b6bdc4;
 }
 .de-key-sw { width: 9px; height: 9px; border-radius: 2px; }
-.de-key-sw.is-over { background: #ff6b57; }
+.de-key-sw.is-cut { background: rgba(63, 208, 222, .55); }
 .de-key-sw.is-guarded { background: rgba(234, 246, 248, .85); height: 3px; border-radius: 1px; }
 </style>
