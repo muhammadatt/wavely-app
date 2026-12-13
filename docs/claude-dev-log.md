@@ -7939,3 +7939,7 @@ Review of c95c51c (the scope's played half drawn from the timeline, the ring onl
 - **Chains.** A slot with live slots ahead hears their output, not the file (`hearsFile` in usePluginChain.js, each composable's `scopeHearsFile`). There the De-Esser / Plosive scope draws the ring's own waveform again, and the Soft Clipper's history is its ring (the clipper's real input), so a peak over the line is one that crossed it. Solo, all three keep the timeline.
 
 Also: the detector's LOW / HIGH fields get screen-reader names (DeviceField `ariaLabel`), user-facing text calls the detector's span its RANGE now that BAND names the Split, and CLAUDE.md no longer says the scope shows the output waveform.
+
+### De-Esser help screenshots reshot (December 2026)
+
+Reshot on the dry marketing narration (`narration-off.mp3`, used as the local, gitignored `scripts/help-shots-audio/voice.wav`), in SMOOTH, LEVEL view. The committed manifest was missing four controls since the LEVEL view became the default: LOW, HIGH and MONITOR only exist in FREQ, and the THR handle's anchor sat on its drag layer, which paints nothing and so measured as empty. `help-shots.mjs` now crops controls from another view in a second pass (`ALT_VIEWS`) and `--rebox` skips them; the `sensitivity` anchor moved to the THR meter's well. Five crops the manifest already pointed at (`advanced`, `mode`, `scope`, `view` and now `sensitivity`) had never been committed as files; they are now.

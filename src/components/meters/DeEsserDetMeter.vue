@@ -121,7 +121,9 @@ const fmtOver = v => (v == null ? '—' : Math.abs(v) < 0.05 ? '0.0' : `${v > 0 
       class="dm-num" :class="{ 'is-over': lastS != null && lastS > 0 }"
       title="LAST S: how far over (+) or under (−) the threshold the last S was"
     >{{ fmtOver(lastS) }}</span>
-    <div class="dm-well" :style="{ height: `${height}px`, padding: `${PAD}px` }">
+    <!-- data-help on the well, not the drag layer: the layer paints nothing, so
+         the help screenshots could not measure it (the meter is the control). -->
+    <div class="dm-well" data-help="sensitivity" :style="{ height: `${height}px`, padding: `${PAD}px` }">
       <div class="dm-track">
         <canvas ref="canvasEl" class="dm-canvas" aria-hidden="true"></canvas>
         <!-- The threshold AUTO uses: faint, so an offset reads against it. -->
@@ -132,7 +134,6 @@ const fmtOver = v => (v == null ? '—' : Math.abs(v) < 0.05 ? '0.0' : `${v > 0 
         <span class="dm-grip dm-grip--r"></span>
       </div>
       <DeEsserThresholdOverlay
-        data-help="sensitivity"
         class="dm-input"
         :sensitivity="sensitivity"
         :auto="auto"
