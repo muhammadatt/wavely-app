@@ -1707,7 +1707,9 @@ function requestClose() {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
 [data-design='modula'] .win-selectall:hover { color: var(--m-ink); box-shadow: inset 0 0 0 1px rgba(232, 163, 61, 0.7); }
-[data-design='modula'] .win-sel { color: var(--m-ink-4); }
+/* !important: the span's inline colour is the classic chrome's 40 % white. The
+   selection is information worth reading (December 2026). */
+[data-design='modula'] .win-sel { color: var(--m-ink-2) !important; }
 [data-design='modula'] .win-preview {
   min-width: 0;
   height: 32px;

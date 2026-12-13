@@ -7551,3 +7551,404 @@ PR 70, <1 kHz band, sibilants peaking −11 / −5 / −1 dBFS: shipping −24.6
 **The caches are kept per copy** (`p.owner`, the copy's window id; the six most recent owners). Module-wide, two VoxPressor copies measuring in turn evicted each other's entries between a measurement and its guides.
 
 **The marketing renderer now measures the profile** as the panel does (`voiceProfileExcerpt`): it passed VOX_DEFAULTS' null, so its takes had no voice corner on the detectors and AUTO at NORMAL. The takes were NOT re-rendered (the shipped clips are placeholders).
+
+---
+
+## Sibilance shape fidelity (December 2026)
+
+`scripts/sibilance-shape.mjs` scores how much a processor changes the SHAPE and TONE of each "s", not just its level. The owner's question: the De-Esser's artifacts (wide band "cutting in and out", split band darkening while it cuts, and "s" sounds flatter and louder at the edges after a compressor) all look like the gain moving INSIDE the "s", which a constant gain per event (clip gain) would not do. Per event, from d(t) = out − in of the > 3 kHz envelope at a 1 ms hop: `wobble` (std of d), `chatter` (d minus its 10 ms average), `ratio` (the "s" envelope's own compression ratio, from the slope of d against the input envelope), `edges` (first / last 20 % of the event minus the middle 60 %; > 0 = onsets and tails lifted against the body), `tilt` / `tiltVar` (the change of dB(4.5–12 k) − dB(2–4.5 k), its mean and its movement over the event) and `prom` (the event against the voice ±300 ms). De-essers are bisected to a matched −4 dB median cut, since doing nothing scores perfectly. Events come from the script's own HF-ratio detector on the dry clip. Clips: the marketing players' seven dry voice takes (MP3; mostly TTS, the De-Esser's two with sibilance lifted by `sib-boost.mjs`).
+
+Pooled medians (De-Esser rows on the 3 clips where every variant reached −4 dB, 136 events; the other four have so little sibilance that the De-Esser cannot reach −4 dB even at Amount 100):
+
+| | wobble | chatter | ratio | edges | tilt | tiltVar | prom |
+|---|---|---|---|---|---|---|---|
+| De-Esser WIDE | 1.31 | 0.17 | 1.10 | +1.02 | 0.00 | 0.04 | −3.90 |
+| De-Esser split 33 (default) | 1.38 | 0.16 | 1.13 | +1.31 | −0.35 | 0.26 | −3.94 |
+| De-Esser SPLIT | 1.44 | 0.18 | 1.14 | +1.44 | −0.94 | 0.61 | −3.99 |
+| Clip gain (Sibilance Editor fades, inside the event) | 0.56 | 0.38 | 1.05 | +0.34 | 0.00 | 0.08 | −4.00 |
+| Clip gain, fades 8 ms outside the event | 0.00 | 0.00 | 1.00 | 0.00 | 0.00 | 0.00 | −4.05 |
+| LA Classic 76, 4:1 In 46 (no de-esser) | 0.96 | 0.07 | 1.10 | 0.00 | 0.00 | 0.02 | +2.65 |
+| LA Classic 76, 8:1 In 75 | 2.28 | 0.24 | 1.38 | +1.18 | 0.00 | 0.06 | +5.19 |
+| LA Classic 76 8:1 → De-Esser 60 / 33 | 3.10 | 0.44 | 1.72 | +3.31 | −0.86 | 0.51 | −0.48 |
+| VoxPressor defaults | 1.29 | 0.20 | 1.16 | +1.26 | −0.43 | 0.26 | −1.67 |
+
+Readings: (1) the De-Esser's damage is mostly EDGES (+1.0 to +1.4 dB: the attack and release let the start and end of each "s" through uncut) plus ~1.3 dB of slow gain movement over the event; fast flicker is small (0.16–0.18 dB), so the "cutting in and out" heard in WIDE mode is likely the gain swinging once per "s" with its edges left loud, not millisecond chatter (not auditioned). (2) The split band's darkening is measured: −0.94 dB of tilt that MOVES by 0.61 dB over the event, against 0.04 for WIDE. (3) A compressor makes the "s" stick out (+2.7 / +5.2 dB against the voice) and flatter (ratio 1.38, edges +1.18 at 8:1), and a De-Esser after it COMPOUNDS the shape damage (ratio 1.72, edges +3.31) while fixing the level. (4) Clip gain keeps the shape within the event; with the Sibilance Editor's fades INSIDE the event its first and last few ms ramp (edges +0.34, chatter 0.38). ⚠ The padded row's zeros are partly CIRCULAR: its gain is flat over exactly the frames the metric scores, because the metric and the gain use the same detector, and its fades land on the neighbouring 8 ms, which nothing here scores. A real detector's boundaries will not match the true "s", so this row is a ceiling, not a prediction.
+
+### Event de-esser prototype (December 2026)
+
+`src/audio/dsp/eventDeEsser.js` (`EventDeEsserKernel`, `processEventDeEsserBuffer`; tests `test/dsp/eventDeEsser.test.js`): ONE gain per "s", decided with LOOKAHEAD so the event is a scaled copy of itself. A streaming, causal kernel (a worklet away; not wired to any panel, worklet, registry entry or chain): the signal is delayed `lookaheadMs` (250), an HF-ratio detector on the channel mean (4th-order HP at 4 kHz, on > 0.5, off < 0.35 for 10 ms, ≥ 20 ms, floor voice − 35 dB) finds each event whole, the Sibilance Editor's decision runs on its full-band peak against a slow context follower of the voiced non-sibilant level (seeded from the file's gated RMS), and the gain is flat over the event padded 3 ms, with 5 ms raised-cosine fades OUTSIDE it. WIDE gains the whole signal; SPLIT only above `splitHz` through a 255-tap linear-phase FIR whose complement is exact, so with no event the output is the input delayed, bit for bit (tested). An event longer than the lookahead is committed on its peak so far and held (`forced`). ~250–600× realtime in Node.
+
+Measured with the shape script (its detector is NOT the kernel's, so the result is no longer circular), matched to −4 dB; event rows pooled on the 5 clips it reached −4 dB on (205 events), the De-Esser's on 3 (136):
+
+| | wobble | chatter | ratio | edges | tilt | tiltVar | spill before / after |
+|---|---|---|---|---|---|---|---|
+| De-Esser WIDE | 1.31 | 0.17 | 1.10 | +1.02 | 0.00 | 0.04 | +0.06 / −1.14 |
+| De-Esser SPLIT | 1.44 | 0.18 | 1.14 | +1.44 | −0.94 | 0.61 | +0.08 / −0.17 |
+| Event WIDE, 250 ms | 0.00 | 0.00 | 1.00 | 0.00 | 0.00 | 0.00 | −0.09 / −0.43 |
+| Event SPLIT 2.5 kHz | 0.02 | 0.01 | 1.00 | 0.01 | −0.22 | 0.30 | −0.03 / −0.06 |
+| Event WIDE, 100 ms | 0.00 | 0.00 | 1.00 | 0.00 | 0.00 | 0.00 | −0.09 / −0.42 |
+| LA Classic 76 8:1 alone | 2.28 | 0.24 | 1.38 | +1.18 | 0.00 | 0.06 | — |
+| LA Classic 76 8:1 → De-Esser | 3.10 | 0.44 | 1.72 | +3.31 | −0.86 | 0.51 | — |
+| LA Classic 76 8:1 → Event WIDE | 2.32 | 0.28 | 1.41 | +1.44 | 0.00 | 0.07 | — |
+
+`spill` (new): full-band gain on the 30 ms either side of the event, frames of no other event. At −6 dB on the female narration the gap widens: De-Esser WIDE edges +1.86 / ratio 1.19, SPLIT tilt −1.62 moving 1.00; event 0 / 1.00 and SPLIT −0.60 / 0.63. Readings: (1) inside the "s" the event de-esser does what it set out to — the shape is kept, on a detector the measurement does not share. (2) Its cost is next door: WIDE's fades and 3 ms pad take ~0.4 dB off the 30 ms after an "s" (the De-Esser's release takes 1.1), SPLIT almost nothing. (3) Its SPLIT `tiltVar` is not 0 because the measurement's lower band (2–4.5 kHz) straddles the 2.5 kHz crossover, so the band balance follows how much of the "s" lies below 2.5 kHz frame to frame; above the crossover the "s" is a scaled copy. (4) After a compressor it ADDS NOTHING to the shape damage (ratio 1.38 → 1.41, edges 1.18 → 1.44, against 1.72 / 3.31 for the De-Esser), but it cannot UNDO what the compressor did: that still needs the compressor to hold its gain through an "s", or a reference restore. (5) Event lengths on the clips: median 63–122 ms, 90th percentile 118–191, longest 239; at 250 ms of lookahead one event in ~250 is forced, at 100 ms ~10–40 % — and a forced event keeps its shape (wobble 0 either way), only its cut is decided on part of its peak. NOT AUDITIONED. Renders to listen to: `node scripts/sibilance-shape.mjs --target 6 --clip <file> --only identity,wide,split,event,eventSplit --write <dir>`.
+
+## De-Esser EVENT mode (December 2026)
+
+The event prototype is wired into the De-Esser as `mode: 'event'`. DYNAMIC stays the default.
+- **Kernel** (`src/audio/dsp/eventDeEsser.js`): `EventDeEsserKernel` with live `setParams`; a worklet (`eventDeEsserProcessor.js`) posting the cut and scope ~30×/s; the chunk renderer `eventDeEsser`.
+- **Defaults from the sweep:** Threshold 6 dB / Amount 60 % gives a median cut of −2.7 to −5.3 dB on the sibilant clips and ~0 on ordinary ones.
+- **Guard:** the panel's Guard maps to the kernel floor (0 = off). It rarely engages at these settings.
+- **Voice level:** −20 dBFS nominal plus the file's `levelOffset`.
+- **Chain:** in EVENT the base softener keeps only Air (Duck and EQ forced to 0 in `toKernelParams`); the EVENT stage runs straight after it, before Reso and Soften.
+- **Auto Air:** it measures through the EVENT stage too (`measureTopLossDb`'s `eventParams`).
+- **Chunked apply:** it stitches to the floor on all three materials (`chunkStitch.js`: EVENT, and EVENT + split + Soften).
+- **Marketing renderer:** mirrors the apply path.
+
+Known gaps:
+- Preview is 200 ms late and a bypass toggle jumps in time, because EffectChain compensates no latency.
+- The detector has no voicing check, so a bright vowel onset can register as an S.
+- NOT AUDITIONED.
+
+### EVENT Amount matched to DYNAMIC (December 2026)
+
+The owner heard DYNAMIC cut much deeper than EVENT at the same Amount. The sweep confirmed it:
+- **Command:** `node scripts/sibilance-shape.mjs --amount-sweep 20,40,60,80,100`, median per-"s" cut, Air off.
+- **At Amount 60:** EVENT −2.9 / −5.3 / −3.6 dB against DYNAMIC's −6.5 / −7.5 / −5.6 on the female narration, male and audiobook clips.
+
+Why: DYNAMIC's Amount raises the ratio, lowers the threshold and deepens the cut together. EVENT's raised only the ratio, against a fixed 6 dB threshold.
+
+The fit (`--fit-event`, gains × drops × drop shape):
+- **Installed law:** ratio = Amount/100 as before; threshold = knob − 6·(Amount/100)^0.35.
+- **Result:** 1.0 dB rms against DYNAMIC (split 33) over Amount 20–100, against 1.5–3.6 dB before.
+- **Alternatives:** steeper ratio gains or larger drops scored within 0.1 dB of it.
+- **Top of the knob:** every law levels off at the same −7.5 / −11.7 / −6.4 dB on the three clips, where the lisp guard (100) caps the cut.
+
+Left:
+- **Male clip:** EVENT still cuts ~2 dB deeper than DYNAMIC at Amount 80–100.
+- **Quiet male audiobook clip:** EVENT does not cut its "s" at any law tried. Its "s" never stands above the voice around it, so EVENT never counts it as an "s"; DYNAMIC takes 0.6–1.5 dB off them.
+
+
+### EVENT Threshold knob removed (December 2026)
+
+- **Owner's call:** both modes should be Amount-only. DYNAMIC's Amount macro already lowers its threshold (−28 → −44 dBFS with the file's level offset), and EVENT's Amount now lowers its own by up to 6 dB, so a separate EVENT Threshold knob only made the two modes behave differently.
+- **Change:** the knob and its help entry are gone; `eventThreshold` stays a param at 6 dB over the context, out of presets and the per-file settings. The kernel is unchanged, so renders at the default are identical.
+- **Difference that remains:** DYNAMIC's threshold is an absolute line per file; EVENT's is relative to the speech just before each S. A quiet S that never stands above the voice around it (the quiet male audiobook clip) is still cut by DYNAMIC and not by EVENT.
+
+
+### EVENT guard matched to DYNAMIC (December 2026)
+
+The owner asked why EVENT missed the quieter S sounds that DYNAMIC catches. Lowering EVENT's internal threshold did not help: on the quiet male audiobook clip at Amount 80, threshold 6 → 0 dB still cut only 15 of 33 S sounds, because the lisp guard held the rest to 0.
+- **Old guard:** the event's full-band RMS against the context + floor. A quiet narrator's S sits more than 10 dB under the speech, so the guard always allowed 0. DYNAMIC's guard reads its HF detector against the held 200 Hz–3 kHz voice level instead, and still took 0.6–1.5 dB.
+- **New guard:** EVENT runs a detect-only `DeEsserKernel` on the same input (`detectOnly`, `guardTap` — the DYNAMIC kernel writes `hfDb − voiceDb − floor` per sample, and skips its audio path; unset, the kernel is unchanged). The one gain per S is capped at a statistic of that allowance over the S.
+- **Statistic** (median per-S cut, Amount sweep, 7 clips): the MAXIMUM over-cut (quiet clips −1.9 to −3.1 dB at Amount 100 where DYNAMIC takes 0.5–1.5; the sibilant clips 2–2.5 dB too deep); the plain MEAN and the energy-weighted mean held the quiet clips at 0; the allowance at the event's loudest sample held them at 0 too. The MEAN OF THE ALLOWANCE CLAMPED AT 0 tracks DYNAMIC on all seven: at Amount 60, −5.9 / −8.1 / −0.5 / −5.9 / −0.6 / −0.4 dB against −6.5 / −7.5 / −0.6 / −5.6 / −1.2 / −0.5 (narration, male, podcast, audiobook, quiet male, podcast female; the LA Classic 76 narration clip is 0 in both). Installed.
+- **Amount law refit** (`--fit-event`, gain 1, drops 3 / 6 / 9, shapes 0.2 / 0.35 / 0.6): the installed law (drop 6, shape 0.35) scores 0.57 dB rms against DYNAMIC, from 1.0 under the old guard; the best point (shape 0.2) 0.52. Kept, so no knob moves.
+- **Left:** EVENT still cuts ~1 dB deeper on the male clip at Amount 80–100, ~0.5 dB lighter on the quiet male clip below Amount 80, and 0.6 dB deeper on the quiet female podcast clip at 100. Not auditioned.
+
+
+### De-Esser ADVANCED Sensitivity (December 2026)
+
+- **Owner's request:** a way to set the threshold by hand, without giving back the Amount-only panel both modes now share.
+- **Built as an offset, not a threshold:** Amount already moves the threshold in both modes, and the modes measure it against different things (DYNAMIC a line per file, EVENT the speech just before each S), so one absolute number could not mean the same in both. Sensitivity (±12 dB, reasoned) is dB on whatever Amount sets: DYNAMIC lowers both macro thresholds (EQ and Duck) in the kernel (`sensitivityDb`); EVENT subtracts it from `thresholdDb`. Neither touches the voiced floor, Module C's reference or the lisp guard.
+- **Behind a toggle:** the knob acts only while the ADVANCED pill is lit (`sensitivityDbOf`); off, it is dimmed and the render is what ships, bit for bit, whatever it reads (`test/dsp/deEsserSensitivity.test.js`, both modes). Presets carry `advanced` / `sensitivity`; an older preset reads as off / 0.
+- **Panel:** its own group after the Lisp Guard, a bipolar arc knob with the pill under it as AUTO sits under HF Restore; the 820 px window still fits (measured, no overflow). Help entries added; the help screenshots have not been re-shot, so the tour has no hotspot for the two new controls yet.
+- Not auditioned.
+
+
+## De-Esser modes renamed SMOOTH / CLASSIC, SMOOTH ships (December 2026)
+
+Owner: "Dynamic/Event is probably descriptive of the DSP, not too descriptive from a user perspective". Chosen: SMOOTH (EVENT, one gain per S) / CLASSIC (DYNAMIC), SMOOTH first and the default. Display only: the param ids `dynamic` / `event` stay so presets, saved chains, share links and per-file settings keep working. `DE_ESSER_DEFAULTS.mode` is now `'event'`; the preset normalizer reads a missing `mode` as `'dynamic'` explicitly (a preset saved before EVENT existed is a CLASSIC patch, not the new default). The marketing page's two samples pin `mode: 'dynamic'`, since their published takes were rendered in it and their `?try=` links write those settings. Help shots not re-taken.
+⚠ Changing the default caught one real dependency: VoxPressor's De-ess stage builds its de-esser params from `DE_ESSER_DEFAULTS`, and EVENT's softener params zero the Duck and EQ (the EVENT stage does the cutting, and VoxPressor runs none), so its De-ess knob would have done nothing. It now pins `mode: 'dynamic'`, with a test. Tests that exercise the CLASSIC path through the defaults (chunk stitching's "De-Esser, defaults" / Soften / Reso entries, the Sensitivity test) pin it too.
+
+## De-Esser faceplate redesign (December 2026)
+
+Owner's design canvas "De-Esser faceplate redesign" (board "De-Esser — redesign",
+1200 × 926) built into `DeEsserModal.vue` at 1080 px, same controls, same bindings:
+
+- DISPLAY row: the band strip fills it (211 px, frequency labels inside the well,
+  band tint 7 %, the LIVE / MONITOR pair replaced by ONE MONITOR pill with a lamp;
+  while it is lit the strip dims outside the band), beside IN / GR / OUT. IN and OUT
+  are the modula LevelMeter; GR is drawn in the panel to the meters' measure
+  (readout well, bar from the clip lamp's row to the ladder's foot, caption), cyan
+  from the top, full at 24 dB, on its own fast hold (150 ms, 30 dB/s).
+- 01 DETECT: the de-ess lamp, Sensitivity (108 px arc, bipolar) with an AUTO pill —
+  AUTO is ADVANCED inverted, the knob dims and reads AUTO —, LOW / HIGH readouts.
+- 02 REDUCE: CLASSIC | SMOOTH in the header (CLASSIC first, as drawn; SMOOTH stays
+  the default), Amount as a 150 px ticks knob, Lisp Guard, BAND FOCUS (the Split).
+- 03 RESTORE: HF Restore + AUTO, HF LOST (`hfAirLossDb`) and HF RESTORE (`hfAir`) — first shipped as AIR LOST / ADDED BACK; renamed so the labels fit one line. ⚠ The loss bar was always EMPTY: `measureTopLossDb` returns a NEGATIVE dB (a cut) and the bar and readout took a positive one, and the loss was measured only with AUTO on. Now negated in the panel, and `scheduleAutoAir` measures whenever the preview runs; with AUTO off it updates the readout and never the knob (`autoOwnerSeq`, bumped when the knob is taken back)
+- The CLASSIC / SMOOTH selector is ModulaSegmented's new `flat` variant (the reference's: 28 px, 86 px-wide options at 11 px in a #1a1c20 tray, the lit option a flat #2f3844 fill), also shown in the Modula Kit gallery; the raised `inline` cap stays the kit's default
+- SMOOTH moved to the LEFT of the selector (it is the default). The window went 1080 → 974 px: the sections are fixed at 288 / 338 / 288 (`SIDE_SEC_W`, `REDUCE_SEC_W` from the 150 px Amount + a 140 px Band Focus, `FOCUS_W`), the outer ones set by the HF LOST / HF RESTORE bars, the narrowest that keeps every label on one line
+  bars on one scale (2 × AIR_MAKEUP_MAX_DB, since AUTO puts back half the loss).
+- Timeline: REDUCTION total, a well with the SMOOTH cut and +200 ms (CLASSIC: DUCK /
+  EQ) and SOFT, a Reduced / Guarded key; the scope shades cyan and its canvas key is
+  off (`legend` all null — `drawLegend` now returns with no entries).
+
+Not built from the design: its fake per-event lanes and the CLASSIC GR curve over the
+waveform (the scope already shades by depth); Soften, which the design leaves out,
+stays off the panel as before. The help screenshots are stale until
+`npm run help:shots -- de-esser` is re-run with the owner's clips.
+
+
+**De-Esser faceplate, December 2026 (owner):** the band strip's single MONITOR pill went back to the previous LIVE / MONITOR switch (MONITOR still dims outside the band), and the Sensitivity, Amount and HF Restore knobs no longer print a value under them — their drag tips show it (typing a value went with the printed value).
+
+**De-Esser MONITOR cues (December 2026, owner):** switching to MONITOR now changes the display, not only the switch: the well takes a cyan outline and glow, the band brightens, the spectrum inside it is drawn cyan (`DeEsserSpectrum`'s new `highlight`), and the OUT meter is relabelled DET in cyan (LevelMeter's new `labelColor`, vertical Modula caption only; its default is the old colour, so every other meter is unchanged). A text label and a blinking lamp were offered and not built.
+
+## De-Esser: Sensitivity's AUTO works like HF Restore's (December 2026)
+
+Owner: clicking AUTO behaved differently on the two knobs. HF Restore's knob was always live and turning it dropped AUTO; Sensitivity's knob was dimmed, disabled and read "AUTO" until the pill was turned off. Now Sensitivity matches: while AUTO is lit the knob is live and reads the offset in effect (0 dB); turning it (or double-clicking) turns ADVANCED on and the value becomes the offset (`turnSensitivity` in `useDeEsser.js`). Lighting AUTO again goes back to the threshold Amount sets. Preset loads still use `syncAdvanced` / `syncSensitivity`, which never flip each other, so a preset saved with AUTO lit and a non-zero stored Sensitivity loads with AUTO lit.
+
+## De-Esser: compact DETECT and RESTORE (December 2026)
+
+Owner asked how to make the two side sections more compact, then for all four suggestions, keeping a compact LOW / HIGH readout ("helpful to keep all the detector details in one box, even if somewhat redundant"):
+1. Both AUTO pills moved into their section headers (a smaller pill, `is-small`).
+2. Sensitivity and HF Restore knobs 108 → 84 px (`SIDE_KNOB`).
+3. DETECT's two LOW / HIGH wells became one split well (cyan, "4.00 kHz | OFF") with LOW / HIGH captions under each half. The `detect-low` / `detect-high` help shots stay on the display's handles.
+4. RESTORE's two bars became one: LOST (cyan) with BACK (amber) drawn over it on the same 12 dB scale, figures on one line above.
+Side sections 288 → 190 px, window 974 → 778 px; height unchanged (REDUCE sets it). Help screenshots for the De-Esser need re-shooting.
+
+## De-Esser: S over threshold — 01 DETECT becomes the display (December 2026)
+
+Owner: "show how far each S goes past the threshold and allow the user to visually adjust", keeping 778 px. A draggable horizontal line on the spectrum was raised and dropped: the threshold is not a level on that picture (it follows the file's gated RMS, and in CLASSIC the adaptive voice-relative threshold), and the spectrum is an average, so a line there would claim a comparison the detector never makes.
+
+Instead each kernel now REPORTS every S (`takeS`, flat triples over / cut / held, ≤ 32 per post):
+- EVENT (`dsp/eventDeEsser.js`): at `_commit`, `over = excess − sensitivityDb` (the kernel now receives `sensitivityDb`, information only — its threshold already carries it), released once the S has played (`at ≤ n − D`), so the dot appears as it is heard.
+- DYNAMIC (`DeEsserKernel`): a RUN while `hfDb − (min(tEff, tDuck) + sens)` is above −15 dB and the voicing weight < 0.5; it keeps the max over, the max cut (shelf + broadband) and the max guard-held, closes after 20 ms below, and is reported if ≥ 10 ms. `over` adds the Sensitivity back, so both modes read on the axis of the threshold Amount sets.
+
+Measured on the two marketing narration clips (male / narration, defaults): CLASSIC 77 / 77 S's, over −12 to +26 dB; SMOOTH 52 / 59, −10 to +20; the readings are identical at Sensitivity 0 and +6 (only the cut moves). Axis −15 to +25 dB.
+
+Panel: `DeEsserSMeter.vue` (150 × 152), a stem per S from the amber line (= −Sensitivity) to its reading, newest right, cyan above the line, grey below, white ring where the guard held ≥ 1 dB, fading with age; drag / arrow keys move the line (`turnSensitivity`, so AUTO drops), double-click restores AUTO. The wrapper keeps the last 24 (`getSEvents`, a seq counter; cleared on a mode change and on clearScope; frozen with the scope while stopped), the composable copies them into `hfSEvents` when the seq moves. The display row is now the framed 01 DETECT section (lamp, BAND readout, Sensitivity figure, AUTO in its header), the old DETECT panel and its knob are gone, and REDUCE (382 px, Band Focus 180) and RESTORE (the rest) are 02 / 03. Tests: `deEsserSensitivity.test.js` — three S's reported once each in both modes, in level order, the ones over the line cut, readings unmoved by Sensitivity. Help screenshots not re-shot (the owner's clips are not in this sandbox). Not auditioned.
+
+## De-Esser: the threshold over the band (December 2026)
+
+The S-over-threshold stem meter above lasted one round. The owner: "The Sens display is difficult to interpret." It had four problems:
+- The line's sign ran backwards: down was more sensitive.
+- Nothing on the meter was labelled.
+- The stems flipped direction at the line.
+- It sat beside the frequency strip as a second display of the same detector.
+
+The owner then pointed at Weiss DeEss and the Oxford SuprEsser. Both draw the threshold over the frequency range on one display. That design replaced the stem meter (`DeEsserThresholdOverlay.vue`, inside `DeEsserBandStrip`, over the shaded detect band):
+
+- **The band-level bar** is the detector's own reading, the value the cut decision compares, posted by both kernels as `det: { lvl, thr, sib }`:
+  - DYNAMIC: the HF-band peak follower `hfDb` at its loudest since the last post, against the live `tLow`, which includes Sensitivity and the adaptive voice lift.
+  - EVENT: the event's full-band peak against `context + thresholdDb`. The decision is made D (200 ms) ahead of the output, so the reading is queued and released at `tOut` to line up with what is heard. Within a post, an S outranks a louder non-S, and `sib` says whether the HF-ratio detector counted it as an S. So in SMOOTH a loud vowel can stand over the line and stay grey: it is not a candidate.
+  - Display: held 160 ms, then falling at 40 dB/s; cyan when an S crosses the line.
+- **The threshold line** is amber and live: it moves with Sensitivity, and in CLASSIC also with the voice. A drag is RELATIVE (from wherever the line is, 0.5 dB steps, 0.1 with Shift), so pressing anywhere over the band never makes it jump; arrow keys move it too. Double-click or Delete returns to AUTO. The header reads `THRESHOLD AUTO`, or the offset with up as positive (= −Sensitivity), fixing the backwards sign.
+- **The ticks** are the last 24 S's from `takeS`. Its reports are now quads `[over, cut, held, lvl]`, where `lvl` is the S's peak on the display axis. Newest is on the right. A tick is cyan if the S was cut and grey if not, ringed white where the guard held, and fades with age.
+
+**Axis.** dB relative to the threshold Amount sets, Sensitivity not counted (DYNAMIC: `min(eqThr, duckThr) + levelOffset`; EVENT: `voice + thresholdDb + sensitivityDb`). So the readings never move when the line does. Range −36 to +30. On the narration marketing clip (`det.mjs`, scratch):
+
+| Mode | Bar 5 / 50 / 95 % / max | Line | S ticks, median / max |
+|---|---|---|---|
+| DYNAMIC | −53 / −4 / +20 / +28 | 0 to +4.7 (voice lift) | +14.5 / +28 |
+| EVENT | −55 / +4.5 / +13.5 / +19.7 | −4.7 to +7.1 (context) | +9.4 / +19.7 |
+
+**Why this answers the earlier objection** to a threshold over the spectrum: the line is compared with the DETECTOR'S READING, drawn as the bar, not with the averaged spectrum, which stays behind as context only.
+
+Tests (`deEsserSensitivity.test.js`), in both modes:
+- `lvl` rises S by S and does not move with Sensitivity.
+- The reading crosses the line on an S and sits under it elsewhere.
+- Sensitivity +6 moves the median line −6 dB (±1) and leaves the reading alone (< 0.5 dB).
+
+Not auditioned. The help screenshots are stale (the owner's shot clips are not in this checkout).
+
+### Follow-up: ticks removed, window resizable (December 2026)
+
+The owner found the recent-S ticks busy and hard to read. They also asked whether shading the waveform where the de-esser acts would make more sense. It would, and the REDUCTION timeline under the controls already does this: the output waveform is shaded full height wherever a cut was made, with a white bar where the guard held, frozen while stopped. So the ticks repeated what the timeline shows, in a harder form, and were removed: the overlay, the composable's `hfSEvents` and the wrapper's ring are gone. The kernels' `takeS` reports remain (tested) but nothing on the panel reads them now. The over-the-band display is now just the bar and the threshold line.
+
+The window is now `resizable`, like the Soft Clipper, Reso Tame and EQ:
+- Width flows into the strip and RESTORE, both `1fr` columns.
+- The drag's extra height is split evenly. Half goes to the display row: the strip, the IN / OUT ladders and the GR well grow together so they stay level. The other half goes to the reduction timeline.
+
+### Follow-up: the cut shaded on the spectrum, the bar's cyan flash removed (December 2026)
+
+The owner asked for the DETECT display to shade, per frequency, where the
+de-esser cuts, and then for the band to stop blinking: the bar turned cyan
+(and filled the band at 30 %) on every S, which repeated the GR meter and the
+DETECT lamp. The bar is now a grey top edge only, brighter while SMOOTH's
+detector calls the sound an S, and never recoloured.
+
+The cut is drawn from two spectrum taps: the input's (now read through a delay
+equal to the post-stage latency — EVENT's 200 ms, Soften's 3 ms — so it lines
+up with the output) and the output's. Per log cell, cut = in − out, shaded from
+the input trace down. Cuts under 2 dB are dropped (the two analysers disagree
+by ~1 dB on unchanged audio; 1.2 dB showed a speckle across the voice band),
+each cell holds its peak 300 ms then falls 30 dB/s, and cells within 8 dB of
+the display floor are skipped. While MONITOR or DELTA the output is not the
+processed audio, so no cut is drawn. Measured in the browser on narration:
+peak cut per frame 0–12 dB, S's 4–9 dB. A first build read 0 everywhere —
+`createLogMapper().map` fills one buffer it owns, so the input's values were
+overwritten by the output's; the input is now copied first.
+
+### Follow-up: HF Lost and HF Restore as two bars; REDUCE wider (December 2026)
+
+Owner: the one RESTORE bar (HF Restore's BACK drawn in amber over the cyan
+LOST) becomes two stacked bars, HF LOST over HF RESTORE, on the same 12 dB
+scale with their readouts. RESTORE is now a fixed 220 px and REDUCE takes the
+rest of the row (it was 382 px against RESTORE's ~340, so the two read as
+equal); REDUCE's controls are spread evenly and Band Focus grows to 200 px. A
+wider window now widens REDUCE, not RESTORE.
+
+### Follow-up: the cut shading only while it cuts (December 2026)
+
+Owner: the shading should show only when an S is being cut. It was drawn
+wherever in − out passed 2 dB, so analyser mismatch and a 300 ms hold + 30
+dB/s fall kept it up between S's. It now GROWS only while the plugin's
+reduction (the GR meter's value) is ≥ 1 dB, with a 150 ms grace for the
+analysers' ~93 ms window, and each cell holds 100 ms then falls 60 dB/s.
+Measured on narration over 400 frames: shaded frames 255 → 184 against 173
+frames with reduction; what is left is that grace and the fade.
+
+### Follow-up: REDUCE re-laid on a grid (December 2026)
+
+Owner: the REDUCE controls' alignment felt odd — Amount on its own beside a
+column of Lisp Guard over Band Focus, spread with space-evenly, so no caption,
+centre or edge lined up with anything. Now Amount and Lisp Guard sit on one
+row with their captions on one line (bottom-aligned), and Band Focus runs under
+them at the same 320 px, its ends under the two knobs' outer edges. Lisp Guard
+no longer prints its value under the caption (the drag tip shows it, as Amount
+and HF Restore already did), so the two captions can share a line. The panel is
+~60 px taller.
+
+### Follow-up: S over the threshold shown on the bar (December 2026)
+
+Owner: the cut shading shows the cut, not where an S triggers the detector,
+and the grey level line read as a second threshold. The band level is a bar
+again (a quiet grey fill), and its part ABOVE the amber threshold is coral:
+an S crossing the line pokes through it by as much as it is over. A dashed
+peak marker holds the last S for 1.5 s with its offset from the threshold
+(+ over, − under), so a short S stays readable after the bar falls.
+
+Only readings the detector calls an S move the bar and the marker. In SMOOTH
+the reading is the full-band peak and vowels — never judged — sat over the line
+most of the time (narration, one preview: 212 posts, 161 over the line, 72
+S's, 51 of them over); drawn, the bar stayed above the line through every
+vowel. CLASSIC's detector reports every sample as judged, so all count. The
+cut shading on the spectrum stays: crossing (the bar) and cut (the shading)
+are now two separate pictures.
+
+### De-Esser: REDUCE / RESTORE split 7 : 3 (December 2026)
+
+Owner: split the two sections by a fixed ratio instead of fixing RESTORE at 220 px and giving REDUCE every extra pixel of a widened window. The grid is now `minmax(0, 7fr) minmax(0, 3fr)`. Measured at the default 778 px it renders 514 / 220 px, the same as the fixed layout, so only a resized window looks different.
+
+### De-Esser: the spectrum lights what triggered, not what was cut (December 2026)
+
+Owner: the cyan cut shading spread across the whole width whenever the broadband Duck acted. That shows where the cut lands, and the owner wanted to see what triggers the detector. Now, while the reduction is ≥ 1 dB, `DeEsserSpectrum` fills the input spectrum in cyan between the detector's LOW and HIGH (`triggerFn` / `triggerBand`). The light holds 150 ms for the analyser's window, then fades over 250 ms so a run of S's reads steady. It is not drawn under MONITOR, which already paints that band.
+
+The in − out cut shading is gone, and so is the output spectrum tap that fed it (`getOutputSpectrum` in the effect and the composable). The input's latency delay stays, so the light lines up with the S being heard.
+
+## De-Esser: the threshold drawn on the spectrum (December 2026)
+
+Owner: "shade the spectrum curve above the threshold line … show the threshold in relation to the spectrum so the user can see where to set the threshold." The band-level bar (on the detector's own axis, coral above the line, dashed peak marker) is gone; `DeEsserSpectrum` now draws the line on the spectrum, and `DeEsserThresholdOverlay` is only the drag layer.
+
+- The detector's level is not on the spectrum's per-bin dB scale, so the line is CALIBRATED: on each S post within 15 dB of the threshold, (held band peak) − (held detector level), clamped ±6 dB per step, EMA 0.9 s. On narration at the defaults the raw pairs cluster at −47 to −52 dB, with the first post of each S reading ~10 dB low (the analyser lags), hence holding both sides; the held calibration settled at −50 to −51.7.
+- First try shaded the LIVE spectrum above the line: in most frames the detector fired (cyan) while the jagged live trace sat under the line. A per-cell peak-held trace (60 dB/s fall, the same held values the line is calibrated on) pokes through on the frames where it fires.
+- The dashed peak marker went: placed at the detector's figure (+9 to +18 dB over), it floated well above where the spectrum pokes, since the calibration is a median and the scales do not match in slope. The figure stays as a LAST S label by the line.
+
+## De-Esser: the DETECTOR view (December 2026)
+
+Owner, after the threshold on the spectrum: show the line the threshold is ACTUALLY compared against, merge the spectrum and the reduction timeline into the top display behind a toggle, and set the threshold from the time view. Drawing the line over the existing output waveform was considered and rejected: that waveform is full band and after the cut, so a loud vowel stands taller than the S the detector heard and a cut S looks short.
+
+- 01 DETECT's well has a SPECTRUM / DETECTOR switch, DETECTOR first. SPECTRUM is the band strip as before, with the cyan trigger light, minus everything the previous entry added (the spectrum file is back to its state before it). DETECTOR (`DeEsserDetectorView.vue`) draws `det.lvl` as mirrored bars, one per kernel meter post (30 Hz in both kernels), with `det.thr` per column as the amber line, coral where a bar is over it, the scope ring's cut / guard as cyan wash / white bar underneath, LAST S by the line. In SMOOTH non-S posts are dim.
+- Each column keeps the Sensitivity it was recorded at and draws its line at `thr + sensRecorded − sensNow`. Both kernels' `thr` already carries −Sensitivity and their axis (`detRefDb`) does not, so this is exact: a drag moves the line over history, even stopped, and the coral answers "what would this catch".
+- CLASSIC posts with nothing heard (`detMax` −∞) report `detLastThr`, which can be from before a change: the first CLASSIC screenshot after switching modes drew the line at the view's edge for half a second. Silent posts now store NaN and the line is carried across; the view also clears on a mode switch.
+- The bottom REDUCTION timeline is gone; its readout sits under the well, with an Over / Reduced / Guarded key in DETECTOR. SOFT shows only when a preset turns Soften on (it read a permanent OFF and crowded the key). All resize height now goes to the display row.
+- Help: the timeline's entry is replaced by a DETECTOR view entry (shot `detector-view`, not yet captured) and a SPECTRUM / DETECTOR entry (shot `view`); the stale `scope` crop is deleted. The page's panel picture and tour boxes predate the redesign and need `npm run help:shots -- de-esser`.
+
+### Detector view: continuous envelope (December 2026)
+
+Owner asked for a waveform look rather than discrete bars. The detector's level is now one mirrored envelope through the posts' centres (a silent post pinches it to the centre line), filled dim and lit by clipping to the S runs (each post owns the span halfway to its neighbours); coral is the same envelope clipped to S runs AND the region beyond the per-column threshold line. The cut wash and the guard bar use the same midpoint spans, their edges rounded to the same pixel on both sides — floor/ceil overlapped neighbours and the doubled alpha showed as seams. Data (`deEsserDetectorView.js`) unchanged.
+
+### Detector view: cut wash removed (December 2026)
+
+Owner: the cyan shading where the de-esser cut was redundant with the coral (which marks an S over the line). Removed, with "Reduced" from the key; the white lisp-guard bar stays. What is lost: after a threshold drag the coral shows what the NEW line would catch while the wash showed what the OLD one did, and the wash's strength showed the cut's depth (the GR meter and the REDUCTION readout still do). The ring still records `cut` (tested) in case it comes back.
+
+### Detector display: FREQ / THRESHOLD labels (December 2026)
+
+Owner: the SPECTRUM / DETECTOR switch reads FREQ / THRESHOLD (named for what each view sets); ids stay `spectrum` / `detector`. LIVE / MONITOR moved to the well's top right and shows only in FREQ, since MONITOR is for checking the band. Choosing THRESHOLD while monitoring turns MONITOR off — otherwise the audio would keep playing the detector band with no visible switch to undo it.
+
+## De-Esser: DETECT lamp removed (December 2026)
+
+Owner: in the current layout the lamp beside the DETECT title is no longer needed. The GR bar beside the display holds each S for a moment, the FREQ view lights the detector's band cyan while it triggers, and the THRESHOLD view turns the envelope coral over the line, so the lamp said the same thing a fourth time. Removed from the panel (with its held reading and `lampStyle`), the help page's "DETECT lamp" entry, the marketing tour hotspot and the `deess-lamp` screenshot.
+
+## De-Esser: header figure renamed to Sensitivity (December 2026)
+
+Owner: the DETECT header's "THRESHOLD −12.0 dB" was really the Sensitivity offset with its sign flipped (the line's offset from the threshold Amount sets), and with AUTO lit it read the word AUTO. It now reads SENSITIVITY with Sensitivity's own value and sign (+ = the line lower, catching more S sounds), and under AUTO shows 0.0 dB, so it is visible that AUTO is no offset. The threshold itself is still not printed: it is file-relative in CLASSIC and follows the voice in SMOOTH. The line's own label in the THRESHOLD view drops its figure (it read THRESHOLD −12.0 dB beside SENSITIVITY +12.0 dB, the same value with the opposite sign), and the drag layer's screen-reader value now reads Sensitivity.
+
+## De-Esser: REDUCTION waveform back, threshold on a THR meter (December 2026)
+
+Owner: the THRESHOLD view (the detector's level scrolling in time, mirrored, with the threshold line over it) was accurate but an unfamiliar picture; the waveform is what users know, and what FabFilter Pro-DS shows as its main display. Pro-DS keeps the threshold out of the waveform, on a slider beside a detector meter, so the threshold moved to a meter here too.
+
+- The display row's well switches REDUCTION / FREQ (REDUCTION opens). REDUCTION is the activity scope again (`DeEsserScope.vue`): the output waveform around a centred playhead, shaded cyan where it de-essed, the guard as a white bar; the key under the well reads De-essed / Guarded.
+- A THR meter (`DeEsserDetMeter.vue`, `audio/deEsserDetMeter.js`) sits between IN and GR. Each detector post `{ lvl, thr, sib }` reads as `lvl − thr − sensitivityAtPost`: dB re the threshold AUTO would use at that moment, so the handle is a fixed place on the scale (−Sensitivity) and a reading is over it exactly when the kernel's `lvl > thr`. Scale −30 to +24 dB (S's on synthetic narration read up to +22 over AUTO); coral above the handle; SMOOTH's non-S readings dim; LAST S held 1.5 s with its over / under in the readout; dashed line at the AUTO threshold; frozen while stopped so the handle can be set against the last S. The drag layer is still `DeEsserThresholdOverlay.vue`.
+- Captioned THR, not DET: OUT already relabels to DET while MONITOR plays.
+- Removed: `DeEsserDetectorView.vue`, `audio/deEsserDetectorView.js` and its test. Lost with it: dragging the line while stopped no longer re-colours past S's; the LAST S tick stands in for it.
+
+
+### De-Esser: THR meter moved into 01 DETECT (December 2026)
+
+Owner: the threshold control belongs to the detector, not the IN / OUT bank. The THR meter now sits inside 01 DETECT, right of the REDUCTION / FREQ display, its well the strip's height less 40 px (a `compact` prop tightens the readout and caption margins), under the AUTO pill. The bank is IN / GR / OUT again; the window keeps 778 px (the strip gives up the meter's width).
+
+
+### De-Esser: Sensitivity figure removed from the DETECT header (December 2026)
+
+Owner: the raw offset means nothing on its own now that the THR meter's LAST S readout shows the handle against a real S (how far that S went over or under it). The header keeps BAND and AUTO; the param, presets and the handle are unchanged.
+
+The AUTO pill then moved from the header's right end to UNDER the THR meter (DeEsserDetMeter's `below` slot; owner: in the header it did not read as the threshold's). The meter's compact chrome is now 70 px, so its well is the strip's height less 70.
+
+Then (owner) GR moved up beside THR in 01 DETECT and the IN / OUT meters down into the controls row after REDUCE and RESTORE (a third, auto-width grid column, 240 px ladders), so 01 DETECT spans the window and the display is ~100 px wider.
+
+The REDUCTION readout and the De-essed / Guarded key now sit in one column with the display (`.de-detect-main`), within its width, so THR and GR run the height of the display plus that row (`DETECT_HEAD_H` 32 px) — owner.
+
+Then (owner) the FREQ / REDUCTION switch left the display for the DETECT header's right end (ModulaSegmented flat, the REDUCE mode switch's look), the header joined the display's column so the switch ends at the display's right edge and THR / GR run from the header's top, and LIVE / MONITOR moved back to the display's top left (FREQ only).
+
+### De-Esser: no RESTORE AUTO pill, Lisp Guard centred, HIGH ships at 12 kHz, LEVEL / FREQ (December 2026)
+
+Owner's requests. The 03 RESTORE AUTO pill is gone; AUTO (`comp`) still ships on, turning HF Restore takes over, and a double-click on the knob now hands it back to AUTO (the knob's reset fires first, then `syncComp(true)`). Lisp Guard is centred vertically on the Amount knob (`align-items: center`). The detector's HIGH corner ships at 12 kHz (`DE_ESSER_DEFAULTS.detectHigh`, was 20000 = off); the kernel default stays off, and VoxPressor's De-ess stage and the two marketing samples pin 20000 so they render as voiced. A preset saved without `detectHigh` now reads 12 kHz. The display switch's REDUCTION is renamed LEVEL and moved to the left of FREQ (id `reduction` kept). The help page lost its AUTO (HF RESTORE) entry and its `air-auto` crop.
+
+### De-Esser: RESTORE's AUTO pill back, under the HF Restore knob (December 2026)
+
+Owner: restore it, below the knob rather than in the header. The double-click-to-AUTO hand-back added with its removal is gone (double-click resets again); the help entry, crop and marketing tour spot are back. The crop is from the header position and is stale until `npm run help:shots -- de-esser`.
+
+### De-Esser: review follow-ups (December 2026)
+
+- `test/dsp/deEsserSensitivity.test.js`: the synthetic "s" was differentiated white noise, most of its energy near Nyquist, so once HIGH shipped at 12 kHz SMOOTH's ratio detector (band energy over full-band energy > 0.5) no longer called it an S and three tests failed. Real sibilance sits at about 4–10 kHz; the fixture is now noise band-limited to 4–10 kHz (two Butterworth sections each way) at the same RMS, and all ten tests pass at the shipping defaults. The detector was left alone (owner): energy above HIGH counting against an S is the setting doing its job, and a user with sibilance above 12 kHz raises HIGH.
+- HF LOST is blanked when the preview stops and on a file switch, so it never shows a figure for a selection or file no longer in view.
+- Removed a comment describing the header Sensitivity figure (gone); CLAUDE.md names the display view LEVEL throughout (the readout under it is still REDUCTION).
+- Not changed (owner): the factory Default preset's description and the 12 kHz fallback for presets without `detectHigh`; the help screenshots are not reshot yet.
+
+### De-Esser: readout labels and legibility (December 2026)
+
+Owner feedback, all done:
+- Three reduction figures with no labels (GR meter −6.8, readout −10.4, chip "−10.4 dB · +200 ms"). They are two holds of one signal: the GR meter's 150 ms and the readout's 1 s peak hold. Now the meter is captioned GR NOW and the readout PEAK REDUCTION, and in SMOOTH the chip drops the repeated figure and reads LATENCY 200 ms (CLASSIC keeps its DUCK / EQ breakdown, which is not a repeat).
+- The IN / OUT scale's −36 label looked mis-spaced. It wasn't: LevelMeter has a knee at −24 (the top 24 dB on 65 % of the height). The Modula scale now numbers only 0 to −24, which are evenly spaced, and keeps the lower ticks unnumbered. This applies to every Modula meter.
+- HF Restore's knob is dimmed (.5, .85 on hover or focus) while AUTO owns it.
+- Band Focus (ModulaFillSlider, horizontal): the fill now reaches the thumb's centre, so it shows at 0, and the thumb carries a pip in the slider's colour (amber here). The WIDE / SPLIT end labels are `--m-ink-2`.
+- The threshold AUTO pill reads AUTO THR (it is centred on THR but wider than the meter).
+- The Modula footer's selection readout was 40 % white from an inline style that beat the Modula rule; it is now `--m-ink-2`.
+
+### De-Esser: Amount knob smaller, rows evened (December 2026)
+
+Owner: Amount is the largest knob on purpose but was bigger than needed. It is now 120 px (`AMOUNT_KNOB`, was 150). The controls row was 337 px against DETECT's 272. With the knob alone the row stayed tall, held up by the IN / OUT ladders (302 px), so `LEVELS_H` is 240 → 216 and the display `STRIP_H` 168 → 200 (THR and GR grow with it). Measured at 778 px: DETECT 304, controls 307. Tightening REDUCE's gap to 8 px was tried and put AMOUNT against BAND FOCUS; it stays 14.
+
+### De-Esser scope: review fixes to the one-source waveform (December 2026)
+
+Review of c95c51c (the scope's played half drawn from the timeline, the ring only placing the shading) found three ways the two sources disagree, fixed here:
+
+- **Latency.** The ring records the stage's OUTPUT, and preview does not compensate latency. In SMOOTH (EVENT, 200 ms) every wash landed ~200 ms after its S (~10 % of the 2 s half window). The ring now carries `latencyS` (`setLatency`; EVENT's lookahead in SMOOTH, 0 in CLASSIC, the Plosive Tamer's 8 ms), and the face is centred on the audio being HEARD: both halves read the timeline at playhead − latency.
+- **Jumps.** The ring was cleared only when playback resumed elsewhere, so a click or ±5 s while stopped, or a loop wrapping, put the old shading over new audio. The ring now keeps a running `total`; the scope watches the playhead (`envelope.playhead()`) and, on a jump, shades only points pushed after it (plus the latency's worth still in flight).
+- **Chains.** A slot with live slots ahead hears their output, not the file (`hearsFile` in usePluginChain.js, each composable's `scopeHearsFile`). There the De-Esser / Plosive scope draws the ring's own waveform again, and the Soft Clipper's history is its ring (the clipper's real input), so a peak over the line is one that crossed it. Solo, all three keep the timeline.
+
+Also: the detector's LOW / HIGH fields get screen-reader names (DeviceField `ariaLabel`), user-facing text calls the detector's span its RANGE now that BAND names the Split, and CLAUDE.md no longer says the scope shows the output waveform.
+
+### De-Esser help screenshots reshot (December 2026)
+
+Reshot on the dry marketing narration (`narration-off.mp3`, used as the local, gitignored `scripts/help-shots-audio/voice.wav`), in SMOOTH, LEVEL view. The committed manifest was missing four controls since the LEVEL view became the default: LOW, HIGH and MONITOR only exist in FREQ, and the THR handle's anchor sat on its drag layer, which paints nothing and so measured as empty. `help-shots.mjs` now crops controls from another view in a second pass (`ALT_VIEWS`) and `--rebox` skips them; the `sensitivity` anchor moved to the THR meter's well. Five crops the manifest already pointed at (`advanced`, `mode`, `scope`, `view` and now `sensitivity`) had never been committed as files; they are now.
+
+### De-Esser — Copilot review on PR 224 (December 2026)
+
+Four findings, all real, all fixed:
+
+- **EVENT detector cancelled anti-phase sibilance.** It filtered the channels' signed MEAN, so an "s" out of phase between two mics read as no "s" at all. The detector filters now run per channel and the full-band / detector-band powers are averaged, as DYNAMIC's kernel does. Mono and identical channels are bit-identical to before (x² averaged over identical channels is exact); tested both ways.
+- **The OFF debounce leaked into the event.** The event's end is backdated over the 10 ms debounce, but its peak, guard allowance and RMS kept accumulating through it — so a louder vowel straight after an "s" set that "s"'s peak and deepened its cut. The debounce's samples are now held apart and merged only if the S resumes (or a forced commit decides mid-debounce, where they may be a dip inside it). Measured with `sibilance-shape.mjs --amount-sweep` on the seven default clips: EVENT's median "s" cut moves 0–0.6 dB, mostly lighter at low Amount; EVENT vs DYNAMIC 0.51 → 0.59 dB rms over 35 rows. Not refitted.
+- **`sibilance-shape.mjs` compared EVENT with itself.** Its De-Esser rows passed only Duck / EQ, and since SMOOTH became the default (a405e51) the renderer read that as EVENT at Amount 60. The DYNAMIC rows now pass `mode: 'dynamic'`. The installed Amount → threshold fit (6d507a4 / 8e44222) predates the default flip, so it was measured correctly; only reruns since were wrong.
+- **HF LOST came back after bypass.** Bypassing cleared the readout, but a pass already scheduled or in flight wrote it back. It now writes only while the preview runs, and bypassing with AUTO off drops the pending pass.

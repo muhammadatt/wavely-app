@@ -22,6 +22,8 @@ const props = defineProps({
   max: { type: Number, default: 100 },
   step: { type: Number, default: 1 },
   label: { type: String, default: '' },
+  /** The input's accessible name, where `label` is blank (no visible caption). */
+  ariaLabel: { type: String, default: '' },
   /** Value → the text in the box. Its inverse is `parse`. */
   formatValue: { type: Function, default: v => String(Math.round(v)) },
   /** Text → value, or NaN to reject. Kept beside formatValue so they match. */
@@ -228,7 +230,7 @@ function onKeyDown(e) {
         :value="shown"
         :readonly="!editing"
         :disabled="disabled"
-        :aria-label="label"
+        :aria-label="ariaLabel || label"
         role="spinbutton"
         :aria-valuenow="modelValue"
         :aria-valuemin="min"

@@ -101,6 +101,16 @@ const SHOT_SETTINGS = {
 const PLAY_SETTLE_MS = 3000
 /** Windows that measure before they act (VoxPressor's stages wait for their makeups). */
 const SETTLE_MS = { 'vox-pressor': 10000 }
+/**
+ * Controls shown only in another view of the window: after the main pass the
+ * script switches to it (a button in `within`, by its text), crops just these,
+ * and switches back. Their `at` boxes are where they sit in that view, over the
+ * main picture — the De-Esser opens on LEVEL, and LOW / HIGH and MONITOR live
+ * in the same display in FREQ.
+ */
+const ALT_VIEWS = {
+  'de-esser': { within: '[data-help="view"]', button: 'FREQ', back: 'LEVEL', shots: ['detect-low', 'detect-high', 'monitor'] },
+}
 /** A button pressed before playing, so the panel shows what it found. */
 const PRESS_FIRST = { 'hum-remover': 'Analyse' }
 
@@ -293,6 +303,9 @@ async function rebox(id, frame) {
   const writes = []
   for (const c of [...HELP[id].controls, ...WINDOW_CONTROLS]) {
     if (!c.shot) continue
+    // A control from another view (ALT_VIEWS) is not on panel.jpg to cut from:
+    // its picture and box stay as the last full shoot left them.
+    if (ALT_VIEWS[id]?.shots.includes(c.shot)) continue
     const el = frame.locator(`[data-help="${c.shot}"]`).first()
     const b = (await el.count()) ? await el.evaluate(measureControlBox) : null
     if (!b) {
@@ -465,8 +478,12 @@ try {
     }
 
     const missing = []
+    const alt = ALT_VIEWS[id]
+    const shootControls = async (only) => {
     for (const c of [...entry.controls, ...WINDOW_CONTROLS]) {
       if (!c.shot || manifest.controls[c.shot]) continue
+      if (only && !only.includes(c.shot)) continue
+      if (!only && alt?.shots.includes(c.shot)) continue
       const el = frame.locator(`[data-help="${c.shot}"]`).first()
       if (WINDOW_SHOTS.has(c.shot) && !(await el.count())) continue // this window has no such control
       // The union of the element and every visible descendant: a lamp or
@@ -492,6 +509,16 @@ try {
           w: Math.round(b.width), h: Math.round(b.height),
         },
       }
+    }
+    }
+    await shootControls(null)
+    if (alt) {
+      await frame.locator(alt.within).getByText(alt.button, { exact: true }).first().click()
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(1500)
+      await shootControls(alt.shots)
+      await frame.locator(alt.within).getByText(alt.back, { exact: true }).first().click()
+      await page.waitForTimeout(300)
     }
 
     // Written after the browser closes: a file under src/ changing makes the dev

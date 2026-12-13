@@ -2,7 +2,15 @@
 /**
  * The De-Esser's frequency strip: the input's spectrum and the DETECTOR's
  * band - what it listens to - as a shaded range with a LOW and a HIGH handle,
- * plus a LIVE / MONITOR toggle: MONITOR plays only that band.
+ * plus a LIVE / MONITOR switch on the right, FREQ view only: MONITOR plays only
+ * that band (and dims what lies outside it).
+ *
+ * The `view` prop (FREQ / REDUCTION, ids 'spectrum' / 'reduction'; the switch
+ * is the parent's, in the DETECT header) turns the well into the REDUCTION view (DeEsserScope): the
+ * waveform around the playhead, shaded wherever it de-essed - Pro-DS's main
+ * display. The threshold is set on the THR meter beside the display
+ * (DeEsserDetMeter). It replaced a THRESHOLD view that drew the detector's
+ * level in time with the line over it: accurate, but an unfamiliar picture.
  *
  * It shows the detector and nothing about the cut. It drew the cut's range
  * first (and the live cut before that, raw and then damped) and both were
@@ -19,6 +27,7 @@
  */
 import { computed, ref } from 'vue'
 import DeEsserSpectrum from '../meters/DeEsserSpectrum.vue'
+import DeEsserScope from '../meters/DeEsserScope.vue'
 
 const props = defineProps({
   /** The detector's band: LOW is its high-pass corner, HIGH its low-pass (top of range = off). */
@@ -40,15 +49,40 @@ const props = defineProps({
   viewW: { type: Number, default: 360 },
   gridFreqs: { type: Array, default: () => [] },
   tapFn: { type: Function, default: null },
+  /**
+   * The de-esser's reduction now, dB: while it is cutting, the spectrum inside
+   * the detector's band lights up, showing what triggered it.
+   */
+  triggerFn: { type: Function, default: null },
   listenColor: { type: String, default: 'var(--m-second)' },
   /** AUDITION: the monitor is playing the detector's band. */
   audition: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
+  /**
+   * Which picture the well shows: 'spectrum' (the band's handles over the
+   * input spectrum) or 'reduction' (the waveform, shaded where it de-essed —
+   * DeEsserScope).
+   */
+  view: { type: String, default: 'reduction' },
+  /** The scope ring and the timeline's envelope, for the REDUCTION view. */
+  scopeFn: { type: Function, default: null },
+  envelopeFn: { type: Function, default: null },
+  scopeSeconds: { type: Number, default: 4 },
+  /** The transport is stopped: the REDUCTION view holds its picture. */
+  held: { type: Boolean, default: false },
+  /** The effect hears the file itself (DeEsserScope's `hearsFile`). */
+  hearsFile: { type: Boolean, default: true },
 })
 
-const emit = defineEmits(['update:detect', 'update:detectHigh', 'update:audition'])
+const emit = defineEmits(['update:detect', 'update:detectHigh', 'update:audition', 'requestPlay'])
 
 const stripEl = ref(null)
+/** The spectrum's dB range, bottom to top. */
+const SPEC_FLOOR_DB = -100
+const SPEC_TOP_DB = -20
+const isReduction = computed(() => props.view === 'reduction' && Boolean(props.scopeFn))
+const NO_LEGEND = { treated: null, plosive: null, guard: null }
+
 const span = () => Math.log2(props.maxHz / props.minHz)
 const pctFor = hz => (Math.log2(hz / props.minHz) / span()) * 100
 const quantize = (hz, step) => Math.round(hz / step) * step
@@ -131,6 +165,16 @@ const gridLabel = f => (f >= 1000 ? `${f / 1000}k` : String(f))
 /** A tab sits right of its line, and flips left near the right edge. */
 const flip = hz => pctFor(hz) > 78
 
+// MONITOR plays the band alone, so the display shows it three ways: the well
+// takes a cyan outline, the band brightens and the spectrum inside it turns cyan.
+const spectrumHighlight = computed(() => (props.audition
+  ? { lo: props.detect, hi: props.detectHigh, color: props.listenColor }
+  : null))
+
+// What the detector hears, lit while it triggers (not shown under MONITOR,
+// which already paints this band).
+const triggerBand = computed(() => ({ lo: props.detect, hi: props.detectHigh }))
+
 const shade = computed(() => ({
   left: `${pctFor(props.detect)}%`,
   width: `${pctFor(props.detectHigh) - pctFor(props.detect)}%`,
@@ -140,88 +184,116 @@ const shade = computed(() => ({
 
 <template>
   <div class="sbs" :class="{ 'is-disabled': disabled }">
-    <div ref="stripEl" class="sbs-well" :style="{ height: `${height}px` }">
-      <DeEsserSpectrum v-if="tapFn" :tap-fn="tapFn" :min-hz="minHz" :max-hz="maxHz" />
-      <svg
-        :viewBox="`0 0 ${viewW} ${height}`"
-        class="sbs-curve"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <line
-          v-for="f in gridFreqs" :key="f"
-          :x1="(pctFor(f) / 100) * viewW" :y1="0" :x2="(pctFor(f) / 100) * viewW" :y2="height"
-          stroke="rgba(255,255,255,.06)" stroke-width="1" vector-effect="non-scaling-stroke"
+    <div ref="stripEl" class="sbs-well" :class="{ 'is-monitoring': audition }" :style="{ height: `${height}px`, '--c': listenColor }">
+      <DeEsserScope
+        v-if="isReduction"
+        data-help="scope"
+        :data-fn="scopeFn"
+        :envelope-fn="envelopeFn"
+        :window-seconds="scopeSeconds"
+        :accent="listenColor"
+        :legend="NO_LEGEND"
+        :held="held"
+        :hears-file="hearsFile"
+        :height="height"
+        title="De-Esser activity: the waveform, shaded wherever it de-essed — playhead at the centre, played audio to its left, audio about to play to its right"
+        @request-play="emit('requestPlay')"
+      />
+      <template v-else>
+        <DeEsserSpectrum
+          v-if="tapFn" :tap-fn="tapFn" :trigger-fn="audition ? null : triggerFn" :trigger-band="triggerBand"
+          :min-hz="minHz" :max-hz="maxHz" :floor-db="SPEC_FLOOR_DB" :top-db="SPEC_TOP_DB" :highlight="spectrumHighlight"
         />
-      </svg>
+        <svg
+          :viewBox="`0 0 ${viewW} ${height}`"
+          class="sbs-curve"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <line
+            v-for="f in gridFreqs" :key="f"
+            :x1="(pctFor(f) / 100) * viewW" :y1="0" :x2="(pctFor(f) / 100) * viewW" :y2="height"
+            stroke="#1c222c" stroke-width="1" vector-effect="non-scaling-stroke"
+          />
+        </svg>
 
-      <!-- The detector's band, shaded: only what is inside is heard by it. -->
-      <div class="sbs-shade" :style="shade"></div>
+        <!-- The detector's band, shaded: only what is inside is heard by it. -->
+        <div class="sbs-shade" :style="shade"></div>
+        <!-- MONITOR plays the band alone, so what lies outside it is dimmed. -->
+        <template v-if="audition">
+          <div class="sbs-dim" :style="{ left: 0, width: shade.left }"></div>
+          <div class="sbs-dim" :style="{ left: `${pctFor(detectHigh)}%`, right: 0 }"></div>
+        </template>
 
-      <!-- LOW: where the detector starts listening (its high-pass corner). -->
-      <div
-        data-help="detect-low"
-        class="sbs-handle sbs-handle--lo"
-        :class="{ 'is-dragging': dragging === 'detect', 'is-flip': flip(detect) }"
-        :style="{ left: `${pctFor(detect)}%`, '--c': listenColor }"
-        role="slider" tabindex="0"
-        aria-label="Detector low corner"
-        :aria-valuemin="HANDLES.detect.min()" :aria-valuemax="HANDLES.detect.max()" :aria-valuenow="detect"
-        :aria-valuetext="fmtHz(detect)"
-        title="LOW - where the detector starts listening. Raise it when bright vowels trip the cut: an ordinary S is compensated to read the same at any setting. Drag, or use the arrow keys; double-click to reset"
-        @pointerdown="onDown('detect', $event)"
-        @pointermove="onMove('detect', $event)"
-        @pointerup="onUp" @pointercancel="onUp"
-        @keydown="onKey('detect', $event)"
-        @dblclick="onReset('detect')"
-      >
-        <span class="sbs-line"></span>
-        <span class="sbs-tab"><b>LOW</b> {{ fmtHz(detect) }}</span>
+        <!-- LOW: where the detector starts listening (its high-pass corner). -->
+        <div
+          data-help="detect-low"
+          class="sbs-handle sbs-handle--lo"
+          :class="{ 'is-dragging': dragging === 'detect', 'is-flip': flip(detect) }"
+          :style="{ left: `${pctFor(detect)}%`, '--c': listenColor }"
+          role="slider" tabindex="0"
+          aria-label="Detector low corner"
+          :aria-valuemin="HANDLES.detect.min()" :aria-valuemax="HANDLES.detect.max()" :aria-valuenow="detect"
+          :aria-valuetext="fmtHz(detect)"
+          title="LOW - where the detector starts listening. Raise it when bright vowels trip the cut: an ordinary S is compensated to read the same at any setting. Drag, or use the arrow keys; double-click to reset"
+          @pointerdown="onDown('detect', $event)"
+          @pointermove="onMove('detect', $event)"
+          @pointerup="onUp" @pointercancel="onUp"
+          @keydown="onKey('detect', $event)"
+          @dblclick="onReset('detect')"
+        >
+          <span class="sbs-line"></span>
+          <span class="sbs-tab"><b>LOW</b> {{ fmtHz(detect) }}</span>
+        </div>
+
+        <!-- HIGH: where it stops (its low-pass corner); at the top it is out of the circuit. -->
+        <div
+          data-help="detect-high"
+          class="sbs-handle sbs-handle--hi"
+          :class="{ 'is-dragging': dragging === 'detectHigh', 'is-edge': atTop }"
+          :style="{ left: `${pctFor(detectHigh)}%`, '--c': listenColor }"
+          role="slider" tabindex="0"
+          aria-label="Detector high corner"
+          :aria-valuemin="HANDLES.detectHigh.min()" :aria-valuemax="highMax" :aria-valuenow="detectHigh"
+          :aria-valuetext="atTop ? 'off' : fmtHz(detectHigh)"
+          title="HIGH - where the detector stops listening. Lower it to keep air and breath out of the detector; at the top it is off. Drag, or use the arrow keys; double-click to reset"
+          @pointerdown="onDown('detectHigh', $event)"
+          @pointermove="onMove('detectHigh', $event)"
+          @pointerup="onUp" @pointercancel="onUp"
+          @keydown="onKey('detectHigh', $event)"
+          @dblclick="onReset('detectHigh')"
+        >
+          <span class="sbs-line"></span>
+          <span class="sbs-tab"><b>HIGH</b> {{ atTop ? 'OFF' : fmtHz(detectHigh) }}</span>
+        </div>
+      </template>
+
+      <div class="sbs-pills">
+        <!-- LIVE / MONITOR: the processed audio, or only what the detector hears.
+             FREQ view only, top left (owner, December 2026: the FREQ / REDUCTION
+             switch that sat there moved out to the DETECT header). -->
+        <div v-if="!isReduction" class="sbs-mode" data-help="monitor" role="group" aria-label="Output monitor" :style="{ '--c': listenColor }">
+          <button
+            type="button" class="sbs-mode-btn" :class="{ 'is-on': !audition }"
+            :disabled="disabled" :aria-pressed="!audition"
+            title="LIVE - the processed audio, as Apply will render it"
+            @click="audition && emit('update:audition', false)"
+          >LIVE</button>
+          <button
+            type="button" class="sbs-mode-btn" :class="{ 'is-on': audition }"
+            :disabled="disabled" :aria-pressed="audition"
+            title="MONITOR - play only what the detector hears (the shaded range). Use it to check that vowels and breath stay out of the range. Monitoring only; Apply always renders the processed audio"
+            @click="!audition && emit('update:audition', true)"
+          >MONITOR</button>
+        </div>
       </div>
 
-      <!-- HIGH: where it stops (its low-pass corner); at the top it is out of the circuit. -->
-      <div
-        data-help="detect-high"
-        class="sbs-handle sbs-handle--hi"
-        :class="{ 'is-dragging': dragging === 'detectHigh', 'is-edge': atTop }"
-        :style="{ left: `${pctFor(detectHigh)}%`, '--c': listenColor }"
-        role="slider" tabindex="0"
-        aria-label="Detector high corner"
-        :aria-valuemin="HANDLES.detectHigh.min()" :aria-valuemax="highMax" :aria-valuenow="detectHigh"
-        :aria-valuetext="atTop ? 'off' : fmtHz(detectHigh)"
-        title="HIGH - where the detector stops listening. Lower it to keep air and breath out of the detector; at the top it is off. Drag, or use the arrow keys; double-click to reset"
-        @pointerdown="onDown('detectHigh', $event)"
-        @pointermove="onMove('detectHigh', $event)"
-        @pointerup="onUp" @pointercancel="onUp"
-        @keydown="onKey('detectHigh', $event)"
-        @dblclick="onReset('detectHigh')"
-      >
-        <span class="sbs-line"></span>
-        <span class="sbs-tab"><b>HIGH</b> {{ atTop ? 'OFF' : fmtHz(detectHigh) }}</span>
+      <div v-if="!isReduction" class="sbs-axis" aria-hidden="true">
+        <span
+          v-for="f in gridFreqs" :key="f"
+          :style="{ left: `${pctFor(f)}%`, transform: pctFor(f) > 97 ? 'translateX(-100%)' : 'translateX(-50%)' }"
+        >{{ gridLabel(f) }}</span>
       </div>
-
-      <!-- LIVE / MONITOR: the processed audio, or only what the detector hears. -->
-      <div class="sbs-mode" data-help="monitor" role="group" aria-label="Output monitor" :style="{ '--c': listenColor }">
-        <button
-          type="button" class="sbs-mode-btn" :class="{ 'is-on': !audition }"
-          :disabled="disabled" :aria-pressed="!audition"
-          title="LIVE - the processed audio, as Apply will render it"
-          @click="audition && emit('update:audition', false)"
-        >LIVE</button>
-        <button
-          type="button" class="sbs-mode-btn" :class="{ 'is-on': audition }"
-          :disabled="disabled" :aria-pressed="audition"
-          title="MONITOR - play only what the detector hears (the shaded band). Use it to check that vowels and breath stay out of the range. Monitoring only; Apply always renders the processed audio"
-          @click="!audition && emit('update:audition', true)"
-        >MONITOR</button>
-      </div>
-    </div>
-
-    <div class="sbs-axis">
-      <span
-        v-for="f in gridFreqs" :key="f"
-        :style="{ left: `${pctFor(f)}%`, transform: pctFor(f) > 97 ? 'translateX(-100%)' : 'translateX(-50%)' }"
-      >{{ gridLabel(f) }}</span>
     </div>
   </div>
 </template>
@@ -232,10 +304,14 @@ const shade = computed(() => ({
 .sbs-well {
   position: relative;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: 12px;
   background: #0b0e13;
-  box-shadow: inset 0 2px 10px rgba(0, 0, 0, .85), 0 0 0 1px #1c222c, 0 1px 0 rgba(255, 255, 255, .05);
+  box-shadow: inset 0 0 0 1px #1c222c, inset 0 2px 8px rgba(0, 0, 0, .85);
 }
+.sbs-well.is-monitoring {
+  box-shadow: inset 0 0 0 1px var(--c), inset 0 2px 8px rgba(0, 0, 0, .85), 0 0 12px color-mix(in srgb, var(--c) 35%, transparent);
+}
+.sbs-well.is-monitoring .sbs-shade { background: color-mix(in srgb, var(--c) 16%, transparent); }
 .sbs-well > :deep(canvas) { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sbs-curve { position: absolute; inset: 0; width: 100%; height: 100%; }
 
@@ -271,7 +347,7 @@ const shade = computed(() => ({
   position: absolute;
   top: 0;
   bottom: 0;
-  background: color-mix(in srgb, var(--c) 13%, transparent);
+  background: color-mix(in srgb, var(--c) 7%, transparent);
   pointer-events: none;
 }
 .sbs-tab {
@@ -280,16 +356,17 @@ const shade = computed(() => ({
   padding: 3px 7px 3px 6px;
   border-radius: 0 4px 4px 0;
   white-space: nowrap;
-  font: 600 9px/1 var(--m-font-mono);
+  font: 700 10.5px/1 var(--m-font-mono);
   letter-spacing: .06em;
   font-variant-numeric: tabular-nums;
-  color: #0b0e13;
+  color: #08161a;
   background: var(--c);
   box-shadow: 0 1px 4px rgba(0, 0, 0, .6);
 }
 .sbs-tab b { font-weight: 800; letter-spacing: .12em; margin-right: 3px; }
-.sbs-handle--hi .sbs-tab { top: 0; }
-.sbs-handle--lo .sbs-tab { bottom: 0; }
+/* Under the pill row: LIVE / MONITOR now sits at the top right, where the HIGH tab used to. */
+.sbs-handle--hi .sbs-tab { top: 50px; }
+.sbs-handle--lo .sbs-tab { bottom: 26px; }
 /* HIGH's tab always hangs to the left, into the shaded range, and from the top
    so it cannot meet LOW's tab (bottom, to the right) when the two are close. */
 .sbs-handle--hi .sbs-tab,
@@ -304,10 +381,18 @@ const shade = computed(() => ({
 .sbs-handle:focus-visible .sbs-tab { outline: 2px solid #7fe9f6; outline-offset: 1px; }
 
 /* Two halves of one pill: the lit half is the mode you are hearing. */
-.sbs-mode {
+.sbs-pills {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  z-index: 2;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+.sbs-pills > * { pointer-events: auto; }
+.sbs-mode {
   display: inline-flex;
   padding: 2px;
   gap: 2px;
@@ -316,12 +401,12 @@ const shade = computed(() => ({
   background: rgba(11, 14, 19, .8);
 }
 .sbs-mode-btn {
-  padding: 4px 10px;
+  padding: 5px 11px;
   border: none;
   border-radius: 999px;
   background: transparent;
   color: var(--m-ink-3);
-  font: 700 9px/1 var(--m-font-ui);
+  font: 700 9.5px/1 var(--m-font-ui);
   letter-spacing: .14em;
   cursor: pointer;
 }
@@ -329,14 +414,18 @@ const shade = computed(() => ({
 .sbs-mode-btn:disabled { cursor: default; }
 .sbs-mode-btn:focus-visible { outline: 2px solid #7fe9f6; outline-offset: 1px; }
 .sbs-mode-btn.is-on { color: #0b0e13; background: var(--c); box-shadow: 0 0 8px color-mix(in srgb, var(--c) 55%, transparent); }
+.sbs-dim { position: absolute; top: 0; bottom: 0; background: rgba(11, 14, 19, .7); pointer-events: none; }
 
+/* The frequency labels sit inside the well, along its floor. */
 .sbs-axis {
-  position: relative;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
   height: 10px;
-  margin-top: 4px;
-  font: 600 8px/1 var(--m-font-mono);
-  letter-spacing: .08em;
-  color: var(--m-ink-4);
+  pointer-events: none;
+  font: 500 10px/1 var(--m-font-mono);
+  color: #a0a8b0;
 }
 .sbs-axis span { position: absolute; top: 0; }
 </style>
