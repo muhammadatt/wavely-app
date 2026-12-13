@@ -119,6 +119,8 @@ const stripH = computed(() => STRIP_H + heightDelta.value)
 const LEVELS_H = 240
 // The THR meter's readout, caption and AUTO pill (compact): its well is the strip's height less these.
 const DET_METER_CHROME = 70
+// The REDUCTION readout row under the display (its margin + height): THR and GR run beside it too.
+const DETECT_HEAD_H = 32
 // FREQ (the band; id 'spectrum') or REDUCTION (the waveform, shaded where it
 // cut; id 'reduction'); REDUCTION first.
 const detectView = ref('reduction')
@@ -244,26 +246,53 @@ function formatGuard(v) {
         </header>
         <div class="de-detect-body">
           <div class="de-detect-row">
-          <DeEsserBandStrip
-            class="de-detect-strip"
-            :detect="hfDetect" :detect-high="hfDetectHigh"
-            :detect-min="DETECT_HZ_MIN" :detect-max="DETECT_HZ_MAX"
-            :high-min="DETECT_HI_MIN" :high-max="DETECT_HI_MAX" :min-ratio="DETECT_MIN_RATIO"
-            :detect-default="D.detect" :high-default="D.detectHigh"
-            :min-hz="F_MIN" :max-hz="F_MAX" :height="stripH" :view-w="CURVE_W"
-            :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum" :trigger-fn="reductionNow"
-            :listen-color="LISTEN_COLOR" :disabled="!hfPreview"
-            :audition="hfAudition"
-            :scope-fn="getScope" :envelope-fn="envelope" :scope-seconds="HF_SCOPE_SECONDS * 2" :held="!isPlaying"
-            :view="detectView" @update:view="detectView = $event" @request-play="togglePlayback"
-            @update:detect="syncDetect" @update:detect-high="syncDetectHigh" @update:audition="toggleAudition"
-          />
+          <!-- The display and its readout / key in one column, so THR and GR run the full height beside both. -->
+          <div class="de-detect-main">
+            <DeEsserBandStrip
+                :detect="hfDetect" :detect-high="hfDetectHigh"
+              :detect-min="DETECT_HZ_MIN" :detect-max="DETECT_HZ_MAX"
+              :high-min="DETECT_HI_MIN" :high-max="DETECT_HI_MAX" :min-ratio="DETECT_MIN_RATIO"
+              :detect-default="D.detect" :high-default="D.detectHigh"
+              :min-hz="F_MIN" :max-hz="F_MAX" :height="stripH" :view-w="CURVE_W"
+              :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum" :trigger-fn="reductionNow"
+              :listen-color="LISTEN_COLOR" :disabled="!hfPreview"
+              :audition="hfAudition"
+              :scope-fn="getScope" :envelope-fn="envelope" :scope-seconds="HF_SCOPE_SECONDS * 2" :held="!isPlaying"
+              :view="detectView" @update:view="detectView = $event" @request-play="togglePlayback"
+              @update:detect="syncDetect" @update:detect-high="syncDetectHigh" @update:audition="toggleAudition"
+            />
+            <div class="de-timeline-head">
+              <div class="de-total" data-help="reduction">
+                <span class="m-caption de-total-cap">Reduction</span>
+                <span class="de-total-num">{{ fmtCut(shown.total) }}</span>
+                <span class="de-well de-stage">
+                  <template v-if="isEvent">
+                    <span class="de-cyan" :title="`SMOOTH plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard`">{{ fmtCut(shown.event) }}</span>
+                    <span class="de-sep">·</span><span>+{{ EVENT_LOOKAHEAD_MS }} ms</span>
+                  </template>
+                  <template v-else>
+                    <span class="de-cyan">DUCK {{ fmtCut(shown.duck) }}</span>
+                    <span class="de-sep">·</span><span class="de-cyan">EQ {{ fmtCut(shown.eq) }}</span>
+                  </template>
+                  <!-- Soften is off the panel; its cut shows here only when a preset turns it on. -->
+                  <template v-if="hfSoften > 0">
+                    <span class="de-sep">·</span>
+                    <span class="de-dim" title="Soften's deepest recent onset cut — a few milliseconds at a time, on top of the reduction">SOFT {{ fmtCut(shown.soft) }}</span>
+                  </template>
+                </span>
+              </div>
+              <div v-if="detectView === 'reduction'" class="de-legend" aria-hidden="true">
+                <span class="de-key"><span class="de-key-sw is-cut"></span>De-essed</span>
+                <span class="de-key"><span class="de-key-sw is-guarded"></span>Guarded</span>
+              </div>
+            </div>
+          </div>
           <!-- THR: the detector against the threshold, the threshold its handle
                (Sensitivity) — part of DETECT, beside the display (owner), as
                tall as the strip. -->
           <DeEsserDetMeter
             compact
-            :det-fn="getDetector" :held="!isPlaying" :height="stripH - DET_METER_CHROME" :reset-key="hfMode"
+            :det-fn="getDetector" :held="!isPlaying" :height="stripH + DETECT_HEAD_H - DET_METER_CHROME" :reset-key="hfMode"
             :sensitivity="hfAdvanced ? hfSensitivity : 0" :auto="!hfAdvanced" :range="SENSITIVITY_MAX_DB"
             :disabled="!hfPreview"
             @update:sensitivity="turnSensitivity" @auto="syncAdvanced(false)"
@@ -281,7 +310,7 @@ function formatGuard(v) {
           <!-- GR beside THR (owner): the cut right next to the threshold that triggers it. -->
           <div class="de-gr is-compact" title="Gain reduction: how far the de-esser is turning the audio down right now">
             <span class="de-gr-num">{{ grHeld.gr >= 0.05 ? `−${grHeld.gr.toFixed(1)}` : '0.0' }}</span>
-            <div class="de-gr-well" :style="{ height: `${stripH - DET_METER_CHROME}px` }">
+            <div class="de-gr-well" :style="{ height: `${stripH + DETECT_HEAD_H - DET_METER_CHROME}px` }">
               <div class="de-gr-track">
                 <div class="de-gr-fill" :style="{ height: `${grPct}%` }"></div>
                 <div class="de-gr-rungs"></div>
@@ -289,31 +318,6 @@ function formatGuard(v) {
             </div>
             <span class="de-gr-cap">GR</span>
           </div>
-          </div>
-          <div class="de-timeline-head">
-            <div class="de-total" data-help="reduction">
-              <span class="m-caption de-total-cap">Reduction</span>
-              <span class="de-total-num">{{ fmtCut(shown.total) }}</span>
-              <span class="de-well de-stage">
-                <template v-if="isEvent">
-                  <span class="de-cyan" :title="`SMOOTH plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard`">{{ fmtCut(shown.event) }}</span>
-                  <span class="de-sep">·</span><span>+{{ EVENT_LOOKAHEAD_MS }} ms</span>
-                </template>
-                <template v-else>
-                  <span class="de-cyan">DUCK {{ fmtCut(shown.duck) }}</span>
-                  <span class="de-sep">·</span><span class="de-cyan">EQ {{ fmtCut(shown.eq) }}</span>
-                </template>
-                <!-- Soften is off the panel; its cut shows here only when a preset turns it on. -->
-                <template v-if="hfSoften > 0">
-                  <span class="de-sep">·</span>
-                  <span class="de-dim" title="Soften's deepest recent onset cut — a few milliseconds at a time, on top of the reduction">SOFT {{ fmtCut(shown.soft) }}</span>
-                </template>
-              </span>
-            </div>
-            <div v-if="detectView === 'reduction'" class="de-legend" aria-hidden="true">
-              <span class="de-key"><span class="de-key-sw is-cut"></span>De-essed</span>
-              <span class="de-key"><span class="de-key-sw is-guarded"></span>Guarded</span>
-            </div>
           </div>
         </div>
       </section>
@@ -455,7 +459,7 @@ function formatGuard(v) {
 .de-detect .de-sec-head { height: 26px; }
 .de-detect-body { min-width: 0; }
 .de-detect-row { display: flex; align-items: flex-start; gap: 10px; }
-.de-detect-strip { flex: 1 1 auto; min-width: 0; }
+.de-detect-main { flex: 1 1 auto; min-width: 0; }
 .de-meters { display: flex; align-items: flex-start; gap: 6px; padding: 0 2px; }
 .de-levels { align-self: center; }
 .de-gr.is-compact .de-gr-well, .de-gr.is-compact .de-gr-cap { margin-top: 6px; }

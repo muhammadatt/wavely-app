@@ -7896,3 +7896,5 @@ Owner: the raw offset means nothing on its own now that the THR meter's LAST S r
 The AUTO pill then moved from the header's right end to UNDER the THR meter (DeEsserDetMeter's `below` slot; owner: in the header it did not read as the threshold's). The meter's compact chrome is now 70 px, so its well is the strip's height less 70.
 
 Then (owner) GR moved up beside THR in 01 DETECT and the IN / OUT meters down into the controls row after REDUCE and RESTORE (a third, auto-width grid column, 240 px ladders), so 01 DETECT spans the window and the display is ~100 px wider.
+
+The REDUCTION readout and the De-essed / Guarded key now sit in one column with the display (`.de-detect-main`), within its width, so THR and GR run the height of the display plus that row (`DETECT_HEAD_H` 32 px) — owner.
