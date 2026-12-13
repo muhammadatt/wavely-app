@@ -3,27 +3,39 @@ export default {
 
   intro: [
     'The De-Esser turns down S, SH and CH sounds only while they sound, then puts a little air back on the vowels so the voice does not go dull. A lisp guard stops it from ever pulling an S down far enough to sound like a TH.',
-    'Use it when sibilance pokes out of an otherwise good recording and a static high cut would dull everything else. The frequency strip shows exactly which band the detector listens to, and the activity scope shows every place it acted.',
+    'Use it when sibilance pokes out of an otherwise good recording and a static high cut would dull everything else. The display shows either the band the detector listens to, over the spectrum, or what the detector hears against the threshold over time, with every place it acted shaded.',
   ],
 
   quickStart: [
     'Select the passage and press Preview — the plugin opens engaged.',
     'Turn on DELTA and raise AMOUNT until what you hear is sibilance and nothing else.',
-    'If bright vowels come through in DELTA, drag LOW up until they drop out.',
+    'If bright vowels come through in DELTA, switch the display to SPECTRUM and drag LOW up until they drop out.',
+    'Back in DETECTOR, check the S sounds poke above the amber line (coral) and the vowels stay under it; drag the line if not.',
     'Move BAND FOCUS to taste: WIDE keeps the tone of each S, SPLIT takes only its top end.',
     'Turn DELTA off, leave AUTO lit on HF RESTORE, compare against bypass and apply.',
   ],
 
   controls: [
     {
+      label: 'SPECTRUM / DETECTOR',
+      shot: 'view',
+      text: 'Switches the display between the band the detector listens to (SPECTRUM) and what it hears against the threshold, over time (DETECTOR).',
+      details: [
+        'Set the band in SPECTRUM, with the LOW and HIGH handles over the input\'s spectrum. Set the threshold in DETECTOR, by dragging the amber line.',
+        'The window opens on DETECTOR.',
+      ],
+      range: 'SPECTRUM, DETECTOR',
+      default: 'DETECTOR',
+    },
+    {
       label: 'LOW',
       shot: 'detect-low',
-      text: 'Where the detector starts listening — the lower edge of the shaded band in the frequency strip.',
+      text: 'Where the detector starts listening — the lower edge of the shaded band in the SPECTRUM view.',
       details: [
         'The detector decides when to cut; it does not decide what is cut. Raise LOW when bright vowels trip the cut.',
         'Its gain is compensated, so an ordinary S reads the same at any setting and only vowel top end drops out as you raise it.',
         'Drag the handle, or focus it and use the arrow keys: 100 Hz a step, 10 Hz with Shift. Double-click resets it.',
-        'Behind the handles is the live spectrum of the input, so you can see where the S energy sits.',
+        'Behind the handles is the live spectrum of the input, so you can see where the S energy sits. While the de-esser is cutting, the spectrum inside the band lights up cyan, showing what set it off.',
         'The BAND readout in the DETECT header repeats both edges.',
       ],
       range: '3.0 to 8.0 kHz',
@@ -45,7 +57,7 @@ export default {
       shot: 'monitor',
       text: 'LIVE plays the processed audio; MONITOR plays only what the detector hears.',
       details: [
-        'LIVE plays the processed audio. MONITOR plays the shaded band on its own: the display takes a cyan outline, the band and the spectrum inside it light up cyan and the rest dims, so a vowel or breath leaking into the band is obvious. The OUT meter reads DET while it monitors, since it shows the detector\'s band, not the output.',
+        'LIVE plays the processed audio. MONITOR plays the shaded band on its own: the display takes a cyan outline and, in SPECTRUM, the band and the spectrum inside it light up cyan and the rest dims, so a vowel or breath leaking into the band is obvious. The OUT meter reads DET while it monitors, since it shows the detector\'s band, not the output.',
         'It is for listening only. Apply always renders the processed audio.',
       ],
       range: 'LIVE, MONITOR',
@@ -69,15 +81,25 @@ export default {
       ],
     },
     {
+      label: 'DETECTOR view',
+      group: 'DETECT',
+      shot: 'detector-view',
+      text: 'What the detector hears, scrolling in time with the newest on the right, against the threshold it compares it with.',
+      details: [
+        'The bars are the detector\'s level, mirrored like a waveform: in CLASSIC the peak of the band between LOW and HIGH, in SMOOTH the peak of each sound against the voice around it. The centre line is silence; the faint dotted lines are the threshold Amount sets.',
+        'In SMOOTH only sounds the detector takes for an S are drawn bright. It judges nothing else, so a louder vowel is drawn dim and is never cut, even above the line.',
+        'Where the de-esser actually cut, the view is shaded cyan, stronger the deeper the cut. A white bar along the bottom marks where the lisp guard held a cut back (Guarded).',
+        'It freezes on what last played while the transport is stopped. Click it to start playback.',
+      ],
+    },
+    {
       label: 'THRESHOLD',
       group: 'DETECT',
       shot: 'sensitivity',
-      text: 'The amber line across the detector\'s band is the threshold, drawn on the spectrum. A thin trace holds the top of the spectrum in that band for a moment after each sound. Where it rises above the line it turns coral: that is what sets the detector off. While the de-esser is cutting, the spectrum inside the band also lights up cyan, and fades a moment after the S ends. Beside the line, LAST S holds how far over (+) or under (−) the threshold the detector read the last S. Drag the line down until the S sounds poke through it to cut more, or up to cut fewer.',
+      text: 'The amber line in the DETECTOR view is the threshold. Where a bar rises above it, the part above turns coral: that is what the setting catches. Beside the line, LAST S holds how far over (+) or under (−) the threshold the last S was. Drag the line down to cut more, up to cut fewer.',
       details: [
-        'Where the De-Esser cut is shown below, in the REDUCTION timeline: the waveform shaded wherever it de-essed, with a white bar where the lisp guard held it back. Use the two together: the line against the spectrum to set the threshold, the timeline to check which S sounds it caught.',
-        'The detector compares one level, not each frequency, so the line is placed on the spectrum by matching the two as S sounds play. It settles within a few S sounds, and is a guide rather than an exact reading: the LAST S figure is the detector\'s own.',
-        'The line is live: it moves when you drag it and, in CLASSIC, also with the voice, since CLASSIC raises its threshold under loud vowels.',
-        'In SMOOTH only a sound the detector takes for an S is cut, so a bright vowel can rise above the line without being touched.',
+        'The line follows the threshold the detector is really using: in SMOOTH it rides on the voice around each sound, and in CLASSIC it rises under loud vowels.',
+        'Dragging moves the whole line, including over what has already played, so you can see at once which of the last few S sounds the new setting would catch, even while stopped. The cyan shading still shows what the old setting did.',
         'The scale is dB from the threshold Amount sets. Turning Amount up already lowers it; the line moves it further from there, in either mode, so Amount keeps its meaning.',
         'Focus the display and use the arrow keys: 0.5 dB a step, 3 dB with Shift. Double-click, or Delete, goes back to AUTO.',
         'The figure in the DETECT header reads AUTO, or the line\'s offset in dB (minus means lower, which cuts more).',
@@ -177,21 +199,11 @@ export default {
     {
       label: 'REDUCTION',
       shot: 'reduction',
-      text: 'How much the plugin just took off an S, in total, and beside it what each part took.',
+      text: 'Under the display: how much the plugin just took off an S, in total, and beside it what each part took.',
       details: [
         'In SMOOTH the well shows the cut on the current S and the 200 ms the preview runs late. In CLASSIC it shows DUCK (the wide band stage) and EQ (the split band stage).',
         'Each figure holds its peak for a second and then falls at 6 dB per second, so a 30 ms S stays on screen long enough to read.',
-        'SOFT reads OFF: the onset softener is not in use on this panel.',
-      ],
-    },
-    {
-      label: 'Activity scope',
-      shot: 'scope',
-      text: 'The output waveform around the playhead, shaded wherever the plugin de-essed.',
-      details: [
-        'The playhead is at the centre: what has played is to its left, what is coming to its right. How strongly a region is shaded follows how deep the cut went.',
-        'Reduced regions are shaded cyan. A white bar along the bottom marks where the lisp guard held a cut back (Guarded).',
-        'It freezes on what last played while the transport is stopped, and starts over if playback resumes somewhere else. Click it to start playback.',
+        'The key beside it names the DETECTOR view\'s colours: Over (coral), Reduced (cyan) and Guarded (the white bar).',
       ],
     },
     {

@@ -49,15 +49,13 @@ import ModulaSegmented from '../modula/ModulaSegmented.vue'
 import ModulaKnob from '../modula/ModulaKnob.vue'
 import ModulaFillSlider from '../modula/ModulaFillSlider.vue'
 import LevelMeter from '../meters/LevelMeter.vue'
-import DeEsserScope from '../meters/DeEsserScope.vue'
 import DeEsserBandStrip from './DeEsserBandStrip.vue'
 import { deEsserSettings } from '../../composables/pluginSettings.js'
 import { usePluginPresets } from '../../composables/usePluginPresets.js'
 import { DE_ESSER_PRESET_PLUGIN } from '../../audio/pluginPresets/deEsser.js'
-import { HF_SCOPE_SECONDS } from '../../audio/deEsserScope.js'
 import FloatingWindow from './FloatingWindow.vue'
 import { usePluginWindow } from '../../composables/usePluginWindow.js'
-import { useTimelineEnvelope, useScopeTransportHold, useHeldReadings } from '../../composables/useScopeFeeds.js'
+import { useScopeTransportHold, useHeldReadings } from '../../composables/useScopeFeeds.js'
 
 defineProps({ z: { type: Number, default: 500 } })
 
@@ -110,18 +108,16 @@ const SECTION_COLUMNS = 'minmax(0, 7fr) minmax(0, 3fr)'
 const STRIP_H = 168
 const METER_H = 145
 // Resizable like the other display plugins: a wider window widens the strip
-// and REDUCE (both 1fr); extra height is split between the display row (the
-// strip with the meters beside it, kept level) and the reduction timeline.
-const SCOPE_H = 150
+// and REDUCE (both 1fr); extra height all goes to the display row (the strip
+// with the meters beside it, kept level) — the reduction timeline that took
+// half of it moved up into the strip as the DETECTOR view (December 2026).
 const heightDelta = ref(0)
-const rowGrow = computed(() => Math.round(heightDelta.value / 2))
-const stripH = computed(() => STRIP_H + rowGrow.value)
-const meterH = computed(() => METER_H + rowGrow.value)
-const scopeH = computed(() => SCOPE_H + heightDelta.value - rowGrow.value)
+const stripH = computed(() => STRIP_H + heightDelta.value)
+const meterH = computed(() => METER_H + heightDelta.value)
+// SPECTRUM (the band) or DETECTOR (the threshold, in time); DETECTOR first.
+const detectView = ref('detector')
 // The GR bar: 0 dB at the top, full at 24 dB, falling from the top as the cut deepens.
 const GR_FULL_DB = 24
-// The scope's own key is off: the redesign puts it in the timeline's header.
-const NO_LEGEND = { treated: null, plosive: null, guard: null }
 
 /** A lamp: dark at 0, lit and glowing at 1. */
 function lampStyle(level, colour) {
@@ -133,8 +129,6 @@ function lampStyle(level, colour) {
   }
 }
 
-/** The timeline's peak envelope around the playhead, for the scope (useScopeFeeds.js). */
-const envelope = useTimelineEnvelope()
 
 // The Amount and its Split are a view over the two stages (useDeEsser): what
 // each stage actually got, as a note under the knob.
@@ -243,8 +237,9 @@ function formatGuard(v) {
     @apply="applyAndClose"
     @close="close"
   >
-    <!-- ── 01 DETECT: the detector's band over the input spectrum, and the recent
-         S's against the threshold — the line there is Sensitivity. ── -->
+    <!-- ── 01 DETECT: SPECTRUM (the detector's band over the input spectrum) or
+         DETECTOR (its level in time against the threshold line — Sensitivity —
+         with the cut shaded), then the reduction readout. ── -->
     <div class="de-display">
       <section class="de-sec de-detect">
         <header class="de-sec-head">
@@ -284,11 +279,38 @@ function formatGuard(v) {
             :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum" :trigger-fn="reductionNow"
             :listen-color="LISTEN_COLOR" :disabled="!hfPreview"
             :audition="hfAudition"
-            :det-fn="getDetector"
+            :det-fn="getDetector" :scope-fn="getScope" :held="!isPlaying"
+            :view="detectView" :mode="hfMode" @update:view="detectView = $event" @request-play="togglePlayback"
             :sensitivity="hfAdvanced ? hfSensitivity : 0" :sensitivity-auto="!hfAdvanced" :sensitivity-range="SENSITIVITY_MAX_DB"
             @update:detect="syncDetect" @update:detect-high="syncDetectHigh" @update:audition="toggleAudition"
             @update:sensitivity="turnSensitivity" @auto="syncAdvanced(false)"
           />
+          <div class="de-timeline-head">
+            <div class="de-total" data-help="reduction">
+              <span class="m-caption de-total-cap">Reduction</span>
+              <span class="de-total-num">{{ fmtCut(shown.total) }}</span>
+              <span class="de-well de-stage">
+                <template v-if="isEvent">
+                  <span class="de-cyan" :title="`SMOOTH plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard`">{{ fmtCut(shown.event) }}</span>
+                  <span class="de-sep">·</span><span>+{{ EVENT_LOOKAHEAD_MS }} ms</span>
+                </template>
+                <template v-else>
+                  <span class="de-cyan">DUCK {{ fmtCut(shown.duck) }}</span>
+                  <span class="de-sep">·</span><span class="de-cyan">EQ {{ fmtCut(shown.eq) }}</span>
+                </template>
+                <!-- Soften is off the panel; its cut shows here only when a preset turns it on. -->
+                <template v-if="hfSoften > 0">
+                  <span class="de-sep">·</span>
+                  <span class="de-dim" title="Soften's deepest recent onset cut — a few milliseconds at a time, on top of the reduction">SOFT {{ fmtCut(shown.soft) }}</span>
+                </template>
+              </span>
+            </div>
+            <div v-if="detectView === 'detector'" class="de-legend" aria-hidden="true">
+              <span class="de-key"><span class="de-key-sw is-over"></span>Over</span>
+              <span class="de-key"><span class="de-key-sw is-reduced"></span>Reduced</span>
+              <span class="de-key"><span class="de-key-sw is-guarded"></span>Guarded</span>
+            </div>
+          </div>
         </div>
       </section>
       <div class="de-meters" data-help="out-meter">
@@ -424,48 +446,12 @@ function formatGuard(v) {
       </section>
     </div>
 
-    <!-- ── TIMELINE: what it took, and where ─────────────────────────────── -->
-    <div class="de-timeline-head">
-      <div class="de-total" data-help="reduction">
-        <span class="m-caption de-total-cap">Reduction</span>
-        <span class="de-total-num">{{ fmtCut(shown.total) }}</span>
-        <span class="de-well de-stage">
-          <template v-if="isEvent">
-            <span class="de-cyan" :title="`SMOOTH plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard`">{{ fmtCut(shown.event) }}</span>
-            <span class="de-sep">·</span><span>+{{ EVENT_LOOKAHEAD_MS }} ms</span>
-          </template>
-          <template v-else>
-            <span class="de-cyan">DUCK {{ fmtCut(shown.duck) }}</span>
-            <span class="de-sep">·</span><span class="de-cyan">EQ {{ fmtCut(shown.eq) }}</span>
-          </template>
-          <span class="de-sep">·</span>
-          <span class="de-dim" title="Soften's deepest recent onset cut — a few milliseconds at a time, on top of the reduction">SOFT <template v-if="hfSoften > 0">{{ fmtCut(shown.soft) }}</template><template v-else>OFF</template></span>
-        </span>
-      </div>
-      <div class="de-legend" aria-hidden="true">
-        <span class="de-key"><span class="de-key-sw is-reduced"></span>Reduced</span>
-        <span class="de-key"><span class="de-key-sw is-guarded"></span>Guarded</span>
-      </div>
-    </div>
-    <div class="de-scope" data-help="scope">
-      <DeEsserScope
-        :data-fn="getScope"
-        :envelope-fn="envelope"
-        :window-seconds="HF_SCOPE_SECONDS * 2"
-        :accent="LISTEN_COLOR"
-        :legend="NO_LEGEND"
-        :held="!isPlaying"
-        :height="scopeH"
-        title="De-Esser activity: the waveform, shaded wherever it de-essed — playhead at the centre, played audio to its left, audio about to play to its right"
-        @request-play="togglePlayback"
-      />
-    </div>
   </FloatingWindow>
 </template>
 
 <style scoped>
 /* Laid out after the De-Esser faceplate redesign (owner, December 2026):
-   display row, three numbered sections, then the reduction timeline. */
+   display row (with the reduction readout under it), then two numbered sections. */
 .de-display {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -592,38 +578,33 @@ function formatGuard(v) {
 .de-bar-rungs { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 9px, rgba(10, 8, 6, .85) 9px 11px); }
 
 .de-timeline-head {
-  margin: 14px 2px 8px;
+  margin: 8px 2px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
   min-height: 24px;
 }
-.de-total { display: flex; align-items: center; gap: 12px; }
+.de-total { display: flex; align-items: center; gap: 10px; white-space: nowrap; min-width: 0; }
 .de-total-cap { color: #c9d0d6; }
 .de-total-num {
-  min-width: 92px;
-  font: 700 20px/1 var(--m-font-mono);
+  min-width: 74px;
+  font: 700 16px/1 var(--m-font-mono);
   font-variant-numeric: tabular-nums;
   color: #8ce3eb;
   text-shadow: 0 0 8px rgba(63, 208, 222, .55);
 }
-.de-stage { display: inline-flex; align-items: center; gap: 8px; height: 24px; box-sizing: border-box; padding: 0 10px; }
+.de-stage { display: inline-flex; align-items: center; gap: 6px; height: 22px; box-sizing: border-box; padding: 0 8px; font-size: 10px; white-space: nowrap; }
 .de-cyan { color: #7fe9f6; }
 .de-sep { color: #5d6670; }
 .de-dim { color: #a0a8b0; }
-.de-legend { display: flex; align-items: center; gap: 14px; }
+.de-legend { display: flex; align-items: center; gap: 10px; white-space: nowrap; flex: none; }
 .de-key {
   display: flex; align-items: center; gap: 6px;
-  font: 600 9px/1 var(--m-font-ui); letter-spacing: .14em; text-transform: uppercase; color: #b6bdc4;
+  font: 600 8.5px/1 var(--m-font-ui); letter-spacing: .1em; text-transform: uppercase; color: #b6bdc4;
 }
 .de-key-sw { width: 9px; height: 9px; border-radius: 2px; }
+.de-key-sw.is-over { background: #ff6b57; }
 .de-key-sw.is-reduced { background: rgba(63, 208, 222, .45); box-shadow: inset 0 0 0 1px #3fd0de; }
 .de-key-sw.is-guarded { background: rgba(234, 246, 248, .85); height: 3px; border-radius: 1px; }
-.de-scope {
-  padding: 3px;
-  border-radius: 12px;
-  background: #0b0e13;
-  box-shadow: inset 0 0 0 1px #1c222c, inset 0 2px 8px rgba(0, 0, 0, .85);
-}
 </style>

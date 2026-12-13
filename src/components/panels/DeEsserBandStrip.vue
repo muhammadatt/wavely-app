@@ -4,6 +4,11 @@
  * band - what it listens to - as a shaded range with a LOW and a HIGH handle,
  * plus a LIVE / MONITOR switch: MONITOR plays only that band (and dims what lies outside it).
  *
+ * A SPECTRUM / DETECTOR switch (owner, December 2026) turns the well into the
+ * DETECTOR view (DeEsserDetectorView): the level the detector compares, in
+ * time, with the threshold line over it - where the threshold is set. The
+ * spectrum view is for the band; the detector view is for the threshold.
+ *
  * It shows the detector and nothing about the cut. It drew the cut's range
  * first (and the live cut before that, raw and then damped) and both were
  * dropped: when the Softener is cutting is the activity scope's job (full-height
@@ -19,6 +24,7 @@
  */
 import { computed, ref } from 'vue'
 import DeEsserSpectrum from '../meters/DeEsserSpectrum.vue'
+import DeEsserDetectorView from '../meters/DeEsserDetectorView.vue'
 import DeEsserThresholdOverlay from './DeEsserThresholdOverlay.vue'
 
 const props = defineProps({
@@ -51,22 +57,37 @@ const props = defineProps({
   audition: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
   /**
-   * The threshold over the band: the detector's reading and the Sensitivity in
-   * effect. DeEsserSpectrum draws the line on the spectrum;
-   * DeEsserThresholdOverlay takes the drag. No `detFn`, no threshold.
+   * Which picture the well shows: 'spectrum' (the band's handles over the
+   * input spectrum) or 'detector' (the detector's level against the threshold,
+   * in time — DeEsserDetectorView). The threshold is set in the DETECTOR view.
+   */
+  view: { type: String, default: 'detector' },
+  /**
+   * The detector's posts `{ lvl, thr, sib }` and the scope ring (the cut
+   * shading), for the DETECTOR view; DeEsserThresholdOverlay takes the drag.
    */
   detFn: { type: Function, default: null },
+  scopeFn: { type: Function, default: null },
+  /** The transport is stopped: the DETECTOR view holds its picture. */
+  held: { type: Boolean, default: false },
+  /** The de-esser's mode: the DETECTOR view starts over when it changes. */
+  mode: { type: String, default: null },
   sensitivity: { type: Number, default: 0 },
   sensitivityAuto: { type: Boolean, default: true },
   sensitivityRange: { type: Number, default: 12 },
 })
 
-const emit = defineEmits(['update:detect', 'update:detectHigh', 'update:audition', 'update:sensitivity', 'auto'])
+const emit = defineEmits(['update:detect', 'update:detectHigh', 'update:audition', 'update:sensitivity', 'update:view', 'auto', 'requestPlay'])
 
 const stripEl = ref(null)
-/** The spectrum's dB range, bottom to top; the threshold line is drawn on it. */
+/** The spectrum's dB range, bottom to top. */
 const SPEC_FLOOR_DB = -100
 const SPEC_TOP_DB = -20
+/** The DETECTOR view's dB axis, centre line to edge (DeEsserDetectorView's DB_TOP − DB_FLOOR). */
+const DETECTOR_SPAN_DB = 60
+/** Clear room at the top of the DETECTOR view for the pills. */
+const PILL_ROOM = 34
+const isDetector = computed(() => props.view === 'detector' && Boolean(props.detFn))
 /** The threshold is being dragged or has focus. */
 const thresholdHot = ref(false)
 const span = () => Math.log2(props.maxHz / props.minHz)
@@ -171,105 +192,131 @@ const shade = computed(() => ({
 <template>
   <div class="sbs" :class="{ 'is-disabled': disabled }">
     <div ref="stripEl" class="sbs-well" :class="{ 'is-monitoring': audition }" :style="{ height: `${height}px`, '--c': listenColor }">
-      <DeEsserSpectrum
-        v-if="tapFn" :tap-fn="tapFn" :trigger-fn="audition ? null : triggerFn" :trigger-band="triggerBand"
-        :min-hz="minHz" :max-hz="maxHz" :floor-db="SPEC_FLOOR_DB" :top-db="SPEC_TOP_DB" :highlight="spectrumHighlight"
-        :det-fn="detFn" :sensitivity="sensitivity" :threshold-hot="thresholdHot"
-      />
-      <svg
-        :viewBox="`0 0 ${viewW} ${height}`"
-        class="sbs-curve"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <line
-          v-for="f in gridFreqs" :key="f"
-          :x1="(pctFor(f) / 100) * viewW" :y1="0" :x2="(pctFor(f) / 100) * viewW" :y2="height"
-          stroke="#1c222c" stroke-width="1" vector-effect="non-scaling-stroke"
+      <template v-if="isDetector">
+        <DeEsserDetectorView
+          data-help="detector-view"
+          :det-fn="detFn" :scope-fn="scopeFn" :held="held"
+          :sensitivity="sensitivity" :threshold-hot="thresholdHot" :top-inset="PILL_ROOM" :reset-key="mode"
+          :cut-color="listenColor"
+          @request-play="emit('requestPlay')"
         />
-      </svg>
+        <!-- The threshold: drag anywhere on the view, or use the arrow keys. -->
+        <DeEsserThresholdOverlay
+          data-help="sensitivity"
+          :style="{ left: 0, right: 0, top: `${PILL_ROOM}px` }"
+          :sensitivity="sensitivity"
+          :auto="sensitivityAuto"
+          :range="sensitivityRange"
+          :disabled="disabled"
+          :db-span="2 * DETECTOR_SPAN_DB"
+          @hot="thresholdHot = $event"
+          @update:sensitivity="emit('update:sensitivity', $event)"
+          @auto="emit('auto')"
+        />
+      </template>
+      <template v-else>
+        <DeEsserSpectrum
+          v-if="tapFn" :tap-fn="tapFn" :trigger-fn="audition ? null : triggerFn" :trigger-band="triggerBand"
+          :min-hz="minHz" :max-hz="maxHz" :floor-db="SPEC_FLOOR_DB" :top-db="SPEC_TOP_DB" :highlight="spectrumHighlight"
+        />
+        <svg
+          :viewBox="`0 0 ${viewW} ${height}`"
+          class="sbs-curve"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <line
+            v-for="f in gridFreqs" :key="f"
+            :x1="(pctFor(f) / 100) * viewW" :y1="0" :x2="(pctFor(f) / 100) * viewW" :y2="height"
+            stroke="#1c222c" stroke-width="1" vector-effect="non-scaling-stroke"
+          />
+        </svg>
 
-      <!-- The detector's band, shaded: only what is inside is heard by it. -->
-      <div class="sbs-shade" :style="shade"></div>
-      <!-- The threshold against the detector's reading, over the band it reads. -->
-      <DeEsserThresholdOverlay
-        v-if="detFn"
-        data-help="sensitivity"
-        :style="{ left: shade.left, width: shade.width }"
-        :sensitivity="sensitivity"
-        :auto="sensitivityAuto"
-        :range="sensitivityRange"
-        :disabled="disabled"
-        :db-span="SPEC_TOP_DB - SPEC_FLOOR_DB"
-        @hot="thresholdHot = $event"
-        @update:sensitivity="emit('update:sensitivity', $event)"
-        @auto="emit('auto')"
-      />
-      <!-- MONITOR plays the band alone, so what lies outside it is dimmed. -->
-      <template v-if="audition">
-        <div class="sbs-dim" :style="{ left: 0, width: shade.left }"></div>
-        <div class="sbs-dim" :style="{ left: `${pctFor(detectHigh)}%`, right: 0 }"></div>
+        <!-- The detector's band, shaded: only what is inside is heard by it. -->
+        <div class="sbs-shade" :style="shade"></div>
+        <!-- MONITOR plays the band alone, so what lies outside it is dimmed. -->
+        <template v-if="audition">
+          <div class="sbs-dim" :style="{ left: 0, width: shade.left }"></div>
+          <div class="sbs-dim" :style="{ left: `${pctFor(detectHigh)}%`, right: 0 }"></div>
+        </template>
+
+        <!-- LOW: where the detector starts listening (its high-pass corner). -->
+        <div
+          data-help="detect-low"
+          class="sbs-handle sbs-handle--lo"
+          :class="{ 'is-dragging': dragging === 'detect', 'is-flip': flip(detect) }"
+          :style="{ left: `${pctFor(detect)}%`, '--c': listenColor }"
+          role="slider" tabindex="0"
+          aria-label="Detector low corner"
+          :aria-valuemin="HANDLES.detect.min()" :aria-valuemax="HANDLES.detect.max()" :aria-valuenow="detect"
+          :aria-valuetext="fmtHz(detect)"
+          title="LOW - where the detector starts listening. Raise it when bright vowels trip the cut: an ordinary S is compensated to read the same at any setting. Drag, or use the arrow keys; double-click to reset"
+          @pointerdown="onDown('detect', $event)"
+          @pointermove="onMove('detect', $event)"
+          @pointerup="onUp" @pointercancel="onUp"
+          @keydown="onKey('detect', $event)"
+          @dblclick="onReset('detect')"
+        >
+          <span class="sbs-line"></span>
+          <span class="sbs-tab"><b>LOW</b> {{ fmtHz(detect) }}</span>
+        </div>
+
+        <!-- HIGH: where it stops (its low-pass corner); at the top it is out of the circuit. -->
+        <div
+          data-help="detect-high"
+          class="sbs-handle sbs-handle--hi"
+          :class="{ 'is-dragging': dragging === 'detectHigh', 'is-edge': atTop }"
+          :style="{ left: `${pctFor(detectHigh)}%`, '--c': listenColor }"
+          role="slider" tabindex="0"
+          aria-label="Detector high corner"
+          :aria-valuemin="HANDLES.detectHigh.min()" :aria-valuemax="highMax" :aria-valuenow="detectHigh"
+          :aria-valuetext="atTop ? 'off' : fmtHz(detectHigh)"
+          title="HIGH - where the detector stops listening. Lower it to keep air and breath out of the detector; at the top it is off. Drag, or use the arrow keys; double-click to reset"
+          @pointerdown="onDown('detectHigh', $event)"
+          @pointermove="onMove('detectHigh', $event)"
+          @pointerup="onUp" @pointercancel="onUp"
+          @keydown="onKey('detectHigh', $event)"
+          @dblclick="onReset('detectHigh')"
+        >
+          <span class="sbs-line"></span>
+          <span class="sbs-tab"><b>HIGH</b> {{ atTop ? 'OFF' : fmtHz(detectHigh) }}</span>
+        </div>
       </template>
 
-      <!-- LOW: where the detector starts listening (its high-pass corner). -->
-      <div
-        data-help="detect-low"
-        class="sbs-handle sbs-handle--lo"
-        :class="{ 'is-dragging': dragging === 'detect', 'is-flip': flip(detect) }"
-        :style="{ left: `${pctFor(detect)}%`, '--c': listenColor }"
-        role="slider" tabindex="0"
-        aria-label="Detector low corner"
-        :aria-valuemin="HANDLES.detect.min()" :aria-valuemax="HANDLES.detect.max()" :aria-valuenow="detect"
-        :aria-valuetext="fmtHz(detect)"
-        title="LOW - where the detector starts listening. Raise it when bright vowels trip the cut: an ordinary S is compensated to read the same at any setting. Drag, or use the arrow keys; double-click to reset"
-        @pointerdown="onDown('detect', $event)"
-        @pointermove="onMove('detect', $event)"
-        @pointerup="onUp" @pointercancel="onUp"
-        @keydown="onKey('detect', $event)"
-        @dblclick="onReset('detect')"
-      >
-        <span class="sbs-line"></span>
-        <span class="sbs-tab"><b>LOW</b> {{ fmtHz(detect) }}</span>
+      <div class="sbs-pills">
+        <!-- SPECTRUM / DETECTOR: where the detector listens, or what it hears against the threshold. -->
+        <div v-if="detFn" class="sbs-mode" data-help="view" role="group" aria-label="Display" :style="{ '--c': listenColor }">
+          <button
+            type="button" class="sbs-mode-btn" :class="{ 'is-on': view === 'spectrum' }"
+            :aria-pressed="view === 'spectrum'"
+            title="SPECTRUM - the input's spectrum and the detector's band: drag LOW and HIGH to set where it listens"
+            @click="view !== 'spectrum' && emit('update:view', 'spectrum')"
+          >SPECTRUM</button>
+          <button
+            type="button" class="sbs-mode-btn" :class="{ 'is-on': view === 'detector' }"
+            :aria-pressed="view === 'detector'"
+            title="DETECTOR - what the detector hears, over time, against the threshold line: drag the line to set the threshold"
+            @click="view !== 'detector' && emit('update:view', 'detector')"
+          >DETECTOR</button>
+        </div>
+        <!-- LIVE / MONITOR: the processed audio, or only what the detector hears. -->
+        <div class="sbs-mode" data-help="monitor" role="group" aria-label="Output monitor" :style="{ '--c': listenColor }">
+          <button
+            type="button" class="sbs-mode-btn" :class="{ 'is-on': !audition }"
+            :disabled="disabled" :aria-pressed="!audition"
+            title="LIVE - the processed audio, as Apply will render it"
+            @click="audition && emit('update:audition', false)"
+          >LIVE</button>
+          <button
+            type="button" class="sbs-mode-btn" :class="{ 'is-on': audition }"
+            :disabled="disabled" :aria-pressed="audition"
+            title="MONITOR - play only what the detector hears (the shaded band). Use it to check that vowels and breath stay out of the range. Monitoring only; Apply always renders the processed audio"
+            @click="!audition && emit('update:audition', true)"
+          >MONITOR</button>
+        </div>
       </div>
 
-      <!-- HIGH: where it stops (its low-pass corner); at the top it is out of the circuit. -->
-      <div
-        data-help="detect-high"
-        class="sbs-handle sbs-handle--hi"
-        :class="{ 'is-dragging': dragging === 'detectHigh', 'is-edge': atTop }"
-        :style="{ left: `${pctFor(detectHigh)}%`, '--c': listenColor }"
-        role="slider" tabindex="0"
-        aria-label="Detector high corner"
-        :aria-valuemin="HANDLES.detectHigh.min()" :aria-valuemax="highMax" :aria-valuenow="detectHigh"
-        :aria-valuetext="atTop ? 'off' : fmtHz(detectHigh)"
-        title="HIGH - where the detector stops listening. Lower it to keep air and breath out of the detector; at the top it is off. Drag, or use the arrow keys; double-click to reset"
-        @pointerdown="onDown('detectHigh', $event)"
-        @pointermove="onMove('detectHigh', $event)"
-        @pointerup="onUp" @pointercancel="onUp"
-        @keydown="onKey('detectHigh', $event)"
-        @dblclick="onReset('detectHigh')"
-      >
-        <span class="sbs-line"></span>
-        <span class="sbs-tab"><b>HIGH</b> {{ atTop ? 'OFF' : fmtHz(detectHigh) }}</span>
-      </div>
-
-      <!-- LIVE / MONITOR: the processed audio, or only what the detector hears. -->
-      <div class="sbs-mode" data-help="monitor" role="group" aria-label="Output monitor" :style="{ '--c': listenColor }">
-        <button
-          type="button" class="sbs-mode-btn" :class="{ 'is-on': !audition }"
-          :disabled="disabled" :aria-pressed="!audition"
-          title="LIVE - the processed audio, as Apply will render it"
-          @click="audition && emit('update:audition', false)"
-        >LIVE</button>
-        <button
-          type="button" class="sbs-mode-btn" :class="{ 'is-on': audition }"
-          :disabled="disabled" :aria-pressed="audition"
-          title="MONITOR - play only what the detector hears (the shaded band). Use it to check that vowels and breath stay out of the range. Monitoring only; Apply always renders the processed audio"
-          @click="!audition && emit('update:audition', true)"
-        >MONITOR</button>
-      </div>
-
-      <div class="sbs-axis" aria-hidden="true">
+      <div v-if="!isDetector" class="sbs-axis" aria-hidden="true">
         <span
           v-for="f in gridFreqs" :key="f"
           :style="{ left: `${pctFor(f)}%`, transform: pctFor(f) > 97 ? 'translateX(-100%)' : 'translateX(-50%)' }"
@@ -361,10 +408,15 @@ const shade = computed(() => ({
 .sbs-handle:focus-visible .sbs-tab { outline: 2px solid #7fe9f6; outline-offset: 1px; }
 
 /* Two halves of one pill: the lit half is the mode you are hearing. */
-.sbs-mode {
+.sbs-pills {
   position: absolute;
+  z-index: 2;
   top: 12px;
   left: 12px;
+  display: flex;
+  gap: 8px;
+}
+.sbs-mode {
   display: inline-flex;
   padding: 2px;
   gap: 2px;

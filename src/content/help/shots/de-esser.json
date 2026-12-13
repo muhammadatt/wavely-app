@@ -127,17 +127,6 @@
         "h": 19
       }
     },
-    "scope": {
-      "src": "/help/shots/de-esser/scope.png",
-      "w": 804,
-      "h": 142,
-      "at": {
-        "x": 14,
-        "y": 565,
-        "w": 792,
-        "h": 130
-      }
-    },
     "delta": {
       "src": "/help/shots/de-esser/delta.png",
       "w": 91,
