@@ -102,6 +102,9 @@ export const ICONS = {
   // Plosive: a waveform with one big low swell — the thump — and a dashed
   // ceiling over it where it is taken down.
   plosive: '<path d="M2 13h3c1.5 0 2-1 3-1s1.5 6 4 6 2.5-11 5-11 1.5 6 3 6h2"/><path d="M11 9h11" stroke-dasharray="2.5 2.5" opacity=".45"/>',
+  // Mouth click: a quiet waveform with one sharp spike, a dashed line under
+  // the spike where it is taken out.
+  mouthclick: '<path d="M2 13c1.5 0 2-2 3.5-2s2 4 3.5 4 1.5-2 2.5-2l1-8 1 14 1-6c1 0 1.5 2 3 2s2-3 3.5-3h1"/><path d="M10 13h5" stroke-dasharray="2 2" opacity=".45"/>',
   deesser: '<path d="M3 16c2 0 2.5-6 4.5-6S10 16 12 16s2.5-8 4.5-8S19 16 21 16"/><path d="M5 5h14" stroke-dasharray="3 2"/><path d="M5 4v2M19 4v2"/>',
   // Soft clipper: a waveform peak flattened against a ceiling line — the one
   // thing this stage does, drawn literally rather than as an abstract knob.

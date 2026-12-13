@@ -54,6 +54,13 @@ const props = defineProps({
   plosiveColor: { type: String, default: '#b9a6f2' },
   /** The key's words for each mark; a null entry leaves that mark out of the key. */
   legend: { type: Object, default: () => ({ treated: 'DE-ESSED', plosive: null, guard: 'GUARD' }) },
+  /**
+   * The ring's third slot read as NEAR MISSES (Mouth De-Click) instead of the
+   * lisp guard: 1 where a click a higher Sensitivity would catch went by. They
+   * are drawn as dashed outlines where nothing was repaired, and this is their
+   * word in the key. Null (the De-Esser, the Plosive Tamer) keeps the guard bar.
+   */
+  nearMiss: { type: String, default: null },
   height: { type: Number, default: 140 },
   title: { type: String, default: 'De-Esser activity' },
 })
@@ -88,6 +95,7 @@ const hBurst = new Float32Array(SCRATCH)
 const hDepth = new Float32Array(SCRATCH)
 const hKind = new Uint8Array(SCRATCH)
 const hGuard = new Uint8Array(SCRATCH)
+const hNear = new Uint8Array(SCRATCH)
 
 let staleMs = 0
 let lastHead = -1
@@ -226,6 +234,26 @@ function drawHistory(ctx, n, x0, step, h, mid, half, alpha) {
 
   drawEnvelope(ctx, hOut, n, x0, step, mid, half, alpha)
 
+  if (props.nearMiss) {
+    // Near misses: a dashed outline wherever one passed and nothing was
+    // repaired — what turning Sensitivity up would add. At least 3 px wide,
+    // or a quarter-millisecond burst is a hairline at this zoom.
+    for (let i = 0; i < n; i++) hNear[i] = hHeld[i] >= 0.5 && hKind[i] === 0 ? 1 : 0
+    ctx.globalAlpha = alpha
+    ctx.strokeStyle = props.accent
+    ctx.lineWidth = 1
+    ctx.setLineDash([2, 2])
+    for (const [from, to] of kindRuns(hNear, n, 1)) {
+      const w0 = xAt(to) - xAt(from) + 2 * pad
+      const wRun = Math.max(3, w0)
+      const x = Math.round(xAt(from) - pad + (w0 - wRun) / 2) + 0.5
+      ctx.strokeRect(x, BAR_H + 0.5, Math.round(wRun), h - 2 * BAR_H - 1)
+    }
+    ctx.setLineDash([])
+    ctx.globalAlpha = 1
+    return
+  }
+
   // The guard: a bar along the bottom where it held the cut back.
   ctx.globalAlpha = alpha
   ctx.fillStyle = 'rgba(255,255,255,.85)'
@@ -260,19 +288,26 @@ function drawLegend(ctx, h) {
   const entries = [
     [props.accent, props.legend.treated, false],
     [props.plosiveColor, props.legend.plosive, false],
-    ['rgba(255,255,255,.85)', props.legend.guard, true],
+    ['rgba(255,255,255,.85)', props.nearMiss ? null : props.legend.guard, true],
+    [props.accent, props.nearMiss, 'outline'],
   ].filter(e => e[1])
   // A dark backing, so the key reads over a shaded region.
   let width = 8
-  for (const [, text, bar] of entries) width += (bar ? 13 : 11) + ctx.measureText(text).width + 14
+  for (const [, text, bar] of entries) width += (bar === true ? 13 : 11) + ctx.measureText(text).width + 14
   ctx.fillStyle = 'rgba(8,6,10,.75)'
   ctx.fillRect(2, y - 10, width - 10, 14)
   let x = 6
   for (const [colour, text, bar] of entries) {
     ctx.fillStyle = colour
-    if (bar) ctx.fillRect(x, y - 3, 9, BAR_H)
+    if (bar === 'outline') {
+      ctx.strokeStyle = colour
+      ctx.lineWidth = 1
+      ctx.setLineDash([2, 1])
+      ctx.strokeRect(x + 0.5, y - 4.5, 6, 6)
+      ctx.setLineDash([])
+    } else if (bar) ctx.fillRect(x, y - 3, 9, BAR_H)
     else ctx.fillRect(x, y - 5, 7, 6)
-    x += bar ? 13 : 11
+    x += bar === true ? 13 : 11
     ctx.fillStyle = 'rgba(255,255,255,.4)'
     ctx.fillText(text, x, y)
     x += ctx.measureText(text).width + 14

@@ -34,7 +34,8 @@
  * selected), so meters, scopes and gain-reduction displays are lit (owner,
  * November 2026: idle panels read as dead). The audio is a real recording when
  * one is present — `scripts/help-shots-audio/voice.wav` for most effects and
- * `drums.wav` for the ones in DRUM_IDS (gitignored: the owner's clips, for
+ * `drums.wav` for the ones in DRUM_IDS, `clicks.wav` (a narration with mouth
+ * clicks) for the CLICK_IDS (gitignored: the owner's clips, for
  * screenshots only, NEVER the marketing pages' Hear it audio) — and the
  * generated probe otherwise.
  *
@@ -80,6 +81,9 @@ const QUERY = { 'saturation-bench': 'Saturation Workbench', 'plugin-chain': 'Eff
 
 /** Effects shot on the drum loop rather than the voice (tape and density read best on drums). */
 const DRUM_IDS = new Set(['phatass', 'inflator'])
+
+/** Effects shot on a narration full of mouth clicks (on a clean voice the scope shows no repairs). */
+const CLICK_IDS = new Set(['mouth-click'])
 
 /**
  * Settings dialled in before a window opens, for effects whose factory default
@@ -148,10 +152,11 @@ const findClip = name => ['wav', 'flac', 'mp3', 'aif', 'aiff', 'm4a']
   .map(e => join(AUDIO_DIR, `${name}.${e}`)).find(existsSync) ?? null
 const voiceClip = findClip('voice')
 const drumClip = findClip('drums')
-const clips = voiceClip ? [voiceClip, ...(drumClip ? [drumClip] : [])] : [wav]
+const clickClip = findClip('clicks')
+const clips = [...(voiceClip ? [voiceClip, ...(drumClip ? [drumClip] : [])] : [wav]), ...(clickClip ? [clickClip] : [])]
 /** The tab (file name without its extension) an effect is shot on. */
 const tabFor = id => {
-  const file = DRUM_IDS.has(id) && drumClip ? drumClip : clips[0]
+  const file = DRUM_IDS.has(id) && drumClip ? drumClip : CLICK_IDS.has(id) && clickClip ? clickClip : clips[0]
   return file.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')
 }
 console.log(`audio: ${clips.map(c => c.split(/[\\/]/).pop()).join(', ')}${voiceClip ? '' : ' (generated probe — add scripts/help-shots-audio/voice.wav for real audio)'}`)

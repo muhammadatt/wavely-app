@@ -55,6 +55,11 @@ import {
   PLOSIVE_DEFAULTS, PLOSIVE_PREROLL_S, plosiveLatencySamples,
   toKernelParams as toPlosiveKernelParams,
 } from './plosiveParams.js'
+import { ensureMouthClickWorklet } from './mouthClickWorkletLoader.js'
+import {
+  MOUTH_CLICK_DEFAULTS, MOUTH_CLICK_PREROLL_S, mouthClickLatencySamples,
+  toKernelParams as toMouthClickKernelParams,
+} from './mouthClickParams.js'
 import { ensurePhatassWorklet } from './phatassWorkletLoader.js'
 import {
   PHATASS_DEFAULTS,
@@ -1345,6 +1350,22 @@ export function applyPlosiveRegion(segments, start, end, params, sampleRate, cha
     kernelParams: toPlosiveKernelParams({ ...PLOSIVE_DEFAULTS, ...params }),
     latencySamples: plosiveLatencySamples(sampleRate),
     preRollSamples: Math.round(PLOSIVE_PREROLL_S * sampleRate),
+  })
+}
+
+/**
+ * Apply Mouth De-Click to a region. Constant latency (the detection and repair
+ * lookahead), and a pre-roll so the detector's background window starts where
+ * a playing preview's would be. NOT chunked: a repair's span and context can
+ * straddle any seam, and at ~250× real time one thread is enough.
+ */
+export function applyMouthClickRegion(segments, start, end, params, sampleRate, channels) {
+  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+    ensureWorklet: ensureMouthClickWorklet,
+    processorName: 'mouth-click-processor',
+    kernelParams: toMouthClickKernelParams({ ...MOUTH_CLICK_DEFAULTS, ...params }),
+    latencySamples: mouthClickLatencySamples(sampleRate),
+    preRollSamples: Math.round(MOUTH_CLICK_PREROLL_S * sampleRate),
   })
 }
 
