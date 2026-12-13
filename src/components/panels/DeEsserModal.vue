@@ -121,9 +121,21 @@ const LEVELS_H = 240
 const DET_METER_CHROME = 70
 // The REDUCTION readout row under the display (its margin + height): THR and GR run beside it too.
 const DETECT_HEAD_H = 32
+// The DETECT header now sits in that column too (its 26 px + the 8 px gap).
+const DETECT_TITLE_H = 34
 // FREQ (the band; id 'spectrum') or REDUCTION (the waveform, shaded where it
 // cut; id 'reduction'); REDUCTION first.
 const detectView = ref('reduction')
+const VIEW_OPTIONS = [
+  { value: 'spectrum', label: 'FREQ', title: "FREQ - the input's spectrum and the detector's band: drag LOW and HIGH to set where it listens" },
+  { value: 'reduction', label: 'REDUCTION', title: 'REDUCTION - the waveform around the playhead, shaded wherever the de-esser cut' },
+]
+// LIVE / MONITOR shows in FREQ only, so leaving FREQ goes back to LIVE: the
+// audio is never left monitoring behind a hidden switch.
+function setView(v) {
+  if (v === 'reduction' && hfAudition.value) toggleAudition()
+  detectView.value = v
+}
 // The GR bar: 0 dB at the top, full at 24 dB, falling from the top as the cut deepens.
 const GR_FULL_DB = 24
 
@@ -232,22 +244,30 @@ function formatGuard(v) {
          with the cut shaded), then the reduction readout. ── -->
     <div class="de-display">
       <section class="de-sec de-detect">
-        <header class="de-sec-head">
-          <span class="de-num">01</span>
-          <h2 class="de-title">Detect</h2>
-          <!-- The detector's band, kept with the rest of the detector (owner):
-               the same values the strip's handles show. -->
-          <span class="de-band-well" title="The band the detector listens to: drag its edges in the strip, or turn on MONITOR to hear it">
-            <span class="m-caption">Band</span>
-            <span class="de-band-val">{{ fmtHz(hfDetect) }}</span>
-            <span class="de-band-sep" aria-hidden="true">–</span>
-            <span class="de-band-val">{{ hfDetectHigh >= DETECT_HI_MAX ? 'OPEN' : fmtHz(hfDetectHigh) }}</span>
-          </span>
-        </header>
         <div class="de-detect-body">
           <div class="de-detect-row">
           <!-- The display and its readout / key in one column, so THR and GR run the full height beside both. -->
           <div class="de-detect-main">
+            <header class="de-sec-head">
+              <span class="de-num">01</span>
+              <h2 class="de-title">Detect</h2>
+              <!-- The detector's band, kept with the rest of the detector (owner):
+                   the same values the strip's handles show. -->
+              <span class="de-band-well" title="The band the detector listens to: drag its edges in the strip, or turn on MONITOR to hear it">
+                <span class="m-caption">Band</span>
+                <span class="de-band-val">{{ fmtHz(hfDetect) }}</span>
+                <span class="de-band-sep" aria-hidden="true">–</span>
+                <span class="de-band-val">{{ hfDetectHigh >= DETECT_HI_MAX ? 'OPEN' : fmtHz(hfDetectHigh) }}</span>
+              </span>
+              <!-- FREQ / REDUCTION (owner, December 2026: out of the display, at its right edge). -->
+              <div class="de-head-end" data-help="view">
+                <ModulaSegmented
+                  :model-value="detectView" :options="VIEW_OPTIONS" variant="flat"
+                  aria-label="Display" :color="LISTEN_COLOR"
+                  @update:model-value="setView"
+                />
+              </div>
+            </header>
             <DeEsserBandStrip
                 :detect="hfDetect" :detect-high="hfDetectHigh"
               :detect-min="DETECT_HZ_MIN" :detect-max="DETECT_HZ_MAX"
@@ -258,7 +278,7 @@ function formatGuard(v) {
               :listen-color="LISTEN_COLOR" :disabled="!hfPreview"
               :audition="hfAudition"
               :scope-fn="getScope" :envelope-fn="envelope" :scope-seconds="HF_SCOPE_SECONDS * 2" :held="!isPlaying"
-              :view="detectView" @update:view="detectView = $event" @request-play="togglePlayback"
+              :view="detectView" @request-play="togglePlayback"
               @update:detect="syncDetect" @update:detect-high="syncDetectHigh" @update:audition="toggleAudition"
             />
             <div class="de-timeline-head">
@@ -292,7 +312,7 @@ function formatGuard(v) {
                tall as the strip. -->
           <DeEsserDetMeter
             compact
-            :det-fn="getDetector" :held="!isPlaying" :height="stripH + DETECT_HEAD_H - DET_METER_CHROME" :reset-key="hfMode"
+            :det-fn="getDetector" :held="!isPlaying" :height="stripH + DETECT_HEAD_H + DETECT_TITLE_H - DET_METER_CHROME" :reset-key="hfMode"
             :sensitivity="hfAdvanced ? hfSensitivity : 0" :auto="!hfAdvanced" :range="SENSITIVITY_MAX_DB"
             :disabled="!hfPreview"
             @update:sensitivity="turnSensitivity" @auto="syncAdvanced(false)"
@@ -310,7 +330,7 @@ function formatGuard(v) {
           <!-- GR beside THR (owner): the cut right next to the threshold that triggers it. -->
           <div class="de-gr is-compact" title="Gain reduction: how far the de-esser is turning the audio down right now">
             <span class="de-gr-num">{{ grHeld.gr >= 0.05 ? `−${grHeld.gr.toFixed(1)}` : '0.0' }}</span>
-            <div class="de-gr-well" :style="{ height: `${stripH + DETECT_HEAD_H - DET_METER_CHROME}px` }">
+            <div class="de-gr-well" :style="{ height: `${stripH + DETECT_HEAD_H + DETECT_TITLE_H - DET_METER_CHROME}px` }">
               <div class="de-gr-track">
                 <div class="de-gr-fill" :style="{ height: `${grPct}%` }"></div>
                 <div class="de-gr-rungs"></div>
@@ -457,9 +477,10 @@ function formatGuard(v) {
 }
 .de-detect { padding: 10px 12px 12px; gap: 8px; }
 .de-detect .de-sec-head { height: 26px; }
+.de-detect-row > .dm, .de-detect-row > .de-gr { margin-top: 0; }
 .de-detect-body { min-width: 0; }
 .de-detect-row { display: flex; align-items: flex-start; gap: 10px; }
-.de-detect-main { flex: 1 1 auto; min-width: 0; }
+.de-detect-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .de-meters { display: flex; align-items: flex-start; gap: 6px; padding: 0 2px; }
 .de-levels { align-self: center; }
 .de-gr.is-compact .de-gr-well, .de-gr.is-compact .de-gr-cap { margin-top: 6px; }

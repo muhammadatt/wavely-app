@@ -5,8 +5,8 @@
  * plus a LIVE / MONITOR switch on the right, FREQ view only: MONITOR plays only
  * that band (and dims what lies outside it).
  *
- * A FREQ / REDUCTION switch (owner, December 2026; ids 'spectrum' /
- * 'reduction') turns the well into the REDUCTION view (DeEsserScope): the
+ * The `view` prop (FREQ / REDUCTION, ids 'spectrum' / 'reduction'; the switch
+ * is the parent's, in the DETECT header) turns the well into the REDUCTION view (DeEsserScope): the
  * waveform around the playhead, shaded wherever it de-essed - Pro-DS's main
  * display. The threshold is set on the THR meter beside the display
  * (DeEsserDetMeter). It replaced a THRESHOLD view that drew the detector's
@@ -72,7 +72,7 @@ const props = defineProps({
   held: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['update:detect', 'update:detectHigh', 'update:audition', 'update:view', 'requestPlay'])
+const emit = defineEmits(['update:detect', 'update:detectHigh', 'update:audition', 'requestPlay'])
 
 const stripEl = ref(null)
 /** The spectrum's dB range, bottom to top. */
@@ -81,13 +81,6 @@ const SPEC_TOP_DB = -20
 const isReduction = computed(() => props.view === 'reduction' && Boolean(props.scopeFn))
 const NO_LEGEND = { treated: null, plosive: null, guard: null }
 
-// LIVE / MONITOR is not shown in the REDUCTION view, so leaving FREQ goes
-// back to LIVE: the audio is never left monitoring behind a hidden switch.
-function toReduction() {
-  if (props.view === 'reduction') return
-  if (props.audition) emit('update:audition', false)
-  emit('update:view', 'reduction')
-}
 const span = () => Math.log2(props.maxHz / props.minHz)
 const pctFor = hz => (Math.log2(hz / props.minHz) / span()) * 100
 const quantize = (hz, step) => Math.round(hz / step) * step
@@ -273,25 +266,10 @@ const shade = computed(() => ({
       </template>
 
       <div class="sbs-pills">
-        <!-- FREQ / REDUCTION (ids 'spectrum' / 'reduction'): where the detector listens, or where it cut. -->
-        <div v-if="scopeFn" class="sbs-mode" data-help="view" role="group" aria-label="Display" :style="{ '--c': listenColor }">
-          <button
-            type="button" class="sbs-mode-btn" :class="{ 'is-on': view === 'spectrum' }"
-            :aria-pressed="view === 'spectrum'"
-            title="FREQ - the input's spectrum and the detector's band: drag LOW and HIGH to set where it listens"
-            @click="view !== 'spectrum' && emit('update:view', 'spectrum')"
-          >FREQ</button>
-          <button
-            type="button" class="sbs-mode-btn" :class="{ 'is-on': view === 'reduction' }"
-            :aria-pressed="view === 'reduction'"
-            title="REDUCTION - the waveform around the playhead, shaded wherever the de-esser cut"
-            @click="toReduction"
-          >REDUCTION</button>
-        </div>
         <!-- LIVE / MONITOR: the processed audio, or only what the detector hears.
-             FREQ view only, on the right (owner, December 2026): MONITOR is for
-             checking the band, so it lives with the band's handles. -->
-        <div v-if="!isReduction" class="sbs-mode sbs-mode-end" data-help="monitor" role="group" aria-label="Output monitor" :style="{ '--c': listenColor }">
+             FREQ view only, top left (owner, December 2026: the FREQ / REDUCTION
+             switch that sat there moved out to the DETECT header). -->
+        <div v-if="!isReduction" class="sbs-mode" data-help="monitor" role="group" aria-label="Output monitor" :style="{ '--c': listenColor }">
           <button
             type="button" class="sbs-mode-btn" :class="{ 'is-on': !audition }"
             :disabled="disabled" :aria-pressed="!audition"
@@ -411,7 +389,6 @@ const shade = computed(() => ({
   pointer-events: none;
 }
 .sbs-pills > * { pointer-events: auto; }
-.sbs-mode-end { margin-left: auto; }
 .sbs-mode {
   display: inline-flex;
   padding: 2px;

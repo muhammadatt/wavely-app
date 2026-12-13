@@ -7898,3 +7898,5 @@ The AUTO pill then moved from the header's right end to UNDER the THR meter (DeE
 Then (owner) GR moved up beside THR in 01 DETECT and the IN / OUT meters down into the controls row after REDUCE and RESTORE (a third, auto-width grid column, 240 px ladders), so 01 DETECT spans the window and the display is ~100 px wider.
 
 The REDUCTION readout and the De-essed / Guarded key now sit in one column with the display (`.de-detect-main`), within its width, so THR and GR run the height of the display plus that row (`DETECT_HEAD_H` 32 px) — owner.
+
+Then (owner) the FREQ / REDUCTION switch left the display for the DETECT header's right end (ModulaSegmented flat, the REDUCE mode switch's look), the header joined the display's column so the switch ends at the display's right edge and THR / GR run from the header's top, and LIVE / MONITOR moved back to the display's top left (FREQ only).
