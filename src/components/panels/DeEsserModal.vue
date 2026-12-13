@@ -138,8 +138,8 @@ function onAmount(v) { if (isEvent.value) syncEventAmount(v); else syncTotal(v) 
 function onSplit(v) { if (isEvent.value) syncEventSplit(v); else syncSplit(v) }
 // ADVANCED: Sensitivity, dB on the threshold Amount sets (either mode); it acts
 // only while AUTO is off (sensitivityDbOf).
-// The threshold's offset as the line shows it: up is positive (it is minus the Sensitivity).
-const formatThreshold = v => `${v > 0.04 ? '+' : v < -0.04 ? '−' : ''}${Math.abs(v).toFixed(1)} dB`
+// The header's Sensitivity figure: plus lowers the line (catches more); AUTO shows 0.0.
+const formatSensitivity = v => `${v > 0.04 ? '+' : v < -0.04 ? '−' : ''}${Math.abs(v).toFixed(1)} dB`
 const formatSplit = v => (v <= 0 ? 'ALL WIDE' : v >= 100 ? 'ALL SPLIT' : `${100 - Math.round(v)} / ${Math.round(v)}`)
 
 // ── Detector strip ──────────────────────────────────────────────────────────
@@ -237,14 +237,14 @@ function formatGuard(v) {
             <span class="de-band-sep" aria-hidden="true">–</span>
             <span class="de-band-val">{{ hfDetectHigh >= DETECT_HI_MAX ? 'OPEN' : fmtHz(hfDetectHigh) }}</span>
           </span>
-          <span class="de-sens-read m-caption" title="Where the threshold line sits, against the threshold Amount sets">
-            Threshold <span class="de-sens-num" :class="{ 'is-auto': !hfAdvanced }">{{ hfAdvanced ? formatThreshold(-hfSensitivity) : 'AUTO' }}</span>
+          <span class="de-sens-read m-caption" title="Sensitivity: how far the threshold is lowered from the one Amount sets. Plus catches more S sounds, minus fewer; AUTO is 0">
+            Sensitivity <span class="de-sens-num" :class="{ 'is-auto': !hfAdvanced }">{{ formatSensitivity(hfAdvanced ? hfSensitivity : 0) }}</span>
           </span>
           <button
             data-help="advanced"
             type="button" class="de-pill is-small" :class="{ 'is-on': !hfAdvanced }" :disabled="!hfPreview"
             role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
-            title="AUTO: the threshold is the one Amount sets. Drag the line to take over; AUTO drops and keeps the value"
+            title="AUTO: Sensitivity 0, the threshold Amount sets. Drag the line to take over; AUTO drops and keeps the value"
             @click="syncAdvanced(!hfAdvanced)"
           ><span class="de-pill-dot"></span>AUTO</button>
         </header>

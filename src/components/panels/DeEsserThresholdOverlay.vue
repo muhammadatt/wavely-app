@@ -79,7 +79,7 @@ function onKey(e) {
     role="slider" tabindex="0"
     aria-label="Threshold"
     :aria-valuemin="-range" :aria-valuemax="range" :aria-valuenow="-sensitivity"
-    :aria-valuetext="auto ? 'AUTO' : fmt(-sensitivity)"
+    :aria-valuetext="`Sensitivity ${fmt(auto ? 0 : sensitivity)}${auto ? ', AUTO' : ''}`"
     title="Threshold. Where the detector's level rises above the line it turns coral: that is what the setting catches. Drag up to cut fewer S's, down to cut more; double-click for AUTO"
     @pointerdown="onDown"
     @pointermove="onMove"

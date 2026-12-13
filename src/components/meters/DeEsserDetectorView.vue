@@ -244,7 +244,9 @@ function draw(dtMs) {
   ctx.font = "700 9px 'JetBrains Mono',monospace"
   ctx.textBaseline = 'bottom'
   const ty = Math.max(top + 11, yLine - 3)
-  const label = hot ? `THRESHOLD ${fmt(-sNow)}` : 'THRESHOLD'
+  // No figure: the header's SENSITIVITY reads the value (the line's offset was
+  // the same number with the opposite sign).
+  const label = 'THRESHOLD'
   ctx.textAlign = 'left'
   ctx.fillStyle = 'rgba(11,14,19,.75)'
   ctx.fillRect(6, ty - 10, ctx.measureText(label).width + 6, 11)

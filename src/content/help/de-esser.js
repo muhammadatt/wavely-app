@@ -93,7 +93,7 @@ export default {
         'Dragging moves the whole line, including over what has already played, so you can see at once which of the last few S sounds the new setting would catch, even while stopped.',
         'The scale is dB from the threshold Amount sets. Turning Amount up already lowers it; the line moves it further from there, in either mode, so Amount keeps its meaning.',
         'Focus the display and use the arrow keys: 0.5 dB a step, 3 dB with Shift. Double-click, or Delete, goes back to AUTO.',
-        'The figure in the DETECT header reads AUTO, or the line\'s offset in dB (minus means lower, which cuts more).',
+        'The SENSITIVITY figure in the DETECT header is how far the line sits below the threshold Amount sets: plus means lower, which catches more S sounds; minus, fewer. With AUTO lit it reads 0.0 dB.',
       ],
       range: '−12.0 to +12.0 dB in 0.5 dB steps',
       default: 'AUTO (0.0 dB)',

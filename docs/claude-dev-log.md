@@ -7869,3 +7869,7 @@ Owner: the SPECTRUM / DETECTOR switch reads FREQ / THRESHOLD (named for what eac
 ## De-Esser: DETECT lamp removed (December 2026)
 
 Owner: in the current layout the lamp beside the DETECT title is no longer needed. The GR bar beside the display holds each S for a moment, the FREQ view lights the detector's band cyan while it triggers, and the THRESHOLD view turns the envelope coral over the line, so the lamp said the same thing a fourth time. Removed from the panel (with its held reading and `lampStyle`), the help page's "DETECT lamp" entry, the marketing tour hotspot and the `deess-lamp` screenshot.
+
+## De-Esser: header figure renamed to Sensitivity (December 2026)
+
+Owner: the DETECT header's "THRESHOLD −12.0 dB" was really the Sensitivity offset with its sign flipped (the line's offset from the threshold Amount sets), and with AUTO lit it read the word AUTO. It now reads SENSITIVITY with Sensitivity's own value and sign (+ = the line lower, catching more S sounds), and under AUTO shows 0.0 dB, so it is visible that AUTO is no offset. The threshold itself is still not printed: it is file-relative in CLASSIC and follows the voice in SMOOTH. The line's own label in the THRESHOLD view drops its figure (it read THRESHOLD −12.0 dB beside SENSITIVITY +12.0 dB, the same value with the opposite sign), and the drag layer's screen-reader value now reads Sensitivity.
