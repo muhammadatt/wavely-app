@@ -19,12 +19,12 @@ import { createDetectorRing, thresholdNow, DETECTOR_SILENT_DB } from '../../audi
  * was cut looked short. This is the detector's reading, before the cut.
  *
  * Drawn:
- *   bars          — the detector's level per meter post (~30 Hz), mirrored like
- *                   a waveform on a dB axis (DB_FLOOR at the centre line, DB_TOP
+ *   envelope      — the detector's level, one point per meter post (~30 Hz)
+ *                   joined into a continuous mirrored waveform on a dB axis (DB_FLOOR at the centre line, DB_TOP
  *                   at the edges). In SMOOTH only readings the detector called
  *                   an S are bright: it judges nothing else, so a louder vowel
  *                   is drawn dim and never turns coral
- *   coral         — the part of a bar over the line: what the setting catches
+ *   coral         — the envelope beyond the line: what the setting catches
  *   amber line    — the threshold, per column, AS IT WOULD SIT NOW (see
  *                   deEsserDetectorView.js): drag it and the coral follows over
  *                   audio already heard
@@ -151,38 +151,85 @@ function draw(dtMs) {
   const thrAt = k => lineOf.get(k)
 
   // 1. The cut: a full-height wash, with the guard's bar along the bottom.
-  for (const k of idx) {
+  //    Each post owns the span halfway to its neighbours, so a cut is one
+  //    unbroken region rather than a row of stripes (edges rounded to the same
+  //    pixel on both sides, or the overlap doubles the alpha in a seam).
+  const cx = i => xAt(v.t[idx[i]]) - colW / 2
+  const spanLo = i => (i > 0 ? (cx(i - 1) + cx(i)) / 2 : cx(i) - colW / 2)
+  const spanHi = i => (i < idx.length - 1 ? (cx(i) + cx(i + 1)) / 2 : cx(i) + colW / 2)
+  for (let i = 0; i < idx.length; i++) {
+    const k = idx[i]
     if (!(v.cut[k] > 0)) continue
-    const x = xAt(v.t[k])
+    const x0 = spanLo(i)
+    const x1 = spanHi(i)
     ctx.globalAlpha = WASH_MIN + (WASH_MAX - WASH_MIN) * Math.min(1, v.cut[k] / FULL_DB)
     ctx.fillStyle = props.cutColor
-    ctx.fillRect(x - colW, top, colW + 0.5, h - top)
-    if (v.guard[k]) {
-      ctx.globalAlpha = 0.85
-      ctx.fillStyle = '#eaf6f8'
-      ctx.fillRect(x - colW, h - BAR_H, colW + 0.5, BAR_H)
-    }
+    ctx.fillRect(Math.round(x0), top, Math.round(x1) - Math.round(x0), h - top)
+  }
+  ctx.globalAlpha = 0.85
+  ctx.fillStyle = '#eaf6f8'
+  for (let i = 0; i < idx.length; i++) {
+    if (!v.guard[idx[i]]) continue
+    const x0 = spanLo(i)
+    ctx.fillRect(Math.round(x0), h - BAR_H, Math.round(spanHi(i)) - Math.round(x0), BAR_H)
   }
   ctx.globalAlpha = 1
 
-  // 2. The level, mirrored: bright where it is an S (always, in CLASSIC), dim where not.
-  const gap = colW >= 3 ? 1 : 0
-  for (const k of idx) {
-    if (!(v.lvl[k] > DB_FLOOR)) continue
-    const x = xAt(v.t[k]) - colW
-    const a = yUp(v.lvl[k])
-    const b = yDn(v.lvl[k])
-    ctx.fillStyle = v.sib[k] ? 'rgba(214,221,228,.62)' : 'rgba(214,221,228,.18)'
-    ctx.fillRect(x, a, colW - gap, b - a)
-    // 3. Over the line: coral, from the line to the bar's top (and bottom).
-    const t = thrAt(k)
-    if (v.sib[k] && v.lvl[k] > t) {
-      ctx.fillStyle = props.overColor
-      const yl = yUp(t)
-      ctx.fillRect(x, a, colW - gap, Math.max(1, yl - a))
-      const yl2 = yDn(t)
-      ctx.fillRect(x, yl2, colW - gap, Math.max(1, b - yl2))
+  // 2. The level as ONE continuous mirrored envelope through the posts' centres
+  //    (a silent post pinches it to the centre line). Filled dim, then lit
+  //    where the detector called an S (always, in CLASSIC).
+  if (idx.length) {
+    const xs = idx.map(k => xAt(v.t[k]) - colW / 2)
+    const us = idx.map(k => unit(v.lvl[k]) * half)
+    const n = idx.length
+    const envelope = () => {
+      ctx.beginPath()
+      ctx.moveTo(xs[0], mid)
+      for (let i = 0; i < n; i++) ctx.lineTo(xs[i], mid - us[i])
+      ctx.lineTo(xs[n - 1], mid)
+      for (let i = n - 1; i >= 0; i--) ctx.lineTo(xs[i], mid + us[i])
+      ctx.closePath()
     }
+    // Each post owns the span halfway to its neighbours.
+    const lo = i => (i > 0 ? (xs[i - 1] + xs[i]) / 2 : xs[i] - colW / 2)
+    const hi = i => (i < n - 1 ? (xs[i] + xs[i + 1]) / 2 : xs[i] + colW / 2)
+    const sPath = () => {
+      ctx.beginPath()
+      let i = 0
+      while (i < n) {
+        if (!v.sib[idx[i]]) { i++; continue }
+        let j = i
+        while (j + 1 < n && v.sib[idx[j + 1]]) j++
+        ctx.rect(lo(i), top, hi(j) - lo(i), h - top)
+        i = j + 1
+      }
+    }
+    envelope()
+    ctx.fillStyle = 'rgba(214,221,228,.18)'
+    ctx.fill()
+    ctx.save()
+    sPath()
+    ctx.clip()
+    envelope()
+    ctx.fillStyle = 'rgba(214,221,228,.62)'
+    ctx.fill()
+    // 3. Over the line: the envelope beyond the threshold, coral, on S only.
+    ctx.beginPath()
+    ctx.moveTo(lo(0), top)
+    for (let i = 0; i < n; i++) ctx.lineTo(xs[i], yUp(thrAt(idx[i])))
+    ctx.lineTo(hi(n - 1), yUp(thrAt(idx[n - 1])))
+    ctx.lineTo(hi(n - 1), top)
+    ctx.closePath()
+    ctx.moveTo(lo(0), h)
+    for (let i = 0; i < n; i++) ctx.lineTo(xs[i], yDn(thrAt(idx[i])))
+    ctx.lineTo(hi(n - 1), yDn(thrAt(idx[n - 1])))
+    ctx.lineTo(hi(n - 1), h)
+    ctx.closePath()
+    ctx.clip()
+    envelope()
+    ctx.fillStyle = props.overColor
+    ctx.fill()
+    ctx.restore()
   }
 
   // 4. The threshold, per column; flat at the Sensitivity where nothing was heard.
