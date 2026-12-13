@@ -7894,3 +7894,5 @@ Owner: the threshold control belongs to the detector, not the IN / OUT bank. The
 Owner: the raw offset means nothing on its own now that the THR meter's LAST S readout shows the handle against a real S (how far that S went over or under it). The header keeps BAND and AUTO; the param, presets and the handle are unchanged.
 
 The AUTO pill then moved from the header's right end to UNDER the THR meter (DeEsserDetMeter's `below` slot; owner: in the header it did not read as the threshold's). The meter's compact chrome is now 70 px, so its well is the strip's height less 70.
+
+Then (owner) GR moved up beside THR in 01 DETECT and the IN / OUT meters down into the controls row after REDUCE and RESTORE (a third, auto-width grid column, 240 px ladders), so 01 DETECT spans the window and the display is ~100 px wider.

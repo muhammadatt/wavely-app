@@ -98,28 +98,25 @@ const envelope = useTimelineEnvelope()
 // The kit's amber. LISTEN takes the kit's second hue (a "where", not an amount).
 const ACCENT = '#e8a33d'
 const LISTEN_COLOR = '#3fd0de'
-// The display row: the strip is as tall as each meter (readout well, ladder,
-// caption — 211 px with a 145 px ladder).
-// 778 px (owner, December 2026: keep the width). 01 DETECT is the display row
-// itself — the band strip with the threshold drawn over its band, the line
-// being Sensitivity — so the controls below are 02 REDUCE (the 150 px Amount beside
-// Lisp Guard and a FOCUS_W Band Focus slider) and 03 RESTORE, split 7 : 3.
+// 778 px (owner, December 2026: keep the width). 01 DETECT is the whole top
+// row — the display, then THR (the threshold handle, AUTO under it) and GR
+// beside it — and the controls row is 02 REDUCE and 03 RESTORE, split 7 : 3,
+// then IN / OUT (moved down so the display has the width).
 const WINDOW_W = 778
 const SIDE_KNOB = 84
 const FOCUS_W = 320
 // REDUCE and RESTORE share the width 7 : 3, so a wider window widens both
 // (owner, December 2026: they were about equal, then RESTORE was a fixed
 // 220 px and REDUCE took every extra pixel). At 778 px this is 514 / 220.
-const SECTION_COLUMNS = 'minmax(0, 7fr) minmax(0, 3fr)'
+const SECTION_COLUMNS = 'minmax(0, 7fr) minmax(0, 3fr) auto'
 const STRIP_H = 168
-const METER_H = 145
-// Resizable like the other display plugins: a wider window widens the strip
-// and REDUCE (both 1fr); extra height all goes to the display row (the strip
-// with the meters beside it, kept level) — the reduction timeline that took
-// half of it moved up into the strip as the DETECTOR view (December 2026).
+// Resizable like the other display plugins: a wider window widens the display
+// and REDUCE / RESTORE; extra height all goes to the display (THR and GR
+// grow with it).
 const heightDelta = ref(0)
 const stripH = computed(() => STRIP_H + heightDelta.value)
-const meterH = computed(() => METER_H + heightDelta.value)
+// IN / OUT sit in the controls row, which does not grow with the window.
+const LEVELS_H = 240
 // The THR meter's readout, caption and AUTO pill (compact): its well is the strip's height less these.
 const DET_METER_CHROME = 70
 // FREQ (the band; id 'spectrum') or REDUCTION (the waveform, shaded where it
@@ -281,6 +278,17 @@ function formatGuard(v) {
               ><span class="de-pill-dot"></span>AUTO</button>
             </template>
           </DeEsserDetMeter>
+          <!-- GR beside THR (owner): the cut right next to the threshold that triggers it. -->
+          <div class="de-gr is-compact" title="Gain reduction: how far the de-esser is turning the audio down right now">
+            <span class="de-gr-num">{{ grHeld.gr >= 0.05 ? `−${grHeld.gr.toFixed(1)}` : '0.0' }}</span>
+            <div class="de-gr-well" :style="{ height: `${stripH - DET_METER_CHROME}px` }">
+              <div class="de-gr-track">
+                <div class="de-gr-fill" :style="{ height: `${grPct}%` }"></div>
+                <div class="de-gr-rungs"></div>
+              </div>
+            </div>
+            <span class="de-gr-cap">GR</span>
+          </div>
           </div>
           <div class="de-timeline-head">
             <div class="de-total" data-help="reduction">
@@ -309,25 +317,6 @@ function formatGuard(v) {
           </div>
         </div>
       </section>
-      <div class="de-meters" data-help="out-meter">
-        <LevelMeter variant="modula" scale-side="left" :levels="hfInputLevels" label="IN" :height="meterH" />
-        <div class="de-gr" title="Gain reduction: how far the de-esser is turning the audio down right now">
-          <span class="de-gr-num">{{ grHeld.gr >= 0.05 ? `−${grHeld.gr.toFixed(1)}` : '0.0' }}</span>
-          <div class="de-gr-well" :style="{ height: `${meterH + 10}px` }">
-            <div class="de-gr-track">
-              <div class="de-gr-fill" :style="{ height: `${grPct}%` }"></div>
-              <div class="de-gr-rungs"></div>
-            </div>
-          </div>
-          <span class="de-gr-cap">GR</span>
-        </div>
-        <!-- While MONITOR plays the detector's band, OUT is not the processed output: say so. -->
-        <LevelMeter
-          variant="modula" scale-side="right" :levels="hfOutputLevels" :height="meterH"
-          :label="hfAudition ? 'DET' : 'OUT'" :label-color="hfAudition ? LISTEN_COLOR : undefined"
-          :title="hfAudition ? 'MONITOR is on: this meter shows the band the detector hears, not the processed output' : undefined"
-        />
-      </div>
     </div>
 
     <!-- ── CONTROLS: Reduce → Restore ─────────────────────────────────────── -->
@@ -440,6 +429,16 @@ function formatGuard(v) {
           </div>
         </div>
       </section>
+      <!-- IN / OUT after the sections (owner, December 2026), so the display row has the width. -->
+      <div class="de-meters de-levels" data-help="out-meter">
+        <LevelMeter variant="modula" scale-side="left" :levels="hfInputLevels" label="IN" :height="LEVELS_H" />
+        <!-- While MONITOR plays the detector's band, OUT is not the processed output: say so. -->
+        <LevelMeter
+          variant="modula" scale-side="right" :levels="hfOutputLevels" :height="LEVELS_H"
+          :label="hfAudition ? 'DET' : 'OUT'" :label-color="hfAudition ? LISTEN_COLOR : undefined"
+          :title="hfAudition ? 'MONITOR is on: this meter shows the band the detector hears, not the processed output' : undefined"
+        />
+      </div>
     </div>
 
   </FloatingWindow>
@@ -450,9 +449,7 @@ function formatGuard(v) {
    display row (with the reduction readout under it), then two numbered sections. */
 .de-display {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
 }
 .de-detect { padding: 10px 12px 12px; gap: 8px; }
 .de-detect .de-sec-head { height: 26px; }
@@ -460,6 +457,8 @@ function formatGuard(v) {
 .de-detect-row { display: flex; align-items: flex-start; gap: 10px; }
 .de-detect-strip { flex: 1 1 auto; min-width: 0; }
 .de-meters { display: flex; align-items: flex-start; gap: 6px; padding: 0 2px; }
+.de-levels { align-self: center; }
+.de-gr.is-compact .de-gr-well, .de-gr.is-compact .de-gr-cap { margin-top: 6px; }
 /* GR between IN and OUT, built to their measure: a readout well on top (as
    LevelMeter's), the bar from the clip lamp's row to the ladder's foot, the
    caption under it — so the three read as one bank. */

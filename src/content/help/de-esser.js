@@ -64,9 +64,9 @@ export default {
       default: 'LIVE',
     },
     {
-      label: 'IN / GR / OUT',
+      label: 'IN / OUT and GR',
       shot: 'out-meter',
-      text: 'The input and output levels in dBFS, with the gain reduction between them.',
+      text: 'The input and output levels in dBFS, after RESTORE. GR, the gain reduction, sits beside the THR meter in DETECT.',
       details: [
         'GR falls from the top as the cut deepens, full at 24 dB, and holds each S for a moment so it can be seen.',
       ],
