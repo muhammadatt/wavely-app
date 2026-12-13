@@ -7915,3 +7915,13 @@ Owner: restore it, below the knob rather than in the header. The double-click-to
 - HF LOST is blanked when the preview stops and on a file switch, so it never shows a figure for a selection or file no longer in view.
 - Removed a comment describing the header Sensitivity figure (gone); CLAUDE.md names the display view LEVEL throughout (the readout under it is still REDUCTION).
 - Not changed (owner): the factory Default preset's description and the 12 kHz fallback for presets without `detectHigh`; the help screenshots are not reshot yet.
+
+### De-Esser: readout labels and legibility (December 2026)
+
+Owner feedback, all done:
+- Three reduction figures with no labels (GR meter −6.8, readout −10.4, chip "−10.4 dB · +200 ms"). They are two holds of one signal: the GR meter's 150 ms and the readout's 1 s peak hold. Now the meter is captioned GR NOW and the readout PEAK REDUCTION, and in SMOOTH the chip drops the repeated figure and reads LATENCY 200 ms (CLASSIC keeps its DUCK / EQ breakdown, which is not a repeat).
+- The IN / OUT scale's −36 label looked mis-spaced. It wasn't: LevelMeter has a knee at −24 (the top 24 dB on 65 % of the height). The Modula scale now numbers only 0 to −24, which are evenly spaced, and keeps the lower ticks unnumbered. This applies to every Modula meter.
+- HF Restore's knob is dimmed (.5, .85 on hover or focus) while AUTO owns it.
+- Band Focus (ModulaFillSlider, horizontal): the fill now reaches the thumb's centre, so it shows at 0, and the thumb carries a pip in the slider's colour (amber here). The WIDE / SPLIT end labels are `--m-ink-2`.
+- The threshold AUTO pill reads AUTO THR (it is centred on THR but wider than the meter).
+- The Modula footer's selection readout was 40 % white from an inline style that beat the Modula rule; it is now `--m-ink-2`.

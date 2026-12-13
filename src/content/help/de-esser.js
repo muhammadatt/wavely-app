@@ -66,9 +66,10 @@ export default {
     {
       label: 'IN / OUT and GR',
       shot: 'out-meter',
-      text: 'The input and output levels in dBFS, after RESTORE. GR, the gain reduction, sits beside the THR meter in DETECT.',
+      text: 'The input and output levels in dBFS, after RESTORE. GR NOW, the gain reduction at this moment, sits beside the THR meter in DETECT.',
       details: [
-        'GR falls from the top as the cut deepens, full at 24 dB, and holds each S for a moment so it can be seen.',
+        'GR NOW falls from the top as the cut deepens, full at 24 dB, and holds each S for a moment so it can be seen. PEAK REDUCTION under the display holds the deepest cut of the last second.',
+        'The IN / OUT scale gives the top 24 dB most of its height, where the level is read; below −24 it compresses, so its lower marks carry no numbers.',
       ],
     },
     {
@@ -98,10 +99,10 @@ export default {
       default: 'AUTO (0.0 dB)',
     },
     {
-      label: 'AUTO (THRESHOLD)',
+      label: 'AUTO THR',
       group: 'DETECT',
       shot: 'advanced',
-      text: 'The pill under the THR meter. Lit, the De-Esser uses the threshold Amount sets and the handle sits at the dashed line. Dragging the handle takes over: AUTO goes out and the value stays. Light it again to go back to the threshold Amount sets.',
+      text: 'The AUTO THR pill under the THR meter. Lit, the De-Esser uses the threshold Amount sets and the handle sits at the dashed line. Dragging the handle takes over: AUTO goes out and the value stays. Light it again to go back to the threshold Amount sets.',
       range: 'On, Off',
       default: 'On',
     },
@@ -155,7 +156,7 @@ export default {
       details: [
         'Removing sibilance makes the whole file sound duller even when no vowel changed, because the S carried most of the file’s top end. This puts some of that impression back.',
         'It uses Air Boost’s curve and fades out as each S arrives and in the pauses, so it neither hands the cut back to the sibilants nor lifts room noise.',
-        'It reads OFF at 0.',
+        'It reads OFF at 0. While AUTO is lit the knob is dimmed: it shows the value AUTO chose, the HF Restore bar\'s figure, and turning it takes over.',
         'Under it, two bars on one scale: HF Lost (cyan) is the top end the cut was measured to take off the selection, with AUTO on or off; HF Restore (amber) is what the knob puts back. With AUTO on, the second sits at half the first.',
       ],
       range: 'OFF to +6.0 dB in 0.1 dB steps',
@@ -187,11 +188,11 @@ export default {
       default: '100 % (a −10 dB floor)',
     },
     {
-      label: 'REDUCTION',
+      label: 'PEAK REDUCTION',
       shot: 'reduction',
-      text: 'Under the display: how much the plugin just took off an S, in total, and beside it what each part took.',
+      text: 'Under the display: the deepest cut of the last second, in total. GR NOW, beside THR, is the cut at this moment.',
       details: [
-        'In SMOOTH the well shows the cut on the current S and the 200 ms the preview runs late. In CLASSIC it shows DUCK (the wide band stage) and EQ (the split band stage).',
+        'In SMOOTH the well beside it shows LATENCY: the 200 ms the preview runs late, since SMOOTH decides each S before it is heard (Apply lines the result back up). In CLASSIC it shows what each stage took: DUCK (the wide band stage) and EQ (the split band stage).',
         'Each figure holds its peak for a second and then falls at 6 dB per second, so a 30 ms S stays on screen long enough to read.',
         'The key beside it names the LEVEL view\'s marks: De-essed (cyan shading) and Guarded (the white bar).',
       ],

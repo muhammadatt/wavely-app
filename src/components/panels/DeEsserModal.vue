@@ -70,7 +70,7 @@ const {
   hfReduction, hfInputLevels, hfOutputLevels, hfTotalReduction, hfSoftenDepthDb,
   togglePreview, syncSoften, syncAir, syncComp, syncDetect, syncDetectHigh, scheduleAutoAir, syncTotal, syncSplit, syncGuard, applyParams, toggleDelta, toggleAudition,
   hfAirLamp, getScope, getDetector, holdScope, clearScope, getInputSpectrum,
-  hfMode, hfEventAmount, hfEventSplit, hfEventCut,
+  hfMode, hfEventAmount, hfEventSplit,
   syncMode, syncEventAmount, syncEventSplit,
   hfAdvanced, hfSensitivity, syncAdvanced, turnSensitivity,
   apply, teardown, closeModal,
@@ -178,7 +178,6 @@ const shown = useHeldReadings({
   duck: () => hfBroadband.value,
   eq: () => hfReduction.value,
   soft: () => hfSoftenCut.value,
-  event: () => hfEventCut.value,
 }, { holdMs: 1000, fallPerSec: 6, everyMs: 200 })
 // The GR bar's own fast hold: a 30 ms "s" lights it for a moment, then it falls.
 /** The reduction right now (the GR meter's value), for the spectrum's cut shading. */
@@ -280,12 +279,13 @@ function formatGuard(v) {
             />
             <div class="de-timeline-head">
               <div class="de-total" data-help="reduction">
-                <span class="m-caption de-total-cap">Reduction</span>
+                <span class="m-caption de-total-cap" title="The deepest cut in the last second (held 1 s, then it falls). The GR meter beside THR shows the cut right now">Peak reduction</span>
                 <span class="de-total-num">{{ fmtCut(shown.total) }}</span>
                 <span class="de-well de-stage">
+                  <!-- SMOOTH has one stage, so its cut IS the peak figure: the
+                       chip says only what the figure cannot, the latency. -->
                   <template v-if="isEvent">
-                    <span class="de-cyan" :title="`SMOOTH plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard`">{{ fmtCut(shown.event) }}</span>
-                    <span class="de-sep">·</span><span>+{{ EVENT_LOOKAHEAD_MS }} ms</span>
+                    <span :title="`SMOOTH plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard. Apply lines it back up`"><span class="de-dim">LATENCY</span> {{ EVENT_LOOKAHEAD_MS }} ms</span>
                   </template>
                   <template v-else>
                     <span class="de-cyan">DUCK {{ fmtCut(shown.duck) }}</span>
@@ -321,11 +321,11 @@ function formatGuard(v) {
                 role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
                 title="AUTO: the threshold Amount sets. Drag the handle on the THR meter to take over; AUTO drops and keeps the handle where you left it"
                 @click="syncAdvanced(!hfAdvanced)"
-              ><span class="de-pill-dot"></span>AUTO</button>
+              ><span class="de-pill-dot"></span>AUTO THR</button>
             </template>
           </DeEsserDetMeter>
           <!-- GR beside THR (owner): the cut right next to the threshold that triggers it. -->
-          <div class="de-gr is-compact" title="Gain reduction: how far the de-esser is turning the audio down right now">
+          <div class="de-gr is-compact" title="Gain reduction now: how far the de-esser is turning the audio down at this moment. Peak reduction, under the display, holds the deepest cut of the last second">
             <span class="de-gr-num">{{ grHeld.gr >= 0.05 ? `−${grHeld.gr.toFixed(1)}` : '0.0' }}</span>
             <div class="de-gr-well" :style="{ height: `${stripH + DETECT_HEAD_H + DETECT_TITLE_H - DET_METER_CHROME}px` }">
               <div class="de-gr-track">
@@ -333,7 +333,7 @@ function formatGuard(v) {
                 <div class="de-gr-rungs"></div>
               </div>
             </div>
-            <span class="de-gr-cap">GR</span>
+            <span class="de-gr-cap">GR NOW</span>
           </div>
           </div>
         </div>
@@ -410,7 +410,7 @@ function formatGuard(v) {
           <!-- AUTO sits under the knob it owns (owner, December 2026: it was in the header). -->
           <div class="de-knob" data-help="hf-restore">
             <ModulaKnob
-              variant="arc" :size="SIDE_KNOB"
+              variant="arc" :size="SIDE_KNOB" :class="{ 'is-auto-owned': hfComp }"
               :model-value="hfAir" :min="0" :max="AIR_MAKEUP_MAX_DB" :step="0.1" :default-value="D.air"
               label="HF Restore" :color="ACCENT" :format-value="formatAir" :disabled="!hfPreview"
               title="Add top after the cut, on Air Boost's curve, on the vowels only. While AUTO is lit this is the measured amount; turn it to take over (AUTO drops and the value stays). Double-click to reset"
@@ -534,6 +534,10 @@ function formatGuard(v) {
 .de-knob-row { display: flex; align-items: flex-start; justify-content: center; gap: 24px; }
 .de-knob { display: flex; flex-direction: column; align-items: center; }
 .de-air-auto { margin-top: 10px; }
+/* While AUTO owns HF Restore the knob is dimmed (it shows AUTO's value, the
+   HF RESTORE bar's figure); hover brightens it, since turning it takes over. */
+.is-auto-owned { opacity: .5; transition: opacity .15s ease; }
+.is-auto-owned:hover, .is-auto-owned:focus-within { opacity: .85; }
 
 
 .de-pill {

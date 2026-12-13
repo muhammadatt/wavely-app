@@ -377,8 +377,11 @@ const modula = computed(() => props.variant === 'modula' && !isHorizontal.value)
 // with the readout in its well and the kit's caption after it.
 const modulaH = computed(() => props.variant === 'modula' && isHorizontal.value)
 // The Modula scale: 0 dB is engraved as well, and every working-range mark
-// carries its numeral; the gutter is wider for the larger figures.
-const MODULA_LABELLED = new Set([0, -6, -12, -18, -24, -36])
+// carries its numeral; the gutter is wider for the larger figures. Only the
+// working range (0 to KNEE_DB, evenly spaced) is numbered: below the knee the
+// scale compresses, and a −36 numeral there read as a mis-spaced label
+// (December 2026). Its tick stays, unnumbered.
+const MODULA_LABELLED = new Set([0, -6, -12, -18, -24])
 const modulaTicks = computed(() => [0, ...TICKS].filter(t => t > props.floorDb))
 const scaleLeft = computed(() => modula.value && props.scaleSide === 'left')
 const MODULA_GUTTER = 22
