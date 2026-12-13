@@ -20,6 +20,10 @@ import { peakColumns } from '../audio/renderer.js'
 import { noiseDropDb, cachedNoiseDropDb } from '../audio/denoiserNoiseDrop.js'
 import { VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB } from '../audio/denoiserVoiceLoss.js'
 
+import {
+  PROFILE_GAP_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning, selectionCheck,
+} from '../audio/dsp/spectralDenoise.js'
+
 export { VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB }
 
 /** The voice-loss sample: this much of the region, in this many spread blocks. */
@@ -36,9 +40,6 @@ const DECAY_SAMPLE_BLOCKS = 5
  * point at.
  */
 export const DEPTH_LIMIT_HINT_DB = 8
-import {
-  PROFILE_GAP_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning, selectionCheck,
-} from '../audio/dsp/spectralDenoise.js'
 
 // Registry id of this plugin's window. Must match the entry in src/ui/registry.js.
 export const DENOISER_WINDOW_ID = 'spectral-denoise'
@@ -107,11 +108,6 @@ const copies = pluginCopies((copy, life) => {
   /** dB the kernel takes off steady noise at the current settings (denoiserNoiseDrop.js); null until measured. */
   const noiseDrop = ref(null)
   /**
-   * The drop the kernel reaches when it falls well short of Reduction (more
-   * than DEPTH_LIMIT_HINT_DB): the panel then says Threshold is what limits
-   * it. null when Reduction is (near enough) what happens.
-   */
-  /**
    * What the settings take off the VOICE (denoiserVoiceLoss.js), measured on
    * a sample of the selection (or the file) in a worker:
    * { totalDb, bandsDb } — the mean cut on voice cells, overall and per
@@ -120,6 +116,11 @@ const copies = pluginCopies((copy, life) => {
    */
   const voiceLoss = shallowRef(null)
   const voiceLossBusy = ref(false)
+  /**
+   * The drop the kernel reaches when it falls well short of Reduction (more
+   * than DEPTH_LIMIT_HINT_DB): the panel then says Threshold is what limits
+   * it. null when Reduction is (near enough) what happens.
+   */
   const depthLimited = computed(() => {
     const d = noiseDrop.value
     return d != null && reduction.value - d > DEPTH_LIMIT_HINT_DB ? d : null
@@ -433,7 +434,8 @@ const copies = pluginCopies((copy, life) => {
     function syncRoomDecay() {
       const docId = appState.activeDocumentId
       const e = roomDecays.get(docId)
-      const next = e && e.revision === getDocument(docId)?.revision ? e.result : null
+      const next = e && e.revision === getDocument(docId)?.revision && e.upstream === upstreamSignature(effect.id)
+        ? e.result : null
       if (next === roomDecay.value) return
       roomDecay.value = next
       pushParam('reverbDecay', next?.decayS ?? null)
@@ -708,10 +710,10 @@ const copies = pluginCopies((copy, life) => {
             if (e.data.type === 'decay') {
               // Stored under the file it was MEASURED on, carried through the
               // worker: the active file may have changed while it ran.
-              const { docId, revision, result } = e.data
+              const { docId, revision, upstream, result } = e.data
               const had = roomDecays.get(docId)
-              if (had && had.revision >= revision) return
-              roomDecays.set(docId, { revision, result })
+              if (had && had.revision > revision) return
+              roomDecays.set(docId, { revision, upstream, result })
               syncRoomDecay()
               return
             }
@@ -722,22 +724,44 @@ const copies = pluginCopies((copy, life) => {
           }
           return worker
         }
-        /** With ROOM up, the file's decay if this version has none yet (the worker answers in order, so before the measure that follows). */
-        function measureDecay(w) {
+        /**
+         * With ROOM up, the decay of what REACHES this slot if this file
+         * version (and the slots ahead) has none yet — rendered through the
+         * live slots ahead like the profile and the voice-loss sample, or a
+         * compressor ahead would leave ROOM predicting the raw file's tail.
+         * The worker answers in order, so before the measure that follows.
+         */
+        async function measureDecay(w, my) {
           const file = state.currentFile
           const docId = appState.activeDocumentId
           const revision = getDocument(docId)?.revision
-          const key = `${docId}|${revision}`
+          const upstream = upstreamSignature(effect.id)
+          const key = `${docId}|${revision}|${upstream}`
           if (!(reverb.value > 0) || !file || key === decayKey) return
           const e = roomDecays.get(docId)
-          if (e && e.revision === revision) { decayKey = key; syncRoomDecay(); return }
+          if (e && e.revision === revision && e.upstream === upstream) { decayKey = key; syncRoomDecay(); return }
           const dur = totalDuration.value || file.duration || 0
           if (!(dur > 0)) return
-          const parts = voiceProfileSpans(0, dur, DECAY_SAMPLE_S, DECAY_SAMPLE_BLOCKS)
-            .map(sp => renderRegionToBuffer(state.segments, sp.start, sp.end, file.sampleRate, file.channels))
+          const spans = voiceProfileSpans(0, dur, DECAY_SAMPLE_S, DECAY_SAMPLE_BLOCKS)
+          const segments = state.segments
+          const { sampleRate, channels } = file
+          const parts = []
+          for (const sp of spans) {
+            let segs = segments
+            if (upstreamDefs(effect.id).length > 0) {
+              try {
+                segs = await renderUpstream(effect.id, segments, sp.start, sp.end)
+              } catch (err) {
+                if (my === seq) console.error('Room decay sample through the chain failed:', err)
+                return
+              }
+              if (my !== seq) return
+            }
+            parts.push(renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels))
+          }
           const mono = monoOf(parts)
           decayKey = key
-          w.postMessage({ type: 'decay', seq: ++decaySeq, docId, revision, samples: mono, sampleRate: file.sampleRate }, [mono.buffer])
+          w.postMessage({ type: 'decay', seq: ++decaySeq, docId, revision, upstream, samples: mono, sampleRate }, [mono.buffer])
         }
         /** Mono mix of `parts` (channel arrays), end to end. */
         function monoOf(parts) {
@@ -810,7 +834,8 @@ const copies = pluginCopies((copy, life) => {
             w.postMessage({ type: 'sample', samples: mono, sampleRate }, [mono.buffer])
             sampleKey = key
           }
-          measureDecay(w)
+          await measureDecay(w, my)
+          if (my !== seq) return
           w.postMessage({ type: 'measure', seq: my, params: toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }) })
         }
         watch(

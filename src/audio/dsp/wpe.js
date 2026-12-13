@@ -1,7 +1,7 @@
 /**
  * WPE dereverberation (weighted prediction error; Nakatani et al. 2010,
  * Yoshioka & Nakatani 2012), single channel, batch — a port of nara_wpe's
- * `wpe_v6` with `statistics_mode='full'` and `psd_context=0`.
+ * `wpe_v8` with `statistics_mode='full'` and `psd_context=0`.
  *
  * WHAT IT DOES. In the STFT domain the late reverb in bin f at frame t is, to a
  * good approximation, a linear combination of that bin's own past frames

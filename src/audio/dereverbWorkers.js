@@ -22,9 +22,9 @@ function createPool(size) {
   const pump = () => {
     while (idle.length && queue.length) {
       const w = idle.pop()
-      const { msg, transfer, resolve, reject } = queue.shift()
+      const { msg, transfer, resolve, reject, onProgress } = queue.shift()
       const id = ++nextId
-      pending.set(id, { w, resolve, reject })
+      pending.set(id, { w, resolve, reject, onProgress })
       w.postMessage({ ...msg, id }, transfer)
     }
   }
@@ -33,6 +33,7 @@ function createPool(size) {
     w.onmessage = (e) => {
       const p = pending.get(e.data.id)
       if (!p) return
+      if (e.data.type === 'progress') { p.onProgress?.(e.data.bins, e.data.frames); return }
       pending.delete(e.data.id)
       idle.push(w)
       if (e.data.error) p.reject(new Error(e.data.error))
@@ -48,10 +49,10 @@ function createPool(size) {
     idle.push(w)
   }
   return {
-    run(msg, transfer = []) {
+    run(msg, transfer = [], onProgress) {
       if (dead) return Promise.reject(dead)
       return new Promise((resolve, reject) => {
-        queue.push({ msg, transfer, resolve, reject })
+        queue.push({ msg, transfer, resolve, reject, onProgress })
         pump()
       })
     },
@@ -81,9 +82,9 @@ export async function dereverbOnWorkers(channels, sampleRate, { strength, skip, 
       parallel: size,
       onProgress,
       isCancelled,
-      runJob: async (job) => {
+      runJob: async (job, onBins) => {
         if (job.op === 'bins') {
-          return pool.run(job, [job.x.buffer])
+          return pool.run(job, [job.x.buffer], onBins)
         }
         const r = await pool.run(job, [job.re.buffer, job.im.buffer])
         return r.y

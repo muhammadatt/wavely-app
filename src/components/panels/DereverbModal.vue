@@ -104,7 +104,7 @@ const { applyAndClose } = usePluginWindow({ apply, closeModal, closeOnlyOnSucces
         <span class="of-running-text">{{ state.processingStage || 'Starting…' }}</span>
         <ModulaButton variant="ghost" size="sm" @click="cancel">Cancel</ModulaButton>
       </span>
-      <span v-else class="of-note">No preview - Renders in your browser.</span>
+      <span v-else class="of-note">No preview · renders in your browser</span>
     </template>
   </FloatingWindow>
 </template>

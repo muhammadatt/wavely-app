@@ -83,13 +83,16 @@ export function binRanges(F, parts) {
  * @param {keyof WPE_STRENGTHS} o.strength
  * @param {number} [o.skip]   leading context samples to drop from the result
  * @param {number} [o.parallel]  bin ranges per block (the worker count)
- * @param {(job: object) => Promise<any>} o.runJob
+ * @param {(job: object, onBins?: (bins: number, frames: number) => void) => Promise<any>} o.runJob
  *   `{ op: 'bins', x, cfg, f0, f1 }` → `{ re, im, frames }` for those bins;
  *   `{ op: 'synth', re, im, frames, length, cfg }` → Float32Array
  * @param {(fraction: number) => void} [o.onProgress]
  * @param {() => boolean} [o.isCancelled]
  * @returns {Promise<Float32Array[] | null>} null when cancelled
  */
+/** Blocks solved at once per channel: bounds memory on a long selection. */
+export const BLOCKS_IN_FLIGHT = 2
+
 export async function dereverbChannels(channels, sampleRate, {
   strength = 'medium', skip = 0, parallel = 1, runJob, onProgress, isCancelled = () => false,
   blockS, overlapS,
@@ -111,16 +114,33 @@ export async function dereverbChannels(channels, sampleRate, {
   for (let ch = 0; ch < channels.length; ch++) {
     const x = channels[ch]
     const y = out[ch]
-    const parts = []
-    // Every block of a channel at once: the pool queues the jobs, so a block's
-    // bins and the next block's overlap on the workers.
-    await Promise.all(blocks.map(async (blk, k) => {
+
+    // Block k owns its span, crossfaded with k+1 across their overlap; the
+    // weights depend only on the plan, so each block is added in as it lands.
+    const stitch = (k, part) => {
+      const { from, to } = blocks[k]
+      const prev = k > 0 ? blocks[k - 1] : null
+      const next = k < blocks.length - 1 ? blocks[k + 1] : null
+      for (let i = from; i < to; i++) {
+        let g = 1
+        if (prev && i < prev.to) g = crossfadeWeight(i, from, prev.to - from)
+        if (next && i >= next.from) g *= 1 - crossfadeWeight(i, next.from, to - next.from)
+        const j = i - skip
+        if (j >= 0) y[j] += g * part[i - from]
+      }
+    }
+
+    const runBlock = async (k) => {
+      const blk = blocks[k]
       const seg = x.subarray(blk.from, blk.to)
-      const solved = await Promise.all(ranges.map(([f0, f1]) =>
-        runJob({ op: 'bins', x: seg.slice(), cfg, f0, f1 }).then((r) => {
-          report(r.frames, f1 - f0)
+      const solved = await Promise.all(ranges.map(([f0, f1]) => {
+        let reported = 0
+        const onBins = (bins, frames) => { report(frames, bins - reported); reported = bins }
+        return runJob({ op: 'bins', x: seg.slice(), cfg, f0, f1 }, onBins).then((r) => {
+          report(r.frames, f1 - f0 - reported)
           return r
-        })))
+        })
+      }))
       if (isCancelled()) return
       const frames = solved[0].frames
       const re = new Float32Array(F * frames)
@@ -130,25 +150,21 @@ export async function dereverbChannels(channels, sampleRate, {
         re.set(r.re, off)
         im.set(r.im, off)
       })
-      parts[k] = await runJob({ op: 'synth', re, im, frames, length: seg.length, cfg })
-    }))
-    if (isCancelled()) return null
-
-    // Stitch: block k owns its span, crossfaded with k+1 across their overlap.
-    for (let k = 0; k < blocks.length; k++) {
-      const { from, to } = blocks[k]
-      const prev = k > 0 ? blocks[k - 1] : null
-      const next = k < blocks.length - 1 ? blocks[k + 1] : null
-      const part = parts[k]
-      for (let i = from; i < to; i++) {
-        let g = 1
-        if (prev && i < prev.to) g = crossfadeWeight(i, from, prev.to - from)
-        if (next && i >= next.from) g *= 1 - crossfadeWeight(i, next.from, to - next.from)
-        const j = i - skip
-        if (j >= 0) y[j] += g * part[i - from]
-      }
-      parts[k] = null
+      solved.length = 0
+      const part = await runJob({ op: 'synth', re, im, frames, length: seg.length, cfg })
+      if (!isCancelled()) stitch(k, part)
     }
+
+    // At most BLOCKS_IN_FLIGHT blocks at a time: one block's synth overlaps the
+    // next block's bins on the workers, and memory stays a couple of blocks
+    // whatever the selection's length (all at once, a 30 min selection copied
+    // ~2 GB of input before a worker started).
+    let nextBlock = 0
+    const lane = async () => {
+      while (nextBlock < blocks.length && !isCancelled()) await runBlock(nextBlock++)
+    }
+    await Promise.all(Array.from({ length: Math.min(BLOCKS_IN_FLIGHT, blocks.length) }, lane))
+    if (isCancelled()) return null
   }
   return out
 }

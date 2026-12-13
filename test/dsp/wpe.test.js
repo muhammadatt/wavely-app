@@ -197,3 +197,36 @@ test('skip drops the leading context, and Mix blends dry and wet', async () => {
   assert.deepEqual([...blendDereverb(dry, wet, 0.25)[0]], [0.75, 0.875])
   assert.equal(blendDereverb(dry, wet, 1), wet)
 })
+
+test('a long selection keeps at most BLOCKS_IN_FLIGHT blocks open, and progress runs to 1 in order', async () => {
+  const r = rng(13)
+  const x = Float32Array.from({ length: 12 * SR }, () => r())
+  const open = new Set()
+  let most = 0
+  const progress = []
+  const tick = () => new Promise((res) => setTimeout(res, 0))
+  const out = await dereverbChannels([x], SR, {
+    strength: 'light', parallel: 3, blockS: 1.5, overlapS: 0.3,
+    onProgress: (f) => progress.push(f),
+    runJob: async (job, onBins) => {
+      if (job.op === 'bins') {
+        open.add(job.x.length + ':' + job.x[0])
+        most = Math.max(most, open.size)
+        const res = stftBins(job.x, job.cfg, job.f0, job.f1)
+        onBins?.(Math.floor((job.f1 - job.f0) / 2), res.frames)
+        await tick()
+        return res
+      }
+      await tick()
+      const y = istftBins(job.re, job.im, job.frames, job.length, job.cfg)
+      for (const k of open) if (+k.split(':')[0] === job.length) { open.delete(k); break }
+      return y
+    },
+  })
+  assert.ok(most <= 2, `${most} blocks open at once`)
+  for (let i = 1; i < progress.length; i++) assert.ok(progress[i] >= progress[i - 1], 'progress went backwards')
+  assert.ok(Math.abs(progress.at(-1) - 1) < 1e-9, `progress ended at ${progress.at(-1)}`)
+  let err = 0
+  for (let i = 0; i < x.length; i++) err = Math.max(err, Math.abs(out[0][i] - x[i]))
+  assert.ok(err < 1e-5, `stitch error ${err}`)
+})
