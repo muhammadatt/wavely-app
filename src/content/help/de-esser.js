@@ -93,7 +93,6 @@ export default {
         'A tick holds the last S for a moment, and the figure above the meter (LAST S) says how far over (+) or under (−) the handle it was. It freezes while the transport is stopped, so you can set the handle against it.',
         'The scale is dB from the threshold Amount sets, marked by the faint dashed line. Turning Amount up already lowers it; the handle moves it further from there, in either mode, so Amount keeps its meaning.',
         'Focus the meter and use the arrow keys: 0.5 dB a step, 3 dB with Shift. Double-click, or Delete, goes back to AUTO.',
-        'The SENSITIVITY figure in the DETECT header is how far the handle sits below the threshold Amount sets: plus means lower, which catches more S sounds; minus, fewer. With AUTO lit it reads 0.0 dB.',
       ],
       range: '−12.0 to +12.0 dB in 0.5 dB steps',
       default: 'AUTO (0.0 dB)',

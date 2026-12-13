@@ -147,7 +147,6 @@ function onSplit(v) { if (isEvent.value) syncEventSplit(v); else syncSplit(v) }
 // ADVANCED: Sensitivity, dB on the threshold Amount sets (either mode); it acts
 // only while AUTO is off (sensitivityDbOf).
 // The header's Sensitivity figure: plus lowers the line (catches more); AUTO shows 0.0.
-const formatSensitivity = v => `${v > 0.04 ? '+' : v < -0.04 ? '−' : ''}${Math.abs(v).toFixed(1)} dB`
 const formatSplit = v => (v <= 0 ? 'ALL WIDE' : v >= 100 ? 'ALL SPLIT' : `${100 - Math.round(v)} / ${Math.round(v)}`)
 
 // ── Detector strip ──────────────────────────────────────────────────────────
@@ -245,14 +244,11 @@ function formatGuard(v) {
             <span class="de-band-sep" aria-hidden="true">–</span>
             <span class="de-band-val">{{ hfDetectHigh >= DETECT_HI_MAX ? 'OPEN' : fmtHz(hfDetectHigh) }}</span>
           </span>
-          <span class="de-sens-read m-caption" title="Sensitivity: how far the threshold is lowered from the one Amount sets. Plus catches more S sounds, minus fewer; AUTO is 0">
-            Sensitivity <span class="de-sens-num" :class="{ 'is-auto': !hfAdvanced }">{{ formatSensitivity(hfAdvanced ? hfSensitivity : 0) }}</span>
-          </span>
           <button
             data-help="advanced"
-            type="button" class="de-pill is-small" :class="{ 'is-on': !hfAdvanced }" :disabled="!hfPreview"
+            type="button" class="de-pill is-small de-auto" :class="{ 'is-on': !hfAdvanced }" :disabled="!hfPreview"
             role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
-            title="AUTO: Sensitivity 0, the threshold Amount sets. Drag the handle on the THR meter to take over; AUTO drops and keeps the value"
+            title="AUTO: the threshold Amount sets. Drag the handle on the THR meter to take over; AUTO drops and keeps the handle where you left it"
             @click="syncAdvanced(!hfAdvanced)"
           ><span class="de-pill-dot"></span>AUTO</button>
         </header>
@@ -460,9 +456,7 @@ function formatGuard(v) {
 .de-detect-body { min-width: 0; }
 .de-detect-row { display: flex; align-items: flex-start; gap: 10px; }
 .de-detect-strip { flex: 1 1 auto; min-width: 0; }
-.de-sens-read { margin-left: auto; display: inline-flex; align-items: baseline; gap: 6px; }
-.de-sens-num { font: 500 11px/1 var(--m-font-mono); font-variant-numeric: tabular-nums; color: #f2ba62; letter-spacing: 0; text-transform: none; }
-.de-sens-num.is-auto { color: #eaf6f8; }
+.de-auto { margin-left: auto; }
 .de-meters { display: flex; align-items: flex-start; gap: 6px; padding: 0 2px; }
 /* GR between IN and OUT, built to their measure: a readout well on top (as
    LevelMeter's), the bar from the clip lamp's row to the ladder's foot, the

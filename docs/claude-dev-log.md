@@ -7887,3 +7887,8 @@ Owner: the THRESHOLD view (the detector's level scrolling in time, mirrored, wit
 ### De-Esser: THR meter moved into 01 DETECT (December 2026)
 
 Owner: the threshold control belongs to the detector, not the IN / OUT bank. The THR meter now sits inside 01 DETECT, right of the REDUCTION / FREQ display, its well the strip's height less 40 px (a `compact` prop tightens the readout and caption margins), under the AUTO pill. The bank is IN / GR / OUT again; the window keeps 778 px (the strip gives up the meter's width).
+
+
+### De-Esser: Sensitivity figure removed from the DETECT header (December 2026)
+
+Owner: the raw offset means nothing on its own now that the THR meter's LAST S readout shows the handle against a real S (how far that S went over or under it). The header keeps BAND and AUTO; the param, presets and the handle are unchanged.
