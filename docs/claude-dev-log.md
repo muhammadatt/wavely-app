@@ -7857,3 +7857,7 @@ Owner, after the threshold on the spectrum: show the line the threshold is ACTUA
 ### Detector view: continuous envelope (December 2026)
 
 Owner asked for a waveform look rather than discrete bars. The detector's level is now one mirrored envelope through the posts' centres (a silent post pinches it to the centre line), filled dim and lit by clipping to the S runs (each post owns the span halfway to its neighbours); coral is the same envelope clipped to S runs AND the region beyond the per-column threshold line. The cut wash and the guard bar use the same midpoint spans, their edges rounded to the same pixel on both sides — floor/ceil overlapped neighbours and the doubled alpha showed as seams. Data (`deEsserDetectorView.js`) unchanged.
+
+### Detector view: cut wash removed (December 2026)
+
+Owner: the cyan shading where the de-esser cut was redundant with the coral (which marks an S over the line). Removed, with "Reduced" from the key; the white lisp-guard bar stays. What is lost: after a threshold drag the coral shows what the NEW line would catch while the wash showed what the OLD one did, and the wash's strength showed the cut's depth (the GR meter and the REDUCTION readout still do). The ring still records `cut` (tested) in case it comes back.

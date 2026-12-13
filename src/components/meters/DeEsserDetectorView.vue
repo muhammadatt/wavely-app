@@ -28,7 +28,6 @@ import { createDetectorRing, thresholdNow, DETECTOR_SILENT_DB } from '../../audi
  *   amber line    — the threshold, per column, AS IT WOULD SIT NOW (see
  *                   deEsserDetectorView.js): drag it and the coral follows over
  *                   audio already heard
- *   cyan wash     — where the de-esser actually cut, stronger the deeper
  *   white bar     — the lisp guard held the cut back
  * Newest on the right. Frozen while the transport is stopped.
  */
@@ -45,7 +44,6 @@ const props = defineProps({
   held: { type: Boolean, default: false },
   /** Seconds across the face. */
   windowSeconds: { type: Number, default: 4 },
-  cutColor: { type: String, default: '#3fd0de' },
   overColor: { type: String, default: '#ff6b57' },
   lineColor: { type: String, default: '#e8a33d' },
   /** Changing it (the mode) starts the picture over: the two modes' levels are not comparable. */
@@ -61,9 +59,6 @@ const DB_FLOOR = -36
 const DB_TOP = 24
 const PEAK_HOLD_S = 1.5
 const PEAK_FADE_S = 0.6
-const WASH_MIN = 0.14
-const WASH_MAX = 0.42
-const FULL_DB = 9
 const BAR_H = 3
 
 const canvasEl = ref(null)
@@ -150,22 +145,14 @@ function draw(dtMs) {
   }
   const thrAt = k => lineOf.get(k)
 
-  // 1. The cut: a full-height wash, with the guard's bar along the bottom.
-  //    Each post owns the span halfway to its neighbours, so a cut is one
-  //    unbroken region rather than a row of stripes (edges rounded to the same
-  //    pixel on both sides, or the overlap doubles the alpha in a seam).
+  // 1. The lisp guard: a white bar along the bottom where it held a cut back.
+  //    (A cyan wash where the de-esser cut sat here too and was REMOVED,
+  //    owner, December 2026: it said what the coral already says.) Each post
+  //    owns the span halfway to its neighbours, edges rounded to the same
+  //    pixel on both sides so neighbours never overlap.
   const cx = i => xAt(v.t[idx[i]]) - colW / 2
   const spanLo = i => (i > 0 ? (cx(i - 1) + cx(i)) / 2 : cx(i) - colW / 2)
   const spanHi = i => (i < idx.length - 1 ? (cx(i) + cx(i + 1)) / 2 : cx(i) + colW / 2)
-  for (let i = 0; i < idx.length; i++) {
-    const k = idx[i]
-    if (!(v.cut[k] > 0)) continue
-    const x0 = spanLo(i)
-    const x1 = spanHi(i)
-    ctx.globalAlpha = WASH_MIN + (WASH_MAX - WASH_MIN) * Math.min(1, v.cut[k] / FULL_DB)
-    ctx.fillStyle = props.cutColor
-    ctx.fillRect(Math.round(x0), top, Math.round(x1) - Math.round(x0), h - top)
-  }
   ctx.globalAlpha = 0.85
   ctx.fillStyle = '#eaf6f8'
   for (let i = 0; i < idx.length; i++) {

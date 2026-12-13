@@ -197,7 +197,6 @@ const shade = computed(() => ({
           data-help="detector-view"
           :det-fn="detFn" :scope-fn="scopeFn" :held="held"
           :sensitivity="sensitivity" :threshold-hot="thresholdHot" :top-inset="PILL_ROOM" :reset-key="mode"
-          :cut-color="listenColor"
           @request-play="emit('requestPlay')"
         />
         <!-- The threshold: drag anywhere on the view, or use the arrow keys. -->

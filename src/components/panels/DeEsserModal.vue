@@ -307,7 +307,6 @@ function formatGuard(v) {
             </div>
             <div v-if="detectView === 'detector'" class="de-legend" aria-hidden="true">
               <span class="de-key"><span class="de-key-sw is-over"></span>Over</span>
-              <span class="de-key"><span class="de-key-sw is-reduced"></span>Reduced</span>
               <span class="de-key"><span class="de-key-sw is-guarded"></span>Guarded</span>
             </div>
           </div>
@@ -605,6 +604,5 @@ function formatGuard(v) {
 }
 .de-key-sw { width: 9px; height: 9px; border-radius: 2px; }
 .de-key-sw.is-over { background: #ff6b57; }
-.de-key-sw.is-reduced { background: rgba(63, 208, 222, .45); box-shadow: inset 0 0 0 1px #3fd0de; }
 .de-key-sw.is-guarded { background: rgba(234, 246, 248, .85); height: 3px; border-radius: 1px; }
 </style>

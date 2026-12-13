@@ -88,7 +88,7 @@ export default {
       details: [
         'The bars are the detector\'s level, mirrored like a waveform: in CLASSIC the peak of the band between LOW and HIGH, in SMOOTH the peak of each sound against the voice around it. The centre line is silence; the faint dotted lines are the threshold Amount sets.',
         'In SMOOTH only sounds the detector takes for an S are drawn bright. It judges nothing else, so a louder vowel is drawn dim and is never cut, even above the line.',
-        'Where the de-esser actually cut, the view is shaded cyan, stronger the deeper the cut. A white bar along the bottom marks where the lisp guard held a cut back (Guarded).',
+        'A white bar along the bottom marks where the lisp guard held a cut back (Guarded).',
         'It freezes on what last played while the transport is stopped. Click it to start playback.',
       ],
     },
@@ -99,7 +99,7 @@ export default {
       text: 'The amber line in the DETECTOR view is the threshold. Where a bar rises above it, the part above turns coral: that is what the setting catches. Beside the line, LAST S holds how far over (+) or under (−) the threshold the last S was. Drag the line down to cut more, up to cut fewer.',
       details: [
         'The line follows the threshold the detector is really using: in SMOOTH it rides on the voice around each sound, and in CLASSIC it rises under loud vowels.',
-        'Dragging moves the whole line, including over what has already played, so you can see at once which of the last few S sounds the new setting would catch, even while stopped. The cyan shading still shows what the old setting did.',
+        'Dragging moves the whole line, including over what has already played, so you can see at once which of the last few S sounds the new setting would catch, even while stopped.',
         'The scale is dB from the threshold Amount sets. Turning Amount up already lowers it; the line moves it further from there, in either mode, so Amount keeps its meaning.',
         'Focus the display and use the arrow keys: 0.5 dB a step, 3 dB with Shift. Double-click, or Delete, goes back to AUTO.',
         'The figure in the DETECT header reads AUTO, or the line\'s offset in dB (minus means lower, which cuts more).',
@@ -203,7 +203,7 @@ export default {
       details: [
         'In SMOOTH the well shows the cut on the current S and the 200 ms the preview runs late. In CLASSIC it shows DUCK (the wide band stage) and EQ (the split band stage).',
         'Each figure holds its peak for a second and then falls at 6 dB per second, so a 30 ms S stays on screen long enough to read.',
-        'The key beside it names the DETECTOR view\'s colours: Over (coral), Reduced (cyan) and Guarded (the white bar).',
+        'The key beside it names the DETECTOR view\'s colours: Over (coral) and Guarded (the white bar).',
       ],
     },
     {
