@@ -123,12 +123,12 @@ const DET_METER_CHROME = 70
 const DETECT_HEAD_H = 32
 // The DETECT header now sits in that column too (its 26 px + the 8 px gap).
 const DETECT_TITLE_H = 34
-// FREQ (the band; id 'spectrum') or REDUCTION (the waveform, shaded where it
-// cut; id 'reduction'); REDUCTION first.
+// LEVEL (the waveform, shaded where it cut; id 'reduction') or FREQ (the band;
+// id 'spectrum'); LEVEL first, on the left (owner, December 2026: was REDUCTION, on the right).
 const detectView = ref('reduction')
 const VIEW_OPTIONS = [
+  { value: 'reduction', label: 'LEVEL', title: 'LEVEL - the waveform around the playhead, shaded wherever the de-esser cut' },
   { value: 'spectrum', label: 'FREQ', title: "FREQ - the input's spectrum and the detector's band: drag LOW and HIGH to set where it listens" },
-  { value: 'reduction', label: 'REDUCTION', title: 'REDUCTION - the waveform around the playhead, shaded wherever the de-esser cut' },
 ]
 // LIVE / MONITOR shows in FREQ only, so leaving FREQ goes back to LIVE: the
 // audio is never left monitoring behind a hidden switch.
@@ -259,7 +259,7 @@ function formatGuard(v) {
                 <span class="de-band-sep" aria-hidden="true">–</span>
                 <span class="de-band-val">{{ hfDetectHigh >= DETECT_HI_MAX ? 'OPEN' : fmtHz(hfDetectHigh) }}</span>
               </span>
-              <!-- FREQ / REDUCTION (owner, December 2026: out of the display, at its right edge). -->
+              <!-- LEVEL / FREQ (owner, December 2026: out of the display, at its right edge). -->
               <div class="de-head-end" data-help="view">
                 <ModulaSegmented
                   :model-value="detectView" :options="VIEW_OPTIONS" variant="flat"
@@ -358,8 +358,8 @@ function formatGuard(v) {
             />
           </div>
         </header>
-        <!-- Amount and Lisp Guard on one row, their captions on one line;
-             Band Focus under them across the same width (owner, December 2026). -->
+        <!-- Amount and Lisp Guard on one row, Lisp Guard centred on the Amount
+             knob; Band Focus under them across the same width (owner, December 2026). -->
         <div class="de-reduce" :style="{ width: `${FOCUS_W}px` }">
           <div class="de-reduce-knobs">
             <div class="de-knob" data-help="amount">
@@ -408,21 +408,16 @@ function formatGuard(v) {
         <header class="de-sec-head">
           <span class="de-num">03</span>
           <h2 class="de-title">Restore</h2>
-          <button
-            data-help="air-auto"
-            type="button" class="de-pill is-small de-head-end" :class="{ 'is-on': hfComp }" :disabled="!hfPreview"
-            role="switch" :aria-checked="hfComp" :style="{ '--pill': ACCENT }"
-            title="Set HF Restore automatically: half of the top end the cut is measured to take off the selection is put back on the vowels, and it follows the other controls. Turn the knob to take over; AUTO drops and keeps the value"
-            @click="syncComp(!hfComp)"
-          ><span class="de-pill-dot"></span>AUTO</button>
         </header>
         <div class="de-knob-row">
-          <div class="de-knob" data-help="hf-restore">
+          <!-- No AUTO pill (owner, December 2026): AUTO ships on, turning the
+               knob takes over, and a double-click hands it back to AUTO. -->
+          <div class="de-knob" data-help="hf-restore" @dblclick="syncComp(true)">
             <ModulaKnob
               variant="arc" :size="SIDE_KNOB"
               :model-value="hfAir" :min="0" :max="AIR_MAKEUP_MAX_DB" :step="0.1" :default-value="D.air"
               label="HF Restore" :color="ACCENT" :format-value="formatAir" :disabled="!hfPreview"
-              title="Add top after the cut, on Air Boost's curve, on the vowels only. While AUTO is lit this is the measured amount; turn it to take over (AUTO drops and the value stays). Double-click to reset"
+              title="Add top after the cut, on Air Boost's curve, on the vowels only. It opens set automatically to half the top end the cut takes off; turn it to set it yourself. Double-click to go back to automatic"
               @update:model-value="syncAir"
             />
           </div>
@@ -572,7 +567,7 @@ function formatGuard(v) {
 .de-band-sep { color: #5d6670; }
 
 .de-reduce { align-self: center; flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
-.de-reduce-knobs { display: flex; justify-content: space-between; align-items: flex-end; padding: 0 8px; }
+.de-reduce-knobs { display: flex; justify-content: space-between; align-items: center; padding: 0 8px; }
 .de-reduce-side {
   flex: none; min-width: 0; align-self: stretch;
   display: flex; flex-direction: column; justify-content: space-between; align-items: center;

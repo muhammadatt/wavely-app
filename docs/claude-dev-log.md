@@ -7900,3 +7900,7 @@ Then (owner) GR moved up beside THR in 01 DETECT and the IN / OUT meters down in
 The REDUCTION readout and the De-essed / Guarded key now sit in one column with the display (`.de-detect-main`), within its width, so THR and GR run the height of the display plus that row (`DETECT_HEAD_H` 32 px) — owner.
 
 Then (owner) the FREQ / REDUCTION switch left the display for the DETECT header's right end (ModulaSegmented flat, the REDUCE mode switch's look), the header joined the display's column so the switch ends at the display's right edge and THR / GR run from the header's top, and LIVE / MONITOR moved back to the display's top left (FREQ only).
+
+### De-Esser: no RESTORE AUTO pill, Lisp Guard centred, HIGH ships at 12 kHz, LEVEL / FREQ (December 2026)
+
+Owner's requests. The 03 RESTORE AUTO pill is gone; AUTO (`comp`) still ships on, turning HF Restore takes over, and a double-click on the knob now hands it back to AUTO (the knob's reset fires first, then `syncComp(true)`). Lisp Guard is centred vertically on the Amount knob (`align-items: center`). The detector's HIGH corner ships at 12 kHz (`DE_ESSER_DEFAULTS.detectHigh`, was 20000 = off); the kernel default stays off, and VoxPressor's De-ess stage and the two marketing samples pin 20000 so they render as voiced. A preset saved without `detectHigh` now reads 12 kHz. The display switch's REDUCTION is renamed LEVEL and moved to the left of FREQ (id `reduction` kept). The help page lost its AUTO (HF RESTORE) entry and its `air-auto` crop.

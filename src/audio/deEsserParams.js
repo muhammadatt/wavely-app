@@ -88,7 +88,8 @@ export const DE_ESSER_DEFAULTS = {
   soften: 0,
   detect: 4000, // Hz, the detector's high-pass corner, 3000–8000 — see detectCompDb
   // Hz, the detector's low-pass corner, 4000–20000; 20000 is OFF (detector is high-pass only).
-  detectHigh: 20000,
+  // Ships at 12 kHz (owner, December 2026; was OFF). The kernel's own default stays OFF.
+  detectHigh: 12000,
   air: 0, // dB of Air Band lift after the cut — Air Boost's curve, 0–6: the one value in effect
   // AUTO (HF RESTORE): while on, the measurement owns `air` — it writes the
   // knob (deEsserAutoAir.js) — and touching the knob takes over and turns it

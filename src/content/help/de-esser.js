@@ -10,22 +10,22 @@ export default {
     'Select the passage and press Preview — the plugin opens engaged.',
     'Turn on DELTA and raise AMOUNT until what you hear is sibilance and nothing else.',
     'If bright vowels come through in DELTA, switch the display to FREQ and drag LOW up until they drop out.',
-    'While it plays, watch the THR meter: S sounds should rise above its amber handle (coral) and vowels stay under it. Drag the handle if not, and check the REDUCTION view shades the S sounds.',
+    'While it plays, watch the THR meter: S sounds should rise above its amber handle (coral) and vowels stay under it. Drag the handle if not, and check the LEVEL view shades the S sounds.',
     'Move BAND FOCUS to taste: WIDE keeps the tone of each S, SPLIT takes only its top end.',
     'Turn DELTA off, leave AUTO lit on HF RESTORE, compare against bypass and apply.',
   ],
 
   controls: [
     {
-      label: 'FREQ / REDUCTION',
+      label: 'LEVEL / FREQ',
       shot: 'view',
-      text: 'Switches the display between the waveform, shaded wherever the plugin de-essed (REDUCTION), and the band the detector listens to (FREQ).',
+      text: 'Switches the display between the waveform, shaded wherever the plugin de-essed (LEVEL), and the band the detector listens to (FREQ).',
       details: [
         'Set the band in FREQ, with the LOW and HIGH handles over the input\'s spectrum. The threshold is set on the THR meter, in either view.',
-        'The window opens on REDUCTION.',
+        'The window opens on LEVEL.',
       ],
-      range: 'REDUCTION, FREQ',
-      default: 'REDUCTION',
+      range: 'LEVEL, FREQ',
+      default: 'LEVEL',
     },
     {
       label: 'LOW',
@@ -50,14 +50,14 @@ export default {
         'It always stays at least 1.25 times LOW, so the band never closes.',
       ],
       range: '4.0 to 20 kHz, with 20 kHz shown as OFF',
-      default: 'OFF',
+      default: '12 kHz',
     },
     {
       label: 'LIVE / MONITOR',
       shot: 'monitor',
       text: 'LIVE plays the processed audio; MONITOR plays only what the detector hears.',
       details: [
-        'Shown in the FREQ view, on the right; switching to REDUCTION goes back to LIVE. LIVE plays the processed audio. MONITOR plays the shaded band on its own: the display takes a cyan outline and, in FREQ, the band and the spectrum inside it light up cyan and the rest dims, so a vowel or breath leaking into the band is obvious. The OUT meter reads DET while it monitors, since it shows the detector\'s band, not the output.',
+        'Shown in the FREQ view, top left; switching to LEVEL goes back to LIVE. LIVE plays the processed audio. MONITOR plays the shaded band on its own: the display takes a cyan outline and, in FREQ, the band and the spectrum inside it light up cyan and the rest dims, so a vowel or breath leaking into the band is obvious. The OUT meter reads DET while it monitors, since it shows the detector\'s band, not the output.',
         'It is for listening only. Apply always renders the processed audio.',
       ],
       range: 'LIVE, MONITOR',
@@ -72,7 +72,7 @@ export default {
       ],
     },
     {
-      label: 'REDUCTION view',
+      label: 'LEVEL view',
       group: 'DETECT',
       shot: 'scope',
       text: 'The output waveform around the playhead, shaded wherever the plugin de-essed.',
@@ -156,22 +156,11 @@ export default {
         'Removing sibilance makes the whole file sound duller even when no vowel changed, because the S carried most of the file’s top end. This puts some of that impression back.',
         'It uses Air Boost’s curve and fades out as each S arrives and in the pauses, so it neither hands the cut back to the sibilants nor lifts room noise.',
         'It reads OFF at 0.',
-        'Under it, two bars on one scale: HF Lost (cyan) is the top end the cut was measured to take off the selection, with AUTO on or off; HF Restore (amber) is what the knob puts back. With AUTO on, the second sits at half the first.',
+        'It opens set automatically: half of the top end the cut is measured to take off the selection is put back, following every control that changes the cut. Turning the knob takes over and the value stays; double-click it to go back to automatic.',
+        'Under it, two bars on one scale: HF Lost (cyan) is the top end the cut was measured to take off the selection; HF Restore (amber) is what the knob puts back. While it is automatic, the second sits at half the first.',
       ],
       range: 'OFF to +6.0 dB in 0.1 dB steps',
-      default: 'Set by AUTO',
-    },
-    {
-      label: 'AUTO (HF RESTORE)',
-      group: 'RESTORE',
-      shot: 'air-auto',
-      text: 'Lets the plugin set HF RESTORE from a measurement of the selection.',
-      details: [
-        'It measures how much energy above 5 kHz the cut takes off the selection and puts half of it back, so the vowels are not over-brightened to stand in for sibilance that is meant to be gone.',
-        'It follows every control that changes the cut. Turning the HF RESTORE knob yourself takes over: AUTO goes out and the value stays.',
-      ],
-      range: 'On, Off',
-      default: 'On',
+      default: 'Automatic',
     },
     {
       label: 'LISP GUARD',
@@ -193,7 +182,7 @@ export default {
       details: [
         'In SMOOTH the well shows the cut on the current S and the 200 ms the preview runs late. In CLASSIC it shows DUCK (the wide band stage) and EQ (the split band stage).',
         'Each figure holds its peak for a second and then falls at 6 dB per second, so a 30 ms S stays on screen long enough to read.',
-        'The key beside it names the REDUCTION view\'s marks: De-essed (cyan shading) and Guarded (the white bar).',
+        'The key beside it names the LEVEL view\'s marks: De-essed (cyan shading) and Guarded (the white bar).',
       ],
     },
     {

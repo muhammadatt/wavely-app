@@ -331,7 +331,8 @@ function stageParams(p) {
       // Pinned to the DYNAMIC (CLASSIC) path, the one VoxPressor was voiced
       // on: the De-Esser's default is now EVENT, whose kernel params zero the
       // Duck and EQ, and this stage runs no EVENT stage — it would cut nothing.
-      ...DE_ESSER_DEFAULTS, mode: 'dynamic', duck, amount, levelOffset, air: 0, soften: 0, resoAmount: 0,
+      // HIGH stays OFF too, as voiced (the De-Esser's now ships at 12 kHz).
+      ...DE_ESSER_DEFAULTS, mode: 'dynamic', detectHigh: 20000, duck, amount, levelOffset, air: 0, soften: 0, resoAmount: 0,
     }),
     parallelMix: mix,
     parallelOn: mix > 0 && Number.isFinite(p.parallelAlignDb) && Number.isFinite(p.parallelMakeupDb),
