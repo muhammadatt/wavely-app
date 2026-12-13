@@ -410,16 +410,22 @@ function formatGuard(v) {
           <h2 class="de-title">Restore</h2>
         </header>
         <div class="de-knob-row">
-          <!-- No AUTO pill (owner, December 2026): AUTO ships on, turning the
-               knob takes over, and a double-click hands it back to AUTO. -->
-          <div class="de-knob" data-help="hf-restore" @dblclick="syncComp(true)">
+          <!-- AUTO sits under the knob it owns (owner, December 2026: it was in the header). -->
+          <div class="de-knob" data-help="hf-restore">
             <ModulaKnob
               variant="arc" :size="SIDE_KNOB"
               :model-value="hfAir" :min="0" :max="AIR_MAKEUP_MAX_DB" :step="0.1" :default-value="D.air"
               label="HF Restore" :color="ACCENT" :format-value="formatAir" :disabled="!hfPreview"
-              title="Add top after the cut, on Air Boost's curve, on the vowels only. It opens set automatically to half the top end the cut takes off; turn it to set it yourself. Double-click to go back to automatic"
+              title="Add top after the cut, on Air Boost's curve, on the vowels only. While AUTO is lit this is the measured amount; turn it to take over (AUTO drops and the value stays). Double-click to reset"
               @update:model-value="syncAir"
             />
+            <button
+              data-help="air-auto"
+              type="button" class="de-pill is-small de-air-auto" :class="{ 'is-on': hfComp }" :disabled="!hfPreview"
+              role="switch" :aria-checked="hfComp" :style="{ '--pill': ACCENT }"
+              title="Set HF Restore automatically: half of the top end the cut is measured to take off the selection is put back on the vowels, and it follows the other controls. Turn the knob to take over; AUTO drops and keeps the value"
+              @click="syncComp(!hfComp)"
+            ><span class="de-pill-dot"></span>AUTO</button>
           </div>
         </div>
         <!-- Two bars stacked on one 12 dB scale (owner, December 2026: the one
@@ -530,6 +536,7 @@ function formatGuard(v) {
 
 .de-knob-row { display: flex; align-items: flex-start; justify-content: center; gap: 24px; }
 .de-knob { display: flex; flex-direction: column; align-items: center; }
+.de-air-auto { margin-top: 10px; }
 
 
 .de-pill {

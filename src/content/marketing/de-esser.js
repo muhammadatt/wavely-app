@@ -54,6 +54,7 @@ export default {
     { shot: 'amount' },
     { shot: 'split' },
     { shot: 'hf-restore' },
+    { shot: 'air-auto' },
     { shot: 'lisp-guard' },
     { shot: 'reduction' },
   ],

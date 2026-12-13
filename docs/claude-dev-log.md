@@ -7904,3 +7904,7 @@ Then (owner) the FREQ / REDUCTION switch left the display for the DETECT header'
 ### De-Esser: no RESTORE AUTO pill, Lisp Guard centred, HIGH ships at 12 kHz, LEVEL / FREQ (December 2026)
 
 Owner's requests. The 03 RESTORE AUTO pill is gone; AUTO (`comp`) still ships on, turning HF Restore takes over, and a double-click on the knob now hands it back to AUTO (the knob's reset fires first, then `syncComp(true)`). Lisp Guard is centred vertically on the Amount knob (`align-items: center`). The detector's HIGH corner ships at 12 kHz (`DE_ESSER_DEFAULTS.detectHigh`, was 20000 = off); the kernel default stays off, and VoxPressor's De-ess stage and the two marketing samples pin 20000 so they render as voiced. A preset saved without `detectHigh` now reads 12 kHz. The display switch's REDUCTION is renamed LEVEL and moved to the left of FREQ (id `reduction` kept). The help page lost its AUTO (HF RESTORE) entry and its `air-auto` crop.
+
+### De-Esser: RESTORE's AUTO pill back, under the HF Restore knob (December 2026)
+
+Owner: restore it, below the knob rather than in the header. The double-click-to-AUTO hand-back added with its removal is gone (double-click resets again); the help entry, crop and marketing tour spot are back. The crop is from the header position and is stale until `npm run help:shots -- de-esser`.
