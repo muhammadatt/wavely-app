@@ -44,7 +44,7 @@ const {
   plParams, plPreview, plDelta, plPopCut, plBurstCut, plPops, plBursts,
   plInputLevels, plOutputLevels,
   togglePreview, syncParam, applyParams, toggleDelta, getScope, holdScope, clearScope, resetCounts,
-  apply, teardown, closeModal,
+  apply, teardown, closeModal, scopeHearsFile,
 } = pluginApi
 
 const presets = usePluginPresets(PLOSIVE_PRESET_PLUGIN, plosiveSettings(pluginApi))
@@ -159,6 +159,7 @@ const parseDepth = t => Math.abs(parseFloat(t))
             :plosive-color="BURST_COLOR"
             :legend="{ treated: 'POP', plosive: 'BURST', guard: null }"
             :held="!isPlaying"
+            :hears-file="scopeHearsFile"
             :height="112"
             title="Plosive Tamer activity: the waveform, shaded amber where a pop was cut and lavender where a T, K or P release was — playhead at the centre, played audio to its left, audio about to play to its right"
             @request-play="togglePlayback"

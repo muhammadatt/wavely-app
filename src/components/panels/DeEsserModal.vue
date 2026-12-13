@@ -69,7 +69,7 @@ const {
   hfAmount, hfSplit, hfTotal, hfGuard, hfBand, hfSoften, hfSoftenCut, hfAir, hfAirLossDb, hfComp, hfDetect, hfDetectHigh, hfAudition, hfDuck, hfBroadband, hfDelta, hfPreview,
   hfLevelOffset, refreshLevel,
   hfReduction, hfInputLevels, hfOutputLevels, hfTotalReduction, hfSoftenDepthDb,
-  togglePreview, syncSoften, syncAir, syncComp, syncDetect, syncDetectHigh, scheduleAutoAir, syncTotal, syncSplit, syncGuard, applyParams, toggleDelta, toggleAudition,
+  togglePreview, scopeHearsFile, syncSoften, syncAir, syncComp, syncDetect, syncDetectHigh, scheduleAutoAir, syncTotal, syncSplit, syncGuard, applyParams, toggleDelta, toggleAudition,
   hfAirLamp, getScope, getDetector, holdScope, clearScope, getInputSpectrum,
   hfMode, hfEventAmount, hfEventSplit,
   syncMode, syncEventAmount, syncEventSplit,
@@ -132,7 +132,7 @@ const DETECT_TITLE_H = 34
 const detectView = ref('reduction')
 const VIEW_OPTIONS = [
   { value: 'reduction', label: 'LEVEL', title: 'LEVEL - the waveform around the playhead, shaded wherever the de-esser cut' },
-  { value: 'spectrum', label: 'FREQ', title: "FREQ - the input's spectrum and the detector's band: drag LOW and HIGH to set where it listens" },
+  { value: 'spectrum', label: 'FREQ', title: "FREQ - the input's spectrum and the detector's range: drag LOW and HIGH to set where it listens" },
 ]
 // LIVE / MONITOR shows in FREQ only, so leaving FREQ goes back to LIVE: the
 // audio is never left monitoring behind a hidden switch.
@@ -267,17 +267,17 @@ function formatGuard(v) {
               <h2 class="de-title">Detect</h2>
               <!-- The detector's band, kept with the rest of the detector (owner):
                    the same values the strip's handles show. -->
-              <span class="de-band-fields" title="The band the detector listens to: drag or type the edges here, drag them in the strip, or turn on MONITOR to hear it">
+              <span class="de-band-fields" title="The range the detector listens to: drag or type the edges here, drag them in the strip, or turn on MONITOR to hear it">
                 <DeviceField
                   :model-value="hfDetect" :min="DETECT_HZ_MIN" :max="lowMaxHz" :step="10" log
-                  label="" unit="Hz" :format-value="fmtHz" :parse="parseHz"
+                  label="" aria-label="Detector range, low edge" unit="Hz" :format-value="fmtHz" :parse="parseHz"
                   :accent="LISTEN_COLOR" :width="72" :disabled="!hfPreview"
                   @update:model-value="syncDetect"
                 />
                 <span class="de-band-to" aria-hidden="true">TO</span>
                 <DeviceField
                   :model-value="hfDetectHigh" :min="highMinHz" :max="DETECT_HI_MAX" :step="10" log
-                  label="" unit="Hz" :format-value="fmtHigh" :parse="parseHigh"
+                  label="" aria-label="Detector range, high edge" unit="Hz" :format-value="fmtHigh" :parse="parseHigh"
                   :accent="LISTEN_COLOR" :width="72" :disabled="!hfPreview"
                   @update:model-value="syncDetectHigh"
                 />
@@ -300,7 +300,7 @@ function formatGuard(v) {
               :grid-freqs="GRID_FREQS" :tap-fn="getInputSpectrum" :trigger-fn="reductionNow"
               :listen-color="LISTEN_COLOR" :disabled="!hfPreview"
               :audition="hfAudition"
-              :scope-fn="getScope" :envelope-fn="envelope" :scope-seconds="HF_SCOPE_SECONDS * 2" :held="!isPlaying"
+              :scope-fn="getScope" :envelope-fn="envelope" :hears-file="scopeHearsFile" :scope-seconds="HF_SCOPE_SECONDS * 2" :held="!isPlaying"
               :view="detectView" @request-play="togglePlayback"
               @update:detect="syncDetect" @update:detect-high="syncDetectHigh" @update:audition="toggleAudition"
             />
@@ -485,7 +485,7 @@ function formatGuard(v) {
         <LevelMeter
           variant="modula" scale-side="right" :levels="hfOutputLevels" :height="LEVELS_H"
           :label="hfAudition ? 'DET' : 'OUT'" :label-color="hfAudition ? LISTEN_COLOR : undefined"
-          :title="hfAudition ? 'MONITOR is on: this meter shows the band the detector hears, not the processed output' : undefined"
+          :title="hfAudition ? 'MONITOR is on: this meter shows what the detector hears, not the processed output' : undefined"
         />
       </div>
     </div>

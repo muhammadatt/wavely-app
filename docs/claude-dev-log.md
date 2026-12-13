@@ -7929,3 +7929,13 @@ Owner feedback, all done:
 ### De-Esser: Amount knob smaller, rows evened (December 2026)
 
 Owner: Amount is the largest knob on purpose but was bigger than needed. It is now 120 px (`AMOUNT_KNOB`, was 150). The controls row was 337 px against DETECT's 272. With the knob alone the row stayed tall, held up by the IN / OUT ladders (302 px), so `LEVELS_H` is 240 → 216 and the display `STRIP_H` 168 → 200 (THR and GR grow with it). Measured at 778 px: DETECT 304, controls 307. Tightening REDUCE's gap to 8 px was tried and put AMOUNT against BAND FOCUS; it stays 14.
+
+### De-Esser scope: review fixes to the one-source waveform (December 2026)
+
+Review of c95c51c (the scope's played half drawn from the timeline, the ring only placing the shading) found three ways the two sources disagree, fixed here:
+
+- **Latency.** The ring records the stage's OUTPUT, and preview does not compensate latency. In SMOOTH (EVENT, 200 ms) every wash landed ~200 ms after its S (~10 % of the 2 s half window). The ring now carries `latencyS` (`setLatency`; EVENT's lookahead in SMOOTH, 0 in CLASSIC, the Plosive Tamer's 8 ms), and the face is centred on the audio being HEARD: both halves read the timeline at playhead − latency.
+- **Jumps.** The ring was cleared only when playback resumed elsewhere, so a click or ±5 s while stopped, or a loop wrapping, put the old shading over new audio. The ring now keeps a running `total`; the scope watches the playhead (`envelope.playhead()`) and, on a jump, shades only points pushed after it (plus the latency's worth still in flight).
+- **Chains.** A slot with live slots ahead hears their output, not the file (`hearsFile` in usePluginChain.js, each composable's `scopeHearsFile`). There the De-Esser / Plosive scope draws the ring's own waveform again, and the Soft Clipper's history is its ring (the clipper's real input), so a peak over the line is one that crossed it. Solo, all three keep the timeline.
+
+Also: the detector's LOW / HIGH fields get screen-reader names (DeviceField `ariaLabel`), user-facing text calls the detector's span its RANGE now that BAND names the Split, and CLAUDE.md no longer says the scope shows the output waveform.

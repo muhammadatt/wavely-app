@@ -112,6 +112,9 @@ export function createDeEsser(audioContext) {
     // makeup ('preair'), so the wrapper's delta is only what was removed.
     worklet.port.postMessage({ type: 'listen', mode: audition ? 'sidechain' : delta ? (post.length ? 'preair' : 'delta') : 'off' })
     spectrumDelay.delayTime.value = (audition ? 0 : post.reduce((s, [, l]) => s + l, 0)) / audioContext.sampleRate
+    // In EVENT the scope reads the EVENT stage's output, D samples behind its
+    // input; the softener's own points are not delayed.
+    scope.setLatency(eventOn(params) && eventNode ? eventLatencySamples(audioContext.sampleRate) / audioContext.sampleRate : 0)
     let last = worklet
     for (const [node] of audition ? [] : post) {
       last.connect(node)

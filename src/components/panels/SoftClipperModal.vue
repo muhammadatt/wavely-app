@@ -28,7 +28,7 @@ const {
   autoMakeup, toggleAutoMakeup,
   SOFT_CLIPPER_MAKEUP_MIN_DB, SOFT_CLIPPER_MAKEUP_MAX_DB,
   syncFixedThreshold,
-  setShape, apply, teardown, closeModal,
+  setShape, apply, teardown, closeModal, scopeHearsFile,
   ceilingSetters: measuredSetters, setCeilingFromPreset,
 } = useSoftClipper()
 
@@ -335,6 +335,7 @@ const ceilingSetters = computed(() => measuredSetters.value.map(p => ({
         <ClipperScope
           :data-fn="getScope"
           :envelope-fn="envelope"
+          :hears-file="scopeHearsFile"
           :window-seconds="SCOPE_SECONDS * 2"
           mode="fixed"
           :fixed-threshold-db="fixedThresholdDb"

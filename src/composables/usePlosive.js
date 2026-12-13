@@ -1,7 +1,7 @@
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
-import { registerChainPlugin } from './usePluginChain.js'
+import { hearsFile, registerChainPlugin } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import { applyPlosiveRegion, computePeakCache } from '../audio/processing.js'
 import { regionAlignDb } from '../audio/analysisWindow.js'
@@ -252,6 +252,10 @@ const copies = pluginCopies((copy, life) => {
       })
     }
 
+    // Whether the scope's timeline waveform is what this copy hears: a chain slot
+    // with live slots ahead hears their output instead (usePluginChain.js).
+    const scopeHearsFile = computed(() => hearsFile(plosiveEffect.id))
+
     registerChainPlugin({
       id: plosiveEffect.id,
       windowId,
@@ -276,6 +280,7 @@ const copies = pluginCopies((copy, life) => {
     }
 
     return {
+      scopeHearsFile,
       plParams,
       plPreview,
       plDelta,

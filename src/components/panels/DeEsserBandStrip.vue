@@ -70,6 +70,8 @@ const props = defineProps({
   scopeSeconds: { type: Number, default: 4 },
   /** The transport is stopped: the REDUCTION view holds its picture. */
   held: { type: Boolean, default: false },
+  /** The effect hears the file itself (DeEsserScope's `hearsFile`). */
+  hearsFile: { type: Boolean, default: true },
 })
 
 const emit = defineEmits(['update:detect', 'update:detectHigh', 'update:audition', 'requestPlay'])
@@ -192,6 +194,7 @@ const shade = computed(() => ({
         :accent="listenColor"
         :legend="NO_LEGEND"
         :held="held"
+        :hears-file="hearsFile"
         :height="height"
         title="De-Esser activity: the waveform, shaded wherever it de-essed — playhead at the centre, played audio to its left, audio about to play to its right"
         @request-play="emit('requestPlay')"
@@ -279,7 +282,7 @@ const shade = computed(() => ({
           <button
             type="button" class="sbs-mode-btn" :class="{ 'is-on': audition }"
             :disabled="disabled" :aria-pressed="audition"
-            title="MONITOR - play only what the detector hears (the shaded band). Use it to check that vowels and breath stay out of the range. Monitoring only; Apply always renders the processed audio"
+            title="MONITOR - play only what the detector hears (the shaded range). Use it to check that vowels and breath stay out of the range. Monitoring only; Apply always renders the processed audio"
             @click="!audition && emit('update:audition', true)"
           >MONITOR</button>
         </div>

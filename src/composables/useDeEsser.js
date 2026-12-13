@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
-import { registerChainPlugin } from './usePluginChain.js'
+import { hearsFile, registerChainPlugin } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import { applyDeEsserPluginRegion, computePeakCache, measureDeEsserAutoAir } from '../audio/processing.js'
 import { regionAlignDb } from '../audio/analysisWindow.js'
@@ -615,6 +615,10 @@ const copies = pluginCopies((copy, life) => {
       })
     }
 
+    // Whether the scope's timeline waveform is what this copy hears: a chain slot
+    // with live slots ahead hears their output instead (usePluginChain.js).
+    const scopeHearsFile = computed(() => hearsFile(deEsserEffect.id))
+
     registerChainPlugin({
       id: deEsserEffect.id,
       windowId,
@@ -639,6 +643,7 @@ const copies = pluginCopies((copy, life) => {
     }
 
     return {
+      scopeHearsFile,
       hfAmount,
       hfResoAmount,
       hfSoften,

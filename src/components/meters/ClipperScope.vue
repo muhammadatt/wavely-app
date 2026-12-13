@@ -94,6 +94,12 @@ const props = defineProps({
    */
   envelopeFn: { type: Function, default: null },
   /**
+   * The clipper hears the file itself (a solo copy, or no live chain slots
+   * ahead). Only then is the timeline what crosses the line; otherwise the
+   * history is the ring — the clipper's real input — whenever it is live.
+   */
+  hearsFile: { type: Boolean, default: true },
+  /**
    * Total time across the face, in seconds — half behind the playhead, half
    * ahead of it. The behind half is the effect's whole ring, so this should be
    * twice the effect's SCOPE_SECONDS: pass less and the lookahead runs at a
@@ -262,9 +268,12 @@ function draw(dtMs) {
   const future = props.envelopeFn?.(0, halfSeconds, LOOKAHEAD_COLUMNS) ?? null
   const ringLive = live && scope && scope.filled > 0
   // One source for the waveform on both sides of the marker: the timeline, read the
-  // same way either side, so a peak keeps its size and shape as it crosses. The ring
-  // is the fallback only where there is no timeline to read.
-  const behind = props.envelopeFn?.(-halfSeconds, halfSeconds, LOOKAHEAD_COLUMNS) ?? null
+  // same way either side, so a peak keeps its size and shape as it crosses — while
+  // the clipper hears the file. ⚠ In a chain with live slots ahead it hears their
+  // output, and a peak drawn over the line must be one that genuinely crossed it,
+  // so the live ring (its real input) draws the history there.
+  const timeline = props.envelopeFn?.(-halfSeconds, halfSeconds, LOOKAHEAD_COLUMNS) ?? null
+  const behind = props.hearsFile || !(live && scope && scope.filled > 0) ? timeline : null
 
   // Both halves share one seconds-per-pixel, which is what makes the picture
   // read as a single timeline with a marker on it rather than as two panes.
