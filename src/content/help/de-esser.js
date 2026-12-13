@@ -11,7 +11,7 @@ export default {
     'Turn on DELTA and raise AMOUNT until what you hear is sibilance and nothing else.',
     'If bright vowels come through in DELTA, switch the display to FREQ and drag LOW up until they drop out.',
     'While it plays, watch the THR meter: S sounds should rise above its amber handle (coral) and vowels stay under it. Drag the handle if not, and check the LEVEL view shades the S sounds.',
-    'Move BAND FOCUS to taste: WIDE keeps the tone of each S, SPLIT takes only its top end.',
+    'Move BAND to taste: WIDE keeps the tone of each S, SPLIT takes only its top end.',
     'Turn DELTA off, leave AUTO lit on HF RESTORE, compare against bypass and apply.',
   ],
 
@@ -66,9 +66,9 @@ export default {
     {
       label: 'IN / OUT and GR',
       shot: 'out-meter',
-      text: 'The input and output levels in dBFS, after RESTORE. GR NOW, the gain reduction at this moment, sits beside the THR meter in DETECT.',
+      text: 'The input and output levels in dBFS, after RESTORE. GR, the gain reduction at this moment, sits beside the THR meter in DETECT.',
       details: [
-        'GR NOW falls from the top as the cut deepens, full at 24 dB, and holds each S for a moment so it can be seen. PEAK REDUCTION under the display holds the deepest cut of the last second.',
+        'GR falls from the top as the cut deepens, full at 24 dB, and holds each S for a moment so it can be seen. PEAK REDUCTION under the display holds the deepest cut of the last second.',
         'The IN / OUT scale gives the top 24 dB most of its height, where the level is read; below −24 it compresses, so its lower marks carry no numbers.',
       ],
     },
@@ -99,10 +99,10 @@ export default {
       default: 'AUTO (0.0 dB)',
     },
     {
-      label: 'AUTO THR',
+      label: 'AUTO',
       group: 'DETECT',
       shot: 'advanced',
-      text: 'The AUTO THR pill under the THR meter. Lit, the De-Esser uses the threshold Amount sets and the handle sits at the dashed line. Dragging the handle takes over: AUTO goes out and the value stays. Light it again to go back to the threshold Amount sets.',
+      text: 'The AUTO pill under the THR meter. Lit, the De-Esser uses the threshold Amount sets and the handle sits at the dashed line. Dragging the handle takes over: AUTO goes out and the value stays. Light it again to go back to the threshold Amount sets.',
       range: 'On, Off',
       default: 'On',
     },
@@ -123,7 +123,7 @@ export default {
       label: 'AMOUNT',
       group: 'REDUCE',
       shot: 'amount',
-      text: 'How much de-essing you get, shared between the two cutting stages by BAND FOCUS.',
+      text: 'How much de-essing you get, shared between the two cutting stages by BAND.',
       details: [
         'The wide band stage turns the whole S down while it lasts, keeping its shape and tone. At full strength it reaches a 4:1 ratio and up to 12 dB of cut.',
         'The split band stage then cuts only the top end above 4.5 kHz, on whatever the wide band stage left hot. At full strength it reaches 6:1 and up to 24 dB.',
@@ -135,7 +135,7 @@ export default {
       default: '60 %',
     },
     {
-      label: 'BAND FOCUS',
+      label: 'BAND',
       group: 'REDUCE',
       shot: 'split',
       text: 'Decides where AMOUNT goes: to the wide band stage, the split band stage, or a mix of the two.',
@@ -190,7 +190,7 @@ export default {
     {
       label: 'PEAK REDUCTION',
       shot: 'reduction',
-      text: 'Under the display: the deepest cut of the last second, in total. GR NOW, beside THR, is the cut at this moment.',
+      text: 'Under the display: the deepest cut of the last second, in total. GR, beside THR, is the cut at this moment.',
       details: [
         'In SMOOTH the well beside it shows LATENCY: the 200 ms the preview runs late, since SMOOTH decides each S before it is heard (Apply lines the result back up). In CLASSIC it shows what each stage took: DUCK (the wide band stage) and EQ (the split band stage).',
         'Each figure holds its peak for a second and then falls at 6 dB per second, so a 30 ms S stays on screen long enough to read.',

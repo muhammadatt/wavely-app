@@ -324,7 +324,7 @@ function formatGuard(v) {
                 role="switch" :aria-checked="!hfAdvanced" :style="{ '--pill': ACCENT }"
                 title="AUTO: the threshold Amount sets. Drag the handle on the THR meter to take over; AUTO drops and keeps the handle where you left it"
                 @click="syncAdvanced(!hfAdvanced)"
-              ><span class="de-pill-dot"></span>AUTO THR</button>
+              ><span class="de-pill-dot"></span>AUTO</button>
             </template>
           </DeEsserDetMeter>
           <!-- GR beside THR (owner): the cut right next to the threshold that triggers it. -->
@@ -336,7 +336,7 @@ function formatGuard(v) {
                 <div class="de-gr-rungs"></div>
               </div>
             </div>
-            <span class="de-gr-cap">GR NOW</span>
+            <span class="de-gr-cap">GR</span>
           </div>
           </div>
         </div>
@@ -359,7 +359,7 @@ function formatGuard(v) {
           </div>
         </header>
         <!-- Amount and Lisp Guard on one row, Lisp Guard centred on the Amount
-             knob; Band Focus under them across the same width (owner, December 2026). -->
+             knob; Band under them across the same width (owner, December 2026). -->
         <div class="de-reduce" :style="{ width: `${FOCUS_W}px` }">
           <div class="de-reduce-knobs">
             <div class="de-knob" data-help="amount">
@@ -369,7 +369,7 @@ function formatGuard(v) {
                 label="Amount" :color="ACCENT" :format-value="formatPct" :disabled="!hfPreview"
                 :title="isEvent
                   ? 'How much de-essing. Like the CLASSIC Amount it lowers the threshold and takes more off each S as you turn it up, so both modes cut about the same at the same setting. One gain for the whole S. Double-click to reset'
-                  : 'How much de-essing, shared between the two stages by Band Focus: the wide band Duck (turns the whole S down, keeping its shape and tone) and the split band EQ (a dynamic cut of the top end, on whatever the Duck left hot). Double-click to reset'"
+                  : 'How much de-essing, shared between the two stages by Band: the wide band Duck (turns the whole S down, keeping its shape and tone) and the split band EQ (a dynamic cut of the top end, on whatever the Duck left hot). Double-click to reset'"
                 @update:model-value="onAmount"
               />
             </div>
@@ -385,7 +385,7 @@ function formatGuard(v) {
           </div>
           <div class="de-focus" data-help="split">
             <div class="de-focus-head">
-              <span class="m-caption">Band Focus</span>
+              <span class="m-caption">Band</span>
               <span class="de-focus-num">{{ formatSplit(splitValue) }}</span>
             </div>
             <ModulaFillSlider
@@ -393,7 +393,7 @@ function formatGuard(v) {
               :model-value="splitValue" :min="0" :max="100" :step="1" :default-value="splitDefault"
               label="" :ends="['WIDE', 'SPLIT']" flat :format-value="formatSplit"
               :color="ACCENT" :disabled="!hfPreview"
-              aria-label="Band focus: wide band or split band"
+              aria-label="Band: wide band or split band"
               :title="isEvent
                 ? 'Left: the whole S is turned down. Right: only its top end, above 2.5 kHz, with the same one gain for the whole S. Double-click to reset'
                 : 'Where the Amount goes. Left: all to the wide band Duck, which turns the whole S down and keeps its tone. Right: all to the split band EQ, which cuts only the top end. Double-click to reset'"
