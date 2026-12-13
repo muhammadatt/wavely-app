@@ -7865,3 +7865,7 @@ Owner: the cyan shading where the de-esser cut was redundant with the coral (whi
 ### Detector display: FREQ / THRESHOLD labels (December 2026)
 
 Owner: the SPECTRUM / DETECTOR switch reads FREQ / THRESHOLD (named for what each view sets); ids stay `spectrum` / `detector`. LIVE / MONITOR moved to the well's top right and shows only in FREQ, since MONITOR is for checking the band. Choosing THRESHOLD while monitoring turns MONITOR off — otherwise the audio would keep playing the detector band with no visible switch to undo it.
+
+## De-Esser: DETECT lamp removed (December 2026)
+
+Owner: in the current layout the lamp beside the DETECT title is no longer needed. The GR bar beside the display holds each S for a moment, the FREQ view lights the detector's band cyan while it triggers, and the THRESHOLD view turns the envelope coral over the line, so the lamp said the same thing a fourth time. Removed from the panel (with its held reading and `lampStyle`), the help page's "DETECT lamp" entry, the marketing tour hotspot and the `deess-lamp` screenshot.

@@ -120,17 +120,6 @@ const detectView = ref('detector')
 // The GR bar: 0 dB at the top, full at 24 dB, falling from the top as the cut deepens.
 const GR_FULL_DB = 24
 
-/** A lamp: dark at 0, lit and glowing at 1. */
-function lampStyle(level, colour) {
-  const on = Math.min(1, Math.max(0, level))
-  return {
-    background: on > 0.05 ? colour : 'rgba(255,255,255,.16)',
-    opacity: on > 0.05 ? 0.45 + 0.55 * on : 1,
-    boxShadow: on > 0.05 ? `0 0 ${Math.round(3 + 5 * on)}px ${colour}` : 'none',
-  }
-}
-
-
 // The Amount and its Split are a view over the two stages (useDeEsser): what
 // each stage actually got, as a note under the knob.
 const isEvent = computed(() => hfMode.value === 'event')
@@ -176,12 +165,6 @@ const shown = useHeldReadings({
   soft: () => hfSoftenCut.value,
   event: () => hfEventCut.value,
 }, { holdMs: 1000, fallPerSec: 6, everyMs: 200 })
-// The de-ess lamp: lit by either stage's cut, held a moment so a 30 ms "s" is seen
-// (the cut itself reads once or twice a frame). Full at 3 dB.
-const lampHeld = useHeldReadings({
-  cut: () => Math.max(hfBroadband.value, hfReduction.value, isEvent.value ? hfEventCut.value : 0),
-}, { holdMs: 120, fallPerSec: 20 })
-const deessLamp = computed(() => Math.round(Math.min(1, lampHeld.value.cut / 3) * 20) / 20)
 // The GR bar's own fast hold: a 30 ms "s" lights it for a moment, then it falls.
 /** The reduction right now (the GR meter's value), for the spectrum's cut shading. */
 const reductionNow = () => hfTotalReduction.value
@@ -246,11 +229,6 @@ function formatGuard(v) {
         <header class="de-sec-head">
           <span class="de-num">01</span>
           <h2 class="de-title">Detect</h2>
-          <span
-            data-help="deess-lamp" class="de-lamp" :style="lampStyle(deessLamp, LISTEN_COLOR)"
-            role="img" aria-label="Sibilance being reduced"
-            title="Lit while the de-esser is cutting"
-          ></span>
           <!-- The detector's band, kept with the rest of the detector (owner):
                the same values the strip's handles show. -->
           <span class="de-band-well" title="The band the detector listens to: drag its edges in the strip, or turn on MONITOR to hear it">
@@ -513,7 +491,6 @@ function formatGuard(v) {
   color: #c9d0d6;
 }
 .de-head-end { margin-left: auto; }
-.de-lamp { margin-left: 4px; width: 7px; height: 7px; border-radius: 50%; flex: none; }
 
 .de-knob-row { display: flex; align-items: flex-start; justify-content: center; gap: 24px; }
 .de-knob { display: flex; flex-direction: column; align-items: center; }

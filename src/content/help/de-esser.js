@@ -72,15 +72,6 @@ export default {
       ],
     },
     {
-      label: 'DETECT lamp',
-      group: 'DETECT',
-      shot: 'deess-lamp',
-      text: 'The lamp beside DETECT lights while the de-esser is cutting.',
-      details: [
-        'It is held for a moment so a short S still shows, and is fully lit at 3 dB of cut.',
-      ],
-    },
-    {
       label: 'THRESHOLD view',
       group: 'DETECT',
       shot: 'detector-view',

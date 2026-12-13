@@ -51,7 +51,6 @@ export default {
     { shot: 'detect-high' },
     { shot: 'monitor' },
     { shot: 'out-meter' },
-    { shot: 'deess-lamp' },
     { shot: 'amount' },
     { shot: 'split' },
     { shot: 'hf-restore' },

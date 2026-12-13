@@ -50,17 +50,6 @@
         "h": 211
       }
     },
-    "deess-lamp": {
-      "src": "/help/shots/de-esser/deess-lamp.png",
-      "w": 69,
-      "h": 22,
-      "at": {
-        "x": 103,
-        "y": 307,
-        "w": 57,
-        "h": 10
-      }
-    },
     "amount": {
       "src": "/help/shots/de-esser/amount.png",
       "w": 131,
