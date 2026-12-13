@@ -2,7 +2,8 @@ export default {
   summary: 'Turns each S, SH and CH down only while it sounds, and puts a little air back on the vowels afterwards.',
 
   intro: [
-    'The De-Esser turns down S, SH and CH sounds only while they sound, then puts a little air back on the vowels so the voice does not go dull. A lisp guard stops it from ever pulling an S down far enough to sound like a TH.',
+    'The De-Esser turns down S, SH and CH sounds only while they sound. Its threshold adapts to the level of the voice around each S, so it keeps catching the same sibilance when the narrator gets louder, quieter or moves off the mic. A lisp guard protects against over-cutting: no S is pulled so far down that it sounds like a TH. HF RESTORE then brings back the natural brightness the cut took away, on the vowels only, so the voice does not go dull and the sibilance does not come back.',
+    'It has two modes. SMOOTH (the default) finds each S whole and lowers it by one steady amount from start to end, which keeps its natural onset and tail. CLASSIC is the usual de-esser, a cut that follows the S moment by moment. In both, BAND sets how the cut is made: wideband turns the whole S down and keeps its tone, split-band works as a dynamic EQ that cuts only its top end.',
     'Use it when sibilance pokes out of an otherwise good recording and a static high cut would dull everything else. The display shows either the waveform, shaded wherever it acted, or the range the detector listens to, over the spectrum; the THR meter beside it shows what the detector hears against the threshold.',
   ],
 
@@ -76,7 +77,7 @@ export default {
       label: 'LEVEL view',
       group: 'DETECT',
       shot: 'scope',
-      text: 'The output waveform around the playhead, shaded wherever the plugin de-essed.',
+      text: 'The waveform around the playhead, shaded wherever the plugin de-essed.',
       details: [
         'The playhead is at the centre: what has played is to its left, what is coming to its right. How strongly a region is shaded follows how deep the cut went.',
         'Reduced regions are shaded cyan (De-essed). A white bar along the bottom marks where the lisp guard held a cut back (Guarded).',
@@ -92,6 +93,7 @@ export default {
         'The bar is the detector\'s level: in CLASSIC the peak between LOW and HIGH, in SMOOTH the peak of each sound against the voice around it. It is shown against the threshold the detector is really using, so in CLASSIC a loud vowel, which raises the threshold, reads lower.',
         'In SMOOTH only sounds the detector takes for an S are drawn bright. It judges nothing else, so a louder vowel is drawn dim and is never cut, even above the handle.',
         'A tick holds the last S for a moment, and the figure above the meter (LAST S) says how far over (+) or under (−) the handle it was. It freezes while the transport is stopped, so you can set the handle against it.',
+        'The threshold is adaptive: it follows the level of the voice around each S rather than sitting at a fixed dB. In CLASSIC a slow follower of the voice (200 Hz to 3 kHz) raises it while vowels are loud, up to 8 dB, so an S has to stand out from the speech it sits in; it never drops below its base, so breath in quiet passages is not caught. In SMOOTH each S is measured against the voice just before it (a 300 ms average of the vowels and other non-sibilant sound). Either way a louder passage or a narrator moving off the mic does not change which S sounds are caught. On top of that, the whole file\'s level is measured once, so a setting does the same job on a quiet recording and a hot one.',
         'The scale is dB from the threshold Amount sets, marked by the faint dashed line. Turning Amount up already lowers it; the handle moves it further from there, in either mode, so Amount keeps its meaning.',
         'Focus the meter and use the arrow keys: 0.5 dB a step, 3 dB with Shift. Double-click, or Delete, goes back to AUTO.',
       ],
@@ -110,11 +112,12 @@ export default {
       label: 'SMOOTH / CLASSIC',
       group: 'REDUCE',
       shot: 'mode',
-      text: 'Chooses how each S is turned down: by one steady cut per S (SMOOTH), or by a gain that follows it (CLASSIC).',
+      text: 'Chooses how each S is turned down: by one uniform cut across the whole S (SMOOTH), or by a gain that follows it moment by moment (CLASSIC).',
       details: [
-        'SMOOTH listens 200 ms ahead, finds each S as a whole and lowers it by one amount from just before it starts to just after it ends, with short fades outside it — what an editor does by hand with clip gain. The S keeps its own shape and tone; nothing pumps inside it.',
+        'SMOOTH listens 200 ms ahead, finds each S as a whole and lowers it by one amount from just before it starts to just after it ends, with short fades outside it — what an editor does by hand with clip gain. Because the gain does not move inside the S, its onset and tail keep their natural shape: nothing pumps, and the S does not start loud and then get clamped.',
+        'CLASSIC reacts as the S arrives, so the first moment of each S can get through before the cut lands, and the cut moves with the S\'s level. It can sound tighter on a fast, busy delivery.',
         'SMOOTH delays the sound by 200 ms while you preview. The applied result is lined up with the original.',
-        'CLASSIC is the usual de-esser: the cut follows the S moment by moment, with no delay.',
+        'CLASSIC is the usual de-esser and adds no delay.',
         'Presets saved before SMOOTH existed open in CLASSIC.',
       ],
       default: 'SMOOTH',
@@ -138,8 +141,9 @@ export default {
       label: 'BAND',
       group: 'REDUCE',
       shot: 'split',
-      text: 'Decides where AMOUNT goes: to the wide band stage, the split band stage, or a mix of the two.',
+      text: 'Sets how the cut is made, from wideband to split-band: the whole S turned down, only its top end cut like a dynamic EQ, or a mix of the two.',
       details: [
+        'Wideband lowers the whole signal while an S sounds. Split-band is a dynamic EQ: a high shelf that dips only the frequencies where the sibilance sits and leaves the rest of the voice at full level.',
         'All the way left, every S is turned down whole and keeps its timbre — usually the most natural sound.',
         'All the way right, only the top end of each S is cut, which keeps more of its level but changes its colour.',
         'The two stages work in series, so the split band stage only takes what the wide band stage did not.',
@@ -152,9 +156,9 @@ export default {
       label: 'HF RESTORE',
       group: 'RESTORE',
       shot: 'hf-restore',
-      text: 'Adds a little top end back after the cut, on the vowels only.',
+      text: 'Restores the natural brightness the de-essing took away, without bringing the sibilance back: the lift goes on the vowels only.',
       details: [
-        'Removing sibilance makes the whole file sound duller even when no vowel changed, because the S carried most of the file’s top end. This puts some of that impression back.',
+        'Removing sibilance makes the whole file sound duller even when no vowel changed, because the S carried most of the file’s top end. This puts some of that brightness back.',
         'It uses Air Boost’s curve and fades out as each S arrives and in the pauses, so it neither hands the cut back to the sibilants nor lifts room noise.',
         'It reads OFF at 0. While AUTO is lit the knob is dimmed: it shows the value AUTO chose, the HF Restore bar\'s figure, and turning it takes over.',
         'Under it, two bars on one scale: HF Lost (cyan) is the top end the cut was measured to take off the selection, with AUTO on or off; HF Restore (amber) is what the knob puts back. With AUTO on, the second sits at half the first.',
@@ -178,7 +182,7 @@ export default {
       label: 'LISP GUARD',
       group: 'REDUCE',
       shot: 'lisp-guard',
-      text: 'Stops any S being pulled further below the voice than a normal S sits, so heavy settings cannot turn S into TH.',
+      text: 'Protects against over-cutting: no S is pulled further below the voice than a normal S sits, so heavy settings cannot turn S into TH.',
       details: [
         'It sets a floor relative to the held voice level (measured between 200 Hz and 3 kHz), from −22 dB at 1 % to −10 dB at 100 %. No cut may take an S below it.',
         'It limits the total of both stages. Flatter fricatives such as F, which sit naturally quieter and cannot lisp, get less of it, so a hot F can still be reduced.',
