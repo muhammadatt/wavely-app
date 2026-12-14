@@ -83,7 +83,7 @@ export const NOISE_SOURCES = ['selection', 'auto', 'adaptive']
  * the file.
  *
  * NOISE FROM: SELECTION (a stretch of room tone the user picks and Learns),
- * AUTO (the file's quietest tenth, learned on turn-on) — both LEARNED, each
+ * AUTO (the file's quietest steady noise, ≤ 2 s, learned on turn-on) — both LEARNED, each
  * kept per document, so switching between them never throws a profile away —
  * or ADAPTIVE — the kernel tracks the noise every
  * frame (NoiseTracker, MCRA-2), seeded from the profile when there is one, so
@@ -566,6 +566,7 @@ const copies = pluginCopies((copy, life) => {
           worstGapDb: result.worstGapDb,
           worstGapHz: result.worstGapHz,
           excessDb: result.excessDb,
+          fallback: !!result.fallback,
           frames: result.frames,
           seconds: Math.min(end - start, NOISE_PROFILE_MAX_S),
           start,

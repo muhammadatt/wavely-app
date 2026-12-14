@@ -4,7 +4,7 @@ export default {
   intro: [
     'Spectral Denoise learns what the background noise of a recording sounds like and turns that noise down wherever it is louder than the voice, all in the browser with no upload.',
     'It works on steady noise: hiss, a computer fan, air conditioning, preamp noise. Noise that changes from moment to moment, such as traffic, keyboards or other voices, passes through. For that, use Noise Reduction. ROOM also turns down the echo a room leaves after each word, the tail that fills the gaps when the mic is a little far away in an untreated room; it shortens that tail, not the boxy colour the room gives the voice itself.',
-    'NOISE FROM chooses where the noise comes from: a SELECTION of room tone you pick, AUTO (the quietest tenth of the file), or ADAPTIVE, which follows the noise as it plays, for noise that rises and falls or a place in the Effect Chain after a compressor.',
+    'NOISE FROM chooses where the noise comes from: a SELECTION of room tone you pick, AUTO (up to two seconds of the quietest steady noise in the file), or ADAPTIVE, which follows the noise as it plays, for noise that rises and falls or a place in the Effect Chain after a compressor.',
   ],
 
   quickStart: [
@@ -35,7 +35,7 @@ export default {
     {
       label: 'NOISE FROM',
       shot: 'noise-from',
-      text: 'On the FIND THE NOISE screen, which the window opens on while there is no noise to work from. Where the noise comes from: SELECTION learns it from a stretch you select; AUTO (FROM PAUSES) from the quietest tenth of the file, which on speech is the pauses; ADAPTIVE follows it while the audio plays.',
+      text: 'On the FIND THE NOISE screen, which the window opens on while there is no noise to work from. Where the noise comes from: SELECTION learns it from a stretch you select; AUTO (FROM PAUSES) from up to two seconds of the quietest STEADY noise in the file, which on speech is the pauses, leaving out breaths, word tails and anything else that rises and falls; ADAPTIVE follows it while the audio plays.',
       details: [
         'On SELECTION, select a second or two of room tone with no voice in it and press Learn from selection. Before you press it, the status line turns amber if the selection seems to hold speech or is longer than five seconds. In the Effect Chain, once the effects before this one have changed, the button reads Relearn.',
         'SELECTION and AUTO each keep their own profile for each file, so switching between them throws nothing away.',

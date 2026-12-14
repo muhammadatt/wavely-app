@@ -92,8 +92,8 @@ const selectionIsLearned = computed(() => {
 const label = computed(() => {
   const s = props.strip
   if (props.kind === 'auto') {
-    if (props.learning) return 'QUIETEST 10% · LEARNING…'
-    return s?.quiet ? 'QUIETEST 10% · USED AS THE NOISE' : 'QUIETEST 10% · NOT LEARNED YET'
+    if (props.learning) return 'QUIETEST STEADY NOISE · LEARNING…'
+    return s?.quiet ? 'QUIETEST STEADY NOISE · USED' : 'QUIETEST STEADY NOISE · NOT LEARNED YET'
   }
   if (props.kind === 'selection') {
     if (props.learning) return 'SELECTED · LEARNING…'

@@ -70,7 +70,7 @@ export default {
   ],
   specs: [
     { label: 'Method', value: 'Spectral noise-profile reduction (MMSE-LSA)' },
-    { label: 'Noise from', value: 'A selection, the quietest 10% of the file, or tracked (Adaptive)' },
+    { label: 'Noise from', value: 'A selection, the quietest steady noise in the file, or tracked (Adaptive)' },
     { label: 'Best on', value: 'Steady noise: hiss, fans, air conditioning, room tone' },
     { label: 'Controls', value: 'Noise from, Reduction, Threshold, Room' },
     { label: 'Preview', value: 'Real time, while you play' },

@@ -4,8 +4,8 @@
  *
  * ⚠ It is NOT the Reduction knob. Reduction is a floor on the gain; the
  * MMSE-LSA rule, Threshold and Smoothing decide how near the noise gets to it
- * (Reduction 40 measures ~30 dB at Threshold 0, ~35 at +3 / +6; Reduction 60
- * at Threshold 0 only ~39). The readout
+ * (Reduction 40 measures ~34 dB at Threshold 0, ~36 at +3 / +6; Reduction 60
+ * at Threshold 0 ~50). The readout
  * once printed noise − Reduction and promised up to 20 dB that never came.
  *
  * So it RUNS THE KERNEL: one second of deterministic white noise against its

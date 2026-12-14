@@ -485,11 +485,13 @@ import { noiseDropDb, cachedNoiseDropDb } from '../../src/audio/denoiserNoiseDro
 
 test('noise floor readout: the measured drop, not the Reduction knob', () => {
   const p = (reductionDb, thresholdDb) => ({ reductionDb, thresholdDb, smoothing: 50 })
-  // Measured: R40 / +6 36.0 dB, R40 / 0 29.9, R60 / +3 47.1 (Threshold 0 still falls short of the knob).
+  // Measured: R40 / +6 36.1 dB, R40 / 0 33.8, R60 / 0 50.2 (Threshold 0 still falls short of the knob).
+  // The probe's profile is AUTO's quietest steady noise, unbiased; under the
+  // old quietest-10 % rule it read low and R40 / 0 measured 29.9.
   const deep = noiseDropDb(p(40, 6))
   assert.ok(deep > 33 && deep < 39, `R40 / +6: ${deep.toFixed(2)}`)
   const shallow = noiseDropDb(p(40, 0))
-  assert.ok(shallow > 27 && shallow < 33, `R40 / 0: ${shallow.toFixed(2)}`)
+  assert.ok(shallow > 31 && shallow < 35.5, `R40 / 0: ${shallow.toFixed(2)}`)
   const def = noiseDropDb(p(12, 3))
   assert.ok(def > 8 && def < 12, `R12 / +3: ${def.toFixed(2)}`)
   assert.equal(cachedNoiseDropDb(p(40, 6)), deep)
@@ -541,4 +543,47 @@ test('selectionCheck: room tone passes, speech and long selections are flagged b
   assert.equal(selectionCheck(file, file, 60).kind, 'speech')
   // Nothing to read: no verdict.
   assert.equal(selectionCheck(null, file, 1), null)
+})
+
+test('AUTO takes the quietest STEADY noise, up to 2 s: a file with few pauses keeps the voice out', () => {
+  // 6 s phrases with 0.7 s pauses, each phrase dying away into its pause over
+  // ~250 ms, so under 8 % of the file is noise alone: the quietest 10 %
+  // reached into the tails.
+  const n = SR * 60
+  const nz = noise(n, 0.003, 3)
+  const x = Float32Array.from(nz)
+  const period = 6.7, voiced = 6
+  for (let i = 0; i < n; i++) {
+    const t = i / SR
+    const u = t % period
+    const env = u < voiced ? 1 : Math.exp(-(u - voiced) / 0.03)
+    let v = 0
+    for (let h = 1; h <= 20; h++) v += Math.sin(2 * Math.PI * 140 * h * t) / h
+    x[i] += 0.15 * env * v
+  }
+  const clean = learnNoiseProfile(nz, { mode: 'all' })
+  const p = learnNoiseProfile(x, { withFrames: true })
+  assert.ok(p.ok && !p.fallback)
+  assert.ok(p.frames <= Math.round(2 * SR / 512) && p.frames >= 100, `${p.frames} frames`)
+  for (const f of p.chosenFrames) {
+    const start = (f * 512) / SR % period, end = (f * 512 + 2048) / SR % period
+    assert.ok(start >= voiced + 0.1 && end > start, `frame at ${(f * 512 / SR).toFixed(2)} s holds the voice or its tail`)
+  }
+  for (const h of [1, 3, 8]) {
+    const k = Math.round(140 * h / SR * 2048)
+    const off = 10 * Math.log10(p.profile[k] / clean.profile[k])
+    assert.ok(Math.abs(off) < 2, `${140 * h} Hz: ${off.toFixed(1)} dB off the noise alone`)
+  }
+  assert.ok(p.excessDb < 1, `excess ${p.excessDb.toFixed(2)}`)
+})
+
+test('AUTO: no steady stretch anywhere falls back to the quietest share and says so', () => {
+  // Noise whose level jumps 8 dB every 60 ms: never steady over 200 ms.
+  const n = SR * 10
+  const x = noise(n, 0.01, 5)
+  for (let i = 0; i < n; i++) if (Math.floor(i / (SR * 0.06)) % 2) x[i] *= 2.5
+  const p = learnNoiseProfile(x)
+  assert.ok(p.ok && p.fallback)
+  const steady = learnNoiseProfile(noise(n, 0.01, 5))
+  assert.ok(steady.ok && !steady.fallback && steady.frames === Math.round(2 * SR / 512))
 })

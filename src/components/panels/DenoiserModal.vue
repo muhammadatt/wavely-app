@@ -82,7 +82,7 @@ const ROOM_TAPER = downwardTaper(0, 100)
 
 const TILES = [
   { value: 'selection', label: 'SELECTION', hint: '', title: 'Learn the noise from a stretch you select that has no speech in it' },
-  { value: 'auto', label: 'AUTO', hint: '', title: 'Learn the noise from the pauses: the quietest 10% of the file' },
+  { value: 'auto', label: 'AUTO', hint: '', title: 'Learn the noise from the pauses: up to 2 s of the quietest steady noise in the file' },
   { value: 'adaptive', label: 'ADAPTIVE', hint: '', title: 'No fixed profile: follow the noise level as it rises and falls' },
 ]
 
@@ -150,7 +150,7 @@ const learnButton = computed(() => {
     }
   }
   if (st.kind === 'stale' || st.kind === 'none') {
-    return { label: st.kind === 'none' ? 'Learn' : 'Relearn', primary: false, title: 'Learn the noise from the quietest 10% of the file', run: () => learn('auto') }
+    return { label: st.kind === 'none' ? 'Learn' : 'Relearn', primary: false, title: 'Learn the noise from the quietest steady noise in the file', run: () => learn('auto') }
   }
   return null
 })
@@ -218,10 +218,10 @@ const status = computed(() => {
     }
   }
   if (st.kind === 'none') {
-    return { title: 'Not learned yet', sub: 'switch the plugin on to find the quietest 10% of the file', show: true }
+    return { title: 'Not learned yet', sub: 'switch the plugin on to find the quietest steady noise in the file', show: true }
   }
   const n = pauseCount.value
-  const from = n > 0 ? `${n} ${n === 1 ? 'pause' : 'pauses'}` : 'the quietest 10%'
+  const from = n > 0 ? `${n} ${n === 1 ? 'pause' : 'pauses'}` : 'the quietest steady noise'
   if (st.kind === 'weak') {
     const hz = st.worstGapHz >= 1000 ? `${st.worstGapHz / 1000} kHz` : `${st.worstGapHz} Hz`
     const w = {
@@ -229,12 +229,13 @@ const status = computed(() => {
       close: [`The noise comes within ${Math.round(st.worstGapDb)} dB of the voice`, `around ${hz}: reducing it will cost some voice`],
       gap: [`Only ${Math.round(st.gapDb)} dB under the speech`, 'few clean pauses. Try Selection'],
     }[st.why] ?? ['The noise profile may be unreliable', '']
-    return { title: w[0], sub: w[1], warn: true, ready: true, show: true }
+    // The tooltip also names the plugins the noise was heard through.
+    return { title: w[0], sub: w[1], tip: `${w[0]}: ${w[1]}${through(st.upstreamLabels)}`, warn: true, ready: true, show: true }
   }
   const secs = (st.frames * 512) / (st.sampleRate || 44100)
   return {
     title: `Noise learned from ${from}`,
-    sub: `${secs.toFixed(1)} s from the quietest 10% of the file · ${db(st.noiseDb)}, ${Math.round(st.gapDb)} dB under the speech${through(st.upstreamLabels)}`,
+    sub: `${secs.toFixed(1)} s of the quietest steady noise in the file · ${db(st.noiseDb)}, ${Math.round(st.gapDb)} dB under the speech${through(st.upstreamLabels)}`,
     ready: true,
   }
 })
@@ -442,7 +443,7 @@ const fmtPct = v => `${Math.round(v)}`
 
         <div class="dn-status" data-help="status" :class="{ 'is-warn': status.warn }">
           <span class="dn-status-led" :class="{ 'is-on': status.ready, 'is-warn': status.warn }" />
-          <span class="dn-status-text" :title="status.sub ? `${status.title}: ${status.sub}` : status.title"><b>{{ status.title }}</b><span v-if="status.show && status.sub"> · {{ status.sub }}</span></span>
+          <span class="dn-status-text" :title="status.tip ?? (status.sub ? `${status.title}: ${status.sub}` : status.title)"><b>{{ status.title }}</b><span v-if="status.show && status.sub"> · {{ status.sub }}</span></span>
         </div>
 
         <div class="dn-strip" data-help="strip">
@@ -568,7 +569,7 @@ const fmtPct = v => `${Math.round(v)}`
           </header>
           <div class="dn-status" data-help="status" :class="{ 'is-warn': status.warn }">
             <span class="dn-status-led" :class="{ 'is-on': status.ready, 'is-warn': status.warn }" />
-            <span class="dn-status-text" :title="status.sub ? `${status.title}: ${status.sub}` : status.title"><b>{{ status.title }}</b></span>
+            <span class="dn-status-text" :title="status.tip ?? (status.sub ? `${status.title}: ${status.sub}` : status.title)"><b>{{ status.title }}</b></span>
           </div>
         </section>
         <section class="dn-card dn-io">
