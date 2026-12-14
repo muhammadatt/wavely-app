@@ -527,8 +527,15 @@ export class DenoiserKernel {
         // can say how far the tail came down (power-weighted: the tail is
         // heard as energy, not as a count of cells).
         if (late && late[k] >= noise[k] * inv) {
+          const gp = gain[k] * gain[k] * p
           t.roomIn += p
-          t.roomOut += gain[k] * gain[k] * p
+          t.roomOut += gp
+          // Per display band too, for the spectrum's ROOM area.
+          if (t.roomCellsB) {
+            t.roomCellsB[b]++
+            t.roomInB[b] += p
+            t.roomOutB[b] += gp
+          }
         }
         continue
       }

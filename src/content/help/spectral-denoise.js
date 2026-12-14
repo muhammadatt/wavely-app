@@ -24,6 +24,7 @@ export default {
       details: [
         'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. At REDUCTION 0 it sits where the noise started; pulling REDUCTION or THRESH down sinks it, and a dashed amber line (NOISE PROFILE) stays where it began: the noise the plugin works from, learned from the pauses or your selection, or on ADAPTIVE the level it is tracking. CHANGE on the NOISE PROFILE card learns it again.',
         'While the file plays, a thin grey line (INPUT) shows the sound coming in at each frequency right now: in a pause it drops onto the noise profile, in speech the voice rises above it. It is hidden while stopped.',
+        'With ROOM up, a violet area (ROOM) shows the room’s echo: how loud the tail is, at each frequency, in the moments after words where the plugin predicts one. The dashed violet line is where it was, the area where these settings leave it, so the gap between them is what ROOM takes off. It is an average over a sample of the selection (or the file), like VOICE LOST, and does not move while playing; it sits above the noise because it is measured only where the echo stands over it. Only the late tail shows: the first reflections are left alone and are not drawn.',
         'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Pulling THRESH or REDUCTION down grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
       ],
     },
@@ -97,7 +98,7 @@ export default {
       shot: 'room',
       text: 'The right fader: how much of the room’s echo tail is turned down, the sound that hangs on after each word. At OFF the echo is left alone.',
       details: [
-        'Lower on the fader (a higher number) takes more of the tail. At 50 it takes what the plugin predicts the room left behind; at 100, four times that, and at 25 a quarter. More takes more of the voice too, and the VOICE row shows it.',
+        'Lower on the fader (a higher number) takes more of the tail. At 50 it takes what the plugin predicts the room left behind; at 100, three times that, and at 25 a third. More takes more of the voice too, and the VOICE row shows it.',
         'The prediction needs to know how long the room rings. The plugin measures that from the file when ROOM is first raised, where words stop abruptly; the ROOM row’s tooltip says what it found. A file with few clear word endings is given 0.4 s, a typical small room.',
         'It shortens the late echo, after about the first 50 ms. The first reflections, which give a voice its boxy “in a room” colour, arrive with the voice and stay; an EQ is the tool for that colour.',
         'It shares the REDUCTION fader’s depth: the echo goes no further down than REDUCTION lets the noise go, so a deep room may want REDUCTION above its default.',

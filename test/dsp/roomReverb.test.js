@@ -174,3 +174,24 @@ test('room decay: too short or too quiet to say is null, not a guess', () => {
   assert.equal(estimateRoomDecay(new Float32Array(1000), SR), null)
   assert.equal(estimateRoomDecay(new Float32Array(SR * 2), SR), null)
 })
+
+test('ROOM on the spectrum: the tail per band, after under before, above the noise, and absent with ROOM off', async () => {
+  const { measureVoiceLoss } = await import('../../src/audio/denoiserVoiceLoss.js')
+  const { mix } = inRoom(syllables(SR * 8), 0.5)
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbDecayS: 0.5 }
+  assert.equal(measureVoiceLoss(mix, SR, { ...params, reverbAmount: 0 }).roomBandsDb, null)
+  const r = measureVoiceLoss(mix, SR, { ...params, reverbAmount: 100 })
+  assert.ok(r.roomBandsDb, 'a tail is found')
+  const { before, after } = r.roomBandsDb
+  let drawn = 0, cutSum = 0
+  for (let b = 0; b < before.length; b++) {
+    if (!(before[b] === before[b])) { assert.ok(!(after[b] === after[b])); continue }
+    drawn++
+    assert.ok(after[b] <= before[b] + 1e-6, `band ${b}: after ${after[b].toFixed(1)} over before ${before[b].toFixed(1)}`)
+    cutSum += before[b] - after[b]
+  }
+  assert.ok(drawn >= 10, `${drawn} bands drawn`)
+  assert.ok(cutSum / drawn > 0.5, `mean cut ${(cutSum / drawn).toFixed(2)} dB per band`)
+  // The per-band figures sum to the same energy the ROOM row reports, so the two cannot disagree in sign.
+  assert.ok(r.roomDb > 0)
+})

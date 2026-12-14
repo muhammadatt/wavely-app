@@ -46,6 +46,13 @@ const props = defineProps({
   noiseDropDb: { type: Number, default: null },
   /** While playing: the input's level per band now, dB on the profile's scale; null when stopped. */
   liveInDb: { type: Object, default: null },
+  /**
+   * ROOM: the predicted late tail per display band, dB on the profile's scale
+   * (no Sensitivity), before and after the cut — the mean power of the cells
+   * the tail owns (denoiserVoiceLoss.js). NaN where too few. null = not shown.
+   */
+  roomBeforeDb: { type: Object, default: null },
+  roomAfterDb: { type: Object, default: null },
 })
 
 /** The voice-lost strip above the plot: its box (px, added to `height`), and the bars' reach. */
@@ -55,6 +62,8 @@ const VOICE_LANE_MAX_DB = 12
 /** A bar's colour is at full strength from this cut (dB), faint below it. */
 const VOICE_LANE_FULL_DB = 6
 const VOICE_RED = '#ff5f57'
+/** ROOM's colour: apart from the noise's amber, the voice's red and INPUT's grey. */
+const ROOM_VIOLET = '#a98bff'
 
 
 const MIN_DB = -120
@@ -155,12 +164,13 @@ function draw(now = performance.now()) {
 
   // NOISE where these settings put it, and where it started.
   const line = props.profileDb
+  const t = props.threshold
+  const drop = Math.max(0, props.noiseDropDb ?? 0)
+  const noiseAfter = b => line[b] - t - drop
   if (line) {
     const n = line.length
-    const t = props.threshold
-    const drop = Math.max(0, props.noiseDropDb ?? 0)
     const before = b => line[b] - t
-    const after = b => line[b] - t - drop
+    const after = noiseAfter
     path(n, after)
     g.fillStyle = withAlpha(props.accent, 0.42)
     g.fill()
@@ -169,6 +179,58 @@ function draw(now = performance.now()) {
       // Amber, as the noise is: it is where the amber area started.
       stroke(n, before, withAlpha(props.accent, 0.85), 1.2, [4, 3])
     }
+  }
+
+  // ROOM: the echo's level where there is echo — dashed before the cut, the
+  // area where it ends up. The area fills only above the noise's own area
+  // (it is drawn over it), so the two never mix into a third colour. Bands
+  // with too few tail cells are gaps, not guesses.
+  const rb = props.roomBeforeDb
+  const ra = props.roomAfterDb
+  if (rb && ra && rb.length === ra.length) {
+    const n = ra.length
+    const a = props.voiceBusy ? 0.5 : 1
+    const ok = b => ra[b] === ra[b] && rb[b] === rb[b]
+    const floorY = b => (line && line.length === n ? yOfDb(noiseAfter(b)) : base)
+    // Runs of drawable bands, each as points [x, band]; a run touching an end
+    // of the axis is held out to the plot's side, as the other curves are.
+    const runs = []
+    let run = null
+    for (let b = 0; b < n; b++) {
+      if (!ok(b)) { run = null; continue }
+      if (!run) { run = []; runs.push(run); if (b === 0) run.push([GL, 0]) }
+      run.push([xOfBand(b, n), b])
+      if (b === n - 1) run.push([GL + pw, b])
+    }
+    g.fillStyle = withAlpha(ROOM_VIOLET, 0.3 * a)
+    for (const r of runs) {
+      for (let i = 0; i + 1 < r.length; i++) {
+        const [x0, b0] = r[i]
+        const [x1, b1] = r[i + 1]
+        const t0 = yOfDb(ra[b0]), t1 = yOfDb(ra[b1])
+        const f0 = Math.max(t0, floorY(b0)), f1 = Math.max(t1, floorY(b1))
+        if (f0 - t0 < 0.5 && f1 - t1 < 0.5) continue
+        g.beginPath()
+        g.moveTo(x0, t0); g.lineTo(x1, t1); g.lineTo(x1, f1); g.lineTo(x0, f0)
+        g.closePath()
+        g.fill()
+      }
+    }
+    const strokeRuns = (vals, style, dash) => {
+      g.setLineDash(dash)
+      g.strokeStyle = style
+      g.lineWidth = 1.2
+      g.lineJoin = 'round'
+      for (const r of runs) {
+        if (r.length < 2) continue
+        g.beginPath()
+        r.forEach(([x, b], i) => (i ? g.lineTo(x, yOfDb(vals[b])) : g.moveTo(x, yOfDb(vals[b]))))
+        g.stroke()
+      }
+      g.setLineDash([])
+    }
+    strokeRuns(ra, withAlpha(ROOM_VIOLET, 0.95 * a), [])
+    strokeRuns(rb, withAlpha(ROOM_VIOLET, 0.8 * a), [4, 3])
   }
 
   // INPUT, while playing: the input per band, one solid line.
@@ -226,7 +288,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb], schedule)
+watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb, props.roomBeforeDb, props.roomAfterDb], schedule)
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)

@@ -320,6 +320,18 @@ const roomResult = computed(() => {
 })
 
 /**
+ * ROOM on the spectrum: the echo per band before and after the cut, from the
+ * same measurement (voiceLoss.roomBandsDb). Shown only while ROOM is up — a
+ * measurement taken before ROOM went off would otherwise linger.
+ */
+const roomBands = computed(() => (reverb.value > 0 ? voiceLoss.value?.roomBandsDb ?? null : null))
+const roomKeyTitle = computed(() => {
+  if (!(reverb.value > 0)) return 'ROOM is off. Raise the ROOM fader to see the room\'s echo here'
+  if (!roomBands.value) return 'The room\'s echo, once measured'
+  return 'The room\'s echo where there is echo, on average: dashed before ROOM, the violet area after'
+})
+
+/**
  * The window is resizable: a drag's extra height goes to the spectrum and the
  * faders beside it (one height, so the fader's travel stays level with the plot).
  */
@@ -507,6 +519,7 @@ const fmtPct = v => `${Math.round(v)}`
               <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
               <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
               <span><i class="dn-key is-voice" />VOICE LOST</span>
+              <span :class="{ 'is-idle': !roomBands }" :title="roomKeyTitle"><i class="dn-key is-room" />ROOM</span>
             </div>
           </div>
         <div class="dn-spectrum" data-help="spectrum">
@@ -520,6 +533,8 @@ const fmtPct = v => `${Math.round(v)}`
             :voice-loss-db="voiceLoss?.bandsDb ?? null" :voice-busy="voiceLossBusy"
             :noise-drop-db="noiseDrop"
             :live-in-db="liveSpectrum ? inBandsDb : null"
+            :room-before-db="roomBands?.before ?? null"
+            :room-after-db="roomBands?.after ?? null"
           />
         </div>
         </div>
@@ -647,6 +662,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
 .dn-key.is-before { width: 14px; height: 0; border-top: 2px dashed #e8a33d; }
 .dn-key.is-removed-noise { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .45) 0 1px, rgba(255, 255, 255, .08) 1px 4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
+.dn-key.is-room { width: 12px; height: 8px; border-radius: 2px; background: rgba(169, 139, 255, .45); box-shadow: inset 0 1.5px 0 #a98bff; }
 .dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--m-accent) 60%, transparent); }
 
 /* NOISE FROM card */
