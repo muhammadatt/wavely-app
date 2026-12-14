@@ -73,9 +73,37 @@ function roomBands(t) {
  *   the sample holds no voice at all. roomDb: with REVERB on, how far the
  *   predicted late tail's energy came down (dB, ≥ 0); null with it off or no
  *   tail found. roomBandsDb: { before, after } per display band (see
- *   roomBands), or null with REVERB off or no tail found.
+ *   roomBands), or null with REVERB off or no tail found. With REVERB on,
+ *   also what ECHO CAN reach (owner, December 2026: the display shows the
+ *   echo still AVAILABLE to cut, not a level ECHO cannot get near): the same
+ *   cells rendered at ECHO 100 (`ECHO_REACH_AMOUNT`) with every other setting
+ *   as given — roomMaxDb (dB, ≥ 0) and roomBandsDb.max (the after level per
+ *   band at ECHO 100). The cells are told apart by the tail at the ESTIMATE
+ *   (reverbClassify), so both renders tally the same cells.
  */
 export function measureVoiceLoss(mono, sampleRate, kernelParams) {
+  const tally = runTally(mono, sampleRate, kernelParams)
+  const roomDb = roomDropDb(tally)
+  const roomBandsDb = roomDb == null ? null : roomBands(tally)
+  let roomMaxDb = null
+  if (roomBandsDb) {
+    const amount = +kernelParams.reverbAmount || 0
+    const reach = amount >= ECHO_REACH_AMOUNT ? tally : runTally(mono, sampleRate, { ...kernelParams, reverbAmount: ECHO_REACH_AMOUNT })
+    roomMaxDb = roomDropDb(reach)
+    roomBandsDb.max = roomBands(reach)?.after ?? roomBandsDb.after
+    if (!(roomMaxDb >= roomDb)) roomMaxDb = roomDb // never "reached" more than reachable
+  }
+  return { ...voiceResult(tally), roomDb, roomMaxDb, roomBandsDb }
+}
+
+/** The ECHO setting the "available" area measures against: the fader's top. */
+export const ECHO_REACH_AMOUNT = 100
+
+function roomDropDb(t) {
+  return t.roomIn > 0 && t.roomOut > 0 ? Math.max(0, 10 * Math.log10(t.roomIn / t.roomOut)) : null
+}
+
+function runTally(mono, sampleRate, kernelParams) {
   const kernel = new DenoiserKernel(sampleRate)
   kernel.setParams(kernelParams)
   const settleS = kernelParams.noiseMode === 'adaptive' ? 3 : 0.6
@@ -97,8 +125,10 @@ export function measureVoiceLoss(mono, sampleRate, kernelParams) {
     const len = Math.min(128, n - off)
     kernel.process([mono.subarray(off, off + len)], [out.subarray(0, len)], len)
   }
-  const roomDb = tally.roomIn > 0 && tally.roomOut > 0 ? Math.max(0, 10 * Math.log10(tally.roomIn / tally.roomOut)) : null
-  const roomBandsDb = roomDb == null ? null : roomBands(tally)
+  return tally
+}
+
+function voiceResult(tally) {
   let cells = 0
   let cutDb = 0
   let maxCells = 0
@@ -108,7 +138,7 @@ export function measureVoiceLoss(mono, sampleRate, kernelParams) {
     if (tally.in[b] > maxCells) maxCells = tally.in[b]
   }
   const bandsDb = new Float32Array(DENOISE_DISPLAY_BANDS).fill(NaN)
-  if (!(cells > 0) || cells < tally.cells * MIN_VOICE_SHARE) return { totalDb: null, bandsDb, roomDb, roomBandsDb }
+  if (!(cells > 0) || cells < tally.cells * MIN_VOICE_SHARE) return { totalDb: null, bandsDb }
   // Pooled over ±SMOOTH_BANDS (cell-weighted): one band's few cells made a
   // comb of spikes that read as noise rather than a place on the spectrum.
   for (let b = 0; b < DENOISE_DISPLAY_BANDS; b++) {
@@ -121,5 +151,5 @@ export function measureVoiceLoss(mono, sampleRate, kernelParams) {
     }
     bandsDb[b] = d / c
   }
-  return { totalDb: cutDb / cells, bandsDb, roomDb, roomBandsDb }
+  return { totalDb: cutDb / cells, bandsDb }
 }

@@ -314,10 +314,14 @@ const roomResult = computed(() => {
     ? `The room's decay was measured at ${decay.toFixed(2)} s.`
     : 'The room\'s decay is not measured yet (or the file has too few clear word endings to tell), so 0.4 s is assumed.'
   if (d == null) return { value: voiceLossBusy.value ? 'measuring…' : '—', busy: voiceLossBusy.value, title: decayText }
+  // TAKEN OF REACHABLE (owner, December 2026), as REACHED reads the noise:
+  // what these settings take off the echo moments, of what ECHO 100 would.
+  const m = Math.max(d, voiceLoss.value?.roomMaxDb ?? d)
+  const f = x => (x < 0.05 ? '0.0' : x.toFixed(1))
   return {
-    value: `${d < 0.05 ? '0.0' : `−${d.toFixed(1)}`} dB`,
+    value: `${f(d)} of ${f(m)} dB`,
     busy: voiceLossBusy.value,
-    title: `The room's echo tail comes down ${d.toFixed(1)} dB (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). ${decayText} It only lowers the late tail; the room's colour stays.`,
+    title: `The moments after words where ECHO predicts echo come down ${f(d)} dB; at ECHO 100 they would come down ${f(m)} dB, the most ECHO can take on this material (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The violet area on the display is the rest still available. ${decayText} It only lowers the late tail; the room's colour stays.`,
   }
 })
 
@@ -328,9 +332,9 @@ const roomResult = computed(() => {
  */
 const roomBands = computed(() => (reverb.value > 0 ? voiceLoss.value?.roomBandsDb ?? null : null))
 const roomKeyTitle = computed(() => {
-  if (!(reverb.value > 0)) return 'ECHO is off. Raise the ECHO fader to see the echo it takes off'
-  if (!roomBands.value) return 'The echo ECHO takes off, once measured'
-  return 'The echo ECHO takes off, on average: the violet band runs from where the echo was to where it ends up, as thick as the cut'
+  if (!(reverb.value > 0)) return 'ECHO is off. Raise the ECHO fader to see the echo it can still take off'
+  if (!roomBands.value) return 'The echo ECHO can still take off, once measured'
+  return 'The echo ECHO can still take off, on average: the violet area runs from where ECHO leaves the echo now down to where ECHO 100 would, so it shrinks as you raise ECHO; the dashed line is where it started'
 })
 
 /**
@@ -537,6 +541,7 @@ const fmtPct = v => `${Math.round(v)}`
             :live-in-db="liveSpectrum ? inBandsDb : null"
             :room-before-db="roomBands?.before ?? null"
             :room-after-db="roomBands?.after ?? null"
+            :room-max-db="roomBands?.max ?? null"
           />
         </div>
         </div>

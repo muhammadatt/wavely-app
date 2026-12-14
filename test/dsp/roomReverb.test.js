@@ -236,3 +236,23 @@ test('ROOM on the spectrum: more ROOM sinks the area, the dashed line holds stil
   assert.ok(Math.abs(before[0] - before[2]) < 0.01, `before ${before.map(v => v.toFixed(2))}`)
   assert.ok(after[0] > after[1] && after[1] > after[2], `after ${after.map(v => v.toFixed(2))}`)
 })
+
+test('ECHO available: what is left to take shrinks as ECHO rises and is gone at ECHO 100', async () => {
+  const { measureVoiceLoss } = await import('../../src/audio/denoiserVoiceLoss.js')
+  const { mix } = inRoom(syllables(SR * 8), 0.5)
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbDecayS: 0.5 }
+  const runs = [25, 50, 100].map(a => measureVoiceLoss(mix, SR, { ...params, reverbAmount: a }))
+  // The reachable figure is ECHO 100's, whatever the fader says; taken never exceeds it.
+  for (const r of runs) {
+    assert.ok(r.roomMaxDb >= r.roomDb, `taken ${r.roomDb} of ${r.roomMaxDb}`)
+    assert.ok(Math.abs(r.roomMaxDb - runs[2].roomMaxDb) < 1e-9, 'one reachable figure for every setting')
+  }
+  const left = runs.map(r => r.roomMaxDb - r.roomDb)
+  assert.ok(left[0] > left[1] && left[1] > left[2], `left ${left.map(v => v.toFixed(2))}`)
+  assert.ok(left[2] < 1e-9, 'nothing left at ECHO 100')
+  // Per band: the max level sits at or under where ECHO leaves the echo now.
+  const { after, max } = runs[0].roomBandsDb
+  for (let b = 0; b < after.length; b++) {
+    if (Number.isFinite(after[b]) && Number.isFinite(max[b])) assert.ok(max[b] <= after[b] + 1e-6, `band ${b}`)
+  }
+})
