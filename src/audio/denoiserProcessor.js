@@ -177,6 +177,9 @@ export class DenoiserKernel {
     // `reverbLag` frames (a ring), this frame's estimate, and the noise + reverb
     // the gain rule decides against. Allocated on first use.
     this.reverbOn = false
+    // Offline tally only (`reverbTally`): predict the tail at ECHO 0 so the
+    // panel can show the whole echo available to cut, without applying it.
+    this.reverbTrack = false
     this.reverbScale = 0
     this.reverbLag = Math.max(1, Math.round(REVERB_LATE_S * sampleRate / this.hopSize))
     this.reverbRing = null
@@ -278,6 +281,10 @@ export class DenoiserKernel {
     // 100 = 3×, 25 = ⅓× (owner, December 2026: 4× ate too much of the voice;
     // squared, 100 was 4×; linear before that, 100 was 2×).
     const amount = clamp(+p.reverbAmount || 0, 0, 100)
+    // ECHO 0 with `reverbTally` (offline only, never the worklet): the tail is
+    // predicted at the estimate and tallied, but the gain never hears it.
+    const tallyOnly = amount === 0 && !!p.reverbTally
+    const predict = tallyOnly ? 50 : amount
     const decayS = clamp(+p.reverbDecayS || DENOISER_KERNEL_DEFAULTS.reverbDecayS, ...REVERB_DECAY_RANGE_S)
     // Echo start (bench): a different lag needs a ring of its own length.
     const lateS = Number.isFinite(+p.reverbLateS) ? clamp(+p.reverbLateS, 0, 0.2) : REVERB_LATE_S
@@ -290,13 +297,13 @@ export class DenoiserKernel {
       }
     }
     const lagS = (this.reverbLag * this.hopSize) / this.sampleRate
-    this.reverbScale = (amount / 50) ** REVERB_AMOUNT_EXP * 10 ** (-6 * lagS / decayS)
+    this.reverbScale = (predict / 50) ** REVERB_AMOUNT_EXP * 10 ** (-6 * lagS / decayS)
     // The offline tally classifies cells against the tail at the ESTIMATE
     // (amount 50, 1×), not the scaled one: scaled, more ROOM took louder cells
     // into "room" and fewer into "voice", so each setting averaged a different
     // set and the ROOM area rose with the fader instead of sinking.
-    this.reverbClassify = amount > 0 ? (50 / amount) ** REVERB_AMOUNT_EXP : 0
-    if (amount > 0 && !this.reverbRing) {
+    this.reverbClassify = predict > 0 ? (50 / predict) ** REVERB_AMOUNT_EXP : 0
+    if (predict > 0 && !this.reverbRing) {
       this.reverbRing = Array.from({ length: this.reverbLag + 1 }, () => new Float64Array(this.binCount))
       this.reverbPsd = new Float64Array(this.binCount)
       this.reverbLate = new Float64Array(this.binCount)
@@ -309,8 +316,9 @@ export class DenoiserKernel {
     }
     // Turned on mid-stream, it starts from an empty history rather than one
     // left over from an earlier run.
-    if (amount > 0 && !this.reverbOn) this._resetReverb()
+    if (predict > 0 && !this.reverbTrack) this._resetReverb()
     this.reverbOn = amount > 0
+    this.reverbTrack = predict > 0
     // Speech-aware weight (the bench's Room floor / Room fall; the shipping
     // REVERB_WEIGHT_MIN / _HI_DB otherwise). Fall is held above the 3 dB start.
     const wMin = +p.reverbWeightMin
@@ -423,7 +431,7 @@ export class DenoiserKernel {
     // Display/meter input spectrum, gain or no gain.
     const P = this.rawGain // reused as scratch for |X|² before the gain pass
     for (let k = 0; k < bins; k++) P[k] = re[k] * re[k] + im[k] * im[k]
-    if (this.reverbOn) this._reverbFrame(P, bins)
+    if (this.reverbTrack) this._reverbFrame(P, bins)
 
     let noise = this.noise
     if (this.adaptive) {
@@ -530,7 +538,7 @@ export class DenoiserKernel {
 
     // Voice = well over the noise AND the predicted tail, so a reverb tail cut
     // away is not counted as voice lost.
-    if (this.voiceTally) this._tallyVoice(powers, baseNoise, this.reverbOn ? this.reverbLate : null)
+    if (this.voiceTally) this._tallyVoice(powers, baseNoise, this.reverbTrack ? this.reverbLate : null)
     this._meter(powers)
   }
 

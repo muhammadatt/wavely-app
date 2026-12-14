@@ -767,7 +767,9 @@ const copies = pluginCopies((copy, life) => {
           const revision = getDocument(docId)?.revision
           const upstream = upstreamSignature(effect.id)
           const key = `${docId}|${revision}|${upstream}`
-          if (!(reverb.value > 0) || !file || key === decayKey) return
+          // Measured at ECHO 0 too: the display shows the echo available to cut
+          // before the fader moves.
+          if (!file || key === decayKey) return
           const e = roomDecays.get(docId)
           if (e && e.revision === revision && e.upstream === upstream) { decayKey = key; syncRoomDecay(); return }
           const dur = totalDuration.value || file.duration || 0

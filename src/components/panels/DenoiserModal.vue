@@ -307,7 +307,6 @@ const voiceResult = computed(() => {
  * owns, before and after), and the decay it was predicted with.
  */
 const roomResult = computed(() => {
-  if (!(reverb.value > 0)) return { value: 'off', title: 'ECHO is off: the room\'s echo is left alone' }
   const d = voiceLoss.value?.roomDb
   const decay = roomDecay.value?.decayS
   const decayText = decay != null
@@ -321,18 +320,17 @@ const roomResult = computed(() => {
   return {
     value: `${f(d)} of ${f(m)} dB`,
     busy: voiceLossBusy.value,
-    title: `The moments after words where ECHO predicts echo come down ${f(d)} dB; at ECHO 100 they would come down ${f(m)} dB, the most ECHO can take on this material (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The violet area on the display is the rest still available. ${decayText} It only lowers the late tail; the room's colour stays.`,
+    title: `${reverb.value > 0 ? '' : 'ECHO is off. '}The moments after words where ECHO predicts echo come down ${f(d)} dB${reverb.value > 0 ? '' : ' (from the noise cut alone)'}; at ECHO 100 they would come down ${f(m)} dB, the most ECHO can take on this material (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The violet area on the display is the rest still available. ${decayText} It only lowers the late tail; the room's colour stays.`,
   }
 })
 
 /**
  * ROOM on the spectrum: the echo per band before and after the cut, from the
- * same measurement (voiceLoss.roomBandsDb). Shown only while ROOM is up — a
- * measurement taken before ROOM went off would otherwise linger.
+ * same measurement (voiceLoss.roomBandsDb). Shown at ECHO 0 too (owner,
+ * December 2026): the whole area available, before the fader moves.
  */
-const roomBands = computed(() => (reverb.value > 0 ? voiceLoss.value?.roomBandsDb ?? null : null))
+const roomBands = computed(() => voiceLoss.value?.roomBandsDb ?? null)
 const roomKeyTitle = computed(() => {
-  if (!(reverb.value > 0)) return 'ECHO is off. Raise the ECHO fader to see the echo it can still take off'
   if (!roomBands.value) return 'The echo ECHO can still take off, once measured'
   return 'The echo ECHO can still take off, on average: the violet area runs from where ECHO leaves the echo now down to where ECHO 100 would, so it shrinks as you raise ECHO; the dashed line is where it started'
 })
@@ -521,11 +519,11 @@ const fmtPct = v => `${Math.round(v)}`
         <div class="dn-display">
           <div class="dn-legend">
             <div class="dn-keys">
+              <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
               <span title="Where these settings put the noise, measured: it sinks as THRESH and REDUCTION go up"><i class="dn-key is-leak" />NOISE</span>
               <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
-              <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
-              <span><i class="dn-key is-voice" />VOICE LOST</span>
               <span :class="{ 'is-idle': !roomBands }" :title="roomKeyTitle"><i class="dn-key is-room" />ECHO</span>
+              <span><i class="dn-key is-voice" />VOICE LOST</span>
             </div>
           </div>
         <div class="dn-spectrum" data-help="spectrum">

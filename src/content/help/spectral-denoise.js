@@ -109,7 +109,7 @@ export default {
     {
       label: 'Echo',
       shot: 'room-result',
-      text: 'The ECHO row of the RESULT card: how far the room’s echo tail comes down at these settings, measured on the same sample as the VOICE row. It reads off while ECHO is off.',
+      text: 'The ECHO row of the RESULT card: how far the room’s echo tail comes down at these settings, measured on the same sample as the VOICE row, as taken of reachable: what these settings take off the echo moments, of what ECHO 100 would. With ECHO off it still reads, so you can see what is there to take (the little it shows then is the noise cut).',
     },
     {
       label: 'THRESH',

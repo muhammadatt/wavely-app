@@ -201,11 +201,10 @@ test('room decay: too short or too quiet to say is null, not a guess', () => {
   assert.equal(estimateRoomDecay(new Float32Array(SR * 2), SR), null)
 })
 
-test('ROOM on the spectrum: the tail per band, after under before, above the noise, and absent with ROOM off', async () => {
+test('ROOM on the spectrum: the tail per band, after under before, above the noise', async () => {
   const { measureVoiceLoss } = await import('../../src/audio/denoiserVoiceLoss.js')
   const { mix } = inRoom(syllables(SR * 8), 0.5)
   const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbDecayS: 0.5 }
-  assert.equal(measureVoiceLoss(mix, SR, { ...params, reverbAmount: 0 }).roomBandsDb, null)
   const r = measureVoiceLoss(mix, SR, { ...params, reverbAmount: 100 })
   assert.ok(r.roomBandsDb, 'a tail is found')
   const { before, after } = r.roomBandsDb
@@ -237,19 +236,24 @@ test('ROOM on the spectrum: more ROOM sinks the area, the dashed line holds stil
   assert.ok(after[0] > after[1] && after[1] > after[2], `after ${after.map(v => v.toFixed(2))}`)
 })
 
-test('ECHO available: what is left to take shrinks as ECHO rises and is gone at ECHO 100', async () => {
+test('ECHO available: full at ECHO 0, shrinks as ECHO rises and is gone at ECHO 100', async () => {
   const { measureVoiceLoss } = await import('../../src/audio/denoiserVoiceLoss.js')
   const { mix } = inRoom(syllables(SR * 8), 0.5)
   const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbDecayS: 0.5 }
-  const runs = [25, 50, 100].map(a => measureVoiceLoss(mix, SR, { ...params, reverbAmount: a }))
+  const runs = [0, 25, 50, 100].map(a => measureVoiceLoss(mix, SR, { ...params, reverbAmount: a }))
   // The reachable figure is ECHO 100's, whatever the fader says; taken never exceeds it.
   for (const r of runs) {
     assert.ok(r.roomMaxDb >= r.roomDb, `taken ${r.roomDb} of ${r.roomMaxDb}`)
-    assert.ok(Math.abs(r.roomMaxDb - runs[2].roomMaxDb) < 1e-9, 'one reachable figure for every setting')
+    assert.ok(Math.abs(r.roomMaxDb - runs[3].roomMaxDb) < 1e-9, 'one reachable figure for every setting')
   }
+  // ECHO 0 still shows the echo (the tail predicted, not applied), on the same cells.
+  assert.ok(runs[0].roomBandsDb, 'an area at ECHO 0')
+  const { before: b0 } = runs[0].roomBandsDb
+  const { before: b3 } = runs[3].roomBandsDb
+  for (let b = 0; b < b0.length; b++) if (Number.isFinite(b0[b])) assert.ok(Math.abs(b0[b] - b3[b]) < 1e-4, `same cells, band ${b}`)
   const left = runs.map(r => r.roomMaxDb - r.roomDb)
-  assert.ok(left[0] > left[1] && left[1] > left[2], `left ${left.map(v => v.toFixed(2))}`)
-  assert.ok(left[2] < 1e-9, 'nothing left at ECHO 100')
+  assert.ok(left[0] > left[1] && left[1] > left[2] && left[2] > left[3], `left ${left.map(v => v.toFixed(2))}`)
+  assert.ok(left[3] < 1e-9, 'nothing left at ECHO 100')
   // Per band: the max level sits at or under where ECHO leaves the echo now.
   const { after, max } = runs[0].roomBandsDb
   for (let b = 0; b < after.length; b++) {

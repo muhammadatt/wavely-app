@@ -82,7 +82,9 @@ function roomBands(t) {
  *   (reverbClassify), so both renders tally the same cells.
  */
 export function measureVoiceLoss(mono, sampleRate, kernelParams) {
-  const tally = runTally(mono, sampleRate, kernelParams)
+  // `reverbTally`: at ECHO 0 the tail is still predicted (not applied), so
+  // the echo available to cut shows in full before the fader moves.
+  const tally = runTally(mono, sampleRate, { ...kernelParams, reverbTally: true })
   const roomDb = roomDropDb(tally)
   const roomBandsDb = roomDb == null ? null : roomBands(tally)
   let roomMaxDb = null
