@@ -36,10 +36,10 @@ import { usePluginWindow } from '../../composables/usePluginWindow.js'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
+  reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
   profile, profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb,
-  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setNoiseSource,
+  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setEchoStart, setNoiseSource,
   learn, apply, teardown, closeModal,
 } = useDenoiser()
 const { state } = useEditorState()
@@ -59,6 +59,8 @@ const benchOpen = ref(false)
 const METER_LEN = 110
 const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
+/** One STFT hop (512 samples at 44.1 kHz), the Echo start bench row's step. */
+const HOP_MS = 512 / 44.1
 /** Engraved beside the faders. */
 const SENS_MARKS = [{ value: 12, label: '+12' }, { value: 6, label: '+6' }, { value: 0, label: '0' }, { value: -6, label: '−6' }]
 const REDUCTION_MARKS = [{ value: 60, label: '60' }, { value: 40, label: '40' }, { value: 20, label: '20' }, { value: 0, label: '0' }]
@@ -305,7 +307,7 @@ const voiceResult = computed(() => {
  * owns, before and after), and the decay it was predicted with.
  */
 const roomResult = computed(() => {
-  if (!(reverb.value > 0)) return { value: 'off', title: 'ROOM is off: the room\'s echo is left alone' }
+  if (!(reverb.value > 0)) return { value: 'off', title: 'ECHO is off: the room\'s echo is left alone' }
   const d = voiceLoss.value?.roomDb
   const decay = roomDecay.value?.decayS
   const decayText = decay != null
@@ -326,9 +328,9 @@ const roomResult = computed(() => {
  */
 const roomBands = computed(() => (reverb.value > 0 ? voiceLoss.value?.roomBandsDb ?? null : null))
 const roomKeyTitle = computed(() => {
-  if (!(reverb.value > 0)) return 'ROOM is off. Raise the ROOM fader to see the room\'s echo here'
-  if (!roomBands.value) return 'The room\'s echo, once measured'
-  return 'The room\'s echo where there is echo, on average: dashed before ROOM, the violet area after'
+  if (!(reverb.value > 0)) return 'ECHO is off. Raise the ECHO fader to see the echo it takes off'
+  if (!roomBands.value) return 'The echo ECHO takes off, once measured'
+  return 'The echo ECHO takes off, on average: the violet band runs from where the echo was to where it ends up, as thick as the cut'
 })
 
 /**
@@ -502,12 +504,12 @@ const fmtPct = v => `${Math.round(v)}`
         </div>
         <div data-help="room">
           <ModulaFader
-            label="ROOM" aria-label="Room"
+            label="ECHO" aria-label="Echo"
             :model-value="reverb" :min="0" :max="100" :step="1"
             :default-value="D.reverb" :format-value="fmtRoom"
             :marks="ROOM_MARKS" :taper="ROOM_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
             :disabled="!engaged"
-            title="Room: how much of the room's echo tail is turned down. OFF leaves it alone. Double-click to reset"
+            title="Echo: how much of the room's echo tail is turned down. OFF leaves it alone. Double-click to reset"
             @update:model-value="setReverb"
           />
         </div>
@@ -519,7 +521,7 @@ const fmtPct = v => `${Math.round(v)}`
               <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
               <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
               <span><i class="dn-key is-voice" />VOICE LOST</span>
-              <span :class="{ 'is-idle': !roomBands }" :title="roomKeyTitle"><i class="dn-key is-room" />ROOM</span>
+              <span :class="{ 'is-idle': !roomBands }" :title="roomKeyTitle"><i class="dn-key is-room" />ECHO</span>
             </div>
           </div>
         <div class="dn-spectrum" data-help="spectrum">
@@ -566,7 +568,7 @@ const fmtPct = v => `${Math.round(v)}`
               class="dn-row dn-room" data-help="room-result"
               :class="{ 'is-sub': !(reverb > 0), 'is-busy': roomResult.busy }" :title="roomResult.title"
             >
-              <dt>Room</dt>
+              <dt>Echo</dt>
               <dd>{{ roomResult.value }}</dd>
             </div>
           </dl>
@@ -613,9 +615,9 @@ const fmtPct = v => `${Math.round(v)}`
         </label>
         <label
           v-if="benchOpen" class="dn-bench-row"
-          title="ROOM's speech-aware floor: the share of the predicted tail kept where the sound is steady or rising (10 ships). Higher cuts more echo under speech, and more voice. Double-click to reset"
+          title="ECHO's speech-aware floor: the share of the predicted tail kept where the sound is steady or rising (10 ships). Higher cuts more echo under speech, and more voice. Double-click to reset"
         >
-          <span class="dn-bench-label">Room floor</span>
+          <span class="dn-bench-label">Echo floor</span>
           <input
             type="range" min="0" max="100" step="1" :value="roomFloor" :disabled="!engaged"
             @input="setRoomFloor(+$event.target.value)" @dblclick="setRoomFloor(D.roomFloor)"
@@ -624,14 +626,25 @@ const fmtPct = v => `${Math.round(v)}`
         </label>
         <label
           v-if="benchOpen" class="dn-bench-row"
-          title="ROOM's speech-aware fall: how far a sound must drop below its recent peak (dB) before all of the tail counts (9 ships; it starts counting at 3). Lower cuts sooner after a word. Double-click to reset"
+          title="ECHO's speech-aware fall: how far a sound must drop below its recent peak (dB) before all of the tail counts (9 ships; it starts counting at 3). Lower cuts sooner after a word. Double-click to reset"
         >
-          <span class="dn-bench-label">Room fall</span>
+          <span class="dn-bench-label">Echo fall</span>
           <input
             type="range" min="4" max="24" step="0.5" :value="roomFall" :disabled="!engaged"
             @input="setRoomFall(+$event.target.value)" @dblclick="setRoomFall(D.roomFall)"
           >
           <span class="dn-bench-value">{{ roomFall.toFixed(1) }}</span>
+        </label>
+        <label
+          v-if="benchOpen" class="dn-bench-row"
+          title="Where ECHO's predicted tail starts, in whole STFT hops (46 ms ships). Earlier reaches more of the early reflections, and predicts from frames that still hold the voice. Double-click to reset"
+        >
+          <span class="dn-bench-label">Echo start</span>
+          <input
+            type="range" min="1" max="8" step="1" :value="Math.round(echoStart / HOP_MS)" :disabled="!engaged"
+            @input="setEchoStart(Math.round($event.target.value * HOP_MS))" @dblclick="setEchoStart(D.echoStart)"
+          >
+          <span class="dn-bench-value">{{ echoStart }}</span>
         </label>
       </div>
       </template>

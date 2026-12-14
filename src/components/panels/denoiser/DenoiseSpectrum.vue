@@ -181,10 +181,12 @@ function draw(now = performance.now()) {
     }
   }
 
-  // ROOM: the echo's level where there is echo — dashed before the cut, the
-  // area where it ends up. The area fills only above the noise's own area
-  // (it is drawn over it), so the two never mix into a third colour. Bands
-  // with too few tail cells are gaps, not guesses.
+  // ECHO REMOVED (owner, December 2026): only what ECHO takes off — a band
+  // from where the echo was down to where these settings leave it, as thick
+  // as the cut. The echo itself (before / after as a line and an area) read
+  // as a target the plugin could only dent (2–4 dB on a real room). The band
+  // stops at the noise's own area, so the two never mix into a third colour.
+  // Bands with too few tail cells are gaps, not guesses.
   const rb = props.roomBeforeDb
   const ra = props.roomAfterDb
   if (rb && ra && rb.length === ra.length) {
@@ -202,13 +204,14 @@ function draw(now = performance.now()) {
       run.push([xOfBand(b, n), b])
       if (b === n - 1) run.push([GL + pw, b])
     }
-    g.fillStyle = withAlpha(ROOM_VIOLET, 0.3 * a)
+    g.fillStyle = withAlpha(ROOM_VIOLET, 0.45 * a)
     for (const r of runs) {
       for (let i = 0; i + 1 < r.length; i++) {
         const [x0, b0] = r[i]
         const [x1, b1] = r[i + 1]
-        const t0 = yOfDb(ra[b0]), t1 = yOfDb(ra[b1])
-        const f0 = Math.max(t0, floorY(b0)), f1 = Math.max(t1, floorY(b1))
+        const t0 = yOfDb(rb[b0]), t1 = yOfDb(rb[b1])
+        const f0 = Math.max(t0, Math.min(yOfDb(ra[b0]), floorY(b0)))
+        const f1 = Math.max(t1, Math.min(yOfDb(ra[b1]), floorY(b1)))
         if (f0 - t0 < 0.5 && f1 - t1 < 0.5) continue
         g.beginPath()
         g.moveTo(x0, t0); g.lineTo(x1, t1); g.lineTo(x1, f1); g.lineTo(x0, f0)
@@ -229,8 +232,8 @@ function draw(now = performance.now()) {
       }
       g.setLineDash([])
     }
-    strokeRuns(ra, withAlpha(ROOM_VIOLET, 0.95 * a), [])
-    strokeRuns(rb, withAlpha(ROOM_VIOLET, 0.8 * a), [4, 3])
+    // The top edge only: where the echo was is the band's own top.
+    strokeRuns(rb, withAlpha(ROOM_VIOLET, 0.9 * a), [])
   }
 
   // INPUT, while playing: the input per band, one solid line.

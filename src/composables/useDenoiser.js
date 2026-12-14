@@ -103,6 +103,7 @@ const copies = pluginCopies((copy, life) => {
   /** BENCH only, never saved: ROOM's speech-aware weight — floor (%) and fall (dB). */
   const roomFloor = ref(DENOISER_DEFAULTS.roomFloor)
   const roomFall = ref(DENOISER_DEFAULTS.roomFall)
+  const echoStart = ref(DENOISER_DEFAULTS.echoStart)
   /**
    * The active file's room decay, measured (dsp/roomDecay.js): { decayS,
    * decays } or null — not measured yet, too few decays to say, or ROOM never
@@ -190,6 +191,7 @@ const copies = pluginCopies((copy, life) => {
         reverbDecay: roomDecay.value?.decayS ?? null,
         roomFloor: roomFloor.value,
         roomFall: roomFall.value,
+        echoStart: echoStart.value,
       }
     }
 
@@ -453,6 +455,7 @@ const copies = pluginCopies((copy, life) => {
     function setReverb(v) { reverb.value = v; pushParam('reverb', v) }
     function setRoomFloor(v) { roomFloor.value = v; pushParam('roomFloor', v) }
     function setRoomFall(v) { roomFall.value = v; pushParam('roomFall', v) }
+    function setEchoStart(v) { echoStart.value = v; pushParam('echoStart', v) }
 
     /** The active file's measured decay, if this file version has one. */
     function syncRoomDecay() {
@@ -701,11 +704,12 @@ const copies = pluginCopies((copy, life) => {
       // rests; a setting already measured answers at once.
       life.scope.run(() => {
         let timer = null
-        watch([reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall], () => {
+        watch([reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart], () => {
           const p = {
             reductionDb: reduction.value, thresholdDb: threshold.value, smoothing: smoothing.value,
             reverbAmount: reverb.value, reverbDecayS: roomDecay.value?.decayS,
             reverbWeightMin: roomFloor.value / 100, reverbWeightHiDb: roomFall.value,
+            reverbLateS: toDenoiserKernelParams({ echoStart: echoStart.value }).reverbLateS,
           }
           const hit = cachedNoiseDropDb(p)
           clearTimeout(timer)
@@ -865,7 +869,7 @@ const copies = pluginCopies((copy, life) => {
           w.postMessage({ type: 'measure', seq: my, params: toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }) })
         }
         watch(
-          [reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, noiseMode, profile, engaged, () => isOpen(windowId),
+          [reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart, noiseMode, profile, engaged, () => isOpen(windowId),
             () => state.selection?.start, () => state.selection?.end,
             () => appState.activeDocumentId, () => getDocument(appState.activeDocumentId)?.revision,
             () => upstreamSignature(effect.id)],
@@ -898,13 +902,13 @@ const copies = pluginCopies((copy, life) => {
     })
 
     return {
-      reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck,
+      reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck,
       engaged, delta, learning, learningStep,
       profile, profileInfo, profileStatus, profileBandsDb,
       inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb, noiseDrop, depthLimited,
       voiceLoss, voiceLossBusy,
       hasSelection,
-      toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setNoiseMode,
+      toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setEchoStart, setNoiseMode,
       setLearnFrom, setNoiseSource,
       learn, apply, teardown,
       openModal: () => openWindow(windowId),

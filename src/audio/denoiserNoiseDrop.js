@@ -42,7 +42,7 @@ function powerOf(a, from, to) {
 }
 
 const cache = new Map()
-const key = (p) => `${+p.reductionDb.toFixed(2)}|${+p.thresholdDb.toFixed(2)}|${+p.smoothing.toFixed(1)}|${+(p.reverbAmount ?? 0).toFixed(1)}|${+(p.reverbDecayS ?? 0).toFixed(3)}|${p.reverbWeightMin ?? ''}|${p.reverbWeightHiDb ?? ''}`
+const key = (p) => `${+p.reductionDb.toFixed(2)}|${+p.thresholdDb.toFixed(2)}|${+p.smoothing.toFixed(1)}|${+(p.reverbAmount ?? 0).toFixed(1)}|${+(p.reverbDecayS ?? 0).toFixed(3)}|${p.reverbWeightMin ?? ''}|${p.reverbWeightHiDb ?? ''}|${p.reverbLateS ?? ''}`
 
 /** The cached drop (dB, ≥ 0) for these settings, or undefined if not yet measured. */
 export function cachedNoiseDropDb(p) {
@@ -62,7 +62,7 @@ export function noiseDropDb(p) {
     // REVERB's tail estimate rides on steady noise too (its own past, decayed),
     // so it moves what the noise drops by.
     reverbAmount: p.reverbAmount ?? 0, reverbDecayS: p.reverbDecayS ?? undefined,
-    reverbWeightMin: p.reverbWeightMin, reverbWeightHiDb: p.reverbWeightHiDb,
+    reverbWeightMin: p.reverbWeightMin, reverbWeightHiDb: p.reverbWeightHiDb, reverbLateS: p.reverbLateS,
   })
   const y = channelData[0]
   const before = powerOf(x, SETTLED - latencySamples, N - latencySamples)

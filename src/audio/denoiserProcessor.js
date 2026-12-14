@@ -99,6 +99,9 @@ export const DENOISER_KERNEL_DEFAULTS = {
   // rising, and the fall (dB below the recent peak) at which all of it counts.
   reverbWeightMin: 0.1,
   reverbWeightHiDb: 9,
+  // Where the predicted tail starts (s), on the BENCH only (Echo start):
+  // rounded to whole hops, at least one. REVERB_LATE_S ships.
+  reverbLateS: 0.05, // = REVERB_LATE_S (defined below)
 }
 
 /**
@@ -276,6 +279,16 @@ export class DenoiserKernel {
     // squared, 100 was 4×; linear before that, 100 was 2×).
     const amount = clamp(+p.reverbAmount || 0, 0, 100)
     const decayS = clamp(+p.reverbDecayS || DENOISER_KERNEL_DEFAULTS.reverbDecayS, ...REVERB_DECAY_RANGE_S)
+    // Echo start (bench): a different lag needs a ring of its own length.
+    const lateS = Number.isFinite(+p.reverbLateS) ? clamp(+p.reverbLateS, 0, 0.2) : REVERB_LATE_S
+    const lag = Math.max(1, Math.round(lateS * this.sampleRate / this.hopSize))
+    if (lag !== this.reverbLag) {
+      this.reverbLag = lag
+      if (this.reverbRing) {
+        this.reverbRing = Array.from({ length: lag + 1 }, () => new Float64Array(this.binCount))
+        this.reverbHead = 0
+      }
+    }
     const lagS = (this.reverbLag * this.hopSize) / this.sampleRate
     this.reverbScale = (amount / 50) ** REVERB_AMOUNT_EXP * 10 ** (-6 * lagS / decayS)
     // The offline tally classifies cells against the tail at the ESTIMATE

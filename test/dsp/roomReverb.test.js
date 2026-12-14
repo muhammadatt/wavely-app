@@ -152,6 +152,20 @@ test('ROOM bench: the shipping weight renders bit-identically, a higher floor cu
   assert.ok(db(all.late) > db(ship.late) + 1, `floor 100 % late ${db(all.late).toFixed(1)} vs 10 % ${db(ship.late).toFixed(1)} dB`)
 })
 
+test('ECHO bench: Echo start at its default renders bit-identically, and a new start re-sizes the ring', () => {
+  const room = inRoom(syllables(SR * 2), 0.4)
+  const params = { noiseMode: 'adaptive', reductionDb: 18, thresholdDb: 3, smoothing: 100, reverbAmount: 80, reverbDecayS: 0.4 }
+  const a = processDenoiserBuffer([room.mix], SR, params).channelData[0]
+  const b = processDenoiserBuffer([room.mix], SR, { ...params, reverbLateS: 0.05 }).channelData[0]
+  assert.deepEqual(a, b)
+  const k = new DenoiserKernel(SR)
+  k.setParams({ ...params, reverbLateS: 0.023 })
+  assert.equal(k.reverbLag, 2)
+  assert.equal(k.reverbRing.length, 3)
+  const c = processDenoiserBuffer([room.mix], SR, { ...params, reverbLateS: 0.023 }).channelData[0]
+  assert.notDeepEqual(a, c)
+})
+
 test('ROOM leaves a held vowel alone (it is not dying away)', () => {
   const n = SR * 3
   const r = rng(5)

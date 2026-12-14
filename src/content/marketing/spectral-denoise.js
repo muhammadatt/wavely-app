@@ -8,7 +8,7 @@ export default {
   overviewTitle: 'Quiet pauses, a voice that stays itself',
   overview: [
     'Preamp hiss, a laptop fan, the air conditioning, the hum of the room: steady background noise is what makes a home recording sound like one, and you hear it most in the pauses. Spectral Denoise learns that noise from the quiet moments of your file and pulls it down across the whole recording, so the pauses go quiet and the voice comes forward, without the thin, underwater sound of a heavy-handed noise gate.',
-    'It learns the noise for you the moment you turn it on, or from a stretch of room tone you select; Reduction sets how far the noise goes down, Threshold how much of the sound counts as noise, and Room how much of the room’s echo tail goes with it. Switch to Adaptive and it follows noise that rises and falls instead. Everything runs in your browser, with nothing uploaded.',
+    'It learns the noise for you the moment you turn it on, or from a stretch of room tone you select; Reduction sets how far the noise goes down, Threshold how much of the sound counts as noise, and Echo how much of the room’s echo tail goes with it. Switch to Adaptive and it follows noise that rises and falls instead. Everything runs in your browser, with nothing uploaded.',
   ],
   features: [
     { title: 'Quiet pauses', text: 'hiss, fans and room tone pulled well down' },
@@ -72,7 +72,7 @@ export default {
     { label: 'Method', value: 'Spectral noise-profile reduction (MMSE-LSA)' },
     { label: 'Noise from', value: 'A selection, the quietest steady noise in the file, or tracked (Adaptive)' },
     { label: 'Best on', value: 'Steady noise: hiss, fans, air conditioning, room tone' },
-    { label: 'Controls', value: 'Noise from, Reduction, Threshold, Room' },
+    { label: 'Controls', value: 'Noise from, Reduction, Threshold, Echo' },
     { label: 'Preview', value: 'Real time, while you play' },
     { label: 'Works with', value: 'WAV, FLAC, MP3, AIFF, M4A — mono or stereo' },
   ],

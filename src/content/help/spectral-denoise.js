@@ -3,7 +3,7 @@ export default {
 
   intro: [
     'Spectral Denoise learns what the background noise of a recording sounds like and turns that noise down wherever it is louder than the voice, all in the browser with no upload.',
-    'It works on steady noise: hiss, a computer fan, air conditioning, preamp noise. Noise that changes from moment to moment, such as traffic, keyboards or other voices, passes through. For that, use Noise Reduction. ROOM also turns down the echo a room leaves after each word, the tail that fills the gaps when the mic is a little far away in an untreated room; it shortens that tail, not the boxy colour the room gives the voice itself.',
+    'It works on steady noise: hiss, a computer fan, air conditioning, preamp noise. Noise that changes from moment to moment, such as traffic, keyboards or other voices, passes through. For that, use Noise Reduction. ECHO also turns down the echo a room leaves after each word, the tail that fills the gaps when the mic is a little far away in an untreated room; it shortens that tail, not the boxy colour the room gives the voice itself.',
     'NOISE FROM chooses where the noise comes from: a SELECTION of room tone you pick, AUTO (up to two seconds of the quietest steady noise in the file), or ADAPTIVE, which follows the noise as it plays, for noise that rises and falls or a place in the Effect Chain after a compressor.',
   ],
 
@@ -12,7 +12,7 @@ export default {
     'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
     'Play, and pull the REDUCTION fader down until the noise in the pauses is low enough. Both faders run downward: lower on the fader is more.',
     'Pull THRESH down to take the noise further down (the amber NOISE sinks), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or move THRESH or REDUCTION back up if it does. If the noise will not go down as far as REDUCTION asks (REACHED, "36 of 50 dB", turns amber), pull THRESH further down.',
-    'If the room echoes, pull ROOM down until the gaps between words sound drier, watching the voice figure: removing echo costs the voice a little level. To learn the noise again, press CHANGE on the NOISE PROFILE card.',
+    'If the room echoes, pull ECHO down until the gaps between words sound drier, watching the voice figure: removing echo costs the voice a little level. To learn the noise again, press CHANGE on the NOISE PROFILE card.',
     'Apply.',
   ],
 
@@ -24,7 +24,7 @@ export default {
       details: [
         'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. At REDUCTION 0 it sits where the noise started; pulling REDUCTION or THRESH down sinks it, and a dashed amber line (NOISE PROFILE) stays where it began: the noise the plugin works from, learned from the pauses or your selection, or on ADAPTIVE the level it is tracking. CHANGE on the NOISE PROFILE card learns it again.',
         'While the file plays, a thin grey line (INPUT) shows the sound coming in at each frequency right now: in a pause it drops onto the noise profile, in speech the voice rises above it. It is hidden while stopped.',
-        'With ROOM up, a violet area (ROOM) shows the room’s echo: how loud the tail is, at each frequency, in the moments after words where the plugin predicts one. The dashed violet line is where it was, the area where these settings leave it, so the gap between them is what ROOM takes off. It is an average over a sample of the selection (or the file), like VOICE LOST, and does not move while playing; it sits above the noise because it is measured only where the echo stands over it. Only the late tail shows: the first reflections are left alone and are not drawn.',
+        'With ECHO up, a violet band (ECHO) shows what ECHO takes off the room’s echo: at each frequency it runs from how loud the echo was, in the moments after words where the plugin predicts one, down to where these settings leave it, so its thickness is the cut. At ECHO 0 nothing is drawn; raising ECHO thickens it. It is an average over a sample of the selection (or the file), like VOICE LOST, and does not move while playing. Only the late tail is counted: the first reflections arrive with the voice and are left alone.',
         'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Pulling THRESH or REDUCTION down grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
       ],
     },
@@ -94,12 +94,12 @@ export default {
       default: '12 dB',
     },
     {
-      label: 'ROOM',
+      label: 'ECHO',
       shot: 'room',
       text: 'The right fader: how much of the room’s echo tail is turned down, the sound that hangs on after each word. At OFF the echo is left alone.',
       details: [
         'Lower on the fader (a higher number) takes more of the tail. At 50 it takes what the plugin predicts the room left behind; at 100, three times that, and at 25 a third. More takes more of the voice too, and the VOICE row shows it.',
-        'The prediction needs to know how long the room rings. The plugin measures that from the file when ROOM is first raised, where words stop abruptly; the ROOM row’s tooltip says what it found. A file with few clear word endings is given 0.4 s, a typical small room.',
+        'The prediction needs to know how long the room rings. The plugin measures that from the file when ECHO is first raised, where words stop abruptly; the ECHO row’s tooltip says what it found. A file with few clear word endings is given 0.4 s, a typical small room.',
         'It shortens the late echo, after about the first 50 ms. The first reflections, which give a voice its boxy “in a room” colour, arrive with the voice and stay; an EQ is the tool for that colour.',
         'It shares the REDUCTION fader’s depth: the echo goes no further down than REDUCTION lets the noise go, so a deep room may want REDUCTION above its default.',
       ],
@@ -107,9 +107,9 @@ export default {
       default: 'OFF',
     },
     {
-      label: 'Room',
+      label: 'Echo',
       shot: 'room-result',
-      text: 'The ROOM row of the RESULT card: how far the room’s echo tail comes down at these settings, measured on the same sample as the VOICE row. It reads off while ROOM is off.',
+      text: 'The ECHO row of the RESULT card: how far the room’s echo tail comes down at these settings, measured on the same sample as the VOICE row. It reads off while ECHO is off.',
     },
     {
       label: 'THRESH',
@@ -137,7 +137,7 @@ export default {
 
   notes: [
     'In the Effect Chain, it learns the noise as it sounds after the effects before it, then keeps that profile for preview and Apply. If you change those effects, the status line says so: press Relearn to learn again. Put it first in the chain for the best result, before any compressor.',
-    'The profile is kept for each open file, so every tab is cleaned with its own noise, and so is the room’s measured decay for ROOM.',
+    'The profile is kept for each open file, so every tab is cleaned with its own noise, and so is the room’s measured decay for ECHO.',
     'Everything runs on your device. Nothing is uploaded.',
   ],
 }
