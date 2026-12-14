@@ -273,6 +273,11 @@ export class DenoiserKernel {
     const decayS = clamp(+p.reverbDecayS || DENOISER_KERNEL_DEFAULTS.reverbDecayS, ...REVERB_DECAY_RANGE_S)
     const lagS = (this.reverbLag * this.hopSize) / this.sampleRate
     this.reverbScale = (amount / 50) ** REVERB_AMOUNT_EXP * 10 ** (-6 * lagS / decayS)
+    // The offline tally classifies cells against the tail at the ESTIMATE
+    // (amount 50, 1×), not the scaled one: scaled, more ROOM took louder cells
+    // into "room" and fewer into "voice", so each setting averaged a different
+    // set and the ROOM area rose with the fader instead of sinking.
+    this.reverbClassify = amount > 0 ? (50 / amount) ** REVERB_AMOUNT_EXP : 0
     if (amount > 0 && !this.reverbRing) {
       this.reverbRing = Array.from({ length: this.reverbLag + 1 }, () => new Float64Array(this.binCount))
       this.reverbPsd = new Float64Array(this.binCount)
@@ -508,13 +513,23 @@ export class DenoiserKernel {
    * Where this frame's sound stands well above the noise (VOICE_MARGIN over
    * the noise MEAN, before Sensitivity — a cell a steady noise reaches with
    * probability ~e^−10), count it as voice and add up its cut in dB, per
-   * display band.
+   * display band. With REVERB, ROOM and VOICE are told apart by the tail at
+   * the model's estimate (reverbClassify), never ROOM's scaled one.
    */
   _tallyVoice(powers, noise, late = null) {
     const t = this.voiceTally
     if (t.skip > 0) { t.skip--; return }
     const { gain, bandMap } = this
     const inv = 1 / this.thresholdLin
+    // Cells are told apart by the tail at the ESTIMATE, whatever ROOM is set
+    // to (see reverbClassify), so the populations hold still and only the
+    // gains move as ROOM moves.
+    if (late) {
+      const ref = t.refLate ??= new Float64Array(late.length)
+      const c = this.reverbClassify
+      for (let k = 0; k < late.length; k++) ref[k] = late[k] * c
+      late = ref
+    }
     for (let k = 0; k < powers.length; k++) {
       const b = bandMap[k]
       if (b < 0) continue

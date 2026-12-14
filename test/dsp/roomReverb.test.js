@@ -195,3 +195,18 @@ test('ROOM on the spectrum: the tail per band, after under before, above the noi
   // The per-band figures sum to the same energy the ROOM row reports, so the two cannot disagree in sign.
   assert.ok(r.roomDb > 0)
 })
+
+test('ROOM on the spectrum: more ROOM sinks the area, the dashed line holds still', async () => {
+  const { measureVoiceLoss } = await import('../../src/audio/denoiserVoiceLoss.js')
+  const { mix } = inRoom(syllables(SR * 8), 0.5)
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbDecayS: 0.5 }
+  // Mean over the bands every setting draws: the cells are classified against
+  // the tail at the estimate, so the set (and the before line) cannot move.
+  const runs = [25, 50, 100].map(a => measureVoiceLoss(mix, SR, { ...params, reverbAmount: a }).roomBandsDb)
+  const common = [...runs[0].before.keys()].filter(b => runs.every(r => Number.isFinite(r.before[b])))
+  assert.ok(common.length >= 10)
+  const mean = (arr) => common.reduce((s, b) => s + arr[b], 0) / common.length
+  const before = runs.map(r => mean(r.before)), after = runs.map(r => mean(r.after))
+  assert.ok(Math.abs(before[0] - before[2]) < 0.01, `before ${before.map(v => v.toFixed(2))}`)
+  assert.ok(after[0] > after[1] && after[1] > after[2], `after ${after.map(v => v.toFixed(2))}`)
+})
