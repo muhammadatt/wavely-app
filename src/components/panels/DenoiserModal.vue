@@ -36,10 +36,10 @@ import { usePluginWindow } from '../../composables/usePluginWindow.js'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, reverb, roomDecay, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
+  reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
   profile, profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb,
-  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setNoiseSource,
+  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setNoiseSource,
   learn, apply, teardown, closeModal,
 } = useDenoiser()
 const { state } = useEditorState()
@@ -610,6 +610,28 @@ const fmtPct = v => `${Math.round(v)}`
             @input="setSmoothing(+$event.target.value)" @dblclick="setSmoothing(D.smoothing)"
           >
           <span class="dn-bench-value">{{ fmtPct(smoothing) }}</span>
+        </label>
+        <label
+          v-if="benchOpen" class="dn-bench-row"
+          title="ROOM's speech-aware floor: the share of the predicted tail kept where the sound is steady or rising (10 ships). Higher cuts more echo under speech, and more voice. Double-click to reset"
+        >
+          <span class="dn-bench-label">Room floor</span>
+          <input
+            type="range" min="0" max="100" step="1" :value="roomFloor" :disabled="!engaged"
+            @input="setRoomFloor(+$event.target.value)" @dblclick="setRoomFloor(D.roomFloor)"
+          >
+          <span class="dn-bench-value">{{ fmtPct(roomFloor) }}</span>
+        </label>
+        <label
+          v-if="benchOpen" class="dn-bench-row"
+          title="ROOM's speech-aware fall: how far a sound must drop below its recent peak (dB) before all of the tail counts (9 ships; it starts counting at 3). Lower cuts sooner after a word. Double-click to reset"
+        >
+          <span class="dn-bench-label">Room fall</span>
+          <input
+            type="range" min="4" max="24" step="0.5" :value="roomFall" :disabled="!engaged"
+            @input="setRoomFall(+$event.target.value)" @dblclick="setRoomFall(D.roomFall)"
+          >
+          <span class="dn-bench-value">{{ roomFall.toFixed(1) }}</span>
         </label>
       </div>
       </template>

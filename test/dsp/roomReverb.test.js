@@ -140,6 +140,18 @@ test('ROOM cuts the late tail and spares the direct sound and early reflections'
   assert.ok(lateFull > earlyFull, `late ${lateFull.toFixed(1)} dB vs direct + early ${earlyFull.toFixed(1)} dB`)
 })
 
+test('ROOM bench: the shipping weight renders bit-identically, a higher floor cuts more late tail', () => {
+  const room = inRoom(syllables(SR * 4), 0.5)
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbAmount: 100, reverbDecayS: 0.5 }
+  const a = processDenoiserBuffer([room.mix], SR, params).channelData[0]
+  const b = processDenoiserBuffer([room.mix], SR, { ...params, reverbWeightMin: 0.1, reverbWeightHiDb: 9 }).channelData[0]
+  assert.deepEqual(a, b)
+  const db = ({ before, after }) => 10 * Math.log10(energy(before, () => true) / energy(after, () => true))
+  const ship = splitRender(room, params)
+  const all = splitRender(room, { ...params, reverbWeightMin: 1 })
+  assert.ok(db(all.late) > db(ship.late) + 1, `floor 100 % late ${db(all.late).toFixed(1)} vs 10 % ${db(ship.late).toFixed(1)} dB`)
+})
+
 test('ROOM leaves a held vowel alone (it is not dying away)', () => {
   const n = SR * 3
   const r = rng(5)

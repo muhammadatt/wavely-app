@@ -94,6 +94,11 @@ export const DENOISER_KERNEL_DEFAULTS = {
   // The room's decay (T60, s): measured per file (dsp/roomDecay.js), this
   // until it is.
   reverbDecayS: 0.4,
+  // The speech-aware weight (REVERB_WEIGHT_*), on the BENCH only (owner,
+  // December 2026): the share of the tail kept where the sound is steady or
+  // rising, and the fall (dB below the recent peak) at which all of it counts.
+  reverbWeightMin: 0.1,
+  reverbWeightHiDb: 9,
 }
 
 /**
@@ -293,6 +298,12 @@ export class DenoiserKernel {
     // left over from an earlier run.
     if (amount > 0 && !this.reverbOn) this._resetReverb()
     this.reverbOn = amount > 0
+    // Speech-aware weight (the bench's Room floor / Room fall; the shipping
+    // REVERB_WEIGHT_MIN / _HI_DB otherwise). Fall is held above the 3 dB start.
+    const wMin = +p.reverbWeightMin
+    this.reverbWeightMin = Number.isFinite(wMin) ? clamp(wMin, 0, 1) : REVERB_WEIGHT_MIN
+    const hiDb = +p.reverbWeightHiDb
+    this.reverbWeightHiDb = Number.isFinite(hiDb) ? clamp(hiDb, REVERB_WEIGHT_LO_DB + 0.5, 40) : REVERB_WEIGHT_HI_DB
 
     // Smoothing: across frequency, a box of ±h bins that widens above 1 / 4 kHz
     // (where musical noise lives and the ear resolves least); across time, a
@@ -377,8 +388,9 @@ export class DenoiserKernel {
     peaks[this.reverbPeakHead].set(band)
     this.reverbPeakHead = (this.reverbPeakHead + 1) % peaks.length
     const loRatio = 10 ** (REVERB_WEIGHT_LO_DB / 10)
-    const span = REVERB_WEIGHT_HI_DB - REVERB_WEIGHT_LO_DB
-    const wMin = REVERB_WEIGHT_MIN
+    const hiDb = this.reverbWeightHiDb
+    const span = hiDb - REVERB_WEIGHT_LO_DB
+    const wMin = this.reverbWeightMin
     for (let k = 0; k < bins; k++) {
       let peak = 0
       for (let i = 0; i < peaks.length; i++) if (peaks[i][k] > peak) peak = peaks[i][k]
@@ -386,7 +398,7 @@ export class DenoiserKernel {
       const b = band[k]
       if (peak > b * loRatio) {
         const fallDb = b > 0 ? 10 * Math.log10(peak / b) : Infinity
-        const t = fallDb >= REVERB_WEIGHT_HI_DB ? 1 : (fallDb - REVERB_WEIGHT_LO_DB) / span
+        const t = fallDb >= hiDb ? 1 : (fallDb - REVERB_WEIGHT_LO_DB) / span
         w = wMin + (1 - wMin) * t
       }
       late[k] = scale * w * old[k]
