@@ -1454,6 +1454,28 @@ test('scope ring: appends batches in order, wraps, and reports what it holds', (
   assert.equal(v.outPeak[(v.head - 1 + 4) % 4], 2.5)
 })
 
+test('scope ring: a running count that survives wrap and clear, and a latency the scope can centre on', () => {
+  const ring = createScopeRing(128 * 4, 1) // capacity 4, 1 quantum = 0.25 s
+  const pt = [1, 1, 0, 0]
+  ring.push(new Float32Array([...pt, ...pt, ...pt]))
+  assert.equal(ring.view().total, 3)
+  ring.push(new Float32Array([...pt, ...pt, ...pt]))
+  let v = ring.view()
+  assert.equal(v.filled, 4)
+  assert.equal(v.total, 6, 'counts every point, not just those held')
+  ring.clear()
+  ring.push(new Float32Array(pt))
+  v = ring.view()
+  assert.equal(v.filled, 1)
+  assert.equal(v.total, 7, 'never reset, so a point from before a seek stays older than it')
+  assert.equal(v.quantumS, 0.25)
+  assert.equal(v.latencyS, 0)
+  ring.setLatency(0.2)
+  assert.equal(ring.view().latencyS, 0.2)
+  ring.setLatency(-1)
+  assert.equal(ring.view().latencyS, 0)
+})
+
 test('scope columns: untouched, treated and plosive, and their runs', () => {
   assert.equal(columnKind(0.5, 0.5, 0), 0)
   assert.equal(columnKind(0.5, 0.5 * Math.pow(10, -0.5 / 20), 0), 0)

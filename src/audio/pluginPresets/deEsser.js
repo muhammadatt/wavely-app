@@ -1,7 +1,8 @@
 /**
  * De-Esser presets.
  *
- * The panel's controls and nothing else: Duck and EQ (the panel's Amount and
+ * The panel's controls and nothing else: the mode (DYNAMIC / EVENT, shown as CLASSIC / SMOOTH) and
+ * EVENT's Amount, Threshold and Split, Duck and EQ (the panel's Amount and
  * Split are a view over this pair; Shape is pinned to shelf), Guard,
  * Band (no longer on the panel), Detect (low and high), Air, AUTO (stored as
  * `comp`) and Soften. Air Mode is pinned to VOICED and is
@@ -16,7 +17,7 @@
  */
 
 import { definePluginPresets } from './store.js'
-import { DE_ESSER_DEFAULTS } from '../deEsserParams.js'
+import { DE_ESSER_DEFAULTS, DE_ESSER_MODES, SENSITIVITY_MAX_DB } from '../deEsserParams.js'
 import {
   AIR_MAKEUP_MAX_DB, BAND_HZ_MIN, BAND_HZ_MAX, DETECT_HZ_MIN, DETECT_HZ_MAX, DETECT_HI_MIN, DETECT_HI_MAX,
 } from '../deEsserProcessor.js'
@@ -26,12 +27,18 @@ export const DE_ESSER_PRESET_PLUGIN = 'hf-softener'
 
 export const DE_ESSER_PARAM_KEYS = [
   'duck', 'amount', 'guard', 'band', 'detect', 'detectHigh', 'air', 'comp', 'soften',
+  'mode', 'eventAmount', 'eventSplit', 'advanced', 'sensitivity',
 ]
 
 function clamp(v, lo, hi, fallback) {
   const n = Number(v)
   if (!Number.isFinite(n)) return fallback
   return n < lo ? lo : n > hi ? hi : n
+}
+
+/** A stored preset's params, checked and filled in (exported for the tests). */
+export function normalizeDeEsserPreset(p) {
+  return normalize(p)
 }
 
 function normalize(p) {
@@ -46,6 +53,14 @@ function normalize(p) {
     air: clamp(p.air, 0, AIR_MAKEUP_MAX_DB, d.air),
     comp: p.comp === undefined ? d.comp : !!p.comp,
     soften: clamp(p.soften, 0, SOFTEN_MAX, d.soften),
+    // A preset saved before EVENT mode existed is a DYNAMIC (CLASSIC) patch —
+    // NOT the default, which is now EVENT (SMOOTH).
+    mode: DE_ESSER_MODES.includes(p.mode) ? p.mode : 'dynamic',
+    eventAmount: clamp(p.eventAmount, 0, 100, d.eventAmount),
+    eventSplit: clamp(p.eventSplit, 0, 100, d.eventSplit),
+    // A preset saved before Advanced existed has it off, Sensitivity 0.
+    advanced: p.advanced === undefined ? d.advanced : !!p.advanced,
+    sensitivity: clamp(p.sensitivity, -SENSITIVITY_MAX_DB, SENSITIVITY_MAX_DB, d.sensitivity),
   }
 }
 

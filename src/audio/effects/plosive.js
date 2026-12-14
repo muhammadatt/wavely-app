@@ -14,7 +14,7 @@
 import { ensurePlosiveWorklet } from '../plosiveWorkletLoader.js'
 import { createLevelTap } from './levelTap.js'
 import { createScopeRing } from '../deEsserScope.js'
-import { PLOSIVE_DEFAULTS, toKernelParams } from '../plosiveParams.js'
+import { PLOSIVE_DEFAULTS, toKernelParams, plosiveLatencySamples } from '../plosiveParams.js'
 
 export { PLOSIVE_DEFAULTS, toKernelParams } from '../plosiveParams.js'
 
@@ -37,6 +37,9 @@ export function createPlosive(audioContext) {
   // Activity scope: the De-Esser's ring and drawing, one point per quantum —
   // a POP cut shades in the accent, a BURST cut in the plosive colour.
   const scope = createScopeRing(audioContext.sampleRate)
+  // The points are the kernel's OUTPUT (its input peak delayed to match), so they
+  // land the plugin's latency behind the playhead.
+  scope.setLatency(plosiveLatencySamples(audioContext.sampleRate) / audioContext.sampleRate)
   // Held while the transport is stopped, so the worklet's idle silence does not
   // scroll what just played off the scope (the De-Esser's `scopeHeld`).
   let scopeHeld = false

@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
-import { registerChainPlugin } from './usePluginChain.js'
+import { hearsFile, registerChainPlugin } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import { applyDeEsserPluginRegion, computePeakCache, measureDeEsserAutoAir } from '../audio/processing.js'
 import { regionAlignDb } from '../audio/analysisWindow.js'
@@ -9,7 +9,7 @@ import { ALIGN_TARGET_DBFS } from '../audio/dsp/inputAlign.js'
 import { levelOffsetDbFor } from '../audio/deEsserProcessor.js'
 import { getEffectChain, getEffectChainIfExists } from '../audio/effectChain.js'
 import { deEsserEffect as soloDeEsserEffect, DE_ESSER_DEFAULTS } from '../audio/effects/deEsser.js'
-import { splitAmount, amountSplitOf } from '../audio/deEsserParams.js'
+import { splitAmount, amountSplitOf, SENSITIVITY_MAX_DB } from '../audio/deEsserParams.js'
 import { softenLaw } from '../audio/deEsserSoftenStage.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
 
@@ -43,6 +43,9 @@ const copies = pluginCopies((copy, life) => {
   const hfAirLossDb = ref(null)
   let autoAirTimer = null
   let autoAirSeq = 0
+  // Bumped when the user takes the Air knob back from AUTO: a measurement that
+  // started under AUTO may still report the loss, but must not move the knob.
+  let autoOwnerSeq = 0
   // The detector's high-pass corner, Hz: raise it when bright vowels trip the cut.
   const hfDetect = ref(DE_ESSER_DEFAULTS.detect)
   const hfDetectHigh = ref(DE_ESSER_DEFAULTS.detectHigh)
@@ -59,6 +62,17 @@ const copies = pluginCopies((copy, life) => {
   const hfSplit = ref(amountSplitOf(DE_ESSER_DEFAULTS.duck, DE_ESSER_DEFAULTS.amount).split)
   const hfTotal = computed(() => amountSplitOf(hfDuck.value, hfAmount.value).total)
   const hfBroadband = ref(0)
+  // DYNAMIC (Duck + EQ) or EVENT (one gain per "s", with lookahead) — see
+  // DE_ESSER_MODES. EVENT has its own Amount, Threshold and Split.
+  const hfMode = ref(DE_ESSER_DEFAULTS.mode)
+  const hfEventAmount = ref(DE_ESSER_DEFAULTS.eventAmount)
+  const hfEventThreshold = ref(DE_ESSER_DEFAULTS.eventThreshold)
+  const hfEventSplit = ref(DE_ESSER_DEFAULTS.eventSplit)
+  // ADVANCED: a Sensitivity offset (dB) on the threshold Amount sets, both
+  // modes, acting only while Advanced is on (sensitivityDbOf).
+  const hfAdvanced = ref(DE_ESSER_DEFAULTS.advanced)
+  const hfSensitivity = ref(DE_ESSER_DEFAULTS.sensitivity)
+  const hfEventCut = ref(0)
   // The file's gated RMS and the offset it puts on every detector level. A
   // property of the audio, measured, never a user setting.
   const hfFileLevelDb = ref(null)
@@ -87,6 +101,7 @@ const copies = pluginCopies((copy, life) => {
    * and Soften only while they are in (their meters hold a last value).
    */
   const hfTotalReduction = computed(() => hfReduction.value + hfBroadband.value
+    + (hfMode.value === 'event' ? hfEventCut.value : 0)
     + (hfResoAmount.value > 0 ? hfReso.value : 0) + (hfSoften.value > 0 ? hfSoftenCut.value : 0))
   /** The deepest cut the Soften knob allows on one attack, dB (0 = off). */
   const hfSoftenDepthDb = computed(() => softenLaw(hfSoften.value).depthDb)
@@ -114,6 +129,12 @@ const copies = pluginCopies((copy, life) => {
       detect: hfDetect.value,
       detectHigh: hfDetectHigh.value,
       levelOffset: hfLevelOffset.value,
+      mode: hfMode.value,
+      eventAmount: hfEventAmount.value,
+      eventThreshold: hfEventThreshold.value,
+      eventSplit: hfEventSplit.value,
+      advanced: hfAdvanced.value,
+      sensitivity: hfSensitivity.value,
     }
   }
 
@@ -161,6 +182,7 @@ const copies = pluginCopies((copy, life) => {
           hfBroadband.value = nodes.getBroadband?.() ?? 0
           hfReso.value = nodes.getReso?.() ?? 0
           hfSoftenCut.value = nodes.getSoften?.() ?? 0
+          hfEventCut.value = nodes.getEvent?.() ?? 0
           const lamps = nodes.getLamps?.()
           hfAirLamp.value = lamps?.air ?? 0
         }
@@ -177,6 +199,12 @@ const copies = pluginCopies((copy, life) => {
     function getScope() {
       if (!hfPreview.value) return null
       return nodesOf(getEffectChain(getAudioContext()))?.getScope?.() ?? null
+    }
+
+    /** The detector against its threshold, `{ lvl, thr, sib }` in dB, or null; read every frame. */
+    function getDetector() {
+      if (!hfPreview.value) return null
+      return nodesOf(getEffectChain(getAudioContext()))?.getDetector?.() ?? null
     }
 
     /** Freeze the scope while the transport is stopped; see the effect wrapper. */
@@ -207,6 +235,7 @@ const copies = pluginCopies((copy, life) => {
       hfBroadband.value = 0
       hfReso.value = 0
       hfSoftenCut.value = 0
+      hfEventCut.value = 0
       hfAirLamp.value = 0
     }
 
@@ -255,19 +284,24 @@ const copies = pluginCopies((copy, life) => {
      * newer request went out, or AUTO was dropped meanwhile — are discarded.
      */
     async function refreshAutoAir(segments = state.segments) {
-      if (!state.currentFile || !hfComp.value) return
+      if (!state.currentFile) return
       const sel = state.selection
       const start = sel ? sel.start : 0
       const end = sel ? sel.end : totalDuration.value
       if (!(end > start)) return
       const seq = ++autoAirSeq
+      const owner = autoOwnerSeq
       try {
         const { lossDb, airDb } = await measureDeEsserAutoAir(
           segments, start, end, currentParams(),
           state.currentFile.sampleRate, state.currentFile.channels,
         )
-        if (seq !== autoAirSeq || !hfComp.value) return
-        hfAirLossDb.value = lossDb
+        if (seq !== autoAirSeq) return
+        // The HF LOST readout follows the cut whether or not AUTO is on — but
+        // only while the preview runs: bypassed, the panel cleared it, and a
+        // pass that was already in flight must not put it back.
+        if (hfPreview.value) hfAirLossDb.value = lossDb
+        if (!hfComp.value || owner !== autoOwnerSeq) return
         // AUTO owns the knob: the measurement IS its value.
         hfAir.value = airDb
         pushParam('air', airDb)
@@ -278,7 +312,8 @@ const copies = pluginCopies((copy, life) => {
 
     /** Re-measure shortly after the last change: every control that moves the cut moves the answer. */
     function scheduleAutoAir() {
-      if (!hfComp.value) return
+      // Runs with AUTO off too: the panel's HF LOST bar reads the measured loss.
+      if (!hfComp.value && !hfPreview.value) return
       clearTimeout(autoAirTimer)
       autoAirTimer = setTimeout(refreshAutoAir, 250)
     }
@@ -310,6 +345,16 @@ const copies = pluginCopies((copy, life) => {
         hfDelta.value = false
         hfAudition.value = false
         stopMeters()
+        // HF LOST reads the live chain: with nothing playing through it the
+        // last figure would describe a selection (or file) no longer in view.
+        hfAirLossDb.value = null
+        // With AUTO off nothing else wants the pending pass: drop it, and
+        // retire one in flight. (AUTO on still owns the knob, so it runs.)
+        if (!hfComp.value) {
+          clearTimeout(autoAirTimer)
+          autoAirTimer = null
+          autoAirSeq++
+        }
       }
     }
 
@@ -349,8 +394,7 @@ const copies = pluginCopies((copy, life) => {
 
     function disableAuto() {
       hfComp.value = false
-      autoAirSeq++
-      clearTimeout(autoAirTimer)
+      autoOwnerSeq++
       pushParam('comp', false)
     }
 
@@ -390,6 +434,56 @@ const copies = pluginCopies((copy, life) => {
       scheduleAutoAir()
     }
 
+    /** DYNAMIC or EVENT. Moves the cut, so AUTO's measurement follows. */
+    function syncMode(v) {
+      if (v !== 'dynamic' && v !== 'event') return
+      hfMode.value = v
+      pushParam('mode', v)
+      scheduleAutoAir()
+    }
+
+    function syncEventAmount(v) {
+      hfEventAmount.value = v
+      pushParam('eventAmount', v)
+      scheduleAutoAir()
+    }
+
+    function syncEventThreshold(v) {
+      hfEventThreshold.value = v
+      pushParam('eventThreshold', v)
+      scheduleAutoAir()
+    }
+
+    function syncEventSplit(v) {
+      hfEventSplit.value = v
+      pushParam('eventSplit', v)
+      scheduleAutoAir()
+    }
+
+    function syncAdvanced(v) {
+      hfAdvanced.value = !!v
+      pushParam('advanced', hfAdvanced.value)
+      scheduleAutoAir()
+    }
+
+    function syncSensitivity(v) {
+      const n = Math.min(SENSITIVITY_MAX_DB, Math.max(-SENSITIVITY_MAX_DB, Number(v) || 0))
+      hfSensitivity.value = n
+      pushParam('sensitivity', n)
+      if (hfAdvanced.value) scheduleAutoAir()
+    }
+
+    /**
+     * The panel's Sensitivity knob, which works like HF Restore's: while AUTO is
+     * lit (ADVANCED off) it shows the offset in effect, 0 dB, and turning it takes
+     * over — AUTO drops and the knob's value is the offset. Preset loads go
+     * through syncAdvanced / syncSensitivity, which never flip each other.
+     */
+    function turnSensitivity(v) {
+      if (!hfAdvanced.value) syncAdvanced(true)
+      syncSensitivity(v)
+    }
+
     /** Spread an Amount over the two stages by the Split (the % that goes to the EQ). */
     function spread(total, split) {
       const { duck, amount } = splitAmount(total, split)
@@ -424,6 +518,11 @@ const copies = pluginCopies((copy, life) => {
       set('comp', hfComp, syncComp)
       if (!hfComp.value) set('air', hfAir, syncAir)
       set('soften', hfSoften, syncSoften)
+      set('mode', hfMode, syncMode)
+      set('eventAmount', hfEventAmount, syncEventAmount)
+      set('eventSplit', hfEventSplit, syncEventSplit)
+      set('advanced', hfAdvanced, syncAdvanced)
+      set('sensitivity', hfSensitivity, syncSensitivity)
       // The Split follows what the preset put in the two stages (kept when both are 0).
       const { split } = amountSplitOf(hfDuck.value, hfAmount.value)
       if (split !== null) hfSplit.value = split
@@ -519,8 +618,15 @@ const copies = pluginCopies((copy, life) => {
         watch(() => [state.revision, appState.activeDocumentId], () => {
           if (hfPreview.value) refreshLevel()
         })
+        // Another file's HF LOST figure is not this one's: blank it until the
+        // next measurement lands.
+        watch(() => appState.activeDocumentId, () => { hfAirLossDb.value = null })
       })
     }
+
+    // Whether the scope's timeline waveform is what this copy hears: a chain slot
+    // with live slots ahead hears their output instead (usePluginChain.js).
+    const scopeHearsFile = computed(() => hearsFile(deEsserEffect.id))
 
     registerChainPlugin({
       id: deEsserEffect.id,
@@ -546,6 +652,7 @@ const copies = pluginCopies((copy, life) => {
     }
 
     return {
+      scopeHearsFile,
       hfAmount,
       hfResoAmount,
       hfSoften,
@@ -559,6 +666,20 @@ const copies = pluginCopies((copy, life) => {
       hfAirMode,
       hfDuck,
       hfBroadband,
+      hfMode,
+      hfEventAmount,
+      hfEventThreshold,
+      hfEventSplit,
+      hfAdvanced,
+      hfSensitivity,
+      hfEventCut,
+      syncMode,
+      syncEventAmount,
+      syncEventThreshold,
+      syncEventSplit,
+      syncAdvanced,
+      syncSensitivity,
+      turnSensitivity,
       hfSplit,
       hfTotal,
       hfGuard,
@@ -572,6 +693,7 @@ const copies = pluginCopies((copy, life) => {
       hfReso,
       hfAirLamp,
       getScope,
+      getDetector,
       holdScope,
       clearScope,
       getInputSpectrum,

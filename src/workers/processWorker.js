@@ -174,13 +174,13 @@ function phatassWarmthReadout(channelData, sampleRate, params) {
 
 /**
  * The De-Esser's automatic Air: the chain's top-end loss over the analysis
- * window (softener plus the Reso pre-stage when it is in), and the Air amount
+ * window (softener, plus the EVENT and Reso stages when they are in), and the Air amount
  * it asks for — see deEsserAutoAir.js.
  */
 function deEsserAutoAir(channelData, sampleRate, params) {
   try {
-    const { kernelParams, resoParams = null, resoFrameSize = 512 } = params ?? {}
-    const lossDb = measureTopLossDb(channelData, sampleRate, kernelParams, resoParams, resoFrameSize)
+    const { kernelParams, resoParams = null, resoFrameSize = 512, eventParams = null } = params ?? {}
+    const lossDb = measureTopLossDb(channelData, sampleRate, kernelParams, resoParams, resoFrameSize, eventParams)
     postDone({ lossDb, airDb: autoAirDb(lossDb) })
   } catch (err) {
     postReply({ type: 'error', message: err.message })
