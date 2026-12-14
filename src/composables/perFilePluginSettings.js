@@ -7,6 +7,7 @@ import { loudnessSettingsIO } from './useLoudnessNormalize.js'
 import { peakNormalizeSettingsIO } from './usePeakNormalize.js'
 import { autoLevelSettingsIO, forgetAutoLevelResults } from './useAutoLevel.js'
 import { noiseReductionSettingsIO } from './useNoiseReduction.js'
+import { dereverbSettingsIO } from './useDereverb.js'
 
 /**
  * PER-FILE PLUGIN SETTINGS AND CHAINS.
@@ -60,6 +61,7 @@ export const WINDOW_SETTINGS = {
   'normalize': peakNormalizeSettingsIO,
   'auto-leveler': autoLevelSettingsIO,
   'noise-reduction': noiseReductionSettingsIO,
+  'dereverb': dereverbSettingsIO,
 }
 
 /**

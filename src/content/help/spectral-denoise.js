@@ -3,15 +3,16 @@ export default {
 
   intro: [
     'Spectral Denoise learns what the background noise of a recording sounds like and turns that noise down wherever it is louder than the voice, all in the browser with no upload.',
-    'It works on steady noise: hiss, a computer fan, air conditioning, preamp noise. Noise that changes from moment to moment, such as traffic, keyboards or other voices, passes through. For that, use Noise Reduction.',
+    'It works on steady noise: hiss, a computer fan, air conditioning, preamp noise. Noise that changes from moment to moment, such as traffic, keyboards or other voices, passes through. For that, use Noise Reduction. ROOM also turns down the echo a room leaves after each word, the tail that fills the gaps when the mic is a little far away in an untreated room; it shortens that tail, not the boxy colour the room gives the voice itself.',
     'NOISE FROM chooses where the noise comes from: a SELECTION of room tone you pick, AUTO (the quietest tenth of the file), or ADAPTIVE, which follows the noise as it plays, for noise that rises and falls or a place in the Effect Chain after a compressor.',
   ],
 
   quickStart: [
     'Select the part of the file to clean, or the whole file.',
-    'Turn the plugin on. On AUTO it learns the noise from the quietest moments of the whole file.',
-    'Play, and raise REDUCTION until the noise in the pauses is low enough.',
-    'If the voice turns watery, lower REDUCTION or raise THRESHOLD.',
+    'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
+    'Play, and pull the REDUCTION fader down until the noise in the pauses is low enough. Both faders run downward: lower on the fader is more.',
+    'Pull THRESH down to take the noise further down (the amber NOISE sinks), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or move THRESH or REDUCTION back up if it does. If the noise will not go down as far as REDUCTION asks (REACHED, "36 of 50 dB", turns amber), pull THRESH further down.',
+    'If the room echoes, pull ROOM down until the gaps between words sound drier, watching the voice figure: removing echo costs the voice a little level. To learn the noise again, press CHANGE on the NOISE PROFILE card.',
     'Apply.',
   ],
 
@@ -19,22 +20,24 @@ export default {
     {
       label: 'Spectrum',
       shot: 'spectrum',
-      text: 'The threshold as a dashed line, with the live input and output while the file plays; the hatched area between them is what is being removed.',
+      text: 'How far these settings push the noise down, and in red along the top, how much of the voice they cut into.',
       details: [
-        'The dashed line is the noise the plugin works from with THRESHOLD added, so it shows the level a sound must clear to be kept.',
+        'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. At REDUCTION 0 it sits where the noise started; pulling REDUCTION or THRESH down sinks it, and a dashed amber line (NOISE PROFILE) stays where it began: the noise the plugin works from, learned from the pauses or your selection, or on ADAPTIVE the level it is tracking. CHANGE on the NOISE PROFILE card learns it again.',
+        'While the file plays, a thin grey line (INPUT) shows the sound coming in at each frequency right now: in a pause it drops onto the noise profile, in speech the voice rises above it. It is hidden while stopped.',
+        'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Pulling THRESH or REDUCTION down grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
       ],
     },
     {
-      label: 'Noise floor',
+      label: 'Noise',
       shot: 'floor',
-      text: 'The level of the noise, and where REDUCTION takes it.',
+      text: 'The NOISE row of the RESULT card: the level of the noise the plugin is working from (learned, or on ADAPTIVE the level it is tracking) and, after the arrow, where these settings take it, measured.',
     },
     {
       label: 'NOISE FROM',
       shot: 'noise-from',
-      text: 'Where the noise comes from: SELECTION learns it from a stretch you select; AUTO from the quietest tenth of the file, which on speech is the pauses; ADAPTIVE follows it while the audio plays.',
+      text: 'On the FIND THE NOISE screen, which the window opens on while there is no noise to work from. Where the noise comes from: SELECTION learns it from a stretch you select; AUTO (FROM PAUSES) from the quietest tenth of the file, which on speech is the pauses; ADAPTIVE follows it while the audio plays.',
       details: [
-        'On SELECTION, select a second or two of room tone with no voice in it and press Learn from selection. In the Effect Chain, once the effects before this one have changed, the button reads Relearn.',
+        'On SELECTION, select a second or two of room tone with no voice in it and press Learn from selection. Before you press it, the status line turns amber if the selection seems to hold speech or is longer than five seconds. In the Effect Chain, once the effects before this one have changed, the button reads Relearn.',
         'SELECTION and AUTO each keep their own profile for each file, so switching between them throws nothing away.',
         'SELECTION and AUTO are the cleanest on steady noise, and what you hear in preview is exactly what Apply writes.',
         'ADAPTIVE follows noise that falls at once and noise that rises within about three seconds — a sudden rise, such as an air conditioner switching on, comes through for those seconds. It keeps out of the noise any stretch of speech shorter than about two and a half seconds. It needs nothing learned and never goes out of date in the Effect Chain, so it suits a place after a compressor or leveller. On steady noise it leaves a little more twinkle in the pauses.',
@@ -46,11 +49,21 @@ export default {
     {
       label: 'Status line',
       shot: 'status',
-      text: 'Says where the noise was learned, how loud it is, and how far it sits under the speech. In the Effect Chain it also names the effects the noise was heard through. In ADAPTIVE it shows the noise level it is tracking while the file plays.',
+      text: 'One line saying where the noise was learned, on both screens. Hover it for the details: how much was learned, how loud the noise is, how far it sits under the speech and, in the Effect Chain, the effects it was heard through.',
       details: [
         'It turns amber when the noise it learned looks doubtful: when the quiet moments AUTO found are not steady noise (on a file with few clean pauses they take in breaths and quiet syllables, or the noise changes level), when the noise comes within 12 dB of the voice in one part of the spectrum, or when a SELECTION holds more than room tone. Try SELECTION with a stretch of pure room tone, or ADAPTIVE.',
         'In the Effect Chain, it turns amber when the effects before this one have changed since the noise was learned.',
       ],
+    },
+    {
+      label: 'Continue',
+      shot: 'continue',
+      text: 'Leaves FIND THE NOISE for the reduction controls, once there is noise to work from: learned, or ADAPTIVE.',
+    },
+    {
+      label: 'CHANGE',
+      shot: 'noise-profile',
+      text: 'On the NOISE PROFILE card, beside the chip naming where the noise comes from (AUTO, SELECTION or ADAPTIVE): goes back to FIND THE NOISE, to change the source or learn it again. It turns amber when the status line warns.',
     },
     {
       label: 'Noise strip',
@@ -58,50 +71,69 @@ export default {
       text: 'The whole file, showing where the noise was heard: the quietest moments on AUTO, the learned stretch on SELECTION, and on ADAPTIVE the noise level it tracked wherever the file has played.',
     },
     {
-      label: 'IN',
-      shot: 'in-meter',
-      text: 'The level going into the denoiser.',
+      label: 'Voice',
+      shot: 'voice-loss',
+      text: 'The VOICE row of the RESULT card: the average cut on the voice at these settings, the figure the red VOICE LOST area shows by frequency. Green while the voice is left alone, yellow from 0.5 dB, red from 1.5 dB.',
+      details: [
+        'Measured by running the plugin over up to ten seconds of the selection (or the whole file, with nothing selected). Anything well above the noise counts as voice, so a loud breath does too.',
+      ],
     },
     {
       label: 'REDUCTION',
       shot: 'reduction',
-      text: 'How far the noise is turned down.',
+      text: 'The fader beside THRESH: how far the noise is turned down; its setting shows above it. The RESULT card, below the faders, shows where the noise actually ends up at these settings.',
       details: [
-        'Higher removes more noise. Past about 20 dB the voice can start to sound thin or watery.',
+        'Lower on the fader (a higher number) removes more noise. Past about 20 dB the voice can start to sound thin or watery.',
+        'The NOISE and REACHED rows of the RESULT card are measured, not worked out from the fader: where the noise ends up, and how much of the REDUCTION asked for it actually got ("36 of 50 dB"). REDUCTION is how deep the noise may go; THRESH decides how much of the sound counts as noise. At a low THRESH the louder noise is left alone, so a deep REDUCTION is not reached and the second line turns amber; pull THRESH further down to go deeper.',
       ],
-      range: '0 to 40 dB',
+      range: '0 to 60 dB',
       default: '12 dB',
     },
     {
-      label: 'THRESHOLD',
-      shot: 'threshold',
-      text: 'How far above the learned noise a sound must be to be kept.',
+      label: 'ROOM',
+      shot: 'room',
+      text: 'The right fader: how much of the room’s echo tail is turned down, the sound that hangs on after each word. At OFF the echo is left alone.',
       details: [
-        'Raise it if some noise still comes through. Lower it if quiet parts of the voice are being removed.',
+        'Lower on the fader (a higher number) takes more of the tail. At 50 it takes what the plugin predicts the room left behind; at 100, four times that, and at 25 a quarter. More takes more of the voice too, and the VOICE row shows it.',
+        'The prediction needs to know how long the room rings. The plugin measures that from the file when ROOM is first raised, where words stop abruptly; the ROOM row’s tooltip says what it found. A file with few clear word endings is given 0.4 s, a typical small room.',
+        'It shortens the late echo, after about the first 50 ms. The first reflections, which give a voice its boxy “in a room” colour, arrive with the voice and stay; an EQ is the tool for that colour.',
+        'It shares the REDUCTION fader’s depth: the echo goes no further down than REDUCTION lets the noise go, so a deep room may want REDUCTION above its default.',
+      ],
+      range: 'OFF, then 1 to 100',
+      default: 'OFF',
+    },
+    {
+      label: 'Room',
+      shot: 'room-result',
+      text: 'The ROOM row of the RESULT card: how far the room’s echo tail comes down at these settings, measured on the same sample as the VOICE row. It reads off while ROOM is off.',
+    },
+    {
+      label: 'THRESH',
+      shot: 'threshold',
+      text: 'Threshold, the left fader: how much counts as noise. Lower on the fader (a higher number) catches more of it.',
+      details: [
+        'The number is how far above the noise’s average level a sound must be to count as more than noise, in dB. Noise wobbles a few dB above its own average, so at 0 dB its louder moments pass as sound and come through; at +6 dB nearly all of it is caught. Double-click the fader to reset it.',
+        'It sets how far above the learned noise a sound must be to be kept. Raise it if some noise still comes through or REDUCTION stops short. Lower it if quiet parts of the voice are being removed.',
+        'Together with REDUCTION it decides how far the noise goes down: at 0 dB the noise stops well short of a deep REDUCTION, at +6 dB and above it follows the knob.',
       ],
       range: '−6 to +12 dB',
       default: '+3 dB',
     },
     {
-      label: 'SMOOTHING',
-      shot: 'smoothing',
-      text: 'Smooths the leftover noise in the pauses, so it stays a soft hiss rather than a twinkle.',
-      details: [
-        'It acts only where the noise is louder than the voice, so it leaves the voice alone.',
-      ],
-      range: '0 to 100',
-      default: '50',
+      label: 'IN',
+      shot: 'in-meter',
+      text: 'The level going into the denoiser. It reads down to −90 dBFS, so in a pause you can see the noise level.',
     },
     {
       label: 'OUT',
       shot: 'out-meter',
-      text: 'The level coming out of the denoiser.',
+      text: 'The level coming out of the denoiser. In a pause it sits below IN by about what the noise went down.',
     },
   ],
 
   notes: [
     'In the Effect Chain, it learns the noise as it sounds after the effects before it, then keeps that profile for preview and Apply. If you change those effects, the status line says so: press Relearn to learn again. Put it first in the chain for the best result, before any compressor.',
-    'The profile is kept for each open file, so every tab is cleaned with its own noise.',
+    'The profile is kept for each open file, so every tab is cleaned with its own noise, and so is the room’s measured decay for ROOM.',
     'Everything runs on your device. Nothing is uploaded.',
   ],
 }

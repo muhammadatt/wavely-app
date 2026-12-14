@@ -56,6 +56,56 @@ export function lsaGain(xi, gamma) {
   return g > 1 ? 1 : g
 }
 
+/**
+ * The ξ floor for a Reduction: the default XI_MIN, or lower once Reduction asks
+ * for more than the gain rule can give at it.
+ *
+ * ⚠ At ξ = XI_MIN (−25 dB) the LSA gain on a noise-only bin bottoms out near
+ * −21 to −28 dB (−21.5 at γ −6 dB, a +6 dB Threshold), and the kernel's gain is
+ * floor + (1 − floor)·G, so Reduction past ~20 dB did almost nothing: 25, 30
+ * and 40 measured alike. Here ξmin is lowered until the MEDIAN noise bin
+ * (γ = ln 2 / threshold — |X|² of noise is exponential) gets a gain
+ * `XI_FLOOR_MARGIN_DB` under the floor, so the floor term decides and the cut
+ * reaches the knob. Never above XI_MIN, so where the old floor already
+ * reached the knob nothing changes, bit for bit.
+ */
+export const XI_FLOOR_MARGIN_DB = 6
+export function xiMinFor(floorLin, thresholdLin, marginDb = XI_FLOOR_MARGIN_DB) {
+  const gammaT = Math.LN2 / thresholdLin
+  const target = floorLin * 10 ** (-marginDb / 20)
+  if (lsaGain(XI_MIN, gammaT) <= target) return XI_MIN
+  // lsaGain rises with ξ at fixed γ: bisect log ξ in [−150, −25] dB.
+  let lo = -150, hi = -25
+  for (let i = 0; i < 40; i++) {
+    const mid = 0.5 * (lo + hi)
+    if (lsaGain(10 ** (mid / 10), gammaT) > target) hi = mid
+    else lo = mid
+  }
+  return 10 ** (hi / 10)
+}
+
+/**
+ * Over-subtraction in the decision-directed ML term, ξ = α·Â²/N + (1−α)·max(γ − β, 0):
+ * β as a function of Reduction (dB). 1 (the textbook rule) up to
+ * OVERSUB_FROM_DB, then OVERSUB_PER_DB more per dB.
+ *
+ * WHY: noise is not a level but a spread — in any frame a share of its bins
+ * crosses the threshold (γ > 1), gets ξ from the ML term and an LSA gain
+ * near −20 dB however low the floor is. Those bins carried most of what was
+ * left, so past ~30 dB the Reduction knob stopped acting unless Threshold was
+ * raised too (Threshold +3: R20 / 40 / 60 took steady noise down 15 / 24 / 25 dB).
+ * With β they read as noise up to β times the threshold and go to the floor:
+ * 15 / 36 / 55 dB. Voice is far above β and keeps its ξ; on a synthetic voice
+ * whose syllables decay into the noise, the decaying tails lost 0.3 dB more
+ * at R40 against 1.3 dB for Threshold +6, the other way to that depth.
+ * Constants reasoned on synthetic material, not auditioned.
+ */
+export const OVERSUB_FROM_DB = 20
+export const OVERSUB_PER_DB = 0.2
+export function overSubtractionFor(reductionDb) {
+  return 1 + OVERSUB_PER_DB * Math.max(0, reductionDb - OVERSUB_FROM_DB)
+}
+
 // ── Noise profile ───────────────────────────────────────────────────────────
 
 /** Frames under this RMS are digital silence (edits, padding, a stopped transport), never room tone. */
@@ -326,6 +376,45 @@ export function profileWarning(info) {
   if (info.source !== 'auto') return null
   if (info.worstGapDb < PROFILE_BAND_GAP_WARN_DB) return 'close'
   if (info.gapDb < PROFILE_GAP_WARN_DB) return 'gap'
+  return null
+}
+
+// ── Is a selection room tone? (checked BEFORE Learn) ─────────────────────────
+
+/**
+ * A selection whose loud columns come within this of the file's loud columns
+ * holds speech (or another sound as loud as it): learning from it would take
+ * voice out with the noise. Peak against peak, the 95th percentile of each
+ * side so one click does not count. Reasoned: room tone sits 30–50 dB under a
+ * voice's peaks, a word 0–6 dB.
+ */
+export const SELECTION_SPEECH_GAP_DB = 12
+
+/** Past this a selection is long for room tone (a second or two is enough). */
+export const SELECTION_LONG_S = 5
+
+const pctDb = (cols, q) => {
+  const db = []
+  for (const v of cols) if (v > 1e-7) db.push(20 * Math.log10(v))
+  if (!db.length) return null
+  db.sort((a, b) => a - b)
+  return db[Math.min(db.length - 1, Math.floor(q * db.length))]
+}
+
+/**
+ * What the panel should say about a selection before it is learned from, or
+ * null: 'speech' (its loud parts reach the file's — `gapDb` how far under) or
+ * 'long' (over SELECTION_LONG_S, `seconds`). `selPeaks` / `filePeaks` are
+ * |sample| peaks per column (renderer's peakColumns) over the selection and the
+ * whole file. Speech wins over length.
+ */
+export function selectionCheck(selPeaks, filePeaks, seconds) {
+  const sel = selPeaks ? pctDb(selPeaks, 0.95) : null
+  const file = filePeaks ? pctDb(filePeaks, 0.9) : null
+  if (sel != null && file != null && sel > file - SELECTION_SPEECH_GAP_DB) {
+    return { kind: 'speech', gapDb: file - sel, seconds }
+  }
+  if (seconds > SELECTION_LONG_S) return { kind: 'long', seconds }
   return null
 }
 

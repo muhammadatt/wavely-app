@@ -30,6 +30,7 @@ test('the registry and the plan table agree on which operations are offline', ()
   const ops = registryEntries()
   assert.ok(ops['noise-reduction']?.offline)
   assert.ok(ops['auto-leveler']?.offline)
+  assert.ok(ops['dereverb']?.offline)
   for (const [id, op] of Object.entries(ops)) {
     const featureOffline = op.feature ? FEATURES[op.feature]?.offline === true : false
     assert.equal(op.offline, featureOffline, `${id}: registry offline ≠ plan feature offline`)
@@ -44,7 +45,7 @@ test('the command palette shows the offline badge; the rail does not (it took ro
 })
 
 test('offline windows use the offline chrome and no real-time controls', () => {
-  for (const p of ['src/components/panels/NoiseReductionModal.vue', 'src/components/panels/AutoLevelModal.vue']) {
+  for (const p of ['src/components/panels/NoiseReductionModal.vue', 'src/components/panels/AutoLevelModal.vue', 'src/components/panels/DereverbModal.vue']) {
     const src = read(p)
     assert.match(src, /\n\s+offline\n/, `${p}: missing the offline prop`)
     assert.match(src, /:show-engage="false"/, `${p}: shows ON/BYPASS`)

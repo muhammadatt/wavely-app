@@ -6,7 +6,7 @@ import { processDenoiserBuffer, DENOISER_LATENCY_SAMPLES } from '../../src/audio
 // loader through a Vite `?worker&url` import, which Node cannot load. Its
 // defaults and mapping (a rename: reduction → reductionDb, threshold →
 // thresholdDb) are repeated here; keep them in step.
-const DENOISER_DEFAULTS = { reduction: 12, threshold: 3, smoothing: 50, noiseMode: 'learned' }
+const DENOISER_DEFAULTS = { reduction: 12, threshold: 3, smoothing: 100, noiseMode: 'learned' }
 const NOISE_PROFILE_MAX_S = 600 // processing.js
 
 /**
