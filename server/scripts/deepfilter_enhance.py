@@ -58,6 +58,12 @@ def _get_model():
     )
     torch.set_num_threads(num_threads)
 
+    # init_df() -> init_logger() shells out to `git rev-parse` only to log a
+    # commit hash, and catches CalledProcessError but not the FileNotFoundError
+    # raised when git is absent — as it is in the slim server image. Stub the
+    # lookup (df.logger imports it by name, so patch it there too).
+    _disable_df_git_lookup()
+
     # Weights cached at ~/.cache/DeepFilterNet/DeepFilterNet3
     model, df_state, _ = init_df()
     model_sr = df_state.sr()  # 48000
@@ -65,6 +71,20 @@ def _get_model():
 
     _DF_STATE = (model, df_state, model_sr)
     return _DF_STATE
+
+
+def _disable_df_git_lookup():
+    """Make DeepFilterNet's git commit lookup a no-op (see _get_model)."""
+    def _none(*_args, **_kwargs):
+        return None
+    for mod_name in ('df.utils', 'df.logger'):
+        try:
+            mod = __import__(mod_name, fromlist=['_'])
+        except Exception:
+            continue
+        for fn in ('get_git_root', 'get_commit_hash', 'get_branch_name'):
+            if hasattr(mod, fn):
+                setattr(mod, fn, _none)
 
 
 def main(argv=None):
