@@ -77,6 +77,7 @@ def _disable_df_git_lookup():
     """Make DeepFilterNet's git commit lookup a no-op (see _get_model)."""
     def _none(*_args, **_kwargs):
         return None
+    patched = set()
     for mod_name in ('df.utils', 'df.logger'):
         try:
             mod = __import__(mod_name, fromlist=['_'])
@@ -85,6 +86,15 @@ def _disable_df_git_lookup():
         for fn in ('get_git_root', 'get_commit_hash', 'get_branch_name'):
             if hasattr(mod, fn):
                 setattr(mod, fn, _none)
+                patched.add((mod_name, fn))
+    # init_logger calls df.logger.get_commit_hash: if that was not stubbed, the
+    # deepfilternet layout has changed and a git-less host will crash again.
+    if ('df.logger', 'get_commit_hash') not in patched:
+        print(
+            '[deepfilter] WARNING: could not stub df.logger.get_commit_hash; '
+            'if git is not installed, init_df() may fail with FileNotFoundError',
+            flush=True,
+        )
 
 
 def main(argv=None):
