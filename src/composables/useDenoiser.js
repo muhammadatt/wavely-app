@@ -16,7 +16,7 @@ import { snapshotLevels } from '../audio/effects/levelTap.js'
 import {
   DENOISE_DISPLAY_BANDS, binPowerToDb, displayBandMap, powerToBandsDb,
 } from '../audio/dsp/spectralDenoise.js'
-import { peakColumns } from '../audio/renderer.js'
+import { peakColumns, waveColumns } from '../audio/renderer.js'
 import { noiseDropDb, cachedNoiseDropDb } from '../audio/denoiserNoiseDrop.js'
 import { VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB } from '../audio/denoiserVoiceLoss.js'
 
@@ -50,6 +50,13 @@ export { PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning }
 
 /** Columns of the panel's noise strip (the whole file, left to right). */
 export const NOISE_STRIP_COLUMNS = 144
+
+/**
+ * Columns of the strip's WAVEFORM: finer than the strip's marks (the quietest
+ * frames, ADAPTIVE's track, which stay at NOISE_STRIP_COLUMNS and are placed by
+ * time), so the strip draws a continuous waveform at the panel's full width.
+ */
+export const NOISE_STRIP_WAVE_COLUMNS = 1024
 
 /** Where the noise comes from: the panel's NOISE FROM tiles. */
 export const NOISE_SOURCES = ['selection', 'auto', 'adaptive']
@@ -232,6 +239,15 @@ const copies = pluginCopies((copy, life) => {
       return peakColumns(state.segments, peakCaches, file.sampleRate, dur, NOISE_STRIP_COLUMNS)
     })
 
+    /** The strip's waveform: signed min / max per column (`waveColumns`), keyed as `stripPeaks`. */
+    const stripWave = computed(() => {
+      void peakCacheVersion.value
+      const dur = totalDuration.value
+      const file = state.currentFile
+      if (!file || !(dur > 0)) return null
+      return waveColumns(state.segments, peakCaches, file.sampleRate, dur, NOISE_STRIP_WAVE_COLUMNS)
+    })
+
     /**
      * The noise strip under the display, for the panel to draw: the file's
      * loudest |sample| per column, and per mode where the noise was heard —
@@ -254,6 +270,7 @@ const copies = pluginCopies((copy, life) => {
       return {
         duration: dur,
         peaks,
+        wave: stripWave.value,
         sampleRate: file.sampleRate,
         quiet: lines(auto) ? auto.noiseColumns ?? null : null,
         learnedSpan: lines(sel) ? { start: sel.start, end: sel.end } : null,

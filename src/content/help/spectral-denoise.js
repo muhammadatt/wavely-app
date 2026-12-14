@@ -68,7 +68,10 @@ export default {
     {
       label: 'Noise strip',
       shot: 'strip',
-      text: 'The whole file, showing where the noise was heard: the quietest moments on AUTO, the learned stretch on SELECTION, and on ADAPTIVE the noise level it tracked wherever the file has played.',
+      text: 'The whole file as a waveform, showing where the noise was heard: the quietest moments on AUTO, the learned stretch on SELECTION, and on ADAPTIVE the noise level it tracked wherever the file has played.',
+      details: [
+        'LIN / dB in its corner switches the scale. LIN draws the waveform as the editor does, where the noise in the pauses is nearly flat; dB draws it on a log scale from the file\'s loudest moment down, so the pauses — where the noise lives — show. The choice is kept in this browser.',
+      ],
     },
     {
       label: 'Voice',

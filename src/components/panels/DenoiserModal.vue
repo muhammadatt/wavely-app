@@ -445,7 +445,7 @@ const fmtPct = v => `${Math.round(v)}`
           <span class="dn-status-text" :title="status.sub ? `${status.title}: ${status.sub}` : status.title"><b>{{ status.title }}</b><span v-if="status.show && status.sub"> · {{ status.sub }}</span></span>
         </div>
 
-        <div data-help="strip">
+        <div class="dn-strip" data-help="strip">
           <NoiseStrip :strip="noiseStrip" :playhead="stripPlayhead" :kind="noiseSource" :accent="ACCENT" :learning="learning" />
         </div>
       </div>
@@ -650,6 +650,8 @@ const fmtPct = v => `${Math.round(v)}`
 
 /* NOISE FROM card */
 .dn-source {
+  /* The waveform takes the screen's spare height (and a resize's extra). */
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -658,6 +660,8 @@ const fmtPct = v => `${Math.round(v)}`
   background: var(--m-panel);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .5);
 }
+.dn-strip { flex: 1; min-height: 140px; display: flex; flex-direction: column; }
+.dn-strip > * { flex: 1; }
 .dn-source-row { display: flex; align-items: center; gap: 12px; }
 .dn-caption { flex: none; font: 600 10px/1 var(--m-font-ui); letter-spacing: .14em; color: #b8c0c7; }
 .dn-spacer { flex: 1; }

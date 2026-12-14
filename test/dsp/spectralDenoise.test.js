@@ -345,7 +345,7 @@ test('tracker: three seconds of speech with no pause do not leak into the noise'
 import {
   profileWarning, noiseFrameColumns, PROFILE_EXCESS_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_GAP_WARN_DB,
 } from '../../src/audio/dsp/spectralDenoise.js'
-import { peakColumns } from '../../src/audio/renderer.js'
+import { peakColumns, waveColumns } from '../../src/audio/renderer.js'
 
 test('profileWarning: excess warns on both sources; the gaps only on AUTO', () => {
   const clean = { source: 'auto', excessDb: 0.2, worstGapDb: 22, gapDb: 28 }
@@ -396,6 +396,24 @@ test('peakColumns: a segment starting mid-column reads none of the audio cut fro
     for (const v of cols) assert.ok(v < 0.02, `a column read ${v} — audio from before the segment`)
     assert.ok(cols[0] > 0.005, 'the segment\'s own first samples land in column 0')
   }
+})
+
+test('waveColumns: signed min / max per column over every channel, from the cache or raw, agreeing with peakColumns', () => {
+  const sr = 1000
+  // Channel 0 swings +0.5 in the first half, channel 1 −0.8 in the second.
+  const a = new Float32Array(4 * sr), b = new Float32Array(4 * sr)
+  for (let i = 0; i < a.length; i++) { a[i] = i < 2 * sr ? 0.5 : 0.1; b[i] = i < 2 * sr ? 0 : -0.8 }
+  const buf = { numberOfChannels: 2, length: a.length, getChannelData: ch => (ch ? b : a) }
+  const segs = [{ sourceBuffer: buf, sourceBufferId: 'b', sourceStart: 0, sourceEnd: 4, outputStart: 0 }]
+  const cached = new Map([['b', { samplesPerPx: 8, channels: [peaksOf(a, 8), peaksOf(b, 8)] }]])
+  for (const caches of [new Map(), cached]) {
+    const w = waveColumns(segs, caches, sr, 4, 2)
+    assert.deepEqual(Array.from(w), [0, 0.5, -0.800000011920929, 0.10000000149011612])
+    const p = peakColumns(segs, caches, sr, 4, 2)
+    for (let c = 0; c < 2; c++) assert.equal(p[c], Math.max(-w[c * 2], w[c * 2 + 1]))
+  }
+  // Nothing to read: zeros, the right length.
+  assert.deepEqual(Array.from(waveColumns([], new Map(), sr, 4, 3)), [0, 0, 0, 0, 0, 0])
 })
 
 function peaksOf(data, spp) {
