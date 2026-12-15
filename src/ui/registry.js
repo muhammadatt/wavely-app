@@ -587,9 +587,9 @@ const ALL_OPERATIONS = [
     component: DenoiserModal,
   },
   {
-    // WPE dereverberation in the browser (src/audio/dsp/wpe.js). Solved over
-    // the whole selection, so an OFFLINE process with no live node and no
-    // chain slot. Meant to run BEFORE Spectral Denoise, not after.
+    // Online WPE dereverberation in the browser (src/audio/dsp/wpeOnline.js):
+    // live, so it previews and takes a chain slot. Meant to run BEFORE
+    // Spectral Denoise and compression, not after.
     id: 'dereverb',
     label: 'Dereverb',
     desc: 'Remove room echo',
@@ -599,7 +599,8 @@ const ALL_OPERATIONS = [
     keywords: ['reverb', 'echo', 'room', 'dereverb', 'de-reverb', 'reflections', 'boxy', 'wpe', 'room sound', 'clean'],
     requires: 'selection',
     feature: 'dereverb',
-    offline: true,
+    // Runs live in the playback chain, so it can take a slot — see chainPlugins().
+    chain: true,
     release: 'dev',
     surface: 'window',
     component: DereverbModal,

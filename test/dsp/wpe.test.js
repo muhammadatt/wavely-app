@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs'
 import { istftBins, stftBins, wpeBin, wpeBins, wpeChannel, WPE_STRENGTHS } from '../../src/audio/dsp/wpe.js'
 import { rfftBinCount } from '../../src/audio/dsp/fft.js'
 import {
-  binRanges, blendDereverb, crossfadeWeight, dereverbChannels, planDereverbBlocks,
-} from '../../src/audio/dereverbApply.js'
+  DereverbKernel, DEREVERB_LATENCY_SAMPLES, DEREVERB_PREROLL_S, processDereverbBuffer,
+} from '../../src/audio/dereverbProcessor.js'
 
 const SR = 44100
 
@@ -123,110 +123,110 @@ test('a dry signal comes through nearly untouched', () => {
   assert.ok(Math.abs(cut) < 1, `dry words moved ${cut.toFixed(2)} dB`)
 })
 
-test('the block plan covers the region and the crossfades sum to one', () => {
-  assert.deepEqual(planDereverbBlocks(1000, SR), [{ from: 0, to: 1000 }])
-  const n = 200 * SR
-  const blocks = planDereverbBlocks(n, SR)
-  assert.equal(blocks[0].from, 0)
-  assert.equal(blocks.at(-1).to, n)
-  for (let k = 1; k < blocks.length; k++) {
-    assert.ok(blocks[k].from < blocks[k - 1].to, 'blocks overlap')
-    assert.ok(blocks[k - 1].to - blocks[k].from <= 3 * SR + 1)
-  }
-  const O = 3 * SR
-  for (const i of [0, O / 3, O / 2, (2 * O) / 3, O - 1]) {
-    const g = crossfadeWeight(i, 0, O)
-    assert.ok(g >= 0 && g <= 1)
-  }
-  assert.equal(crossfadeWeight(0, 0, O), 0)
-  assert.equal(crossfadeWeight(O - 1, 0, O), 1)
-  assert.deepEqual(binRanges(10, 3), [[0, 3], [3, 7], [7, 10]])
+// ── Online WPE: the shipping plugin (dsp/wpeOnline.js, dereverbProcessor.js) ──
+
+const online = (x, params, block) => processDereverbBuffer([x], SR, params, block).channelData[0]
+
+test('online WPE takes the room tail down in the gaps and leaves the words', () => {
+  const { wet, on } = roomScene()
+  const y = online(wet)
+  const gapCut = db(energy(wet, on, 0)) - db(energy(y, on, 0))
+  const wordCut = db(energy(wet, on, 1)) - db(energy(y, on, 1))
+  const batch = wpeChannel(wet, WPE_STRENGTHS.medium)
+  const batchCut = db(energy(wet, on, 0)) - db(energy(batch, on, 0))
+  assert.ok(gapCut > 1, `tail in the gaps only ${gapCut.toFixed(2)} dB down`)
+  // Learning from nothing costs it the first second; still within reach of batch.
+  assert.ok(gapCut > batchCut - 0.75, `online ${gapCut.toFixed(2)} dB vs batch ${batchCut.toFixed(2)}`)
+  assert.ok(wordCut < 1.5, `words lost ${wordCut.toFixed(2)} dB`)
 })
 
-test('blocks stitch with no seam: an identity solve gives the input back', async () => {
-  const r = rng(9)
-  const x = Float32Array.from({ length: 9 * SR }, () => r())
-  const out = await dereverbChannels([x], SR, {
-    strength: 'light', parallel: 3, blockS: 2, overlapS: 0.6,
-    runJob: async (job) => job.op === 'bins'
-      ? stftBins(job.x, job.cfg, job.f0, job.f1)
-      : istftBins(job.re, job.im, job.frames, job.length, job.cfg),
-  })
+test('online output does not depend on the block size', () => {
+  const { wet } = roomScene(2)
+  const a = online(wet, {}, 128)
+  const b = online(wet, {}, 77)
+  const c = online(wet, {}, 1000)
+  assert.deepEqual(a, b)
+  assert.deepEqual(a, c)
+})
+
+test('Mix 0 gives the input back, and Delta is exactly what Mix 1 removes', () => {
+  const { wet } = roomScene(2)
+  const dry = online(wet, { mix: 0 })
   let err = 0
-  for (let i = 0; i < x.length; i++) err = Math.max(err, Math.abs(out[0][i] - x[i]))
-  assert.ok(err < 1e-5, `stitch error ${err}`)
+  for (let i = 0; i < wet.length; i++) err = Math.max(err, Math.abs(dry[i] - wet[i]))
+  assert.ok(err < 1e-6, `Mix 0 off by ${err}`)
+  const out = online(wet, { mix: 1 })
+  const removed = online(wet, { mix: 1, delta: true })
+  err = 0
+  for (let i = 0; i < wet.length; i++) err = Math.max(err, Math.abs(out[i] + removed[i] - wet[i]))
+  assert.ok(err < 1e-6, `out + delta off the input by ${err}`)
 })
 
-test('blocked and parallel WPE matches one solve within the block statistics', async () => {
-  const { wet, on } = roomScene(4)
-  const out = await dereverbChannels([wet], SR, {
-    strength: 'light', parallel: 4, skip: 0,
-    runJob: async (job) => job.op === 'bins'
-      ? wpeBins(job.x, job.cfg, job.f0, job.f1)
-      : istftBins(job.re, job.im, job.frames, job.length, job.cfg),
-  })
-  const whole = wpeChannel(wet, WPE_STRENGTHS.light)
-  let e = 0, s = 0
-  for (let i = 0; i < wet.length; i++) { e += (out[0][i] - whole[i]) ** 2; s += whole[i] ** 2 }
-  assert.ok(db(e / s) < -100, `one block, split bins: ${db(e / s).toFixed(1)} dB from one solve`)
-  // Two blocks: each solves its own statistics, so the result moves a little,
-  // but the tail still comes down.
-  const two = await dereverbChannels([wet], SR, {
-    strength: 'light', parallel: 2, blockS: 2.5, overlapS: 1,
-    runJob: async (job) => job.op === 'bins'
-      ? wpeBins(job.x, job.cfg, job.f0, job.f1)
-      : istftBins(job.re, job.im, job.frames, job.length, job.cfg),
-  })
-  const gapCut = db(energy(wet, on, 0)) - db(energy(two[0], on, 0))
-  assert.ok(gapCut > 0.7, `two blocks: tail only ${gapCut.toFixed(2)} dB down`)
-})
-
-test('skip drops the leading context, and Mix blends dry and wet', async () => {
-  const r = rng(11)
-  const x = Float32Array.from({ length: 2 * SR }, () => r())
-  const out = await dereverbChannels([x], SR, {
-    strength: 'light', skip: 1000,
-    runJob: async (job) => job.op === 'bins'
-      ? stftBins(job.x, job.cfg, job.f0, job.f1)
-      : istftBins(job.re, job.im, job.frames, job.length, job.cfg),
-  })
-  assert.equal(out[0].length, x.length - 1000)
-  assert.ok(Math.abs(out[0][0] - x[1000]) < 1e-5)
-  const dry = [new Float32Array([1, 1])]
-  const wet = [new Float32Array([0, 0.5])]
-  assert.deepEqual([...blendDereverb(dry, wet, 0.25)[0]], [0.75, 0.875])
-  assert.equal(blendDereverb(dry, wet, 1), wet)
-})
-
-test('a long selection keeps at most BLOCKS_IN_FLIGHT blocks open, and progress runs to 1 in order', async () => {
-  const r = rng(13)
-  const x = Float32Array.from({ length: 12 * SR }, () => r())
-  const open = new Set()
-  let most = 0
-  const progress = []
-  const tick = () => new Promise((res) => setTimeout(res, 0))
-  const out = await dereverbChannels([x], SR, {
-    strength: 'light', parallel: 3, blockS: 1.5, overlapS: 0.3,
-    onProgress: (f) => progress.push(f),
-    runJob: async (job, onBins) => {
-      if (job.op === 'bins') {
-        open.add(job.x.length + ':' + job.x[0])
-        most = Math.max(most, open.size)
-        const res = stftBins(job.x, job.cfg, job.f0, job.f1)
-        onBins?.(Math.floor((job.f1 - job.f0) / 2), res.frames)
-        await tick()
-        return res
-      }
-      await tick()
-      const y = istftBins(job.re, job.im, job.frames, job.length, job.cfg)
-      for (const k of open) if (+k.split(':')[0] === job.length) { open.delete(k); break }
-      return y
-    },
-  })
-  assert.ok(most <= 2, `${most} blocks open at once`)
-  for (let i = 1; i < progress.length; i++) assert.ok(progress[i] >= progress[i - 1], 'progress went backwards')
-  assert.ok(Math.abs(progress.at(-1) - 1) < 1e-9, `progress ended at ${progress.at(-1)}`)
+test('online WPE is scale-free: a quiet recording is filtered as a loud one', () => {
+  const { wet } = roomScene(2)
+  const k = 1e-3
+  const y = online(wet)
+  const q = online(wet.map(v => v * k))
   let err = 0
-  for (let i = 0; i < x.length; i++) err = Math.max(err, Math.abs(out[0][i] - x[i]))
-  assert.ok(err < 1e-5, `stitch error ${err}`)
+  let peak = 0
+  for (let i = 0; i < y.length; i++) {
+    err = Math.max(err, Math.abs(q[i] / k - y[i]))
+    peak = Math.max(peak, Math.abs(y[i]))
+  }
+  assert.ok(err < 1e-4 * peak, `quiet render differs by ${(err / peak).toExponential(2)} of the peak`)
+})
+
+test('digital silence is not learned from: a stopped transport leaves the filter as it was', () => {
+  const { wet } = roomScene(2)
+  const lead = 512 * 400 // whole hops of zeros, so the frame grid lines up
+  const padded = new Float32Array(lead + wet.length)
+  padded.set(wet, lead)
+  const a = online(wet)
+  const b = online(padded).subarray(lead)
+  let err = 0
+  for (let i = 0; i < a.length; i++) err = Math.max(err, Math.abs(a[i] - b[i]))
+  assert.ok(err < 1e-9, `silence changed the result by ${err}`)
+})
+
+test('reset forgets the room: the kernel then renders as a fresh one', () => {
+  const { wet } = roomScene(2)
+  const k = new DereverbKernel(SR, 1)
+  const run = () => {
+    const n = wet.length + DEREVERB_LATENCY_SAMPLES
+    const x = new Float32Array(n)
+    x.set(wet)
+    const y = new Float32Array(n)
+    for (let o = 0; o < n; o += 128) {
+      const m = Math.min(128, n - o)
+      k.process([x.subarray(o, o + m)], [y.subarray(o, o + m)], m)
+    }
+    return y.slice(DEREVERB_LATENCY_SAMPLES)
+  }
+  const first = run()
+  k.reset()
+  assert.deepEqual(run(), first)
+})
+
+/**
+ * ⚠ Two online runs started at different points are NOT sample-identical,
+ * however long the pre-roll: the weight 1/|Z|² depends on the filter's own
+ * output, so the recursion is not linear in its starting state and the runs
+ * wander around each other (here ~−15 dB re the output at any pre-roll; −25 dB
+ * on the owner's echo clip at 4 s). Both are the same room's filter, so what
+ * the pre-roll must buy is the same DEREVERBERATION, which is what is checked.
+ */
+test('with the apply pre-roll, a mid-file render removes as much tail as continuous playback', () => {
+  const { wet, on } = roomScene(10)
+  const full = online(wet)
+  const s0 = 6 * SR
+  const gapCut = (y, from) => db(energy(wet.subarray(from), on.subarray(from), 0)) - db(energy(y, on.subarray(from), 0))
+  const continuous = gapCut(full.subarray(s0), s0)
+  const cut = (pre) => {
+    const from = s0 - Math.round(pre * SR)
+    return gapCut(online(wet.slice(from)).subarray(s0 - from), s0)
+  }
+  const none = cut(0)
+  const pre = cut(DEREVERB_PREROLL_S)
+  assert.ok(pre > continuous - 0.25, `pre-roll ${pre.toFixed(2)} dB vs continuous ${continuous.toFixed(2)} dB`)
+  assert.ok(pre > none, `pre-roll ${pre.toFixed(2)} dB vs none ${none.toFixed(2)} dB`)
 })

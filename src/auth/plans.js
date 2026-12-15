@@ -72,6 +72,8 @@ export const FEATURES = {
   audioAnalysis: { requires: 'free', label: 'Audio analysis', server: true },
   sibilanceEditor: { requires: 'pro', label: 'Sibilance Editor' },
   voxPressor: { requires: 'pro', label: 'VoxPressor' },
+  // Live online WPE in the browser: preview for everyone, Apply needs Pro.
+  dereverb: { requires: 'pro', label: 'Dereverb' },
 
   // OFFLINE processes: set up, process the selection, undo if it is wrong.
   // Their changes are not something a free preview demonstrates (a 30 s
@@ -80,8 +82,6 @@ export const FEATURES = {
   // `audioAnalysis` route; the browser asks for `autoLevel` before it calls it.
   autoLevel: { requires: 'pro', label: 'Auto Leveler', offline: true },
   noiseReduction: { requires: 'pro', label: 'Noise Reduction', server: true, offline: true },
-  // In the browser (WPE on worker threads), but offline like the two above.
-  dereverb: { requires: 'pro', label: 'Dereverb', offline: true },
 
   // Server RENDERING: Pro, with a short preview for any other account.
   spotEffects: { requires: 'pro', label: 'Server spot effects', server: true, preview: 'account' },

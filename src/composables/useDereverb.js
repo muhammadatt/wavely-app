@@ -1,162 +1,190 @@
-import { reactive, ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useEntitlements } from './useEntitlements.js'
 import { useWindows } from './useWindows.js'
-import { computePeakCache, renderRegionToBuffer } from '../audio/processing.js'
-import { blendDereverb, DEREVERB_CONTEXT_S } from '../audio/dereverbApply.js'
-import { dereverbOnWorkers } from '../audio/dereverbWorkers.js'
-import { WPE_STRENGTHS } from '../audio/dsp/wpe.js'
+import { registerChainPlugin } from './usePluginChain.js'
+import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
+import { applyDereverbRegion, computePeakCache } from '../audio/processing.js'
+import { getEffectChain } from '../audio/effectChain.js'
+import { dereverbEffect as soloDereverbEffect, DEREVERB_DEFAULTS } from '../audio/effects/dereverb.js'
+import { snapshotLevels } from '../audio/effects/levelTap.js'
 
 // Registry id of this plugin's window. Must match the entry in src/ui/registry.js.
 export const DEREVERB_WINDOW_ID = 'dereverb'
 
-export const DEREVERB_DEFAULTS = Object.freeze({ strength: 'medium', mix: 1 })
+export { DEREVERB_DEFAULTS }
 
 /**
- * Dereverb — WPE (src/audio/dsp/wpe.js) on the selection, in the browser.
+ * Dereverb — online WPE (src/audio/dsp/wpeOnline.js), live in the playback
+ * chain and as a Plugin Chain slot.
  *
- * AN OFFLINE PROCESS. WPE solves one prediction filter per frequency from the
- * statistics of the whole selection, so there is nothing to hear while a knob
- * moves: choose a strength, Process, listen in the editor, Undo if it is
- * wrong. The work is spread over worker threads (dereverbWorkers.js), and the
- * overlay shows the fraction solved and the time spent.
+ * The filter LEARNS THE ROOM AS IT PLAYS: it starts from nothing when the
+ * plugin is switched on or the file changes, and is converged within a couple
+ * of seconds of speech (forgetting factor 0.99 at a 512 hop, ~1.2 s of memory).
+ * Apply renders with DEREVERB_PREROLL_S of the audio before the selection so it
+ * arrives converged too.
  *
- * ⚠ RUN IT BEFORE SPECTRAL DENOISE, not after: WPE models a fixed room, which
- * a denoiser's moving gains are not (see dsp/wpe.js).
+ * ⚠ RUN IT BEFORE SPECTRAL DENOISE AND BEFORE COMPRESSION: WPE models a fixed
+ * linear room, which a denoiser's or a compressor's moving gains are not.
  *
- * Pro only (`dereverb` in src/auth/plans.js, `offline: true`), like the other
- * offline processes.
- *
- * ONE COPY, NOT pluginCopies(): no live node, so no Plugin Chain slot.
+ * Preview free; Apply needs Pro (`dereverb` in src/auth/plans.js).
  */
+const copies = pluginCopies((copy, life) => {
+  const effect = effectForCopy(soloDereverbEffect, copy)
+  const windowId = idForCopy(DEREVERB_WINDOW_ID, copy)
 
-const params = reactive({ ...DEREVERB_DEFAULTS })
-const processing = ref(false)
-/** The run in flight: { docId, startedAt, timer, progress }, or null. */
-let run = null
+  const mix = ref(DEREVERB_DEFAULTS.mix)
+  const engaged = ref(false)
+  const delta = ref(false)
+  const inputLevels = ref([])
+  const outputLevels = ref([])
+  let meterId = null
+  let following = false
 
-export const dereverbSettingsIO = {
-  read: () => ({ ...params }),
-  write: (p) => {
-    if (!p) return
-    if (typeof p.strength === 'string' && p.strength in WPE_STRENGTHS) params.strength = p.strength
-    if (typeof p.mix === 'number' && p.mix >= 0 && p.mix <= 1) params.mix = p.mix
-  },
-}
+  function useDereverb() {
+    const {
+      state, appState, getAudioContext, replaceRegion, setPeakCache,
+      startProcessing, endProcessing, pinActiveDocument, showToast,
+    } = useEditorState()
+    const { openWindow, closeWindow } = useWindows()
 
-function clock(sec) {
-  const m = Math.floor(sec / 60)
-  return `${m}:${String(Math.floor(sec - m * 60)).padStart(2, '0')}`
-}
+    const nodesOf = chain => chain.effects.find(e => e.id === effect.id)?.nodes ?? null
 
-export function useDereverb() {
-  const {
-    state, getAudioContext, replaceRegion, setPeakCache, editBlockedByProcessing,
-    startProcessing, endProcessing, updateProcessingStage, updateProcessingProgress,
-    pinActiveDocument, showToast,
-  } = useEditorState()
-  const entitlements = useEntitlements()
-  const { openWindow, closeWindow } = useWindows()
+    function initChain() {
+      const chain = getEffectChain(getAudioContext())
+      if (!chain.effects.find(e => e.id === effect.id)) chain.addEffect(effect)
+      return chain
+    }
 
-  function setStrength(s) {
-    if (processing.value || !(s in WPE_STRENGTHS)) return
-    params.strength = s
-  }
+    function startMeters(chain) {
+      stopMeters()
+      function tick() {
+        const nodes = nodesOf(chain)
+        if (nodes) {
+          const ch = state.currentFile?.channels ?? 1
+          inputLevels.value = snapshotLevels(nodes.getInputLevels(ch))
+          outputLevels.value = snapshotLevels(nodes.getOutputLevels(ch))
+        }
+        meterId = requestAnimationFrame(tick)
+      }
+      meterId = requestAnimationFrame(tick)
+    }
 
-  function setMix(v) {
-    if (processing.value) return
-    params.mix = Math.max(0, Math.min(1, v))
-  }
+    function stopMeters() {
+      if (meterId !== null) {
+        cancelAnimationFrame(meterId)
+        meterId = null
+      }
+      inputLevels.value = []
+      outputLevels.value = []
+    }
 
-  function showProgress(r) {
-    if (run !== r) return
-    updateProcessingProgress(r.progress, r.docId)
-    updateProcessingStage(
-      `Removing the room · ${Math.round(r.progress * 100)}% · ${clock((Date.now() - r.startedAt) / 1000)}`,
-      r.docId,
-    )
-  }
+    function toggleEngaged() {
+      const chain = initChain()
+      engaged.value = !engaged.value
+      chain.setEnabled(effect.id, engaged.value)
+      if (engaged.value) {
+        chain.updateParam(effect.id, 'mix', mix.value)
+        startMeters(chain)
+      } else {
+        if (delta.value) toggleDelta()
+        stopMeters()
+      }
+    }
 
-  function finishRun(r) {
-    clearInterval(r.timer)
-    if (run !== r) return
-    run = null
-    processing.value = false
-    endProcessing(r.docId)
-  }
+    function toggleDelta() {
+      delta.value = !delta.value
+      const nodes = engaged.value ? nodesOf(getEffectChain(getAudioContext())) : null
+      nodes?.setDelta(delta.value)
+      if (!engaged.value) delta.value = false
+    }
 
-  /** Dereverberate the selection and commit one undo step. True when committed. */
-  async function apply() {
-    if (!state.selection || !state.currentFile || processing.value) return false
-    if (editBlockedByProcessing()) return false
-    if (!entitlements.request('dereverb')) return false
-    const { start, end } = state.selection
-    if (!(end > start)) return false
-    const { sampleRate, channels } = state.currentFile
-    const pin = pinActiveDocument('Dereverb')
-    const settings = { ...params }
-    const segments = state.segments
+    function setMix(v) {
+      mix.value = Math.max(0, Math.min(100, v))
+      if (engaged.value) getEffectChain(getAudioContext()).updateParam(effect.id, 'mix', mix.value)
+    }
 
-    const r = { docId: pin.docId, startedAt: Date.now(), timer: null, progress: 0 }
-    run = r
-    processing.value = true
-    startProcessing('Dereverb', pin.docId)
-    showProgress(r)
-    r.timer = setInterval(() => showProgress(r), 1000)
-    const cancelled = () => run !== r
-    try {
-      // Up to a second of the audio before the selection, so its first frames
-      // have a past to predict their tail from; dropped from the result.
-      const ctxS = Math.min(DEREVERB_CONTEXT_S, start)
-      const skip = Math.round(ctxS * sampleRate)
-      const input = renderRegionToBuffer(segments, start - ctxS, end, sampleRate, channels)
-      const dry = input.map(x => x.slice(skip))
-      const wet = await dereverbOnWorkers(input, sampleRate, {
-        strength: settings.strength,
-        skip,
-        isCancelled: cancelled,
-        onProgress: (f) => { r.progress = f * 0.97; showProgress(r) },
+    /** Render [start, end) of `segments` with the current settings, uncommitted. */
+    function renderRegion(segments, start, end) {
+      return applyDereverbRegion(
+        segments, start, end, { mix: mix.value },
+        state.currentFile.sampleRate, state.currentFile.channels,
+      )
+    }
+
+    async function apply() {
+      if (!state.selection) return false
+      if (!useEntitlements().request('dereverb')) return false
+      const { start, end } = state.selection
+      const pin = pinActiveDocument('Dereverb')
+      startProcessing('Applying Dereverb...', pin.docId)
+      try {
+        const buffer = await renderRegion(state.segments, start, end)
+        pin.check()
+        const bufferId = replaceRegion(start, end, buffer, 'Dereverb', pin.docId, pin.selection)
+        setPeakCache(bufferId, await computePeakCache(buffer, 256))
+        showToast('Dereverb applied')
+        return true
+      } catch (err) {
+        console.error('Dereverb failed:', err)
+        showToast(err instanceof DocumentSwitchedError ? err.message : 'Dereverb failed')
+        return false
+      } finally {
+        endProcessing(pin.docId)
+      }
+    }
+
+    function teardown() {
+      stopMeters()
+    }
+
+    // A tab switch: the live filter forgets the last file's room and learns
+    // this one's — it must not filter one recording with another's. Installed
+    // once per copy, in the copy's own scope.
+    if (!following) {
+      following = true
+      life.scope.run(() => {
+        watch(() => appState.activeDocumentId, () => {
+          if (engaged.value) nodesOf(getEffectChain(getAudioContext()))?.reset()
+        })
       })
-      if (!wet || cancelled()) return false
-      const out = blendDereverb(dry, wet, settings.mix)
-      const n = Math.min(out[0].length, Math.ceil((end - start) * sampleRate))
-      const buffer = getAudioContext().createBuffer(out.length, n, sampleRate)
-      out.forEach((d, ch) => buffer.copyToChannel(d.subarray(0, n), ch))
-      const cache = await computePeakCache(buffer, 256)
-      if (cancelled()) return false
-      pin.check()
-      const bufferId = replaceRegion(start, end, buffer, 'dereverb', pin.docId, pin.selection)
-      setPeakCache(bufferId, cache)
-      const mixNote = settings.mix < 1 ? ` at ${Math.round(settings.mix * 100)}% mix` : ''
-      showToast(`Room removed${mixNote} — undo to compare`)
-      return true
-    } catch (err) {
-      if (cancelled()) return false
-      console.error('Dereverb failed:', err)
-      showToast(err instanceof DocumentSwitchedError ? err.message : (err?.message || 'Dereverb failed'))
-      return false
-    } finally {
-      finishRun(r)
+    }
+
+    registerChainPlugin({
+      id: effect.id,
+      windowId,
+      label: 'Dereverb',
+      dispose: life.dispose,
+      isActive: () => engaged.value,
+      setActive: (on) => { if (engaged.value !== on) toggleEngaged() },
+      render: renderRegion,
+      resume: () => startMeters(initChain()),
+      suspend: teardown,
+    })
+
+    return {
+      mix,
+      engaged,
+      delta,
+      inputLevels,
+      outputLevels,
+      toggleEngaged,
+      toggleDelta,
+      setMix,
+      apply,
+      teardown,
+      openModal: () => openWindow(windowId),
+      closeModal: () => closeWindow(windowId),
     }
   }
 
-  /** Stop the run in flight: its workers are terminated, nothing is committed. */
-  function cancel() {
-    const r = run
-    if (!r) return
-    finishRun(r)
-    run = null
-    showToast('Dereverb cancelled')
-  }
+  return useDereverb
+})
 
-  return {
-    params,
-    processing,
-    setStrength,
-    setMix,
-    apply,
-    cancel,
-    openModal: () => openWindow(DEREVERB_WINDOW_ID),
-    closeModal: () => closeWindow(DEREVERB_WINDOW_ID),
-  }
+/** The copy the calling window edits (the solo copy outside a plugin window), or `copy` when named. */
+export function useDereverb(copy) {
+  return copies(copy)()
 }
+
+/** The copies of this plugin built so far, without building any (see perFilePluginSettings.js). */
+useDereverb.builtCopies = () => copies.built()

@@ -33,8 +33,11 @@ export class StftProcessor {
    * @param {object} opts
    * @param {number} [opts.fftSize=2048]
    * @param {number} [opts.hopSize=512]
+   * @param {Float64Array} [opts.window] analysis AND synthesis window
+   *   (default periodic Hann). The overlap-add divides by the accumulated
+   *   window², so any window with overlap reconstructs exactly.
    */
-  constructor({ fftSize = 2048, hopSize = 512 } = {}) {
+  constructor({ fftSize = 2048, hopSize = 512, window = null } = {}) {
     if (fftSize % hopSize !== 0) {
       throw new Error('fftSize must be an integer multiple of hopSize')
     }
@@ -42,7 +45,8 @@ export class StftProcessor {
     this.hopSize = hopSize
     this.binCount = rfftBinCount(fftSize)
     this.fft = getFFT(fftSize)
-    this.window = hannPeriodic(fftSize)
+    this.window = window ?? hannPeriodic(fftSize)
+    if (this.window.length !== fftSize) throw new Error('window length must equal fftSize')
 
     // Input side: circular buffer holding the most recent fftSize samples.
     this.inRing = new Float64Array(fftSize)

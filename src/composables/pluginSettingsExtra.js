@@ -28,6 +28,7 @@ import { useSibilanceEditor } from './useSibilanceEditor.js'
 import { useVocalSaturation } from './useVocalSaturation.js'
 import { useVoiceRx } from './useVoiceRx.js'
 import { useDenoiser } from './useDenoiser.js'
+import { useDereverb } from './useDereverb.js'
 import { LIMITER_MODES } from '../audio/effects/softClipperParams.js'
 import { CEILING_PRESETS } from '../audio/ceilingPresets.js'
 import {
@@ -311,6 +312,16 @@ export function denoiserSettings(api) {
   }
 }
 
+/** Stored: Mix. The room the filter has learned is not (it re-learns as it plays). */
+export function dereverbSettings(api) {
+  return {
+    read: () => ({ mix: api.mix.value }),
+    write: (raw) => {
+      writeFields(asObject(raw), [['mix', [0, 100], api.setMix]])
+    },
+  }
+}
+
 /** Keyed by the plugin's registry id (its solo window id, src/ui/registry.js). */
 export const EXTRA_PLUGIN_SETTINGS = {
   'soft-clipper': { use: useSoftClipper, io: softClipperSettings },
@@ -320,4 +331,5 @@ export const EXTRA_PLUGIN_SETTINGS = {
   'vocal-saturation': { use: useVocalSaturation, io: vocalSaturationSettings },
   'voicerx': { use: useVoiceRx, io: voiceRxSettings },
   'spectral-denoise': { use: useDenoiser, io: denoiserSettings },
+  'dereverb': { use: useDereverb, io: dereverbSettings },
 }
