@@ -37,10 +37,10 @@ import { DEV_TUNING_PANELS } from '../../devFlags.js'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, reverb, distance, roomDecay, roomFloor, roomFall, echoStart, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
+  reduction, threshold, smoothing, reverb, distance, roomDecay, roomFloor, roomFall, echoStart, transients, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
   profile, profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb,
-  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setDistance, setRoomFloor, setRoomFall, setEchoStart, setNoiseSource,
+  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setDistance, setRoomFloor, setRoomFall, setEchoStart, setTransients, setNoiseSource,
   learn, apply, teardown, closeModal,
 } = useDenoiser()
 const { state } = useEditorState()
@@ -677,6 +677,14 @@ const fmtPct = v => `${Math.round(v)}`
             @input="setEchoStart(Math.round($event.target.value * hopMs))" @dblclick="setEchoStart(D.echoStart)"
           >
           <span class="dn-bench-value">{{ echoStart }}</span>
+        </label>
+        <label
+          v-if="benchOpen" class="dn-bench-row"
+          title="Clicks: hold the open gain to a click's own few ms instead of the whole 46 ms frame, so the noise and room tail around a mouth click are cut like the pause they sit in. Off ships"
+        >
+          <span class="dn-bench-label">Clicks</span>
+          <input type="checkbox" :checked="transients" :disabled="!engaged" @change="setTransients($event.target.checked)">
+          <span class="dn-bench-value">{{ transients ? 'ON' : 'OFF' }}</span>
         </label>
       </div>
       </template>

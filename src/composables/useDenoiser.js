@@ -112,6 +112,8 @@ const copies = pluginCopies((copy, life) => {
   const roomFloor = ref(DENOISER_DEFAULTS.roomFloor)
   const roomFall = ref(DENOISER_DEFAULTS.roomFall)
   const echoStart = ref(DENOISER_DEFAULTS.echoStart)
+  /** BENCH only, never saved: hold the open gain to a click's burst (kernel TRANSIENTS). */
+  const transients = ref(DENOISER_DEFAULTS.transients)
   /**
    * DISTANCE (0–100, 0 = off; DEV ONLY, the panel shows it under
    * DEV_TUNING_PANELS): online WPE dereverberation on the denoiser's own STFT,
@@ -208,6 +210,7 @@ const copies = pluginCopies((copy, life) => {
         roomFall: roomFall.value,
         echoStart: echoStart.value,
         distance: distance.value,
+        transients: transients.value,
       }
     }
 
@@ -475,6 +478,7 @@ const copies = pluginCopies((copy, life) => {
     function setRoomFall(v) { roomFall.value = v; pushParam('roomFall', v) }
     function setEchoStart(v) { echoStart.value = v; pushParam('echoStart', v) }
     function setDistance(v) { distance.value = v; pushParam('distance', v) }
+    function setTransients(v) { transients.value = !!v; pushParam('transients', !!v) }
 
     /** The active file's measured decay, if this file version has one. */
     function syncRoomDecay() {
@@ -941,13 +945,13 @@ const copies = pluginCopies((copy, life) => {
     })
 
     return {
-      reduction, threshold, smoothing, reverb, distance, roomDecay, roomFloor, roomFall, echoStart, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck,
+      reduction, threshold, smoothing, reverb, distance, roomDecay, roomFloor, roomFall, echoStart, transients, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck,
       engaged, delta, learning, learningStep,
       profile, profileInfo, profileStatus, profileBandsDb,
       inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb, noiseDrop, depthLimited,
       voiceLoss, voiceLossBusy,
       hasSelection,
-      toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setEchoStart, setDistance, setNoiseMode,
+      toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setEchoStart, setDistance, setTransients, setNoiseMode,
       setLearnFrom, setNoiseSource,
       learn, apply, teardown,
       openModal: () => openWindow(windowId),
