@@ -37,6 +37,20 @@ function blackmanPeriodic(size) {
   return w
 }
 
+/**
+ * The order a frame's bins are solved in across the hop: every `stride`-th bin,
+ * then the next offset. Speech puts its energy (and so most of the RLS work —
+ * quiet bins skip the update) low in the spectrum; solved low to high, the
+ * first render quanta of every hop carried most of it. The bins are independent,
+ * so the result does not depend on the order.
+ */
+function interleavedOrder(F, stride) {
+  const order = new Int32Array(F)
+  let n = 0
+  for (let o = 0; o < stride; o++) for (let f = o; f < F; f += stride) order[n++] = f
+  return order
+}
+
 const SIZE = WPE_ONLINE.size
 const HOP = WPE_ONLINE.shift
 
@@ -60,6 +74,7 @@ class DereverbChannel {
     this.window = window
     this.F = rfftBinCount(SIZE)
     this.wpe = new OnlineWpe(this.F)
+    this.order = interleavedOrder(this.F, 8)
     this.inRing = new Float64Array(SIZE)
     this.inWrite = 0
     this.frame = new Float64Array(SIZE)
@@ -109,7 +124,7 @@ class DereverbChannel {
   /** Solve the pending frame's bins up to `upTo`. */
   solveTo(upTo) {
     if (!this.pending || upTo <= this.solved) return
-    this.wpe.processBins(this.zRe, this.zIm, this.solved, upTo)
+    this.wpe.processBins(this.zRe, this.zIm, this.solved, upTo, this.order)
     this.solved = upTo
   }
 
