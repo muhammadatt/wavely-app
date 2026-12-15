@@ -56,6 +56,31 @@ let currentSegments = null
 let currentContext = null
 let passIndex = 0
 
+// The passes still being HEARD: { at, from, until } — the context time a pass
+// began, the timeline position it began at, and the context time its audio
+// stopped (the current pass's `until` follows `passEndsAt`). The chain's
+// latency puts what is heard behind the transport, possibly by more than one
+// short loop, and a pass can be cut mid-way (restartPassAt), so the playhead
+// is mapped through this record rather than through the current pass alone.
+let passes = []
+// How long a pass is kept after it ended: comfortably past any chain latency.
+const PASS_HISTORY_SEC = 5
+const PASS_HISTORY_MAX = 512
+
+function beginPass(at, from) {
+  passes.push({ at, from, until: passEndsAt })
+  if (passes.length > PASS_HISTORY_MAX) passes.splice(0, passes.length - PASS_HISTORY_MAX)
+}
+
+function currentPass() {
+  return passes[passes.length - 1]
+}
+
+/** Forget passes that ended long enough ago that nothing still sounds from them. */
+function prunePasses(now) {
+  while (passes.length > 1 && passes[0].until < now - PASS_HISTORY_SEC) passes.shift()
+}
+
 /**
  * Schedule every audible segment of [from, to] to sound at context time `at`.
  * Returns nothing; nodes are pushed onto `activeNodes` with the context time
@@ -173,10 +198,14 @@ function cancelScheduledPass() {
  */
 function restartPassAt(at) {
   stopNodesAt(at, () => true)
+  // The pass being cut stops sounding here, wherever it had got to.
+  const cut = currentPass()
+  if (cut) cut.until = Math.min(cut.until, at)
   passIndex += 1
   playbackStartTime = at
   playbackOffset = loopFrom
   passEndsAt = at + (passEnd - loopFrom)
+  beginPass(at, loopFrom)
   segmentsScheduled = false
   transportScheduled = false
   scheduleSegments(currentSegments, loopFrom, passEnd, at, currentContext, passIndex)
@@ -219,6 +248,8 @@ export function startPlayback(
   loopEnabled = !!options.loop && passEnd - loopFrom > 0
   passEndsAt = now + (passEnd - startTime)
   passIndex = 0
+  passes = []
+  beginPass(now, startTime)
   segmentsScheduled = false
   transportScheduled = false
 
@@ -264,11 +295,13 @@ export function startPlayback(
         playbackStartTime = passEndsAt
         playbackOffset = loopFrom
         passEndsAt += passEnd - loopFrom
+        beginPass(playbackStartTime, loopFrom)
         passIndex += 1
         segmentsScheduled = false
         transportScheduled = false
       }
       dropFinishedNodes(now)
+      prunePasses(now)
     }
 
     onTimeUpdate(heardPosition(now, lag))
@@ -290,6 +323,13 @@ export function setPlaybackLoop(enabled, loopStart = null) {
   if (enabled) {
     if (loopStart !== null) loopFrom = loopStart
     loopEnabled = passEnd - loopFrom > 0
+    // The pass already ran out and the transport is only waiting for the
+    // chain's latency to play its tail: the seam has gone by unscheduled, so
+    // the repeat starts NOW. Left to tick() it would be booked at the past
+    // `passEndsAt` — the sources start late, every later seam overlaps and the
+    // playhead runs ahead of the audio.
+    const now = currentContext.currentTime
+    if (loopEnabled && now >= passEndsAt) restartPassAt(now)
     return
   }
   loopEnabled = false
@@ -353,6 +393,7 @@ export function setPlaybackRegion(regionStart, regionEnd) {
     stopNodesAt(now, () => true)
     // tick() reports the end and tears the transport down on the next frame.
     passEndsAt = now
+    currentPass().until = now
     return
   }
 
@@ -362,6 +403,7 @@ export function setPlaybackRegion(regionStart, regionEnd) {
     stopNodesAt(endsAt, entry => entry.pass <= passIndex)
   }
   passEndsAt = endsAt
+  currentPass().until = endsAt
 }
 
 /**
@@ -396,6 +438,7 @@ export function stopPlayback() {
   transportScheduled = false
   currentSegments = null
   currentContext = null
+  passes = []
 }
 
 /**
@@ -420,12 +463,16 @@ function heardLagSeconds(audioContext) {
 
 /**
  * The timeline position being heard at context time `now`, `lag` seconds
- * behind the transport. Before the latency has filled it waits at the start;
- * just after a loop seam it is still in the tail of the previous pass.
+ * behind the transport: found in whichever pass was sounding then — before the
+ * first pass it waits at its start, just after a seam it is still in the tail
+ * of the pass before (or several before, on a loop shorter than the lag), and a
+ * pass cut short stops where it was cut.
  */
 function heardPosition(now, lag) {
-  const pos = playbackOffset + (now - playbackStartTime) - lag
-  if (pos >= playbackOffset || lag <= 0) return pos
-  if (passIndex === 0) return playbackOffset
-  return Math.max(loopFrom, passEnd - (playbackOffset - pos))
+  const t = now - Math.max(0, lag)
+  for (let i = passes.length - 1; i >= 0; i--) {
+    const p = passes[i]
+    if (t >= p.at) return p.from + (Math.min(t, p.until) - p.at)
+  }
+  return passes.length ? passes[0].from : playbackOffset + (now - playbackStartTime)
 }

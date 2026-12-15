@@ -447,3 +447,86 @@ test('with a latent chain the playhead finishes the previous pass after a loop s
   stopPlayback()
   chain.destroy()
 })
+
+test('loop turned on while the chain plays the tail restarts the repeat now, not in the past', () => {
+  const { ctx, started } = makeFakeContext()
+  const chain = addLatentSlot(ctx, 'smooth', 0.2)
+  const times = play(ctx, { start: 0, end: 1 })
+
+  advance(ctx, 1.1) // the pass ran out at 1.0; the tail plays until 1.2
+  assert.ok(!times.includes('END'))
+  setPlaybackLoop(true, 0)
+  const repeat = started.at(-1)
+  assert.ok(Math.abs(repeat.at - ctx.currentTime) < 1e-9, `repeat booked at ${repeat.at}, now ${ctx.currentTime}`)
+  assert.equal(repeat.offset, 0)
+
+  advance(ctx, 0.1) // 1.2: the tail just finished, the repeat 0.1 in
+  assert.ok(Math.abs(times.at(-1) - 1) < 1e-9, 'still on the first pass\'s end')
+  advance(ctx, 0.3) // 1.5: 0.4 into the repeat, heard 0.2 behind
+  assert.ok(Math.abs(times.at(-1) - 0.2) < 1e-9, `then the repeat, latency behind (got ${times.at(-1)})`)
+  assert.ok(!times.includes('END'), 'and it keeps looping')
+
+  stopPlayback()
+  chain.destroy()
+})
+
+test('a pass cut short by a region change is heard to the point it was cut', () => {
+  const { ctx } = makeFakeContext()
+  const chain = addLatentSlot(ctx, 'smooth', 0.2)
+  const times = play(ctx, { start: 4, end: 8, loop: true, loopStart: 4 })
+
+  advance(ctx, 1) // transport at 5.0
+  setPlaybackRegion(4, 4.5) // behind the play position: wraps now
+  advance(ctx, 0.1)
+  assert.ok(Math.abs(times.at(-1) - 4.9) < 1e-9, `the tail is the cut pass's, not the new end (got ${times.at(-1)})`)
+  advance(ctx, 0.15) // 0.25 after the cut: 0.05 into the repeat
+  assert.ok(Math.abs(times.at(-1) - 4.05) < 1e-9)
+
+  stopPlayback()
+  chain.destroy()
+})
+
+test('a loop shorter than the chain latency still moves the playhead through it', () => {
+  const { ctx } = makeFakeContext()
+  const chain = addLatentSlot(ctx, 'smooth', 0.2)
+  const times = play(ctx, { start: 2, end: 2.15, loop: true, loopStart: 2 })
+
+  const seen = []
+  for (let i = 0; i < 60; i++) {
+    advance(ctx, 1 / 60)
+    if (ctx.currentTime > 0.25) seen.push(times.at(-1))
+  }
+  assert.ok(Math.min(...seen) >= 2 && Math.max(...seen) <= 2.15 + 1e-9, 'stays inside the loop')
+  assert.ok(new Set(seen.map(t => t.toFixed(3))).size > 5, 'and moves rather than sitting on the loop start')
+
+  stopPlayback()
+  chain.destroy()
+})
+
+test('an effect still loading adds no latency, and the cached sum follows a param move', () => {
+  const { ctx } = makeFakeContext()
+  const chain = getEffectChain(ctx)
+  let loaded = false
+  let samples = 4800
+  const node = () => ({ connect() {}, disconnect() {} })
+  chain.addEffect({
+    id: 'late',
+    name: 'late',
+    latencySamples: 4800,
+    createNodes: () => ({
+      input: node(),
+      output: node(),
+      setParam(_, v) { samples = v },
+      getLatencySamples: () => (loaded ? samples : 0),
+    }),
+  })
+  chain.addToChain('late')
+  chain.setEnabled('late', true)
+  assert.equal(chain.getLatencySeconds(), 0, 'nominal latency is not counted before the worklet loads')
+  loaded = true
+  ctx.currentTime += 128 / ctx.sampleRate // the clock moves a render quantum
+  assert.ok(Math.abs(chain.getLatencySeconds() - 0.1) < 1e-9, 'picked up once loaded')
+  chain.updateParam('late', 'x', 9600)
+  assert.ok(Math.abs(chain.getLatencySeconds() - 0.2) < 1e-9, 'a param move invalidates the cache at once')
+  chain.destroy()
+})

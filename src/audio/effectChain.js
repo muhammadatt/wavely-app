@@ -36,6 +36,9 @@ export class EffectChain {
     // A plugin window outside the chain is open (see setSoloOpen).
     this.soloOpen = false
     this.listeners = new Set()
+    // Bumped whenever the path or a param changes (getLatencySeconds' cache).
+    this._latencyVersion = 0
+    this._latencyCache = null
     this.inputNode.connect(this.outputNode)
   }
 
@@ -146,6 +149,7 @@ export class EffectChain {
     const entry = this.effects.find(e => e.id === id)
     if (!entry) return
     entry.nodes.setParam(paramName, value)
+    this._latencyVersion++
   }
 
   getParam(id, paramName) {
@@ -190,17 +194,30 @@ export class EffectChain {
    * through `getLatencySamples`; otherwise the effect's nominal figure counts.
    * The playhead is drawn this far behind the transport so it stays on the
    * audio being heard (playback.js).
+   *
+   * Read several times a frame (the transport's tick and each scope's two
+   * halves), so the sum is cached: it is recomputed when the chain is rebuilt,
+   * a param moves, or the audio clock has advanced a render quantum — the
+   * last covers a worklet that finished loading in the meantime.
    */
   getLatencySeconds() {
+    const now = this.audioContext.currentTime
+    if (this._latencyCache && this._latencyCache.version === this._latencyVersion
+      && this._latencyCache.at === now) {
+      return this._latencyCache.seconds
+    }
     let samples = 0
     for (const entry of this.activeEntries()) {
       const n = entry.nodes.getLatencySamples?.() ?? entry.effect.latencySamples ?? 0
       if (Number.isFinite(n) && n > 0) samples += n
     }
-    return samples / this.audioContext.sampleRate
+    const seconds = samples / this.audioContext.sampleRate
+    this._latencyCache = { version: this._latencyVersion, at: now, seconds }
+    return seconds
   }
 
   _rebuildChain() {
+    this._latencyVersion++
     this.inputNode.disconnect()
     for (const entry of this.effects) {
       // Only disconnect each effect's OUTPUT (its external hand-off to the next
