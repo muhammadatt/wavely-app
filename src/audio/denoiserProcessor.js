@@ -637,11 +637,18 @@ export class DenoiserKernel {
   }
 
   _ensureChannels(nOut, nIn) {
+    // ⚠ A channel or detector that appears mid-stream (the worklet starts mono
+    // and turns stereo at the first Play) joins channel 0's clock: one gain is
+    // decided per frame and every channel applies it, so their frames must
+    // fall on the same samples.
     while (this.stfts.length < nOut) {
-      this.stfts.push(new StftProcessor({ fftSize: this.fftSize, hopSize: this.hopSize }))
+      const s = new StftProcessor({ fftSize: this.fftSize, hopSize: this.hopSize })
+      if (this.stfts.length) s.alignTo(this.stfts[0])
+      this.stfts.push(s)
     }
     if (nIn > 1 && !this.detStft) {
       this.detStft = new StftProcessor({ fftSize: this.fftSize, hopSize: this.hopSize })
+      this.detStft.alignTo(this.stfts[0])
       this.detMix = new Float64Array(this.hopSize)
     }
   }
@@ -682,11 +689,21 @@ export class DenoiserKernel {
         }
         this.detStft.analyze(mix, len, this._decideOnly)
       }
-      for (let ch = 0; ch < nOut; ch++) {
+      // ⚠ EVERY CHANNEL ADVANCES, even one this block does not carry (Web
+      // Audio hands a worklet mono while the transport is stopped): a channel
+      // left behind came back on another hop phase and played its stale frames.
+      // Its output goes to scratch.
+      for (let ch = 0; ch < this.stfts.length; ch++) {
         const src = inputChannels[ch < nIn ? ch : nIn - 1]
+        let dst
+        if (ch < nOut) dst = outputChannels[ch].subarray(off, off + len)
+        else {
+          if (!this.scratch || this.scratch.length < this.hopSize) this.scratch = new Float32Array(this.hopSize)
+          dst = this.scratch
+        }
         this.stfts[ch].process(
           src.subarray(off, off + len),
-          outputChannels[ch].subarray(off, off + len),
+          dst,
           len,
           ch === 0 && !this.detStft ? this._decideAndApply : this._applyOnly,
         )

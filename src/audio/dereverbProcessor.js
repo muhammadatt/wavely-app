@@ -189,8 +189,18 @@ export class DereverbKernel {
   _ensure(n) {
     while (this.channels.length < n) {
       const ch = new DereverbChannel(this.fft, this.window)
-      // A channel that appears mid-stream (a mono worklet input turning
-      // stereo) starts on the same hop phase as the others.
+      // ⚠ A channel that appears mid-stream (the worklet starts mono and turns
+      // stereo at the first Play) must join IN STEP with channel 0: same ring
+      // positions, same frame pending — the hop clock is shared, so a fresh
+      // channel framed from its own zero came out up to a hop LATER than
+      // channel 0, and L / R a few ms apart sound like phasing.
+      const lead = this.channels[0]
+      if (lead) {
+        ch.inWrite = lead.inWrite
+        ch.outRead = lead.outRead
+        ch.outWrite = lead.outWrite
+        if (lead.pending) ch.startFrame()
+      }
       this.channels.push(ch)
     }
   }
@@ -211,8 +221,15 @@ export class DereverbKernel {
    * Every channel is advanced on one shared hop clock.
    */
   process(input, output, n) {
-    const nCh = output.length
-    this._ensure(nCh)
+    this._ensure(output.length)
+    // ⚠ EVERY CHANNEL ADVANCES EVERY BLOCK, even one the block does not carry:
+    // Web Audio hands a worklet MONO while its input is silent (transport
+    // stopped) and stereo again at Play. Advancing only the channels present
+    // left channel 1 behind by those blocks while the shared hop clock moved
+    // on, so after each stop the right channel came out 128·k samples off the
+    // left — comb-filter phasing that grew with plays. A missing channel takes
+    // the first input's samples and its output is thrown away.
+    const nCh = this.channels.length
     const F = this.channels[0].F
     let since = this.sinceHop
     for (let i = 0; i < n; i++) {
@@ -227,7 +244,7 @@ export class DereverbKernel {
           if (ch.pending) ch.finishFrame(this.mix, this.delta)
           ch.startFrame()
         }
-        output[c][i] = ch.outRing[ch.outRead]
+        if (c < output.length) output[c][i] = ch.outRing[ch.outRead]
         ch.outRead = ch.outRead + 1 === ch.outCap ? 0 : ch.outRead + 1
       }
       if (hopDone) since = 0

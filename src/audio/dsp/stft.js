@@ -99,6 +99,22 @@ export class StftProcessor {
   }
 
   /**
+   * Join `other`'s clock: the same hop phase and output delay, with this
+   * instance's own (silent) history. For a channel that appears mid-stream
+   * beside one already running — framed from its own zero it would cut frames
+   * at different samples and leave a gain decided on one channel's frame
+   * applied to another moment on this one.
+   */
+  alignTo(other) {
+    this.inWrite = other.inWrite
+    this.sinceHop = other.sinceHop
+    this.outRead = other.outRead
+    this.outWrite = other.outWrite
+    this.outCount = other.outCount
+    this.frameCount = other.frameCount
+  }
+
+  /**
    * Push a block of input and pull the same number of output samples.
    *
    * `frameFn(specRe, specIm, binCount, ctx)` is invoked once per completed

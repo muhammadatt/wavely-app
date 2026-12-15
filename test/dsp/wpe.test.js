@@ -287,3 +287,28 @@ test('jumps in the audio never make the output louder than the input', () => {
   }
   assert.ok(worst < 0.5, `a 50 ms window came out ${worst.toFixed(2)} dB louder than its input`)
 })
+
+test('stereo stays in step through the mono blocks a stopped transport gets', () => {
+  // The worklet is built mono and Web Audio hands it ONE channel while its
+  // input is silent: play stereo, stop for an odd number of blocks, play again.
+  // Left behind, channel 1 came out 128·k samples off channel 0 (phasing).
+  const x = roomScene(3).wet
+  const k = new DereverbKernel(SR, 1)
+  const N = 128
+  const block = (chs, src, at) => {
+    const inp = Array.from({ length: chs }, () => (src ? src.subarray(at, at + N) : new Float32Array(N)))
+    const out = Array.from({ length: chs }, () => new Float32Array(N))
+    k.process(inp, out, N)
+    return out
+  }
+  for (let i = 0; i < 7; i++) block(1, null, 0)
+  let worst = 0
+  for (const gap of [3, 5, 1]) {
+    for (let at = 0; at + N <= x.length; at += N) {
+      const [l, r] = block(2, x, at)
+      for (let i = 0; i < N; i++) worst = Math.max(worst, Math.abs(l[i] - r[i]))
+    }
+    for (let i = 0; i < gap; i++) block(1, null, 0)
+  }
+  assert.equal(worst, 0)
+})
