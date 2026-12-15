@@ -519,7 +519,9 @@ export class DenoiserKernel {
         const hi = k + LOCAL_BINS >= bins ? bins - 1 : k + LOCAL_BINS
         const snr = (powerPrefix[hi + 1] - powerPrefix[lo]) / (noisePrefix[hi + 1] - noisePrefix[lo])
         const snrDb = 10 * Math.log10(snr + 1e-30)
-        const presence = snrDb <= 2 ? 0 : snrDb >= 10 ? 1 : (snrDb - 2) / 8
+        // (Written so a non-finite SNR — prefix sums cancelling near Nyquist on
+        // a low-rate source — reads as noise rather than poisoning the gain.)
+        const presence = snrDb > 2 ? (snrDb >= 10 ? 1 : (snrDb - 2) / 8) : 0
         w = amount * (1 - presence)
       }
       let target = g
