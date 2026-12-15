@@ -23,7 +23,9 @@ numba>=0.59.0
 # deepfilter_enhance.py (Stage 2 noise reduction + NE-5 residual cleanup)
 # DeepFilterNet3 model weights (~170 MB) downloaded on first run to:
 #   ~/.cache/DeepFilterNet/DeepFilterNet3
-deepfilternet>=0.5.6
+# Pinned: deepfilter_enhance.py stubs df.utils / df.logger's git helpers
+# (the slim image has no git). Re-check that patch before raising this.
+deepfilternet==0.5.6
 
 # ── Noise Eraser pipeline ─────────────────────────────────────────────────────
 
