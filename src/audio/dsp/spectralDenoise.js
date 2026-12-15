@@ -445,6 +445,10 @@ export const PROFILE_EXCESS_WARN_DB = 4
 
 /**
  * Why a learned profile is suspect, or null. `info` is the stored profile's.
+ * 'unsteady': AUTO found no steady stretch anywhere (it fell back to the
+ * quietest frames) — the pauses are too short or hold echo tails, so the fix is
+ * a different source, not a cleaner pause (owner, December 2026: 'mixed' said
+ * speech got in on a file whose pauses were all decaying echo).
  * 'mixed': the frames held more than steady noise (both sources). 'close' /
  * 'gap': the noise is near the voice in a band / overall — AUTO only: a
  * selection is room tone by the user's word, and its own frames are no measure
@@ -452,10 +456,10 @@ export const PROFILE_EXCESS_WARN_DB = 4
  */
 export function profileWarning(info) {
   if (!info) return null
+  // AUTO found no steady stretch anywhere and took the quietest frames instead.
+  if (info.source === 'auto' && info.fallback) return 'unsteady'
   if (info.excessDb > PROFILE_EXCESS_WARN_DB) return 'mixed'
   if (info.source !== 'auto') return null
-  // AUTO found no steady stretch anywhere and took the quietest frames instead.
-  if (info.fallback) return 'mixed'
   if (info.worstGapDb < PROFILE_BAND_GAP_WARN_DB) return 'close'
   if (info.gapDb < PROFILE_GAP_WARN_DB) return 'gap'
   return null

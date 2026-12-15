@@ -280,6 +280,8 @@ const copies = pluginCopies((copy, life) => {
         wave: stripWave.value,
         sampleRate: file.sampleRate,
         quiet: lines(auto) ? auto.noiseColumns ?? null : null,
+        // AUTO found nothing steady and used the quietest frames instead.
+        quietFallback: lines(auto) ? !!auto.fallback : false,
         learnedSpan: lines(sel) ? { start: sel.start, end: sel.end } : null,
         selection: state.selection ? { start: state.selection.start, end: state.selection.end } : null,
         // Read unconditionally: behind the `===` the computed would not

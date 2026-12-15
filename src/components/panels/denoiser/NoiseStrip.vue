@@ -93,6 +93,7 @@ const label = computed(() => {
   const s = props.strip
   if (props.kind === 'auto') {
     if (props.learning) return 'QUIETEST STEADY NOISE · LEARNING…'
+    if (s?.quiet && s.quietFallback) return 'NO STEADY NOISE · QUIETEST PARTS USED'
     return s?.quiet ? 'QUIETEST STEADY NOISE · USED' : 'QUIETEST STEADY NOISE · NOT LEARNED YET'
   }
   if (props.kind === 'selection') {

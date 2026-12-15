@@ -227,6 +227,7 @@ const status = computed(() => {
   if (st.kind === 'weak') {
     const hz = st.worstGapHz >= 1000 ? `${st.worstGapHz / 1000} kHz` : `${st.worstGapHz} Hz`
     const w = {
+      unsteady: ['No steady pauses found', 'the gaps are too short or full of echo. Try Adaptive'],
       mixed: ['The quiet parts aren’t steady noise', 'speech or a changing noise got in. Try Selection or Adaptive'],
       close: [`The noise comes within ${Math.round(st.worstGapDb)} dB of the voice`, `around ${hz}: reducing it will cost some voice`],
       gap: [`Only ${Math.round(st.gapDb)} dB under the speech`, 'few clean pauses. Try Selection'],
