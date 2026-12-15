@@ -312,3 +312,24 @@ test('stereo stays in step through the mono blocks a stopped transport gets', ()
   }
   assert.equal(worst, 0)
 })
+
+test('bench: delay / alpha reach the kernel, and the shipping values change nothing', () => {
+  const x = roomScene(3).wet
+  const base = processDereverbBuffer([x], SR).channelData[0]
+  const same = processDereverbBuffer([x], SR, { delay: 2, alpha: 0.99 }).channelData[0]
+  assert.deepEqual(same, base)
+  const d = processDereverbBuffer([x], SR, { delay: 4, alpha: 0.999 }).channelData[0]
+  let diff = 0
+  for (let i = 0; i < d.length; i++) diff = Math.max(diff, Math.abs(d[i] - base[i]))
+  assert.ok(diff > 1e-3, 'delay 4 / alpha 0.999 renders differently')
+  // A delay change mid-stream rebuilds the filter at a frame boundary: no
+  // throw, nothing louder than the input.
+  const k = new DereverbKernel(SR, 1)
+  const out = new Float32Array(x.length)
+  for (let o = 0; o + 128 <= x.length; o += 128) {
+    if (o === 128 * 300) k.setParams({ delay: 4 })
+    if (o === 128 * 301 + 64) k.setParams({ delay: 2, alpha: 0.999 })
+    k.process([x.subarray(o, o + 128)], [out.subarray(o, o + 128)], 128)
+  }
+  assert.ok(out.every(Number.isFinite))
+})

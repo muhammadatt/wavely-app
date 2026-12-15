@@ -69,11 +69,12 @@ export const DEREVERB_KERNEL_DEFAULTS = Object.freeze({ mix: 1, delta: false })
 
 /** One channel: framing, the deferred solve, synthesis. */
 class DereverbChannel {
-  constructor(fft, window) {
+  constructor(fft, window, wpeOpts = {}) {
     this.fft = fft
     this.window = window
     this.F = rfftBinCount(SIZE)
-    this.wpe = new OnlineWpe(this.F)
+    this.wpe = new OnlineWpe(this.F, wpeOpts)
+    this.rebuild = null
     this.order = interleavedOrder(this.F, 8)
     this.inRing = new Float64Array(SIZE)
     this.inWrite = 0
@@ -107,6 +108,12 @@ class DereverbChannel {
 
   /** Window and transform the frame that just completed; nothing solved yet. */
   startFrame() {
+    // A bench delay change rebuilds the filter here, on a frame boundary, so
+    // no frame is ever begun on one filter and finished on another.
+    if (this.rebuild) {
+      this.wpe = new OnlineWpe(this.F, this.rebuild)
+      this.rebuild = null
+    }
     const { inRing, frame, window } = this
     let r = this.inWrite
     for (let i = 0; i < SIZE; i++) {
@@ -183,12 +190,13 @@ export class DereverbKernel {
     this.sinceHop = 0
     this.mix = DEREVERB_KERNEL_DEFAULTS.mix
     this.delta = DEREVERB_KERNEL_DEFAULTS.delta
+    this.wpeOpts = { delay: WPE_ONLINE.delay, alpha: WPE_ONLINE.alpha }
     this._ensure(channels)
   }
 
   _ensure(n) {
     while (this.channels.length < n) {
-      const ch = new DereverbChannel(this.fft, this.window)
+      const ch = new DereverbChannel(this.fft, this.window, this.wpeOpts)
       // ⚠ A channel that appears mid-stream (the worklet starts mono and turns
       // stereo at the first Play) must join IN STEP with channel 0: same ring
       // positions, same frame pending — the hop clock is shared, so a fresh
@@ -206,6 +214,21 @@ export class DereverbKernel {
   }
 
   setParams(p = {}) {
+    // BENCH ONLY (dev builds; DereverbModal): the prediction delay in frames
+    // and the forgetting factor. A new delay changes the filter's shape, so
+    // every channel starts over (at its next frame) and re-learns the room;
+    // alpha only changes how fast it forgets and is taken at once.
+    if ((p.delay === 2 || p.delay === 4) && p.delay !== this.wpeOpts.delay) {
+      this.wpeOpts = { ...this.wpeOpts, delay: p.delay }
+      for (const ch of this.channels) ch.rebuild = { ...this.wpeOpts }
+    }
+    if (typeof p.alpha === 'number' && p.alpha > 0.9 && p.alpha < 1 && p.alpha !== this.wpeOpts.alpha) {
+      this.wpeOpts = { ...this.wpeOpts, alpha: p.alpha }
+      for (const ch of this.channels) {
+        ch.wpe.alpha = p.alpha
+        if (ch.rebuild) ch.rebuild.alpha = p.alpha
+      }
+    }
     if (typeof p.mix === 'number' && Number.isFinite(p.mix)) this.mix = Math.max(0, Math.min(1, p.mix))
     if (p.delta !== undefined) this.delta = !!p.delta
   }

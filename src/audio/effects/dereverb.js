@@ -13,9 +13,21 @@ import { createLevelTap } from './levelTap.js'
 /** Panel params: Mix 0–100 %. */
 export const DEREVERB_DEFAULTS = Object.freeze({ mix: 100 })
 
+/**
+ * BENCH ONLY (dev builds; never saved in presets, chains or per-file
+ * settings): the prediction delay in frames (2 ships, 4 is the candidate) and
+ * the memory — SHORT = forgetting 0.99 (~1.2 s, ships), LONG = 0.999 (~12 s).
+ * Changing DELAY makes the filter start over and re-learn the room.
+ */
+export const DEREVERB_BENCH_DEFAULTS = Object.freeze({ delay: 2, memory: 'short' })
+export const DEREVERB_MEMORY_ALPHA = Object.freeze({ short: 0.99, long: 0.999 })
+
 /** Map panel params to the kernel's. */
 export function toKernelParams(params) {
-  return { mix: Math.max(0, Math.min(100, params.mix)) / 100 }
+  const out = { mix: Math.max(0, Math.min(100, params.mix)) / 100 }
+  if (params.delay === 2 || params.delay === 4) out.delay = params.delay
+  if (params.memory in DEREVERB_MEMORY_ALPHA) out.alpha = DEREVERB_MEMORY_ALPHA[params.memory]
+  return out
 }
 
 export function createDereverb(audioContext) {
@@ -25,7 +37,7 @@ export function createDereverb(audioContext) {
   const preOutput = audioContext.createGain()
   const output = audioContext.createGain()
 
-  const params = { ...DEREVERB_DEFAULTS }
+  const params = { ...DEREVERB_DEFAULTS, ...DEREVERB_BENCH_DEFAULTS }
   let delta = false
   let worklet = null
   let destroyed = false

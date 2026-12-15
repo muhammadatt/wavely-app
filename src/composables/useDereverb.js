@@ -6,13 +6,13 @@ import { registerChainPlugin } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import { applyDereverbRegion, computePeakCache } from '../audio/processing.js'
 import { getEffectChain } from '../audio/effectChain.js'
-import { dereverbEffect as soloDereverbEffect, DEREVERB_DEFAULTS } from '../audio/effects/dereverb.js'
+import { dereverbEffect as soloDereverbEffect, DEREVERB_DEFAULTS, DEREVERB_BENCH_DEFAULTS } from '../audio/effects/dereverb.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
 
 // Registry id of this plugin's window. Must match the entry in src/ui/registry.js.
 export const DEREVERB_WINDOW_ID = 'dereverb'
 
-export { DEREVERB_DEFAULTS }
+export { DEREVERB_DEFAULTS, DEREVERB_BENCH_DEFAULTS }
 
 /**
  * Dereverb — online WPE (src/audio/dsp/wpeOnline.js), live in the playback
@@ -34,6 +34,10 @@ const copies = pluginCopies((copy, life) => {
   const windowId = idForCopy(DEREVERB_WINDOW_ID, copy)
 
   const mix = ref(DEREVERB_DEFAULTS.mix)
+  // Bench only (DereverbModal, dev builds): not in pluginSettingsExtra, so
+  // never saved, shared or carried per file.
+  const delay = ref(DEREVERB_BENCH_DEFAULTS.delay)
+  const memory = ref(DEREVERB_BENCH_DEFAULTS.memory)
   const engaged = ref(false)
   const delta = ref(false)
   const inputLevels = ref([])
@@ -85,6 +89,8 @@ const copies = pluginCopies((copy, life) => {
       chain.setEnabled(effect.id, engaged.value)
       if (engaged.value) {
         chain.updateParam(effect.id, 'mix', mix.value)
+        chain.updateParam(effect.id, 'delay', delay.value)
+        chain.updateParam(effect.id, 'memory', memory.value)
         startMeters(chain)
       } else {
         if (delta.value) toggleDelta()
@@ -104,10 +110,22 @@ const copies = pluginCopies((copy, life) => {
       if (engaged.value) getEffectChain(getAudioContext()).updateParam(effect.id, 'mix', mix.value)
     }
 
+    function setDelay(v) {
+      if (v !== 2 && v !== 4) return
+      delay.value = v
+      if (engaged.value) getEffectChain(getAudioContext()).updateParam(effect.id, 'delay', v)
+    }
+
+    function setMemory(v) {
+      if (v !== 'short' && v !== 'long') return
+      memory.value = v
+      if (engaged.value) getEffectChain(getAudioContext()).updateParam(effect.id, 'memory', v)
+    }
+
     /** Render [start, end) of `segments` with the current settings, uncommitted. */
     function renderRegion(segments, start, end) {
       return applyDereverbRegion(
-        segments, start, end, { mix: mix.value },
+        segments, start, end, { mix: mix.value, delay: delay.value, memory: memory.value },
         state.currentFile.sampleRate, state.currentFile.channels,
       )
     }
@@ -164,6 +182,8 @@ const copies = pluginCopies((copy, life) => {
 
     return {
       mix,
+      delay,
+      memory,
       engaged,
       delta,
       inputLevels,
@@ -171,6 +191,8 @@ const copies = pluginCopies((copy, life) => {
       toggleEngaged,
       toggleDelta,
       setMix,
+      setDelay,
+      setMemory,
       apply,
       teardown,
       openModal: () => openWindow(windowId),
