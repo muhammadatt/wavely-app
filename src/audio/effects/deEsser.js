@@ -77,6 +77,9 @@ export function createDeEsser(audioContext) {
   // softener (which then runs Air alone). In the chain only in EVENT mode; it
   // brings EVENT_LOOKAHEAD_MS of latency, so the preview plays that much late.
   let eventNode = null
+  // What the post-stages wired in delay the output by (the softener itself
+  // adds none) — kept by rewire() for getLatencySamples.
+  let liveLatencySamples = 0
   // ⚠ The delay must hold EVERY post-stage's latency at once: it was made with
   // a 0.1 s maximum, EVENT's 200 ms was clamped to it, and DELTA played the
   // input and the output 100 ms apart — the voice twice instead of what was cut.
@@ -95,6 +98,7 @@ export function createDeEsser(audioContext) {
     for (const n of [input, eventNode, resoNode, softenNode, worklet, postDelay, invert]) n?.disconnect()
     input.connect(inputMonitor)
     if (!worklet) {
+      liveLatencySamples = 0
       input.connect(preOutput)
       return
     }
@@ -111,7 +115,8 @@ export function createDeEsser(audioContext) {
     // With a post-stage in, the softener hands over its output WITHOUT the air
     // makeup ('preair'), so the wrapper's delta is only what was removed.
     worklet.port.postMessage({ type: 'listen', mode: audition ? 'sidechain' : delta ? (post.length ? 'preair' : 'delta') : 'off' })
-    spectrumDelay.delayTime.value = (audition ? 0 : post.reduce((s, [, l]) => s + l, 0)) / audioContext.sampleRate
+    liveLatencySamples = audition ? 0 : post.reduce((s, [, l]) => s + l, 0)
+    spectrumDelay.delayTime.value = liveLatencySamples / audioContext.sampleRate
     // In EVENT the scope reads the EVENT stage's output, D samples behind its
     // input; the softener's own points are not delayed.
     scope.setLatency(eventOn(params) && eventNode ? eventLatencySamples(audioContext.sampleRate) / audioContext.sampleRate : 0)
@@ -237,6 +242,14 @@ export function createDeEsser(audioContext) {
   return {
     input,
     output,
+
+    /**
+     * Samples the output currently lags the input by — 0 until the worklet
+     * is spliced in. The chain sums it so the playhead follows the audio.
+     */
+    getLatencySamples() {
+      return liveLatencySamples
+    },
 
     setParam(name, value) {
       if (!(name in params)) return

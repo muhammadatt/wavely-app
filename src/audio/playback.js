@@ -240,8 +240,17 @@ export function startPlayback(
       transportScheduled = true
     }
 
+    const lag = heardLagSeconds(audioContext)
+
     if (now >= passEndsAt) {
       if (!loopEnabled) {
+        // The sources have run out, but the chain's latency is still playing
+        // their tail: hold the transport until that has been heard too.
+        if (now < passEndsAt + lag) {
+          onTimeUpdate(heardPosition(now, lag))
+          animationFrameId = requestAnimationFrame(tick)
+          return
+        }
         onTimeUpdate(passEnd)
         stopPlayback()
         if (onEnd) onEnd()
@@ -262,7 +271,7 @@ export function startPlayback(
       dropFinishedNodes(now)
     }
 
-    onTimeUpdate(playbackOffset + (now - playbackStartTime))
+    onTimeUpdate(heardPosition(now, lag))
     animationFrameId = requestAnimationFrame(tick)
   }
 
@@ -394,5 +403,29 @@ export function stopPlayback() {
  */
 export function getCurrentPlaybackTime(audioContext) {
   if (!audioContext || activeNodes.length === 0) return null
-  return playbackOffset + (audioContext.currentTime - playbackStartTime)
+  return heardPosition(audioContext.currentTime, heardLagSeconds(audioContext))
+}
+
+/**
+ * How far what is HEARD lags what the transport feeds the chain: the live
+ * effects' latency (De-Esser SMOOTH 200 ms, Reso Tame, the denoiser…). The
+ * sources are scheduled on the transport's clock; the playhead is drawn on the
+ * heard one, or it runs ahead of the audio by this much.
+ */
+function heardLagSeconds(audioContext) {
+  const chain = getEffectChainIfExists()
+  if (!chain || chain.audioContext !== audioContext) return 0
+  return chain.getLatencySeconds()
+}
+
+/**
+ * The timeline position being heard at context time `now`, `lag` seconds
+ * behind the transport. Before the latency has filled it waits at the start;
+ * just after a loop seam it is still in the tail of the previous pass.
+ */
+function heardPosition(now, lag) {
+  const pos = playbackOffset + (now - playbackStartTime) - lag
+  if (pos >= playbackOffset || lag <= 0) return pos
+  if (passIndex === 0) return playbackOffset
+  return Math.max(loopFrom, passEnd - (playbackOffset - pos))
 }

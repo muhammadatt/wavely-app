@@ -12,7 +12,7 @@
 
 import { ensureHFLimiterWorklet } from '../hfLimiterWorkletLoader.js'
 import { createLevelTap } from './levelTap.js'
-import { HF_LIMITER_DEFAULTS, toKernelParams } from '../hfLimiterParams.js'
+import { HF_LIMITER_DEFAULTS, toKernelParams, hfLimiterLatencySamples } from '../hfLimiterParams.js'
 
 export { HF_LIMITER_DEFAULTS, toKernelParams } from '../hfLimiterParams.js'
 
@@ -65,6 +65,14 @@ export function createHFLimiter(audioContext) {
   return {
     input,
     output,
+
+    /**
+     * Samples the output currently lags the input by — 0 until the worklet
+     * is spliced in. The chain sums it so the playhead follows the audio.
+     */
+    getLatencySamples() {
+      return worklet ? hfLimiterLatencySamples(audioContext.sampleRate) : 0
+    },
 
     setParam(name, value) {
       if (!(name in params)) return

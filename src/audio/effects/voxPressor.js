@@ -10,7 +10,7 @@ import { ensureVoxPressorWorklet } from '../voxPressorWorkletLoader.js'
 import { createLevelTap } from './levelTap.js'
 // Imported, then re-exported from the local binding — see the note in
 // scheps.js on why `export { X } from` alone leaves X undefined here.
-import { VOX_LATENCY_SAMPLES, VOX_DEFAULTS, toKernelParams } from './voxPressorParams.js'
+import { VOX_LATENCY_SAMPLES, VOX_DEFAULTS, toKernelParams, voxLatencySamples } from './voxPressorParams.js'
 
 export { VOX_LATENCY_SAMPLES, VOX_DEFAULTS, toKernelParams }
 
@@ -68,6 +68,14 @@ export function createVoxPressor(audioContext) {
   return {
     input,
     output,
+
+    /**
+     * Samples the output currently lags the input by — 0 until the worklet
+     * is spliced in. The chain sums it so the playhead follows the audio.
+     */
+    getLatencySamples() {
+      return worklet ? voxLatencySamples(toKernelParams(params), audioContext.sampleRate) : 0
+    },
 
     setParam(name, value) {
       if (name in params) {

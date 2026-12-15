@@ -85,6 +85,14 @@ export function createPlosive(audioContext) {
     input,
     output,
 
+    /**
+     * Samples the output currently lags the input by — 0 until the worklet
+     * is spliced in. The chain sums it so the playhead follows the audio.
+     */
+    getLatencySamples() {
+      return worklet ? plosiveLatencySamples(audioContext.sampleRate) : 0
+    },
+
     setParam(name, value) {
       if (!(name in params)) return
       params[name] = value

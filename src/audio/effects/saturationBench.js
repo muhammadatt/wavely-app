@@ -10,6 +10,7 @@
 import { ensureSaturationBenchWorklet } from '../saturationBenchWorkletLoader.js'
 import { createLevelTap } from './levelTap.js'
 import { SATURATION_BENCH_DEFAULTS, toKernelParams } from '../saturationBenchParams.js'
+import { SAT_BENCH_LATENCY_SAMPLES } from '../dsp/saturationLayers.js'
 
 export { SATURATION_BENCH_DEFAULTS, SAT_BENCH_LAYER_PRESETS, toKernelParams } from '../saturationBenchParams.js'
 
@@ -67,6 +68,14 @@ export function createSaturationBench(audioContext) {
   return {
     input,
     output,
+
+    /**
+     * Samples the output currently lags the input by — 0 until the worklet
+     * is spliced in. The chain sums it so the playhead follows the audio.
+     */
+    getLatencySamples() {
+      return worklet ? SAT_BENCH_LATENCY_SAMPLES : 0
+    },
 
     setParam(name, value) {
       if (name === 'delta') {

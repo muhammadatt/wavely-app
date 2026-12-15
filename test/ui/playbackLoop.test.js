@@ -365,3 +365,85 @@ test('a source started before any plugin is open is routed into the effect chain
   }
   stopPlayback()
 })
+
+// ── Chain latency ───────────────────────────────────────────────────────────
+//
+// A live effect with latency (De-Esser SMOOTH: 200 ms) plays its output late.
+// The playhead is drawn on the HEARD audio, so it has to lag the transport by
+// the chain's latency, or it runs ahead of what the user hears.
+
+/** A chain slot that delays its output by `seconds` (as the node reports it). */
+function addLatentSlot(ctx, id, seconds, { nominalOnly = false } = {}) {
+  const chain = getEffectChain(ctx)
+  const node = () => ({ connect() {}, disconnect() {} })
+  const samples = Math.round(seconds * ctx.sampleRate)
+  chain.addEffect({
+    id,
+    name: id,
+    latencySamples: nominalOnly ? samples : 0,
+    createNodes: () => ({
+      input: node(),
+      output: node(),
+      ...(nominalOnly ? {} : { getLatencySamples: () => samples }),
+    }),
+  })
+  chain.addToChain(id)
+  chain.setEnabled(id, true)
+  return chain
+}
+
+test('the chain sums the latency of its live slots only', () => {
+  const { ctx } = makeFakeContext()
+  const chain = getEffectChain(ctx)
+  addLatentSlot(ctx, 'a', 0.2)
+  addLatentSlot(ctx, 'b', 0.05, { nominalOnly: true })
+  assert.ok(Math.abs(chain.getLatencySeconds() - 0.25) < 1e-9)
+  chain.setEnabled('a', false)
+  assert.ok(Math.abs(chain.getLatencySeconds() - 0.05) < 1e-9, 'a bypassed slot adds none')
+  chain.setBypassed(true)
+  assert.equal(chain.getLatencySeconds(), 0, 'nor does a bypassed chain')
+  chain.destroy()
+})
+
+test('with a latent chain the playhead follows the heard audio, not the transport', () => {
+  const { ctx } = makeFakeContext()
+  const chain = addLatentSlot(ctx, 'smooth', 0.2)
+  const times = play(ctx, { start: 1, end: 3 })
+
+  advance(ctx, 0.1)
+  assert.equal(times.at(-1), 1, 'waits at the start while the latency fills')
+  advance(ctx, 0.4)
+  assert.ok(Math.abs(times.at(-1) - 1.3) < 1e-9, 'lags the transport by the latency')
+
+  stopPlayback()
+  chain.destroy()
+})
+
+test('with a latent chain playback ends once the tail has been heard', () => {
+  const { ctx } = makeFakeContext()
+  const chain = addLatentSlot(ctx, 'smooth', 0.2)
+  const times = play(ctx, { start: 0, end: 1 })
+
+  advance(ctx, 1.05)
+  assert.ok(!times.includes('END'), 'the tail is still sounding at the transport end')
+  assert.ok(Math.abs(times.at(-1) - 0.85) < 1e-9)
+  advance(ctx, 0.2)
+  assert.equal(times.filter(t => t === 'END').length, 1)
+  assert.equal(times.at(-2), 1, 'the last position reported is the end')
+  chain.destroy()
+})
+
+test('with a latent chain the playhead finishes the previous pass after a loop seam', () => {
+  const { ctx } = makeFakeContext()
+  const chain = addLatentSlot(ctx, 'smooth', 0.2)
+  const times = play(ctx, { start: 2, end: 3, loop: true, loopStart: 2 })
+
+  for (let i = 0; i < 63; i++) advance(ctx, 1 / 60) // 1.05 s: just past the seam
+  const t = times.at(-1)
+  assert.ok(Math.abs(t - 2.85) < 1e-6, `still hearing the first pass's tail (got ${t})`)
+  for (let i = 0; i < 30; i++) advance(ctx, 1 / 60) // 1.55 s
+  assert.ok(Math.abs(times.at(-1) - 2.35) < 1e-6, 'then the repeat, latency behind')
+
+  stopPlayback()
+  chain.destroy()
+})

@@ -175,6 +175,31 @@ export class EffectChain {
     return this.outputNode
   }
 
+  /** What is in the signal path now, in order: an audition alone, else the live slots. */
+  activeEntries() {
+    const auditioned = this.effects.filter(e => !e.member && e.enabled)
+    if (auditioned.length > 0) return auditioned
+    if (this.bypassed || this.soloOpen) return []
+    return this.effects.filter(e => e.member && e.enabled)
+  }
+
+  /**
+   * How far, in seconds, what is heard lags what the transport feeds in: the
+   * sum of every effect in the path. A node that knows its live latency
+   * (it can move with a setting, or be 0 until its worklet loads) reports it
+   * through `getLatencySamples`; otherwise the effect's nominal figure counts.
+   * The playhead is drawn this far behind the transport so it stays on the
+   * audio being heard (playback.js).
+   */
+  getLatencySeconds() {
+    let samples = 0
+    for (const entry of this.activeEntries()) {
+      const n = entry.nodes.getLatencySamples?.() ?? entry.effect.latencySamples ?? 0
+      if (Number.isFinite(n) && n > 0) samples += n
+    }
+    return samples / this.audioContext.sampleRate
+  }
+
   _rebuildChain() {
     this.inputNode.disconnect()
     for (const entry of this.effects) {
@@ -186,11 +211,7 @@ export class EffectChain {
       entry.nodes.output.disconnect()
     }
 
-    // An audition plays alone; otherwise the chain's live slots, in order.
-    const auditioned = this.effects.filter(e => !e.member && e.enabled)
-    const active = auditioned.length > 0 ? auditioned
-      : this.bypassed || this.soloOpen ? []
-        : this.effects.filter(e => e.member && e.enabled)
+    const active = this.activeEntries()
 
     if (active.length === 0) {
       this.inputNode.connect(this.outputNode)

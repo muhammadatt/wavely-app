@@ -14,7 +14,7 @@
 import { ensureDenoiserWorklet } from '../denoiserWorkletLoader.js'
 import { createLevelTap } from './levelTap.js'
 import { DENOISE_DISPLAY_BANDS } from '../dsp/spectralDenoise.js'
-import { DENOISER_KERNEL_DEFAULTS } from '../denoiserProcessor.js'
+import { DENOISER_KERNEL_DEFAULTS, DENOISER_LATENCY_SAMPLES } from '../denoiserProcessor.js'
 
 export const DENOISER_DEFAULTS = {
   profile: null, // Float32Array |X|² per bin, from learnNoiseProfile
@@ -106,6 +106,14 @@ export function createDenoiser(audioContext) {
   return {
     input,
     output,
+
+    /**
+     * Samples the output currently lags the input by — 0 until the worklet
+     * is spliced in. The chain sums it so the playhead follows the audio.
+     */
+    getLatencySamples() {
+      return worklet ? DENOISER_LATENCY_SAMPLES : 0
+    },
 
     /**
      * Sends ONLY the changed param: the worklet gets a structured clone, so a
