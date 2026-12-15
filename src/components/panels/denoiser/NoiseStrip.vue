@@ -10,8 +10,10 @@
  *        Noise in the pauses is nearly flat here, as it is in the editor.
  *   dB   each pixel's peak mirrored on a RANGE_DB log scale from the file's
  *        loudest pixel down, so the pauses — where the noise lives — show.
+ * Drawn as one smooth filled shape, not a bar per pixel.
  * Marks, the same in either scale:
- *   auto       the quietest frames lit in the accent;
+ *   auto       the quietest frames as amber spans (a 1 px line when too
+ *              narrow to see at this zoom);
  *   selection  the learned span (filled) and the current selection (dashed,
  *              when it is not what was learned);
  *   adaptive   the tracked noise as a band round the centre line wherever the
@@ -38,6 +40,8 @@ const RULER_H = 18
 /** Side margins, px, so the first and last pixels are not under the well's edge. */
 const PAD_X = 6
 const WAVE_COLOR = '#69717c'
+/** The waveform's edges are eased over ±this many px (a moving average). */
+const SMOOTH_PX = 2
 /** The ruler's 9 px monospace advance, px: enough to keep the last label inside. */
 const CHAR_W = 5.5
 const SCALE_KEY = 'wavely:denoiser-strip-scale'
@@ -217,33 +221,84 @@ function draw() {
   g.strokeStyle = 'rgba(255, 255, 255, .12)'
   g.beginPath(); g.moveTo(x0, Math.round(mid) + 0.5); g.lineTo(x0 + ww, Math.round(mid) + 0.5); g.stroke()
 
-  // The waveform, one filled rect per pixel; AUTO lights the quietest frames.
-  const quiet = props.kind === 'auto' ? s.quiet : null
-  const NQ = quiet?.length ?? 0
-  if (quiet && !db) {
-    // On LIN the pauses are nearly flat, so the lit frames also tint their
-    // whole column: otherwise AUTO's choice is a hairline on the centre line.
-    const step = ww / NQ
-    for (let i = 0; i < NQ; i++) {
-      if (!(quiet[i] > 0)) continue
-      g.fillStyle = withAlpha(props.accent, 0.06 + 0.1 * Math.min(1, quiet[i] * 2))
-      g.fillRect(x0 + step * i, 0, step + 0.5, waveH)
-    }
-  }
+  // The waveform as ONE smooth filled shape (owner, December 2026: a rect per
+  // pixel, and a tint per lit column, drew as rows of vertical lines). Its
+  // edges are each pixel's peak, eased over ±SMOOTH_PX so the outline reads
+  // as an envelope rather than a comb.
+  const upper = new Float32Array(px)
+  const lower = new Float32Array(px)
   for (let p = 0; p < px; p++) {
-    let top, bot
     if (db) {
       const r = Math.max(0.75, rOfDb(toDb(Math.max(-lo[p], hi[p]))))
-      top = mid - r; bot = mid + r
+      upper[p] = r; lower[p] = r
     } else {
-      top = mid - hi[p] * half
-      bot = mid - lo[p] * half
-      if (bot - top < 1) { const c = (top + bot) / 2; top = c - 0.5; bot = c + 0.5 }
+      upper[p] = Math.max(0.5, hi[p] * half)
+      lower[p] = Math.max(0.5, -lo[p] * half)
     }
-    const q = NQ ? quiet[Math.min(NQ - 1, Math.floor(((p + 0.5) / ww) * NQ))] : 0
-    // A column the quietest frames cover even a little is lit; mostly covered, fully.
-    g.fillStyle = q > 0 ? withAlpha(props.accent, 0.45 + 0.55 * Math.min(1, q * 2)) : WAVE_COLOR
-    g.fillRect(x0 + p, top, 1, bot - top)
+  }
+  const smooth = arr => {
+    const out = new Float32Array(px)
+    for (let p = 0; p < px; p++) {
+      let acc = 0, n = 0
+      for (let q = Math.max(0, p - SMOOTH_PX); q <= Math.min(px - 1, p + SMOOTH_PX); q++) { acc += arr[q]; n++ }
+      out[p] = acc / n
+    }
+    return out
+  }
+  const up = smooth(upper)
+  const dn = smooth(lower)
+  const wavePath = () => {
+    g.beginPath()
+    g.moveTo(x0, mid - up[0])
+    for (let p = 1; p < px; p++) g.lineTo(x0 + p, mid - up[p])
+    for (let p = px - 1; p >= 0; p--) g.lineTo(x0 + p, mid + dn[p])
+    g.closePath()
+  }
+  wavePath()
+  g.fillStyle = WAVE_COLOR
+  g.fill()
+
+  // AUTO: the quietest frames it used, as SPANS — runs of lit columns joined
+  // into one band each, the waveform inside it amber. A span too narrow to
+  // see at this zoom (a pause in a long file) is drawn as a 1 px amber line.
+  const quiet = props.kind === 'auto' ? s.quiet : null
+  if (quiet?.length) {
+    const NQ = quiet.length
+    const step = ww / NQ
+    const spans = []
+    let run = null
+    for (let i = 0; i < NQ; i++) {
+      if (quiet[i] > 0) {
+        if (run && i === run.b + 1) run.b = i
+        else { run = { a: i, b: i }; spans.push(run) }
+      }
+    }
+    // Spans closer than 2 px read as one.
+    const merged = []
+    for (const r of spans) {
+      const last = merged[merged.length - 1]
+      if (last && (r.a - last.b - 1) * step < 2) last.b = r.b
+      else merged.push({ ...r })
+    }
+    for (const r of merged) {
+      const xa = x0 + step * r.a
+      const xb = x0 + step * (r.b + 1)
+      if (xb - xa < 2) {
+        const x = Math.round((xa + xb) / 2) + 0.5
+        g.strokeStyle = withAlpha(props.accent, 0.75)
+        g.lineWidth = 1
+        g.beginPath(); g.moveTo(x, 0); g.lineTo(x, waveH); g.stroke()
+        continue
+      }
+      g.fillStyle = withAlpha(props.accent, 0.14)
+      g.fillRect(xa, 0, xb - xa, waveH)
+      g.save()
+      g.beginPath(); g.rect(xa, 0, xb - xa, waveH); g.clip()
+      wavePath()
+      g.fillStyle = props.accent
+      g.fill()
+      g.restore()
+    }
   }
 
   // ADAPTIVE's tracked noise, as a band. AUTO and SELECTION draw none (owner,
