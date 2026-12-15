@@ -135,6 +135,11 @@ export const DENOISER_KERNEL_DEFAULTS = {
   // Late-reverb reduction (December 2026): 0 = off and bit-identical; 50 puts
   // the model's own estimate of the late tail beside the noise, 100 twice it.
   reverbAmount: 0,
+  // ECHO's own depth (dB): the floor a bin the predicted tail dominates is
+  // held above, blended per bin with Reduction's by the tail's share of the
+  // noise + tail. 'auto' (ships) = echoDepthFor(ECHO); a number = that depth;
+  // null = Reduction's, one shared floor (before December 2026).
+  reverbDepthDb: 'auto',
   // The room's decay (T60, s): measured per file (dsp/roomDecay.js), this
   // until it is.
   reverbDecayS: 0.4,
@@ -157,6 +162,22 @@ export const DENOISER_KERNEL_DEFAULTS = {
  * whole frame back (2048 / 512: four hops), so a frame never predicts itself.
  */
 export const REVERB_LATE_S = 0.05
+/**
+ * ECHO's own depth (dB) for a fader position (December 2026, owner: NOISE
+ * should govern noise alone). Before it, the echo tail shared Reduction's
+ * floor, so a gentle NOISE setting also held ECHO back (echo clip, ECHO 50,
+ * tail 100 ms after a word: −15.8 dB at Reduction 6, −17.0 at 30). Tied to
+ * the fader so ECHO stays one control: 50 → 20 dB, 100 → 40. Past ~20 dB the
+ * decision-directed ξ, not the floor, limits the cut, so the top of the
+ * fader buys little more echo for its voice cost. Reasoned, not auditioned.
+ */
+export const ECHO_DEPTH_DB_PER_STEP = 0.4
+/** Below this share of the noise + tail, a bin takes NOISE's depth alone (see _gainPass). */
+const ECHO_SHARE_FROM = 0.25
+export function echoDepthFor(amount) {
+  return clamp(+amount || 0, 0, 100) * ECHO_DEPTH_DB_PER_STEP
+}
+
 /** The input power the estimate decays is smoothed a little across frames (Lebart's periodogram smoothing). */
 const REVERB_PSD_SMOOTH = 0.3
 // ROOM 100 = 3× the estimate (owner, December 2026), 50 = 1×.
@@ -547,6 +568,15 @@ export class DenoiserKernel {
     // Turned on mid-stream, it starts from an empty history rather than one
     // left over from an earlier run.
     if (predict > 0 && !this.reverbTrack) this._resetReverb()
+    // ECHO's depth: its own floor / ξmin / β, blended per bin in _gainPass.
+    const dp = p.reverbDepthDb
+    const ed = dp === null ? NaN : dp === undefined || dp === 'auto' ? echoDepthFor(amount) : +dp
+    if (Number.isFinite(ed)) {
+      const fe = 10 ** (-clamp(ed, 0, 60) / 20)
+      const xe = p.xiRule === 'fixed' ? XI_MIN : xiMinFor(fe, t)
+      const be = p.deepRule === 'off' ? 1 : overSubtractionFor(clamp(ed, 0, 60))
+      this.echoDepth = { lnFn: Math.log(this.floor), lnFe: Math.log(fe), lnXn: Math.log(this.xiMin), lnXe: Math.log(xe), bn: this.beta, be }
+    } else this.echoDepth = null
     this.reverbOn = amount > 0
     this.reverbTrack = predict > 0
     // Speech-aware weight (the bench's Room floor / Room fall; the shipping
@@ -737,6 +767,7 @@ export class DenoiserKernel {
 
     // TRANSIENTS: the full frame's gain, decided on the state as it stands
     // and kept off it; the state follows the BACKGROUND, decided below.
+    this._baseNoise = this.reverbOn ? baseNoise : null
     const bg = this._bgPowers
     if (bg) {
       (this._fullPowers ??= new Float64Array(bins)).set(powers)
@@ -773,11 +804,28 @@ export class DenoiserKernel {
     const nextSmooth = scratch ? (this._ss ??= new Float64Array(bins)) : smoothGain
     const gain = out
     const amount = this.smoothAmount
+    // ECHO's own depth: where the tail makes up a share (1 − w) of what the
+    // gain decides against, that share of the floor, ξmin and β are ECHO's.
+    const ed = this.echoDepth && this._baseNoise ? this.echoDepth : null
+    const base = this._baseNoise
+    const floors = ed ? (this._floors ??= new Float64Array(bins)) : null
     for (let k = 0; k < bins; k++) {
       const n = noise[k]
       const gamma = powers[k] / n
-      let xi = DD_ALPHA * (prevClean[k] / n) + (1 - DD_ALPHA) * Math.max(gamma - beta, 0)
-      if (xi < xiMin) xi = xiMin
+      let b = beta, xm = xiMin
+      if (ed) {
+        // The tail's share, with ECHO_SHARE_FROM taken off: on steady noise
+        // the estimate (its own past, weighted as steady) is a few % of the
+        // total and must leave the noise at NOISE's depth.
+        const share = 1 - base[k] / n
+        const v = share > ECHO_SHARE_FROM ? (share - ECHO_SHARE_FROM) / (1 - ECHO_SHARE_FROM) : 0
+        const w = 1 - v
+        floors[k] = Math.exp(w * ed.lnFn + v * ed.lnFe)
+        xm = Math.exp(w * ed.lnXn + v * ed.lnXe)
+        b = w * ed.bn + v * ed.be
+      }
+      let xi = DD_ALPHA * (prevClean[k] / n) + (1 - DD_ALPHA) * Math.max(gamma - b, 0)
+      if (xi < xm) xi = xm
       const g = lsaGain(xi, gamma)
       P[k] = g
       nextClean[k] = g * g * powers[k]
@@ -813,7 +861,8 @@ export class DenoiserKernel {
       const c = timeCoef * w
       const sm = c * smoothGain[k] + (1 - c) * target
       nextSmooth[k] = sm
-      gain[k] = floor + (1 - floor) * sm
+      const f = floors ? floors[k] : floor
+      gain[k] = f + (1 - f) * sm
     }
   }
 

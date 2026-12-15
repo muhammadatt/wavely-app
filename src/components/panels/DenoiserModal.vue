@@ -318,7 +318,7 @@ const voiceResult = computed(() => {
     value: `${shown} dB`,
     level: d >= VOICE_LOSS_WARN_DB ? 'warn' : d >= VOICE_LOSS_TOUCH_DB ? 'touch' : 'ok',
     busy: voiceLossBusy.value,
-    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Move THRESH or REDUCTION back up to cut less.`,
+    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Move THRESH or NOISE back up to cut less.`,
   }
 })
 
@@ -526,13 +526,16 @@ const fmtPct = v => `${Math.round(v)}`
           />
         </div>
         <div data-help="reduction">
+          <!-- Shown as NOISE (owner, December 2026): it sets the noise's depth
+               alone since ECHO took a depth of its own; the code keeps
+               `reduction` and data-help="reduction". -->
           <ModulaFader
-            label="REDUCTION" aria-label="Reduction"
+            label="NOISE" aria-label="Noise"
             :model-value="reduction" :min="0" :max="60" :step="1"
             :default-value="D.reduction" :format-value="fmtDb"
             :marks="REDUCTION_MARKS" :taper="REDUCTION_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
             :disabled="!engaged"
-            title="Reduction: how far the noise is turned down. Double-click to reset"
+            title="Noise: how far the noise is turned down (the echo has its own depth on ECHO). Double-click to reset"
             @update:model-value="setReduction"
           />
         </div>
@@ -543,7 +546,7 @@ const fmtPct = v => `${Math.round(v)}`
             :default-value="D.reverb" :format-value="fmtRoom"
             :marks="ROOM_MARKS" :taper="ROOM_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
             :disabled="!engaged"
-            title="Echo: how much of the room's echo tail is turned down. OFF leaves it alone. Double-click to reset"
+            title="Echo: how far the room's echo tail is turned down, with its own depth whatever NOISE is set to. OFF leaves it alone. Double-click to reset"
             @update:model-value="setReverb"
           />
         </div>
@@ -563,7 +566,7 @@ const fmtPct = v => `${Math.round(v)}`
           <div class="dn-legend">
             <div class="dn-keys" :class="{ 'is-dense': showDistance }">
               <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
-              <span title="Where these settings put the noise, measured: it sinks as THRESH and REDUCTION go up"><i class="dn-key is-leak" />NOISE</span>
+              <span title="Where these settings put the noise, measured: it sinks as the THRESH and NOISE faders go down"><i class="dn-key is-leak" />NOISE</span>
               <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
               <span :class="{ 'is-idle': !roomBands }" :title="roomKeyTitle"><i class="dn-key is-room" />ECHO</span>
               <span v-if="showDistance" :class="{ 'is-idle': !reverbBands }" :title="reverbKeyTitle"><i class="dn-key is-reverb" />REVERB</span>
