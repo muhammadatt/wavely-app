@@ -32,14 +32,15 @@ import DenoiseSpectrum from './denoiser/DenoiseSpectrum.vue'
 import ModulaFader from '../modula/ModulaFader.vue'
 import NoiseStrip from './denoiser/NoiseStrip.vue'
 import { usePluginWindow } from '../../composables/usePluginWindow.js'
+import { DEV_TUNING_PANELS } from '../../devFlags.js'
 
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
+  reduction, threshold, smoothing, reverb, distance, roomDecay, roomFloor, roomFall, echoStart, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
   profile, profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb,
-  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setEchoStart, setNoiseSource,
+  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setDistance, setRoomFloor, setRoomFall, setEchoStart, setNoiseSource,
   learn, apply, teardown, closeModal,
 } = useDenoiser()
 const { state } = useEditorState()
@@ -89,6 +90,14 @@ const downwardTaper = (min, max) => Object.freeze({
 const REDUCTION_TAPER = downwardTaper(0, 60)
 const SENS_TAPER = downwardTaper(-6, 12)
 const ROOM_TAPER = downwardTaper(0, 100)
+/**
+ * DISTANCE (dev only, December 2026): the Dereverb plugin's online WPE on this
+ * plugin's own STFT, before the noise gain — so the noise is learned from the
+ * file as it is, whatever DISTANCE is set to. Downward like the others.
+ */
+const showDistance = DEV_TUNING_PANELS
+const DISTANCE_MARKS = ROOM_MARKS
+const DISTANCE_TAPER = ROOM_TAPER
 
 const TILES = [
   { value: 'selection', label: 'SELECTION', hint: '', title: 'Learn the noise from a stretch you select that has no speech in it' },
@@ -522,6 +531,17 @@ const fmtPct = v => `${Math.round(v)}`
             :disabled="!engaged"
             title="Echo: how much of the room's echo tail is turned down. OFF leaves it alone. Double-click to reset"
             @update:model-value="setReverb"
+          />
+        </div>
+        <div v-if="showDistance" data-help="distance" data-bench>
+          <ModulaFader
+            label="DISTANCE" aria-label="Distance"
+            :model-value="distance" :min="0" :max="100" :step="1"
+            :default-value="D.distance" :format-value="fmtRoom"
+            :marks="DISTANCE_MARKS" :taper="DISTANCE_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
+            :disabled="!engaged"
+            title="Distance (dev): takes the room's reverberation off the voice (the Dereverb plugin's online WPE), before the noise cut. It learns the room as it plays. OFF leaves it alone. Double-click to reset"
+            @update:model-value="setDistance"
           />
         </div>
         </div>

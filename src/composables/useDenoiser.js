@@ -113,6 +113,13 @@ const copies = pluginCopies((copy, life) => {
   const roomFall = ref(DENOISER_DEFAULTS.roomFall)
   const echoStart = ref(DENOISER_DEFAULTS.echoStart)
   /**
+   * DISTANCE (0–100, 0 = off; DEV ONLY, the panel shows it under
+   * DEV_TUNING_PANELS): online WPE dereverberation on the denoiser's own STFT,
+   * before the noise gain — the Dereverb plugin inside this one. Saved with
+   * the settings; the room it learns is not (it re-learns as it plays).
+   */
+  const distance = ref(DENOISER_DEFAULTS.distance)
+  /**
    * The active file's room decay, measured (dsp/roomDecay.js): { decayS,
    * decays } or null — not measured yet, too few decays to say, or ROOM never
    * turned up. The kernel uses its own 0.4 s until it lands. Per file version,
@@ -200,6 +207,7 @@ const copies = pluginCopies((copy, life) => {
         roomFloor: roomFloor.value,
         roomFall: roomFall.value,
         echoStart: echoStart.value,
+        distance: distance.value,
       }
     }
 
@@ -466,6 +474,7 @@ const copies = pluginCopies((copy, life) => {
     function setRoomFloor(v) { roomFloor.value = v; pushParam('roomFloor', v) }
     function setRoomFall(v) { roomFall.value = v; pushParam('roomFall', v) }
     function setEchoStart(v) { echoStart.value = v; pushParam('echoStart', v) }
+    function setDistance(v) { distance.value = v; pushParam('distance', v) }
 
     /** The active file's measured decay, if this file version has one. */
     function syncRoomDecay() {
@@ -832,7 +841,10 @@ const copies = pluginCopies((copy, life) => {
         }
         async function measure() {
           const file = state.currentFile
-          const p = currentParams()
+          // VOICE is the noise gain's alone: DISTANCE's filter learns the room
+          // over seconds, and the sample's short blocks would show it barely
+          // started (WPE takes ~0.6 dB off the speech, measured on the echo clip).
+          const p = { ...currentParams(), distance: 0 }
           // While on, or while its window is open even with it off: the panel's
           // RESULT is a prediction from the settings, and showed the noise half
           // of it with the plugin off while the voice half read "—".
@@ -929,13 +941,13 @@ const copies = pluginCopies((copy, life) => {
     })
 
     return {
-      reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck,
+      reduction, threshold, smoothing, reverb, distance, roomDecay, roomFloor, roomFall, echoStart, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck,
       engaged, delta, learning, learningStep,
       profile, profileInfo, profileStatus, profileBandsDb,
       inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb, noiseDrop, depthLimited,
       voiceLoss, voiceLossBusy,
       hasSelection,
-      toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setEchoStart, setNoiseMode,
+      toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setEchoStart, setDistance, setNoiseMode,
       setLearnFrom, setNoiseSource,
       learn, apply, teardown,
       openModal: () => openWindow(windowId),

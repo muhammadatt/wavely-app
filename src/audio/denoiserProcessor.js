@@ -21,6 +21,12 @@
  * and ADDED to N for the gain rule — noise and reverb are decided on together,
  * so the clip is not suppressed twice. 0 renders bit-identically.
  *
+ * DISTANCE (distanceMix > 0, dev only): before any of this, each channel's
+ * spectrum goes through the Dereverb plugin's online WPE (dsp/wpeOnline.js),
+ * capped at |Y| per bin and blended with Y by the mix; the gain is decided on
+ * the result. The solve is spread over the hop after its frame, so the output
+ * leaves a hop later — always, so DISTANCE never moves the audio.
+ *
  * G' multiplies every channel's spectrum. On more than one channel the gain is
  * DECIDED on the channel mean, the same signal the profile is learned from, so
  * the image never moves (the Reso Tame kernel's linked-detection pattern).
@@ -33,14 +39,37 @@
  * `?worker&url`.
  */
 
-import { StftProcessor } from './dsp/stft.js'
-import { rfftBinCount } from './dsp/fft.js'
+import { hannPeriodic } from './dsp/stft.js'
+import { getFFT, rfftBinCount } from './dsp/fft.js'
+import { OnlineWpe } from './dsp/wpeOnline.js'
 import {
   DENOISE_FFT_SIZE, DENOISE_HOP_SIZE, DD_ALPHA, XI_MIN, lsaGain, xiMinFor, overSubtractionFor,
   DENOISE_DISPLAY_BANDS, displayBandMap, NoiseTracker, powerToRmsDb, SILENCE_FLOOR_DB,
 } from './dsp/spectralDenoise.js'
 
-export const DENOISER_LATENCY_SAMPLES = DENOISE_FFT_SIZE
+/**
+ * fftSize of the STFT plus one hop: a frame's DISTANCE (WPE) solve is spread
+ * over the hop after it (see DenoiseChannel), so its output leaves a hop
+ * later. Constant — the same with DISTANCE off — so turning it on or off never
+ * moves the audio.
+ */
+export const DENOISER_LATENCY_SAMPLES = DENOISE_FFT_SIZE + DENOISE_HOP_SIZE
+
+/**
+ * DISTANCE (December 2026, dev only): online WPE (dsp/wpeOnline.js, the
+ * Dereverb plugin's) on the same STFT, BEFORE the noise gain. 0 = off (no WPE
+ * runs). The filter learns the room as it plays, so the pre-roll is the
+ * Dereverb plugin's 4 s.
+ */
+export const DENOISER_DISTANCE_PREROLL_S = 4
+
+/** A frame's bins are solved in this interleaved order (every 8th, then the next offset) — dereverbProcessor.js. */
+function interleavedOrder(F, stride) {
+  const order = new Int32Array(F)
+  let n = 0
+  for (let o = 0; o < stride; o++) for (let f = o; f < F; f += stride) order[n++] = f
+  return order
+}
 
 /** Half-width of the local-SNR window that decides where smoothing acts: ±16 bins ≈ ±344 Hz at 44.1 kHz. */
 const LOCAL_BINS = 16
@@ -69,8 +98,9 @@ export const DENOISER_ADAPTIVE_PREROLL_S = 4
 
 export const NOISE_MODES = ['learned', 'adaptive']
 
-export function denoiserPreRollS(noiseMode) {
-  return noiseMode === 'adaptive' ? DENOISER_ADAPTIVE_PREROLL_S : DENOISER_PREROLL_S
+export function denoiserPreRollS(noiseMode, distance = 0) {
+  const base = noiseMode === 'adaptive' ? DENOISER_ADAPTIVE_PREROLL_S : DENOISER_PREROLL_S
+  return distance > 0 ? Math.max(base, DENOISER_DISTANCE_PREROLL_S) : base
 }
 
 export const DENOISER_KERNEL_DEFAULTS = {
@@ -102,6 +132,9 @@ export const DENOISER_KERNEL_DEFAULTS = {
   // Where the predicted tail starts (s), on the BENCH only (Echo start):
   // rounded to whole hops, at least one. REVERB_LATE_S ships.
   reverbLateS: 0.05, // = REVERB_LATE_S (defined below)
+  // DISTANCE: 0–1, the share of the WPE output (a spectral blend with the
+  // input, as the Dereverb plugin's Mix). 0 = off: no WPE runs.
+  distanceMix: 0,
 }
 
 /**
@@ -147,6 +180,151 @@ function clamp(v, lo, hi) {
 export const VOICE_MARGIN = 10
 /** …with a neighbouring bin at least this far over its own noise (4.8 dB). */
 export const VOICE_NEIGHBOUR = 3
+
+/**
+ * One channel's framing, DISTANCE solve and synthesis (the Dereverb plugin's
+ * DereverbChannel on the denoiser's periodic Hann): at each hop boundary the
+ * frame just completed is transformed (startFrame) and, with DISTANCE on, its
+ * WPE solve is spread over the next hop (solveTo); at the following boundary
+ * it is finished (finishWpe), the kernel decides one gain on all channels and
+ * each channel synthesises its frame with it (synth).
+ */
+class DenoiseChannel {
+  constructor(fft, window, size, hop) {
+    this.fft = fft
+    this.window = window
+    this.size = size
+    this.hop = hop
+    this.F = rfftBinCount(size)
+    this.inRing = new Float64Array(size)
+    this.frame = new Float64Array(size)
+    // The pending frame: Y (the input, kept for MIX / DELTA / the meter) and
+    // Z (WPE's output, solved in place; = Y with DISTANCE off).
+    this.yRe = new Float64Array(this.F)
+    this.yIm = new Float64Array(this.F)
+    this.zRe = new Float64Array(this.F)
+    this.zIm = new Float64Array(this.F)
+    this.ola = new Float64Array(size)
+    this.olaWin = new Float64Array(size)
+    this.outCap = size + 2 * hop
+    this.outRing = new Float64Array(this.outCap)
+    this.wpe = null // allocated on first use (~3.7 MB of P per channel)
+    this.wpeFresh = true // the filter starts over at the next frame
+    this.order = null
+    this.reset()
+  }
+
+  reset() {
+    this.inRing.fill(0)
+    this.inWrite = 0
+    this.ola.fill(0)
+    this.olaWin.fill(0)
+    this.outRing.fill(0)
+    this.outRead = 0
+    // Two hops of silence pre-loaded: one the plain STFT needs, one for the
+    // deferred solve — with the framing, exactly DENOISER_LATENCY_SAMPLES.
+    this.outWrite = 2 * this.hop
+    this.pending = false
+    this.wpeFrame = false
+    this.solved = 0
+    this.wpeFresh = true
+  }
+
+  /** Join `lead`'s clock (a channel that appears mid-stream). */
+  alignTo(lead) {
+    this.inWrite = lead.inWrite
+    this.outRead = lead.outRead
+    this.outWrite = lead.outWrite
+  }
+
+  /** Window and transform the frame that just completed; begin its WPE solve. */
+  startFrame(distanceOn) {
+    const { inRing, frame, window, size } = this
+    let r = this.inWrite // the oldest sample sits at the write cursor
+    for (let i = 0; i < size; i++) {
+      frame[i] = inRing[r] * window[i]
+      r = r + 1 === size ? 0 : r + 1
+    }
+    this.fft.rfft(frame, this.yRe, this.yIm)
+    this.zRe.set(this.yRe)
+    this.zIm.set(this.yIm)
+    this.pending = true
+    this.solved = 0
+    this.wpeFrame = distanceOn
+    if (distanceOn) {
+      if (!this.wpe) {
+        this.wpe = new OnlineWpe(this.F)
+        this.order = interleavedOrder(this.F, 8)
+      } else if (this.wpeFresh) this.wpe.reset()
+      this.wpeFresh = false
+      this.wpe.beginFrame(this.zRe, this.zIm)
+    }
+  }
+
+  solveTo(upTo) {
+    if (!this.wpeFrame || upTo <= this.solved) return
+    this.wpe.processBins(this.zRe, this.zIm, this.solved, upTo, this.order)
+    this.solved = upTo
+  }
+
+  /** Finish the pending frame's WPE solve and blend: Z ← mix·min(Z, |Y|) + (1 − mix)·Y. */
+  finishWpe(mix) {
+    if (!this.wpeFrame) return
+    this.solveTo(this.F)
+    this.wpe.endFrame()
+    const { zRe, zIm, yRe, yIm } = this
+    const dry = 1 - mix
+    for (let f = 0; f < this.F; f++) {
+      // ⚠ NEVER LOUDER THAN THE INPUT, bin by bin (dereverbProcessor.js): a Z
+      // above Y is the prediction being wrong (after a seek or a stop). Z
+      // keeps its phase at Y's magnitude; the filter learned from the uncapped Z.
+      let zr = zRe[f]
+      let zi = zIm[f]
+      const pz = zr * zr + zi * zi
+      const py = yRe[f] * yRe[f] + yIm[f] * yIm[f]
+      if (pz > py) {
+        const g = pz > 0 ? Math.sqrt(py / pz) : 0
+        zr *= g
+        zi *= g
+      }
+      zRe[f] = mix * zr + dry * yRe[f]
+      zIm[f] = mix * zi + dry * yIm[f]
+    }
+  }
+
+  /** Apply the gain (DELTA: what is removed, Y − g·Z), synthesise, emit one hop. */
+  synth(gain, delta) {
+    const { zRe, zIm, yRe, yIm, frame, window, ola, olaWin, size, hop, F } = this
+    if (delta) {
+      for (let f = 0; f < F; f++) {
+        zRe[f] = yRe[f] - gain[f] * zRe[f]
+        zIm[f] = yIm[f] - gain[f] * zIm[f]
+      }
+    } else {
+      for (let f = 0; f < F; f++) {
+        zRe[f] *= gain[f]
+        zIm[f] *= gain[f]
+      }
+    }
+    this.fft.irfft(zRe, zIm, frame)
+    for (let i = 0; i < size; i++) {
+      const w = window[i]
+      ola[i] += frame[i] * w
+      olaWin[i] += w * w
+    }
+    for (let i = 0; i < hop; i++) {
+      const d = olaWin[i]
+      this.outRing[this.outWrite] = d > 1e-12 ? ola[i] / d : 0
+      this.outWrite = this.outWrite + 1 === this.outCap ? 0 : this.outWrite + 1
+    }
+    ola.copyWithin(0, hop)
+    ola.fill(0, size - hop)
+    olaWin.copyWithin(0, hop)
+    olaWin.fill(0, size - hop)
+    this.pending = false
+    this.wpeFrame = false
+  }
+}
 
 export class DenoiserKernel {
   constructor(sampleRate) {
@@ -200,9 +378,16 @@ export class DenoiserKernel {
     this.prefix = new Float64Array(bins + 1)
     this.delta = false
 
-    this.stfts = []
-    this.detStft = null
-    this.detMix = null
+    // Framing (DenoiseChannel): one per channel, on one shared hop clock.
+    this.fft = getFFT(this.fftSize)
+    this.window = hannPeriodic(this.fftSize)
+    this.channels = []
+    this.sinceHop = 0
+    this.distanceMix = 0
+    this.framePartSilent = false // the pending frame's, taken when it started
+    this.detRe = new Float64Array(bins) // the channel mean the gain is decided on
+    this.detIm = new Float64Array(bins)
+    this.inPowers = null // the INPUT's power for the meter, with DISTANCE on
 
     // Metering: power-weighted reduction and display spectra since the last read.
     this.bandMap = displayBandMap(sampleRate, this.fftSize)
@@ -221,15 +406,11 @@ export class DenoiserKernel {
     // worklet, so the live path does no extra work.
     this.voiceTally = null
 
-    this._decideAndApply = (re, im, n) => { this._decide(re, im, n); this._apply(re, im, n) }
-    this._decideOnly = (re, im, n) => this._decide(re, im, n)
-    this._applyOnly = (re, im, n) => this._apply(re, im, n)
-
     this.setParams({})
   }
 
   get latencySamples() {
-    return this.fftSize
+    return this.fftSize + this.hopSize
   }
 
   setParams(partial) {
@@ -344,6 +525,12 @@ export class DenoiserKernel {
       this.halfWidth[k] = hz < 1000 ? 2 : hz < 4000 ? 4 : 8
     }
     if (this.noise) this._noisePrefix()
+
+    // DISTANCE: turned on, each channel's filter starts over at its next frame
+    // rather than resume a room learned on audio heard before.
+    const mix = clamp(+p.distanceMix || 0, 0, 1)
+    if (mix > 0 && !(this.distanceMix > 0)) for (const ch of this.channels) ch.wpeFresh = true
+    this.distanceMix = mix
   }
 
   _noisePrefix() {
@@ -359,8 +546,8 @@ export class DenoiserKernel {
   }
 
   reset() {
-    for (const s of this.stfts) s.reset()
-    this.detStft?.reset()
+    for (const ch of this.channels) ch.reset()
+    this.sinceHop = 0
     this.lastZeroRunAt = this.sampleCount // the STFT starts from zeros again
     this.zeroRun = 0
     this.prevClean.fill(0)
@@ -447,8 +634,7 @@ export class DenoiserKernel {
       // the signal starts or stops are part silence, read quiet without being
       // silent, and drag the minimum down — under the windowed minimum for up
       // to two windows (16 dB low for 3 s at the start of a clip, measured).
-      const partSilent = this.sampleCount - this.lastZeroRunAt < this.fftSize + this.hopSize
-      if (!partSilent && powerToRmsDb(P, this.fftSize) > SILENCE_FLOOR_DB) this.tracker.update(P)
+      if (!this.framePartSilent && powerToRmsDb(P, this.fftSize) > SILENCE_FLOOR_DB) this.tracker.update(P)
       if (!this.tracker.started) {
         this._meter(P)
         return
@@ -604,11 +790,13 @@ export class DenoiserKernel {
     }
   }
 
+  /** IN is the input's power (before DISTANCE as well), OUT the gain on what the gain was decided on. */
   _meter(powers) {
     const { gain, bandMap, meterIn, meterOut } = this
+    const inP = this.inPowers ?? powers
     for (let k = 0; k < powers.length; k++) {
-      const p = powers[k]
-      const gp = gain[k] * gain[k] * p
+      const p = inP[k]
+      const gp = gain[k] * gain[k] * powers[k]
       this.meterP += p
       this.meterGP += gp
       const b = bandMap[k]
@@ -620,43 +808,73 @@ export class DenoiserKernel {
     this.meterFrames++
   }
 
-  _apply(re, im, bins) {
-    const gain = this.gain
-    if (this.delta) {
-      for (let k = 0; k < bins; k++) {
-        const g = 1 - gain[k]
-        re[k] *= g
-        im[k] *= g
+  _ensureChannels(n) {
+    // ⚠ A channel that appears mid-stream (the worklet starts mono and turns
+    // stereo at the first Play) joins channel 0's clock: one gain is decided
+    // per frame and every channel applies it, so their frames must fall on the
+    // same samples. With a frame pending it transforms its own (silent) one.
+    while (this.channels.length < n) {
+      const ch = new DenoiseChannel(this.fft, this.window, this.fftSize, this.hopSize)
+      const lead = this.channels[0]
+      if (lead) {
+        ch.alignTo(lead)
+        if (lead.pending) ch.startFrame(false)
       }
-    } else if (this.noise) {
-      for (let k = 0; k < bins; k++) {
-        re[k] *= gain[k]
-        im[k] *= gain[k]
-      }
+      this.channels.push(ch)
     }
   }
 
-  _ensureChannels(nOut, nIn) {
-    // ⚠ A channel or detector that appears mid-stream (the worklet starts mono
-    // and turns stereo at the first Play) joins channel 0's clock: one gain is
-    // decided per frame and every channel applies it, so their frames must
-    // fall on the same samples.
-    while (this.stfts.length < nOut) {
-      const s = new StftProcessor({ fftSize: this.fftSize, hopSize: this.hopSize })
-      if (this.stfts.length) s.alignTo(this.stfts[0])
-      this.stfts.push(s)
+  /** A hop completed: finish the pending frame on every channel, decide, synthesise; start the next. */
+  _hop(nIn) {
+    const chans = this.channels
+    const lead = chans[0]
+    const bins = this.binCount
+    if (lead.pending) {
+      const mix = this.distanceMix
+      for (const ch of chans) ch.finishWpe(mix)
+      // Decide on the mean of the channels the input carries (the profile is
+      // learned on the same mix), or on channel 0's own spectrum.
+      const nDet = Math.min(nIn, chans.length)
+      let re = lead.zRe
+      let im = lead.zIm
+      if (nDet > 1) {
+        re = this.detRe
+        im = this.detIm
+        re.set(lead.zRe)
+        im.set(lead.zIm)
+        for (let c = 1; c < nDet; c++) {
+          const { zRe, zIm } = chans[c]
+          for (let k = 0; k < bins; k++) { re[k] += zRe[k]; im[k] += zIm[k] }
+        }
+        const s = 1 / nDet
+        for (let k = 0; k < bins; k++) { re[k] *= s; im[k] *= s }
+      }
+      // With DISTANCE the meter's IN is the input before it.
+      this.inPowers = null
+      if (lead.wpeFrame) {
+        const P = this.inPowers = this._inPow ??= new Float64Array(bins)
+        const s = 1 / nDet
+        for (let k = 0; k < bins; k++) {
+          let r = 0
+          let i = 0
+          for (let c = 0; c < nDet; c++) { r += chans[c].yRe[k]; i += chans[c].yIm[k] }
+          r *= s
+          i *= s
+          P[k] = r * r + i * i
+        }
+      }
+      this._decide(re, im, bins)
+      for (const ch of chans) ch.synth(this.gain, this.delta)
     }
-    if (nIn > 1 && !this.detStft) {
-      this.detStft = new StftProcessor({ fftSize: this.fftSize, hopSize: this.hopSize })
-      this.detStft.alignTo(this.stfts[0])
-      this.detMix = new Float64Array(this.hopSize)
-    }
+    // ADAPTIVE: a frame that still holds a run of zeros is not tracked (see _decide).
+    this.framePartSilent = this.sampleCount - this.lastZeroRunAt < this.fftSize + this.hopSize
+    const on = this.distanceMix > 0
+    for (const ch of chans) ch.startFrame(on)
   }
 
   /**
-   * Process one block. Walked in pieces of at most one hop so a single frame
-   * boundary falls in each piece — the gain decided there is the one every
-   * channel applies (see ResonanceKernel.process).
+   * Process one block. Every channel advances on one shared hop clock, and a
+   * frame's DISTANCE solve is spread over the hop after it, in step with it.
    */
   process(inputChannels, outputChannels, n) {
     const nIn = inputChannels.length
@@ -665,50 +883,45 @@ export class DenoiserKernel {
       for (let ch = 0; ch < nOut; ch++) outputChannels[ch].fill(0, 0, n)
       return
     }
-    this._ensureChannels(nOut, nIn)
-
-    let off = 0
-    while (off < n) {
-      const len = Math.min(this.hopSize, n - off)
+    this._ensureChannels(Math.max(nOut, nIn))
+    const chans = this.channels
+    const nCh = chans.length
+    const size = this.fftSize
+    const hop = this.hopSize
+    let since = this.sinceHop
+    for (let i = 0; i < n; i++) {
       // Runs of exact digital zeros (a stopped transport, a silence segment,
-      // the STFT's own start): noted before the frame they end up in is decided.
-      for (let i = 0; i < len; i++) {
-        let zero = true
-        for (let ch = 0; ch < nIn && zero; ch++) if (inputChannels[ch][off + i] !== 0) zero = false
-        this.zeroRun = zero ? this.zeroRun + 1 : 0
-        this.sampleCount++
-        if (this.zeroRun >= ZERO_RUN_SAMPLES) this.lastZeroRunAt = this.sampleCount
-      }
-      if (this.detStft) {
-        const mix = this.detMix
-        const scale = 1 / nIn
-        for (let i = 0; i < len; i++) {
-          let acc = 0
-          for (let ch = 0; ch < nIn; ch++) acc += inputChannels[ch][off + i]
-          mix[i] = acc * scale
-        }
-        this.detStft.analyze(mix, len, this._decideOnly)
-      }
+      // the STFT's own start), noted before the frame they end up in starts.
+      let zero = true
+      for (let c = 0; c < nIn && zero; c++) if (inputChannels[c][i] !== 0) zero = false
+      this.zeroRun = zero ? this.zeroRun + 1 : 0
+      this.sampleCount++
+      if (this.zeroRun >= ZERO_RUN_SAMPLES) this.lastZeroRunAt = this.sampleCount
       // ⚠ EVERY CHANNEL ADVANCES, even one this block does not carry (Web
       // Audio hands a worklet mono while the transport is stopped): a channel
-      // left behind came back on another hop phase and played its stale frames.
-      // Its output goes to scratch.
-      for (let ch = 0; ch < this.stfts.length; ch++) {
-        const src = inputChannels[ch < nIn ? ch : nIn - 1]
-        let dst
-        if (ch < nOut) dst = outputChannels[ch].subarray(off, off + len)
-        else {
-          if (!this.scratch || this.scratch.length < this.hopSize) this.scratch = new Float32Array(this.hopSize)
-          dst = this.scratch
-        }
-        this.stfts[ch].process(
-          src.subarray(off, off + len),
-          dst,
-          len,
-          ch === 0 && !this.detStft ? this._decideAndApply : this._applyOnly,
-        )
+      // left behind came back on another hop phase. It takes the last input.
+      for (let c = 0; c < nCh; c++) {
+        const ch = chans[c]
+        ch.inRing[ch.inWrite] = inputChannels[c < nIn ? c : nIn - 1][i]
+        ch.inWrite = ch.inWrite + 1 === size ? 0 : ch.inWrite + 1
       }
-      off += len
+      if (++since === hop) {
+        since = 0
+        this._hop(nIn)
+      }
+      for (let c = 0; c < nCh; c++) {
+        const ch = chans[c]
+        if (c < nOut) outputChannels[c][i] = ch.outRing[ch.outRead]
+        ch.outRead = ch.outRead + 1 === ch.outCap ? 0 : ch.outRead + 1
+      }
+    }
+    this.sinceHop = since
+    // Solve the pending frames in step with the hop: by the end of this block,
+    // the share of bins the share of the hop that has passed.
+    if (chans[0].wpeFrame) {
+      const F = this.binCount
+      const upTo = Math.min(F, Math.ceil((F * since) / hop))
+      for (let c = 0; c < nCh; c++) chans[c].solveTo(upTo)
     }
   }
 

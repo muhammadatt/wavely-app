@@ -1657,8 +1657,8 @@ export async function learnNoiseProfileRegion(
 
 
 /**
- * Apply Spectral Denoise to a region. The STFT delays the output by one frame,
- * rendered long and trimmed; the pre-roll (1 s LEARNED, 4 s ADAPTIVE) lets the
+ * Apply Spectral Denoise to a region. The STFT (and DISTANCE's deferred
+ * solve) delay the output by DENOISER_LATENCY_SAMPLES, rendered long and trimmed; the pre-roll (1 s LEARNED, 4 s ADAPTIVE) lets the
  * estimates settle as they have in the preview. Not chunked (prototype).
  */
 export function applyDenoiserRegion(segments, start, end, params, sampleRate, channels) {
@@ -1669,8 +1669,9 @@ export function applyDenoiserRegion(segments, start, end, params, sampleRate, ch
     kernelParams,
     latencySamples: DENOISER_LATENCY_SAMPLES,
     // ADAPTIVE's tracker needs ~2 s to settle on what the region opens with;
-    // LEARNED only the decision-directed estimate's 0.6 s.
-    preRollSamples: denoiserPreRollS(kernelParams.noiseMode) * sampleRate,
+    // LEARNED only the decision-directed estimate's 0.6 s; DISTANCE's WPE
+    // filter learns the room from nothing (4 s, the Dereverb plugin's).
+    preRollSamples: denoiserPreRollS(kernelParams.noiseMode, kernelParams.distanceMix) * sampleRate,
   })
 }
 
