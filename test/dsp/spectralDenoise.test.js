@@ -620,3 +620,20 @@ test('AUTO: a steady window never bridges a join between spans', () => {
   for (let j = SR; j < n; j += SR) wide.push(j)
   assert.ok(!learnNoiseProfile(x, { joins: wide }).fallback)
 })
+
+import { quietestSteadyFrames } from '../../src/audio/dsp/spectralDenoise.js'
+
+test('AUTO: a pause too short for minFrames never lets a held vowel set the ceiling', () => {
+  // 10 steady noise frames at −65 dBFS, then a long steady "vowel" at −24.
+  const levels = []
+  for (let f = 0; f < 30; f++) levels.push({ f, db: -65 })
+  for (let f = 30; f < 60; f++) levels.push({ f, db: -40 }) // unsteady gap filler
+  for (let f = 60; f < 200; f++) levels.push({ f, db: -24 })
+  // Make the noise stretch yield only ~10 steady frames (half-width 9 → 30 − 18 = 12).
+  for (let f = 30; f < 60; f++) levels[f].db = -40 + (f % 2 ? 6 : -6)
+  const got = quietestSteadyFrames(levels, 200, { take: 172, minFrames: 16, halfWidth: 9 })
+  assert.equal(got, null, 'falls back rather than learning the vowel')
+  // With enough noise frames it learns the noise only.
+  const ok = quietestSteadyFrames(levels, 200, { take: 172, minFrames: 8, halfWidth: 9 })
+  assert.ok(ok.length >= 8 && ok.every(l => l.db === -65))
+})

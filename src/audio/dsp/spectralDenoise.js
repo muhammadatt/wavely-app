@@ -235,7 +235,11 @@ export function quietestSteadyFrames(levels, frameCount, {
   }
   if (steady.length < minFrames) return null
   const byLevel = steady.slice().sort((x, y) => x.db - y.db)
-  const ceiling = byLevel[minFrames - 1].db + rangeDb
+  // Anchored on the QUIETEST steady frame: anchored on the minFrames-th, a
+  // pause too short to supply minFrames let a held vowel set the ceiling, and
+  // the vowel (the majority) became the profile's median.
+  const ceiling = byLevel[0].db + rangeDb
+  if (byLevel[minFrames - 1].db > ceiling) return null
   const picked = []
   for (const l of byLevel) {
     if (picked.length >= take || l.db > ceiling) break
