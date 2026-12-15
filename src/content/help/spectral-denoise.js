@@ -24,7 +24,7 @@ export default {
       details: [
         'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. At REDUCTION 0 it sits where the noise started; pulling REDUCTION or THRESH down sinks it, and a dashed amber line (NOISE PROFILE) stays where it began: the noise the plugin works from, learned from the pauses or your selection, or on ADAPTIVE the level it is tracking. CHANGE on the NOISE PROFILE card learns it again.',
         'While the file plays, a thin grey line (INPUT) shows the sound coming in at each frequency right now: in a pause it drops onto the noise profile, in speech the voice rises above it. It is hidden while stopped.',
-        'With ECHO up, a violet area (ECHO) shows the echo ECHO could still take off: at each frequency it runs from where these settings leave the echo, in the moments after words where the plugin predicts one, down to where ECHO 100 would leave it. Raising ECHO shrinks it, and at ECHO 100 it is gone. The dashed violet line is where those moments started, so the gap from the line to the area is what ECHO has already taken. RESULT’s ECHO row says the same in numbers: taken, of what ECHO can reach. It is an average over a sample of the selection (or the file), like VOICE LOST, and does not move while playing. Only the late tail is counted: the first reflections arrive with the voice and are left alone, and what ECHO cannot reach is not drawn as if it could be.',
+        'A violet area (ECHO) shows the echo ECHO could still take off: at each frequency it runs from where these settings leave the echo, in the moments after words where the plugin predicts one, down to where ECHO 100 would leave it. It shows in full with the ECHO fader OFF, so you can see what there is to take before you move it; raising ECHO shrinks it, and at ECHO 100 it is gone. The dashed violet line is where those moments started, so the gap from the line to the area is what ECHO has already taken. RESULT’s ECHO row says the same in numbers: taken, of what ECHO can reach. It is an average over a sample of the selection (or the file), like VOICE LOST, and does not move while playing. Only the late tail is counted: the first reflections arrive with the voice and are left alone, and what ECHO cannot reach is not drawn as if it could be.',
         'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Pulling THRESH or REDUCTION down grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
       ],
     },
@@ -52,6 +52,7 @@ export default {
       shot: 'status',
       text: 'One line saying where the noise was learned, on both screens. Hover it for the details: how much was learned, how loud the noise is, how far it sits under the speech and, in the Effect Chain, the effects it was heard through.',
       details: [
+        'On AUTO, “No steady pauses found” means no gap in the file holds steady noise long enough to learn from — the gaps are too short, or filled with the echo of the words before them — so it fell back on the file’s quietest moments, which are mostly that echo. Use ADAPTIVE for a file like that, or SELECTION with a stretch of pure room tone if there is one.',
         'It turns amber when the noise it learned looks doubtful: when the quiet moments AUTO found are not steady noise (on a file with few clean pauses they take in breaths and quiet syllables, or the noise changes level), when the noise comes within 12 dB of the voice in one part of the spectrum, or when a SELECTION holds more than room tone. Try SELECTION with a stretch of pure room tone, or ADAPTIVE.',
         'In the Effect Chain, it turns amber when the effects before this one have changed since the noise was learned.',
       ],
@@ -69,8 +70,9 @@ export default {
     {
       label: 'Noise strip',
       shot: 'strip',
-      text: 'The whole file as a waveform, showing where the noise was heard: the quietest moments on AUTO, the learned stretch on SELECTION, and on ADAPTIVE the noise level it tracked wherever the file has played.',
+      text: 'The whole file as a waveform, showing where the noise was heard: the stretches of steady noise AUTO learned from (in amber, a thin amber line where one is short), the learned stretch on SELECTION, and on ADAPTIVE the noise level it tracked wherever the file has played.',
       details: [
+        'When AUTO finds no steady noise, the strip reads NO STEADY NOISE · QUIETEST PARTS USED and marks the quietest moments it used instead.',
         'LIN / dB in its corner switches the scale. LIN draws the waveform as the editor does, where the noise in the pauses is nearly flat; dB draws it on a log scale from the file\'s loudest moment down, so the pauses — where the noise lives — show. The choice is kept in this browser.',
       ],
     },
@@ -99,7 +101,7 @@ export default {
       text: 'The right fader: how much of the room’s echo tail is turned down, the sound that hangs on after each word. At OFF the echo is left alone.',
       details: [
         'Lower on the fader (a higher number) takes more of the tail. At 50 it takes what the plugin predicts the room left behind; at 100, three times that, and at 25 a third. More takes more of the voice too, and the VOICE row shows it.',
-        'The prediction needs to know how long the room rings. The plugin measures that from the file when ECHO is first raised, where words stop abruptly; the ECHO row’s tooltip says what it found. A file with few clear word endings is given 0.4 s, a typical small room.',
+        'The prediction needs to know how long the room rings. The plugin measures that from the file, where words stop abruptly; the ECHO row’s tooltip says what it found. A file with few clear word endings is given 0.4 s, a typical small room.',
         'It shortens the late echo, after about the first 50 ms. The first reflections, which give a voice its boxy “in a room” colour, arrive with the voice and stay; an EQ is the tool for that colour.',
         'It shares the REDUCTION fader’s depth: the echo goes no further down than REDUCTION lets the noise go, so a deep room may want REDUCTION above its default.',
       ],

@@ -36,7 +36,8 @@
  * one is present — `scripts/help-shots-audio/voice.wav` for most effects and
  * `drums.wav` for the ones in DRUM_IDS (gitignored: the owner's clips, for
  * screenshots only, NEVER the marketing pages' Hear it audio) — and the
- * generated probe otherwise.
+ * generated probe otherwise (ROOM_IDS get a ROOM probe: steady hiss and real
+ * pauses, so a denoiser has noise to learn).
  *
  * ── RE-BOXING ───────────────────────────────────────────────────────────────
  *   npm run help:shots -- --rebox opto-smooth
@@ -80,6 +81,8 @@ const QUERY = { 'saturation-bench': 'Saturation Workbench', 'plugin-chain': 'Eff
 
 /** Effects shot on the drum loop rather than the voice (tape and density read best on drums). */
 const DRUM_IDS = new Set(['phatass', 'inflator'])
+/** Shot on the ROOM probe (steady hiss, real pauses) when there is no voice.wav: the plain probe's pauses are digital silence, so a denoiser has no noise to learn. */
+const ROOM_IDS = new Set(['spectral-denoise'])
 
 /**
  * Settings dialled in before a window opens, for effects whose factory default
@@ -125,9 +128,10 @@ const TWO_SCREENS = { 'spectral-denoise': { forward: 'Continue →', back: '[dat
 /** The rack the Effect Chain's help picture shows: picker queries, in order. */
 const CHAIN_SAMPLE = ['EQ', 'LA Classic 76', 'LA Vintage 2A', 'De-Esser', 'Air Boost']
 
-function writeProbeWav(path) {
+function writeProbeWav(path, { room = false } = {}) {
   // Speech-like: a pitched, syllabic tone with sibilant bursts and a click per
   // second, so meters and scopes show something rather than sitting flat.
+  // ROOM: a 0.6 s pause every 2 s and steady hiss (~−60 dBFS RMS) under it all.
   const sr = 44100, n = sr * 8, b = Buffer.alloc(44 + n * 2)
   b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVE', 8)
   b.write('fmt ', 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20)
@@ -142,7 +146,9 @@ function writeProbeWav(path) {
     const sib = (t % 1.3) > 1.1 ? 0.12 * rnd() : 0
     const k = i % sr
     const click = k < 200 ? 0.8 * Math.exp(-k / 40) : 0
-    const v = 0.25 * env * (Math.sin(2 * Math.PI * 140 * t) + 0.5 * Math.sin(2 * Math.PI * 280 * t) + 0.2 * Math.sin(2 * Math.PI * 3000 * t)) + sib + click
+    const pause = room && (t % 2) > 1.4
+    const hiss = room ? 0.0017 * rnd() : 0
+    const v = hiss + (pause ? 0 : 0.25 * env * (Math.sin(2 * Math.PI * 140 * t) + 0.5 * Math.sin(2 * Math.PI * 280 * t) + 0.2 * Math.sin(2 * Math.PI * 3000 * t)) + sib + click)
     b.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(v * 32767))), 44 + i * 2)
   }
   writeFileSync(path, b)
@@ -159,6 +165,8 @@ async function waitForServer(ms) {
 
 const wav = join(tmpdir(), 'wavely-help-shots.wav')
 writeProbeWav(wav)
+const roomWav = join(tmpdir(), 'wavely-help-shots-room.wav')
+writeProbeWav(roomWav, { room: true })
 
 // Real clips when present: the voice drives most windows, the drums the DRUM_IDS.
 const AUDIO_DIR = join(ROOT, 'scripts/help-shots-audio')
@@ -166,10 +174,11 @@ const findClip = name => ['wav', 'flac', 'mp3', 'aif', 'aiff', 'm4a']
   .map(e => join(AUDIO_DIR, `${name}.${e}`)).find(existsSync) ?? null
 const voiceClip = findClip('voice')
 const drumClip = findClip('drums')
-const clips = voiceClip ? [voiceClip, ...(drumClip ? [drumClip] : [])] : [wav]
+const clips = voiceClip ? [voiceClip, ...(drumClip ? [drumClip] : [])] : [wav, roomWav]
 /** The tab (file name without its extension) an effect is shot on. */
 const tabFor = id => {
-  const file = DRUM_IDS.has(id) && drumClip ? drumClip : clips[0]
+  const file = DRUM_IDS.has(id) && drumClip ? drumClip
+    : ROOM_IDS.has(id) && !voiceClip ? roomWav : clips[0]
   return file.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')
 }
 console.log(`audio: ${clips.map(c => c.split(/[\\/]/).pop()).join(', ')}${voiceClip ? '' : ' (generated probe — add scripts/help-shots-audio/voice.wav for real audio)'}`)

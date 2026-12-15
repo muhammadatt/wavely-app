@@ -30,12 +30,12 @@
     },
     "status": {
       "src": "/help/shots/spectral-denoise/status.png",
-      "w": 204,
+      "w": 196,
       "h": 27,
       "at": {
         "x": 252,
         "y": 381,
-        "w": 192,
+        "w": 184,
         "h": 15
       }
     },
@@ -184,7 +184,7 @@
     "strip": {
       "src": "/help/shots/spectral-denoise/strip.png",
       "w": 760,
-      "h": 68
+      "h": 180
     }
   },
   "face": {
