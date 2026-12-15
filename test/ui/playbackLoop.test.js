@@ -530,3 +530,95 @@ test('an effect still loading adds no latency, and the cached sum follows a para
   assert.ok(Math.abs(chain.getLatencySeconds() - 0.2) < 1e-9, 'a param move invalidates the cache at once')
   chain.destroy()
 })
+
+// ── Draining the chain (silence feed, stale-tail mute) ──────────────────────
+
+/** The fake context, plus a ConstantSourceNode and automatable gains. */
+function makeDrainingContext() {
+  const fake = makeFakeContext()
+  const feeds = []
+  const gains = []
+  fake.ctx.createConstantSource = () => {
+    const node = {
+      offset: { value: 1 },
+      started: null,
+      stopped: false,
+      connect(dest) { node.connectedTo = dest },
+      disconnect() {},
+      start(at) { node.started = at },
+      stop() { node.stopped = true },
+    }
+    feeds.push(node)
+    return node
+  }
+  fake.ctx.createGain = () => {
+    const events = []
+    const node = {
+      kind: 'gain',
+      events,
+      gain: {
+        value: 1,
+        cancelScheduledValues(t) { events.push(['cancel', t]) },
+        setValueAtTime(v, t) { events.push(['set', v, t]) },
+        linearRampToValueAtTime(v, t) { events.push(['ramp', v, t]) },
+      },
+      connect(dest) { node.connectedTo = dest },
+      disconnect() {},
+    }
+    gains.push(node)
+    return node
+  }
+  return { ...fake, feeds, gains }
+}
+
+test('the transport feeds the chain silence while it runs, at the timeline\'s channel count', () => {
+  const { ctx, feeds, gains } = makeDrainingContext()
+  const chain = getEffectChain(ctx)
+  play(ctx, { start: 0, end: 1 })
+  assert.equal(feeds.length, 1)
+  const feed = feeds[0]
+  assert.equal(feed.offset.value, 0, 'silence')
+  assert.equal(feed.started, 0)
+  const via = gains.find(g => g === feed.connectedTo)
+  assert.ok(via, 'through a gain')
+  assert.equal(via.connectedTo, chain.getInputNode())
+  assert.equal(via.channelCount, 1)
+  assert.equal(via.channelCountMode, 'explicit')
+  stopPlayback()
+  assert.ok(feed.stopped, 'and stops with the transport')
+  chain.destroy()
+})
+
+test('a Play mutes the chain output for its latency, so a stopped transport\'s tail is not heard', () => {
+  const { ctx } = makeDrainingContext()
+  const chain = addLatentSlot(ctx, 'smooth', 0.2)
+  ctx.currentTime = 3
+  play(ctx, { start: 0, end: 1 })
+  const events = chain.getOutputNode().events
+  const round = list => list.map(e => e.map(x => (typeof x === 'number' ? Math.round(x * 1e6) / 1e6 : x)))
+  assert.deepEqual(round(events.slice(-4)), [['cancel', 3], ['set', 0, 3], ['set', 0, 3.2], ['ramp', 1, 3.203]])
+  ctx.currentTime = 3.1
+  stopPlayback()
+  assert.deepEqual(round(events.slice(-2)), [['cancel', 3.1], ['set', 1, 3.1]], 'a stop lifts a pending mute')
+  chain.destroy()
+})
+
+test('the scopes read the transport: across a seam, at the start, and where it stopped', async () => {
+  const { transportPositionFor } = await import('../../src/audio/playback.js')
+  const { ctx } = makeFakeContext()
+  const chain = addLatentSlot(ctx, 'smooth', 0.2)
+  const times = play(ctx, { start: 2, end: 3, loop: true, loopStart: 2 })
+
+  advance(ctx, 0.1)
+  assert.equal(times.at(-1), 2, 'the playhead waits while the latency fills')
+  assert.ok(Math.abs(transportPositionFor(times.at(-1)) - 2.1) < 1e-9, 'the transport does not')
+  advance(ctx, 0.95) // 1.05 s: 50 ms past the seam
+  assert.ok(Math.abs(transportPositionFor(times.at(-1)) - 2.05) < 1e-9, 'not playhead + latency (3.05)')
+
+  advance(ctx, 0.2)
+  const heard = times.at(-1)
+  stopPlayback()
+  assert.ok(Math.abs(transportPositionFor(heard) - 2.25) < 1e-9, 'stopped: where the transport stood')
+  assert.equal(transportPositionFor(2.7), 2.7, 'once the playhead moves, the playhead')
+  chain.destroy()
+})

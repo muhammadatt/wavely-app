@@ -67,6 +67,13 @@ let passes = []
 const PASS_HISTORY_SEC = 5
 const PASS_HISTORY_MAX = 512
 
+// Silence fed into the chain for as long as the transport runs (see
+// startSilenceFeed), and where the playhead and the transport stood when the
+// transport last stopped (see transportPositionFor).
+let silenceFeed = null
+let lastReported = null  // { heard, transport } of the last frame
+let stopRecord = null    // lastReported, kept once the transport has stopped
+
 function beginPass(at, from) {
   passes.push({ at, from, until: passEndsAt })
   if (passes.length > PASS_HISTORY_MAX) passes.splice(0, passes.length - PASS_HISTORY_MAX)
@@ -255,6 +262,15 @@ export function startPlayback(
 
   scheduleSegments(segments, startTime, passEnd, now, audioContext, passIndex)
   scheduleTransport(now, startTime)
+  startSilenceFeed(audioContext, segments, now)
+  muteStaleTail(audioContext, now)
+  stopRecord = null
+  lastReported = { heard: startTime, transport: startTime }
+
+  function report(heard, transport) {
+    lastReported = { heard, transport }
+    onTimeUpdate(heard)
+  }
 
   // Animation loop for playhead updates
   function tick() {
@@ -278,11 +294,11 @@ export function startPlayback(
         // The sources have run out, but the chain's latency is still playing
         // their tail: hold the transport until that has been heard too.
         if (now < passEndsAt + lag) {
-          onTimeUpdate(heardPosition(now, lag))
+          report(heardPosition(now, lag), heardPosition(now, 0))
           animationFrameId = requestAnimationFrame(tick)
           return
         }
-        onTimeUpdate(passEnd)
+        report(passEnd, passEnd)
         stopPlayback()
         if (onEnd) onEnd()
         return
@@ -304,7 +320,7 @@ export function startPlayback(
       prunePasses(now)
     }
 
-    onTimeUpdate(heardPosition(now, lag))
+    report(heardPosition(now, lag), heardPosition(now, 0))
     animationFrameId = requestAnimationFrame(tick)
   }
 
@@ -432,6 +448,26 @@ export function stopPlayback() {
     }
   }
   activeNodes = []
+  if (silenceFeed) {
+    try {
+      silenceFeed.source.stop()
+    } catch {
+      // Already stopped.
+    }
+    silenceFeed.source.disconnect()
+    silenceFeed.gain.disconnect()
+    silenceFeed = null
+  }
+  if (lastReported) stopRecord = lastReported
+  // Lift a stale-tail mute still pending from muteStaleTail: nothing comes out
+  // of a stopped chain, and the next Play schedules its own.
+  const outGain = transportChain?.getOutputNode()?.gain
+  if (outGain?.cancelScheduledValues && transportChain.audioContext) {
+    const t = transportChain.audioContext.currentTime
+    outGain.cancelScheduledValues(t)
+    outGain.setValueAtTime(1, t)
+  }
+  lastReported = null
   passIndex = 0
   loopEnabled = false
   segmentsScheduled = false
@@ -475,4 +511,70 @@ function heardPosition(now, lag) {
     if (t >= p.at) return p.from + (Math.min(t, p.until) - p.at)
   }
   return passes.length ? passes[0].from : playbackOffset + (now - playbackStartTime)
+}
+
+/**
+ * Where the TRANSPORT is — the timeline position the effects are being fed —
+ * for a reader holding the playhead `heard`. While playing it is the transport
+ * itself (`heardPosition` with no lag: across a loop seam or while the latency
+ * fills at the start, the playhead plus the latency is NOT it). Stopped, it is
+ * where the transport stood when it stopped, as long as the playhead is still
+ * where it was left; once the playhead has been moved, the playhead itself.
+ *
+ * The activity scopes read the timeline around this, so their waveform lines
+ * up with their rings, which recorded what the effect was fed.
+ */
+export function transportPositionFor(heard) {
+  if (currentContext && passes.length) return heardPosition(currentContext.currentTime, 0)
+  if (stopRecord && Math.abs(stopRecord.heard - heard) < 1e-9) return stopRecord.transport
+  return heard
+}
+
+/**
+ * Keep the chain's input live while the transport runs. Every effect worklet
+ * stops advancing when its input goes quiet (no source playing: a gap between
+ * segments, the end of the file), so its delay line would hold the last
+ * `latency` of audio instead of playing it out — the tail the transport waits
+ * for at the end would never be heard, and would come out at the start of the
+ * next Play. A ConstantSourceNode at 0 keeps them fed with silence. It goes
+ * through a gain at the timeline's channel count, so the effects never see
+ * their channel count drop to mono in a gap.
+ */
+function startSilenceFeed(audioContext, segments, at) {
+  if (typeof audioContext.createConstantSource !== 'function') return
+  let channels = 1
+  for (const seg of segments) {
+    channels = Math.max(channels, seg.sourceBuffer?.numberOfChannels ?? 1)
+  }
+  const source = audioContext.createConstantSource()
+  source.offset.value = 0
+  const gain = audioContext.createGain()
+  gain.channelCount = channels
+  gain.channelCountMode = 'explicit'
+  source.connect(gain)
+  gain.connect(getEffectChain(audioContext).getInputNode())
+  source.start(at)
+  silenceFeed = { source, gain }
+}
+
+/**
+ * Mute what comes out of the chain for its latency after a Play. A transport
+ * stopped mid-way leaves each effect's delay line holding the audio that was
+ * still in flight (the silence feed stops with it), and the next Play would
+ * hear that first. Everything out of the chain before `latency` has elapsed
+ * predates this Play, so it is silenced; a 3 ms ramp then lets the new audio in.
+ */
+function muteStaleTail(audioContext, at) {
+  const chain = getEffectChainIfExists()
+  const gain = chain?.getOutputNode()?.gain
+  if (!gain?.setValueAtTime) return
+  const lag = heardLagSeconds(audioContext)
+  gain.cancelScheduledValues(at)
+  if (lag <= 0) {
+    gain.setValueAtTime(1, at)
+    return
+  }
+  gain.setValueAtTime(0, at)
+  gain.setValueAtTime(0, at + lag)
+  gain.linearRampToValueAtTime(1, at + lag + 0.003)
 }

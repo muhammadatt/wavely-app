@@ -1,7 +1,7 @@
 import { ref, watch } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { readTimelineEnvelope } from '../audio/timelineEnvelope.js'
-import { getEffectChainIfExists } from '../audio/effectChain.js'
+import { transportPositionFor } from '../audio/playback.js'
 import { createPeakHold, useMeterFrame } from '../components/meters/ballistics.js'
 
 /**
@@ -38,9 +38,11 @@ export function useTimelineEnvelope() {
     if (scratch[side]?.length !== columns) scratch[side] = new Float32Array(columns)
     // ⚠ Read around the TRANSPORT, not the playhead: the playhead is drawn on
     // the heard audio, the chain's latency behind what the effects are fed
-    // (playback.js), and the scopes line their rings up with their input.
-    const lead = getEffectChainIfExists()?.getLatencySeconds() ?? 0
-    return readTimelineEnvelope(state.segments, state.playhead + lead + offsetSeconds, seconds, columns, scratch[side])
+    // (playback.js), and the scopes line their rings up with their input. Not
+    // playhead + latency: across a loop seam, or while the latency fills at
+    // the start, that is not where the transport is.
+    const at = transportPositionFor(state.playhead)
+    return readTimelineEnvelope(state.segments, at + offsetSeconds, seconds, columns, scratch[side])
   }
   /** Where the playhead is now, so a scope can tell a seek from playback. */
   envelope.playhead = () => state.playhead
