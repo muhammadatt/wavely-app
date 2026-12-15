@@ -230,3 +230,60 @@ test('with the apply pre-roll, a mid-file render removes as much tail as continu
   assert.ok(pre > continuous - 0.25, `pre-roll ${pre.toFixed(2)} dB vs continuous ${continuous.toFixed(2)} dB`)
   assert.ok(pre > none, `pre-roll ${pre.toFixed(2)} dB vs none ${none.toFixed(2)} dB`)
 })
+
+/**
+ * ⚠ The RLS update keeps P Hermitian only in exact arithmetic. Rounding left
+ * an anti-Hermitian part that the 1/α multiplied every frame (×5.6 per 2 s),
+ * and ~35 s into the owner's echo clip P lost its positive definiteness and
+ * the output blew up (+450 dB by 95 s). P is now updated on its upper
+ * triangle and mirrored, so it is Hermitian EXACTLY — checked here directly,
+ * since the blow-up itself takes a minute of audio to show.
+ */
+test('P stays exactly Hermitian, so the filter cannot wind itself up', () => {
+  const { wet } = roomScene(2)
+  const k = new DereverbKernel(SR, 1)
+  const y = new Float32Array(128)
+  for (let o = 0; o + 128 <= wet.length; o += 128) k.process([wet.subarray(o, o + 128)], [y], 128)
+  const w = k.channels[0].wpe
+  const K = w.K
+  let asym = 0
+  let minDiag = Infinity
+  for (let f = 0; f < w.F; f++) {
+    const b = f * K * K
+    for (let i = 0; i < K; i++) {
+      minDiag = Math.min(minDiag, w.pRe[b + i * K + i])
+      asym = Math.max(asym, Math.abs(w.pIm[b + i * K + i]))
+      for (let j = i + 1; j < K; j++) {
+        asym = Math.max(asym, Math.abs(w.pRe[b + i * K + j] - w.pRe[b + j * K + i]))
+        asym = Math.max(asym, Math.abs(w.pIm[b + i * K + j] + w.pIm[b + j * K + i]))
+      }
+    }
+  }
+  assert.equal(asym, 0)
+  assert.ok(minDiag > 0, `a diagonal of P went to ${minDiag}`)
+})
+
+/**
+ * A seek, a loop or a stop leaves the filter predicting from a past that is
+ * not this audio's, and it subtracted a tail that was not there — phasing,
+ * bursts, sound out of silence. Removing reverb only takes energy away, so
+ * each bin's output is capped at its input's magnitude.
+ */
+test('jumps in the audio never make the output louder than the input', () => {
+  const { wet } = roomScene(4)
+  const part = (a, b) => wet.subarray(Math.round(a * SR), Math.round(b * SR))
+  const pieces = [part(0, 3.7), part(1.13, 2.9), new Float32Array(SR / 2), part(0.31, 3.2), part(2.05, 4)]
+  const x = new Float32Array(pieces.reduce((n, p) => n + p.length, 0))
+  let o = 0
+  for (const p of pieces) { x.set(p, o); o += p.length }
+  const y = online(x)
+  const W = Math.round(0.05 * SR)
+  let worst = -Infinity
+  for (let s = 0; s + W <= x.length; s += W) {
+    let ei = 0
+    let eo = 0
+    for (let i = s; i < s + W; i++) { ei += x[i] * x[i]; eo += y[i] * y[i] }
+    if (ei > 1e-8 * W) worst = Math.max(worst, db(eo) - db(ei))
+  }
+  assert.ok(worst < 0.5, `a 50 ms window came out ${worst.toFixed(2)} dB louder than its input`)
+})

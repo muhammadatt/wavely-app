@@ -108,6 +108,17 @@ export class OnlineWpe {
     }
   }
 
+  /** Start bin f over: no filter, P = p0·I. */
+  resetBin(f) {
+    const { K } = this
+    this.gRe.fill(0, f * K, f * K + K)
+    this.gIm.fill(0, f * K, f * K + K)
+    const base = f * K * K
+    this.pRe.fill(0, base, base + K * K)
+    this.pIm.fill(0, base, base + K * K)
+    for (let i = 0; i < K; i++) this.pRe[base + i * K + i] = this.p0
+  }
+
   /**
    * One frame, in place: re / im hold Y(t) on entry and Z(t) on exit.
    * `learn` false runs the current filter without updating it.
@@ -193,20 +204,36 @@ export class OnlineWpe {
       for (let i = 0; i < K; i++) diag += pRe[p0 + i * K + i]
       const scale = diag > P_MAX * K ? 1 : inv
       // P ← (P − k (Pw)ᴴ) / α, k = Pw·s;  G ← G + k conj(z).
+      // ⚠ ONLY THE UPPER TRIANGLE IS COMPUTED, THE LOWER MIRRORED. The update
+      // preserves Hermitian symmetry in exact arithmetic only: rounding leaves
+      // an anti-Hermitian part that nothing deflates and the 1/α multiplies
+      // every frame (×5.6 per 2 s at α 0.99). Computed in full, P lost its
+      // positive definiteness ~35 s into a file and the filter blew up —
+      // feedback and distortion growing without bound.
+      let bad = false
       for (let i = 0; i < K; i++) {
         const kr = pwRe[i] * s
         const ki = pwIm[i] * s
         const r0 = p0 + i * K
-        for (let j = 0; j < K; j++) {
+        for (let j = i; j < K; j++) {
           // k_i · conj(Pw_j)
           const br = pwRe[j]
           const bi = -pwIm[j]
-          pRe[r0 + j] = (pRe[r0 + j] - (kr * br - ki * bi)) * scale
-          pIm[r0 + j] = (pIm[r0 + j] - (kr * bi + ki * br)) * scale
+          const vr = (pRe[r0 + j] - (kr * br - ki * bi)) * scale
+          const vi = j === i ? 0 : (pIm[r0 + j] - (kr * bi + ki * br)) * scale
+          pRe[r0 + j] = vr
+          pIm[r0 + j] = vi
+          if (j !== i) {
+            pRe[p0 + j * K + i] = vr
+            pIm[p0 + j * K + i] = -vi
+          } else if (!(vr > 0)) bad = true
         }
         gRe[g0 + i] += kr * zRe + ki * zIm
         gIm[g0 + i] += ki * zRe - kr * zIm
       }
+      // A last line of defence: a bin whose P is no longer positive (or whose
+      // filter has gone non-finite) starts that bin over rather than ring on.
+      if (bad || !Number.isFinite(gRe[g0] + gIm[g0])) this.resetBin(f)
     }
   }
 

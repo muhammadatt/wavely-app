@@ -120,8 +120,23 @@ class DereverbChannel {
     const { zRe, zIm, yRe, yIm, frame, window, ola, olaWin } = this
     const dry = 1 - mix
     for (let f = 0; f < this.F; f++) {
-      const wr = mix * zRe[f] + dry * yRe[f]
-      const wi = mix * zIm[f] + dry * yIm[f]
+      // ⚠ NEVER LOUDER THAN THE INPUT, bin by bin: removing reverb only takes
+      // energy away, so a Z above Y is the prediction being wrong — after a
+      // seek or a stop the past it predicts from is not this audio's, and the
+      // filter subtracts a tail that is not there (heard as phasing, bursts
+      // and sound out of silence). Z keeps its phase at Y's magnitude. The
+      // filter still LEARNS from the unclamped Z (wpeOnline.js).
+      let zr = zRe[f]
+      let zi = zIm[f]
+      const pz = zr * zr + zi * zi
+      const py = yRe[f] * yRe[f] + yIm[f] * yIm[f]
+      if (pz > py) {
+        const g = pz > 0 ? Math.sqrt(py / pz) : 0
+        zr *= g
+        zi *= g
+      }
+      const wr = mix * zr + dry * yRe[f]
+      const wi = mix * zi + dry * yIm[f]
       zRe[f] = delta ? yRe[f] - wr : wr
       zIm[f] = delta ? yIm[f] - wi : wi
     }
