@@ -179,13 +179,86 @@ function octaveBandBins(centres, fftSize, sampleRate, bins) {
   }).filter(b => b.hi >= b.lo)
 }
 
+// ── AUTO: the quietest steady noise ──────────────────────────────────────────
+
+/**
+ * How much noise AUTO learns from. A stationary profile needs a few seconds at
+ * most (a median over ~170 overlapping frames); taking a fixed share of the
+ * file instead took minutes on a chapter and reached into breaths and word
+ * tails to fill it. Reasoned.
+ */
+export const AUTO_NOISE_SECONDS = 2
+/**
+ * A frame is STEADY when every frame within ±AUTO_STEADY_WINDOW_S of it is
+ * there (none digitally silent) and their RMS levels span at most
+ * AUTO_STEADY_SPREAD_DB. Steady noise read in 46 ms frames moves well under a
+ * dB (white) to ~1.5 dB (rumble-heavy); a breath, a word's tail or a syllable
+ * rises and falls by far more within 200 ms. Reasoned.
+ */
+export const AUTO_STEADY_WINDOW_S = 0.1
+export const AUTO_STEADY_SPREAD_DB = 3
+/**
+ * Steady frames are taken only within this many dB of the quietest ones: a
+ * held vowel is steady too, and on a file with little room tone it would
+ * otherwise fill the quota. Reasoned.
+ */
+export const AUTO_STEADY_RANGE_DB = 6
+
+/**
+ * The quietest steady frames, up to `take`, in frame order — or null when
+ * fewer than `minFrames` qualify. `levels` is [{ f, db }] for every non-silent
+ * frame, in frame order; `broken` (per frame, optional) marks frames that are
+ * not continuous audio (they straddle a join), which no window may hold.
+ */
+export function quietestSteadyFrames(levels, frameCount, {
+  take,
+  broken = null,
+  minFrames = 16,
+  halfWidth = 9,
+  spreadDb = AUTO_STEADY_SPREAD_DB,
+  rangeDb = AUTO_STEADY_RANGE_DB,
+} = {}) {
+  const dbAt = new Float64Array(frameCount).fill(NaN)
+  for (const l of levels) if (!broken?.[l.f]) dbAt[l.f] = l.db
+  const steady = []
+  for (const l of levels) {
+    const a = l.f - halfWidth, b = l.f + halfWidth
+    if (a < 0 || b >= frameCount) continue
+    let lo = Infinity, hi = -Infinity, ok = true
+    for (let g = a; g <= b; g++) {
+      const v = dbAt[g]
+      if (Number.isNaN(v)) { ok = false; break }
+      if (v < lo) lo = v
+      if (v > hi) hi = v
+    }
+    if (ok && hi - lo <= spreadDb) steady.push(l)
+  }
+  if (steady.length < minFrames) return null
+  const byLevel = steady.slice().sort((x, y) => x.db - y.db)
+  // Anchored on the QUIETEST steady frame: anchored on the minFrames-th, a
+  // pause too short to supply minFrames let a held vowel set the ceiling, and
+  // the vowel (the majority) became the profile's median.
+  const ceiling = byLevel[0].db + rangeDb
+  if (byLevel[minFrames - 1].db > ceiling) return null
+  const picked = []
+  for (const l of byLevel) {
+    if (picked.length >= take || l.db > ceiling) break
+    picked.push(l)
+  }
+  return picked.sort((x, y) => x.f - y.f)
+}
+
 /**
  * Learn a noise profile from mono samples.
  *
  * `mode`:
- *   'auto' — the quietest `quietFraction` of frames by RMS, which on speech are
- *            the pauses.
+ *   'auto' — the quietest STEADY noise, up to `targetSeconds` (AUTO_NOISE_SECONDS)
+ *            of it: see quietestSteadyFrames. Only when no part of the input is
+ *            steady does it fall back to the quietest `quietFraction` of frames
+ *            (`fallback: true`).
  *   'all'  — every non-silent frame: the caller says the samples ARE room tone.
+ * `joins`: sample offsets where one span of the file ends and another starts
+ *   (the caller joined them); AUTO's steady windows never cross one.
  *
  * The profile is the per-bin MEDIAN of the chosen frames' power (÷ ln 2, see
  * MEDIAN_TO_MEAN), not the mean: on a file with few clean pauses the quietest
@@ -213,11 +286,13 @@ function octaveBandBins(centres, fftSize, sampleRate, bins) {
 export function learnNoiseProfile(samples, {
   mode = 'auto',
   quietFraction = 0.1,
+  targetSeconds = AUTO_NOISE_SECONDS,
   fftSize = DENOISE_FFT_SIZE,
   hopSize = DENOISE_HOP_SIZE,
   minFrames = 16,
   withFrames = false,
   sampleRate = 44100,
+  joins = null,
 } = {}) {
   const bins = rfftBinCount(fftSize)
   const n = samples.length
@@ -241,12 +316,37 @@ export function learnNoiseProfile(samples, {
 
   let chosen
   let cutDb = Infinity
+  let fallback = false
   if (mode === 'all') {
     chosen = levels
   } else {
-    const take = Math.max(minFrames, Math.floor(levels.length * quietFraction))
-    cutDb = sorted[Math.min(sorted.length - 1, take - 1)]
-    chosen = levels.filter(l => l.db <= cutDb).slice(0, take)
+    // Frames that straddle a join between spans (samples ending one place
+    // and starting another) are not continuous audio: no steady window may
+    // hold one, so none bridges two stretches of the file.
+    let broken = null
+    if (joins?.length) {
+      broken = new Uint8Array(frameCount)
+      for (const j of joins) {
+        const lo = Math.max(0, Math.floor((j - fftSize) / hopSize) + 1)
+        const hi = Math.min(frameCount - 1, Math.ceil(j / hopSize) - 1)
+        for (let f = lo; f <= hi; f++) broken[f] = 1
+      }
+    }
+    chosen = quietestSteadyFrames(levels, frameCount, {
+      broken,
+      take: Math.max(minFrames, Math.round(targetSeconds * sampleRate / hopSize)),
+      minFrames,
+      halfWidth: Math.max(1, Math.round(AUTO_STEADY_WINDOW_S * sampleRate / hopSize)),
+    })
+    if (!chosen) {
+      // No stretch of the file is steady enough: the quietest share, as before,
+      // and the excess check below will say the result is not steady noise.
+      fallback = true
+      const take = Math.max(minFrames, Math.floor(levels.length * quietFraction))
+      const cut = sorted[Math.min(sorted.length - 1, take - 1)]
+      chosen = levels.filter(l => l.db <= cut).slice(0, take)
+    }
+    for (const c of chosen) cutDb = cutDb === Infinity ? c.db : Math.max(cutDb, c.db)
   }
 
   const fft = getFFT(fftSize)
@@ -331,6 +431,8 @@ export function learnNoiseProfile(samples, {
     worstGapDb: worst ? worst.gapDb : Infinity,
     worstGapHz: worst ? worst.hz : null,
     excessDb,
+    // AUTO found no steady noise and fell back to the quietest share of frames.
+    fallback,
     // Which frames were heard as noise, for the panel's timeline: chosen[] in
     // frame order, as frame indices (hop `hopSize`, `fftSize` long).
     ...(withFrames ? { chosenFrames: Int32Array.from(chosen, c => c.f), frameCount, cutDb } : {}),
@@ -365,6 +467,10 @@ export const PROFILE_EXCESS_WARN_DB = 4
 
 /**
  * Why a learned profile is suspect, or null. `info` is the stored profile's.
+ * 'unsteady': AUTO found no steady stretch anywhere (it fell back to the
+ * quietest frames) — the pauses are too short or hold echo tails, so the fix is
+ * a different source, not a cleaner pause (owner, December 2026: 'mixed' said
+ * speech got in on a file whose pauses were all decaying echo).
  * 'mixed': the frames held more than steady noise (both sources). 'close' /
  * 'gap': the noise is near the voice in a band / overall — AUTO only: a
  * selection is room tone by the user's word, and its own frames are no measure
@@ -372,6 +478,8 @@ export const PROFILE_EXCESS_WARN_DB = 4
  */
 export function profileWarning(info) {
   if (!info) return null
+  // AUTO found no steady stretch anywhere and took the quietest frames instead.
+  if (info.source === 'auto' && info.fallback) return 'unsteady'
   if (info.excessDb > PROFILE_EXCESS_WARN_DB) return 'mixed'
   if (info.source !== 'auto') return null
   if (info.worstGapDb < PROFILE_BAND_GAP_WARN_DB) return 'close'
@@ -424,7 +532,9 @@ export function selectionCheck(selPeaks, filePeaks, seconds) {
  * Where on the timeline the noise was heard, for Spectral Denoise's strip: the
  * share (0–1) of each of `columns` equal slices of [start, end) that the
  * learned frames cover. Frames are indices into the joined spans (each span's
- * samples follow the last's), placed by their centre.
+ * samples follow the last's); each covers the hop round its centre, so on a
+ * fine grid (columns shorter than a hop) consecutive frames still mark every
+ * column between them and a pause reads as one run.
  */
 export function noiseFrameColumns(frames, spans, spanLengths, start, end, sampleRate, columns,
   { fftSize = DENOISE_FFT_SIZE, hopSize = DENOISE_HOP_SIZE } = {}) {
@@ -434,15 +544,22 @@ export function noiseFrameColumns(frames, spans, spanLengths, start, end, sample
   const offsets = []
   let acc = 0
   for (const n of spanLengths) { offsets.push(acc); acc += n }
-  // One frame's share of a column: a hop's worth of time.
-  const share = (hopSize / sampleRate) / (span / columns)
+  const colS = span / columns
+  const halfHopS = hopSize / sampleRate / 2
   let k = 0
   for (const f of frames) {
     const centre = f * hopSize + fftSize / 2
     while (k + 1 < offsets.length && centre >= offsets[k + 1]) k++
     const t = spans[k].start + (centre - offsets[k]) / sampleRate
-    const c = Math.floor(((t - start) / span) * columns)
-    if (c >= 0 && c < columns) out[c] = Math.min(1, out[c] + share)
+    // The hop round the centre, shared out over the columns it overlaps.
+    const a = t - halfHopS - start
+    const z = t + halfHopS - start
+    const c0 = Math.max(0, Math.floor(a / colS))
+    const c1 = Math.min(columns - 1, Math.floor(z / colS))
+    for (let c = c0; c <= c1; c++) {
+      const cover = Math.min(z, (c + 1) * colS) - Math.max(a, c * colS)
+      if (cover > 0) out[c] = Math.min(1, out[c] + cover / colS)
+    }
   }
   return out
 }

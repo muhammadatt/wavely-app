@@ -4,8 +4,8 @@
  *
  * ⚠ It is NOT the Reduction knob. Reduction is a floor on the gain; the
  * MMSE-LSA rule, Threshold and Smoothing decide how near the noise gets to it
- * (Reduction 40 measures ~30 dB at Threshold 0, ~35 at +3 / +6; Reduction 60
- * at Threshold 0 only ~39). The readout
+ * (Reduction 40 measures ~34 dB at Threshold 0, ~36 at +3 / +6; Reduction 60
+ * at Threshold 0 ~50). The readout
  * once printed noise − Reduction and promised up to 20 dB that never came.
  *
  * So it RUNS THE KERNEL: one second of deterministic white noise against its
@@ -42,7 +42,14 @@ function powerOf(a, from, to) {
 }
 
 const cache = new Map()
-const key = (p) => `${+p.reductionDb.toFixed(2)}|${+p.thresholdDb.toFixed(2)}|${+p.smoothing.toFixed(1)}|${+(p.reverbAmount ?? 0).toFixed(1)}|${+(p.reverbDecayS ?? 0).toFixed(3)}`
+// With ECHO off the room's settings render nothing, so they stay out of the
+// key: a room decay landing at ECHO 0 is not a new setting to measure.
+const key = (p) => {
+  const base = `${+p.reductionDb.toFixed(2)}|${+p.thresholdDb.toFixed(2)}|${+p.smoothing.toFixed(1)}`
+  const amount = +(p.reverbAmount ?? 0)
+  if (!(amount > 0)) return base
+  return `${base}|${+amount.toFixed(1)}|${+(p.reverbDecayS ?? 0).toFixed(3)}|${p.reverbWeightMin ?? ''}|${p.reverbWeightHiDb ?? ''}|${p.reverbLateS ?? ''}`
+}
 
 /** The cached drop (dB, ≥ 0) for these settings, or undefined if not yet measured. */
 export function cachedNoiseDropDb(p) {
@@ -62,6 +69,7 @@ export function noiseDropDb(p) {
     // REVERB's tail estimate rides on steady noise too (its own past, decayed),
     // so it moves what the noise drops by.
     reverbAmount: p.reverbAmount ?? 0, reverbDecayS: p.reverbDecayS ?? undefined,
+    reverbWeightMin: p.reverbWeightMin, reverbWeightHiDb: p.reverbWeightHiDb, reverbLateS: p.reverbLateS,
   })
   const y = channelData[0]
   const before = powerOf(x, SETTLED - latencySamples, N - latencySamples)

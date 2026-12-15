@@ -345,7 +345,7 @@ test('tracker: three seconds of speech with no pause do not leak into the noise'
 import {
   profileWarning, noiseFrameColumns, PROFILE_EXCESS_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_GAP_WARN_DB,
 } from '../../src/audio/dsp/spectralDenoise.js'
-import { peakColumns } from '../../src/audio/renderer.js'
+import { peakColumns, waveColumns } from '../../src/audio/renderer.js'
 
 test('profileWarning: excess warns on both sources; the gaps only on AUTO', () => {
   const clean = { source: 'auto', excessDb: 0.2, worstGapDb: 22, gapDb: 28 }
@@ -362,6 +362,9 @@ test('profileWarning: excess warns on both sources; the gaps only on AUTO', () =
   assert.equal(profileWarning({ ...sel, excessDb: 7 }), 'mixed')
   // A profile from before the measurement existed reads as clean.
   assert.equal(profileWarning({ source: 'auto', gapDb: 30 }), null)
+  // AUTO found no steady stretch at all: its own message, whatever the excess.
+  assert.equal(profileWarning({ ...clean, fallback: true }), 'unsteady')
+  assert.equal(profileWarning({ ...clean, fallback: true, excessDb: 9 }), 'unsteady')
 })
 
 test('noiseFrameColumns: frames land in the column of their centre, across joined spans', () => {
@@ -396,6 +399,24 @@ test('peakColumns: a segment starting mid-column reads none of the audio cut fro
     for (const v of cols) assert.ok(v < 0.02, `a column read ${v} — audio from before the segment`)
     assert.ok(cols[0] > 0.005, 'the segment\'s own first samples land in column 0')
   }
+})
+
+test('waveColumns: signed min / max per column over every channel, from the cache or raw, agreeing with peakColumns', () => {
+  const sr = 1000
+  // Channel 0 swings +0.5 in the first half, channel 1 −0.8 in the second.
+  const a = new Float32Array(4 * sr), b = new Float32Array(4 * sr)
+  for (let i = 0; i < a.length; i++) { a[i] = i < 2 * sr ? 0.5 : 0.1; b[i] = i < 2 * sr ? 0 : -0.8 }
+  const buf = { numberOfChannels: 2, length: a.length, getChannelData: ch => (ch ? b : a) }
+  const segs = [{ sourceBuffer: buf, sourceBufferId: 'b', sourceStart: 0, sourceEnd: 4, outputStart: 0 }]
+  const cached = new Map([['b', { samplesPerPx: 8, channels: [peaksOf(a, 8), peaksOf(b, 8)] }]])
+  for (const caches of [new Map(), cached]) {
+    const w = waveColumns(segs, caches, sr, 4, 2)
+    assert.deepEqual(Array.from(w), [0, 0.5, -0.800000011920929, 0.10000000149011612])
+    const p = peakColumns(segs, caches, sr, 4, 2)
+    for (let c = 0; c < 2; c++) assert.equal(p[c], Math.max(-w[c * 2], w[c * 2 + 1]))
+  }
+  // Nothing to read: zeros, the right length.
+  assert.deepEqual(Array.from(waveColumns([], new Map(), sr, 4, 3)), [0, 0, 0, 0, 0, 0])
 })
 
 function peaksOf(data, spp) {
@@ -467,11 +488,13 @@ import { noiseDropDb, cachedNoiseDropDb } from '../../src/audio/denoiserNoiseDro
 
 test('noise floor readout: the measured drop, not the Reduction knob', () => {
   const p = (reductionDb, thresholdDb) => ({ reductionDb, thresholdDb, smoothing: 50 })
-  // Measured: R40 / +6 36.0 dB, R40 / 0 29.9, R60 / +3 47.1 (Threshold 0 still falls short of the knob).
+  // Measured: R40 / +6 36.1 dB, R40 / 0 33.8, R60 / 0 50.2 (Threshold 0 still falls short of the knob).
+  // The probe's profile is AUTO's quietest steady noise, unbiased; under the
+  // old quietest-10 % rule it read low and R40 / 0 measured 29.9.
   const deep = noiseDropDb(p(40, 6))
   assert.ok(deep > 33 && deep < 39, `R40 / +6: ${deep.toFixed(2)}`)
   const shallow = noiseDropDb(p(40, 0))
-  assert.ok(shallow > 27 && shallow < 33, `R40 / 0: ${shallow.toFixed(2)}`)
+  assert.ok(shallow > 31 && shallow < 35.5, `R40 / 0: ${shallow.toFixed(2)}`)
   const def = noiseDropDb(p(12, 3))
   assert.ok(def > 8 && def < 12, `R12 / +3: ${def.toFixed(2)}`)
   assert.equal(cachedNoiseDropDb(p(40, 6)), deep)
@@ -523,4 +546,94 @@ test('selectionCheck: room tone passes, speech and long selections are flagged b
   assert.equal(selectionCheck(file, file, 60).kind, 'speech')
   // Nothing to read: no verdict.
   assert.equal(selectionCheck(null, file, 1), null)
+})
+
+test('AUTO takes the quietest STEADY noise, up to 2 s: a file with few pauses keeps the voice out', () => {
+  // 6 s phrases with 0.7 s pauses, each phrase dying away into its pause over
+  // ~250 ms, so under 8 % of the file is noise alone: the quietest 10 %
+  // reached into the tails.
+  const n = SR * 60
+  const nz = noise(n, 0.003, 3)
+  const x = Float32Array.from(nz)
+  const period = 6.7, voiced = 6
+  for (let i = 0; i < n; i++) {
+    const t = i / SR
+    const u = t % period
+    const env = u < voiced ? 1 : Math.exp(-(u - voiced) / 0.03)
+    let v = 0
+    for (let h = 1; h <= 20; h++) v += Math.sin(2 * Math.PI * 140 * h * t) / h
+    x[i] += 0.15 * env * v
+  }
+  const clean = learnNoiseProfile(nz, { mode: 'all' })
+  const p = learnNoiseProfile(x, { withFrames: true })
+  assert.ok(p.ok && !p.fallback)
+  assert.ok(p.frames <= Math.round(2 * SR / 512) && p.frames >= 100, `${p.frames} frames`)
+  for (const f of p.chosenFrames) {
+    const start = (f * 512) / SR % period, end = (f * 512 + 2048) / SR % period
+    assert.ok(start >= voiced + 0.1 && end > start, `frame at ${(f * 512 / SR).toFixed(2)} s holds the voice or its tail`)
+  }
+  for (const h of [1, 3, 8]) {
+    const k = Math.round(140 * h / SR * 2048)
+    const off = 10 * Math.log10(p.profile[k] / clean.profile[k])
+    assert.ok(Math.abs(off) < 2, `${140 * h} Hz: ${off.toFixed(1)} dB off the noise alone`)
+  }
+  assert.ok(p.excessDb < 1, `excess ${p.excessDb.toFixed(2)}`)
+})
+
+test('AUTO: no steady stretch anywhere falls back to the quietest share and says so', () => {
+  // Noise whose level jumps 8 dB every 60 ms: never steady over 200 ms.
+  const n = SR * 10
+  const x = noise(n, 0.01, 5)
+  for (let i = 0; i < n; i++) if (Math.floor(i / (SR * 0.06)) % 2) x[i] *= 2.5
+  const p = learnNoiseProfile(x)
+  assert.ok(p.ok && p.fallback)
+  const steady = learnNoiseProfile(noise(n, 0.01, 5))
+  assert.ok(steady.ok && !steady.fallback && steady.frames === Math.round(2 * SR / 512))
+})
+
+test('noiseFrameColumns: on a grid finer than a hop, consecutive frames mark every column between them', () => {
+  const sr = 44100, hop = 512, fft = 2048
+  // 2 s over 4096 columns (~0.5 ms each, ~24 to a hop): a run of 20 frames
+  // is one unbroken run of lit columns.
+  const frames = Int32Array.from({ length: 20 }, (_, i) => 40 + i)
+  const cols = noiseFrameColumns(frames, [{ start: 0, end: 2 }], [2 * sr], 0, 2, sr, 4096)
+  const lit = [...cols.keys()].filter(c => cols[c] > 0)
+  assert.ok(lit.length > 400, `${lit.length} columns`)
+  assert.equal(lit[lit.length - 1] - lit[0] + 1, lit.length, 'no gaps')
+  const centre = (40 * hop + fft / 2) / sr
+  assert.ok(Math.abs(lit[0] * 2 / 4096 - (centre - hop / sr / 2)) < 1e-3)
+})
+
+test('AUTO: a steady window never bridges a join between spans', () => {
+  // Steady noise in 0.15 s pieces joined end to end: whole, it is all steady;
+  // told where the joins are, no 0.2 s window avoids one, so it falls back.
+  const n = SR * 6
+  const x = noise(n, 0.01, 9)
+  assert.ok(!learnNoiseProfile(x).fallback)
+  const piece = Math.round(SR * 0.15)
+  const joins = []
+  for (let j = piece; j < n; j += piece) joins.push(j)
+  const p = learnNoiseProfile(x, { joins })
+  assert.ok(p.ok && p.fallback)
+  // Pieces long enough for a window between joins still count as steady.
+  const wide = []
+  for (let j = SR; j < n; j += SR) wide.push(j)
+  assert.ok(!learnNoiseProfile(x, { joins: wide }).fallback)
+})
+
+import { quietestSteadyFrames } from '../../src/audio/dsp/spectralDenoise.js'
+
+test('AUTO: a pause too short for minFrames never lets a held vowel set the ceiling', () => {
+  // 10 steady noise frames at −65 dBFS, then a long steady "vowel" at −24.
+  const levels = []
+  for (let f = 0; f < 30; f++) levels.push({ f, db: -65 })
+  for (let f = 30; f < 60; f++) levels.push({ f, db: -40 }) // unsteady gap filler
+  for (let f = 60; f < 200; f++) levels.push({ f, db: -24 })
+  // Make the noise stretch yield only ~10 steady frames (half-width 9 → 30 − 18 = 12).
+  for (let f = 30; f < 60; f++) levels[f].db = -40 + (f % 2 ? 6 : -6)
+  const got = quietestSteadyFrames(levels, 200, { take: 172, minFrames: 16, halfWidth: 9 })
+  assert.equal(got, null, 'falls back rather than learning the vowel')
+  // With enough noise frames it learns the noise only.
+  const ok = quietestSteadyFrames(levels, 200, { take: 172, minFrames: 8, halfWidth: 9 })
+  assert.ok(ok.length >= 8 && ok.every(l => l.db === -65))
 })

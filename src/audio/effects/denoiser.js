@@ -24,12 +24,17 @@ export const DENOISER_DEFAULTS = {
   smoothing: 100, // 0–100 (100 since December 2026: lower cut in and out in DELTA)
   reverb: 0, // 0–100: late-reverb reduction, 0 = off (50 = the model's own estimate of the tail)
   reverbDecay: null, // s: the room's measured decay (dsp/roomDecay.js), null = the kernel's 0.4 — never saved
+  // BENCH only, never saved: ROOM's speech-aware weight (denoiserProcessor.js, REVERB_WEIGHT_*).
+  roomFloor: 10, // % of the predicted tail kept where the sound is steady or rising
+  roomFall: 9, // dB below the recent peak at which all of the tail counts
+  echoStart: 46, // ms: where the predicted tail starts (whole hops; 46 = four, the shipping 50 ms)
 }
 
 /** UI param name → kernel param name (toKernelParams). */
 const KERNEL_KEY = {
   profile: 'profile', noiseMode: 'noiseMode', reduction: 'reductionDb', threshold: 'thresholdDb', smoothing: 'smoothing',
   reverb: 'reverbAmount', reverbDecay: 'reverbDecayS',
+  roomFloor: 'reverbWeightMin', roomFall: 'reverbWeightHiDb', echoStart: 'reverbLateS',
 }
 
 /** Map UI param names to kernel param names. */
@@ -42,6 +47,10 @@ export function toKernelParams(params) {
     smoothing: params.smoothing,
     reverbAmount: params.reverb ?? 0,
     reverbDecayS: params.reverbDecay ?? DENOISER_KERNEL_DEFAULTS.reverbDecayS,
+    reverbWeightMin: (params.roomFloor ?? DENOISER_DEFAULTS.roomFloor) / 100,
+    reverbWeightHiDb: params.roomFall ?? DENOISER_DEFAULTS.roomFall,
+    reverbLateS: params.echoStart == null || params.echoStart === DENOISER_DEFAULTS.echoStart
+      ? DENOISER_KERNEL_DEFAULTS.reverbLateS : params.echoStart / 1000,
   }
 }
 

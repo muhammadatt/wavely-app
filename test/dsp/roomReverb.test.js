@@ -140,6 +140,32 @@ test('ROOM cuts the late tail and spares the direct sound and early reflections'
   assert.ok(lateFull > earlyFull, `late ${lateFull.toFixed(1)} dB vs direct + early ${earlyFull.toFixed(1)} dB`)
 })
 
+test('ROOM bench: the shipping weight renders bit-identically, a higher floor cuts more late tail', () => {
+  const room = inRoom(syllables(SR * 4), 0.5)
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbAmount: 100, reverbDecayS: 0.5 }
+  const a = processDenoiserBuffer([room.mix], SR, params).channelData[0]
+  const b = processDenoiserBuffer([room.mix], SR, { ...params, reverbWeightMin: 0.1, reverbWeightHiDb: 9 }).channelData[0]
+  assert.deepEqual(a, b)
+  const db = ({ before, after }) => 10 * Math.log10(energy(before, () => true) / energy(after, () => true))
+  const ship = splitRender(room, params)
+  const all = splitRender(room, { ...params, reverbWeightMin: 1 })
+  assert.ok(db(all.late) > db(ship.late) + 1, `floor 100 % late ${db(all.late).toFixed(1)} vs 10 % ${db(ship.late).toFixed(1)} dB`)
+})
+
+test('ECHO bench: Echo start at its default renders bit-identically, and a new start re-sizes the ring', () => {
+  const room = inRoom(syllables(SR * 2), 0.4)
+  const params = { noiseMode: 'adaptive', reductionDb: 18, thresholdDb: 3, smoothing: 100, reverbAmount: 80, reverbDecayS: 0.4 }
+  const a = processDenoiserBuffer([room.mix], SR, params).channelData[0]
+  const b = processDenoiserBuffer([room.mix], SR, { ...params, reverbLateS: 0.05 }).channelData[0]
+  assert.deepEqual(a, b)
+  const k = new DenoiserKernel(SR)
+  k.setParams({ ...params, reverbLateS: 0.023 })
+  assert.equal(k.reverbLag, 2)
+  assert.equal(k.reverbRing.length, 3)
+  const c = processDenoiserBuffer([room.mix], SR, { ...params, reverbLateS: 0.023 }).channelData[0]
+  assert.notDeepEqual(a, c)
+})
+
 test('ROOM leaves a held vowel alone (it is not dying away)', () => {
   const n = SR * 3
   const r = rng(5)
@@ -173,4 +199,78 @@ test('room decay: reads a synthetic room near its T60, a dry voice short', () =>
 test('room decay: too short or too quiet to say is null, not a guess', () => {
   assert.equal(estimateRoomDecay(new Float32Array(1000), SR), null)
   assert.equal(estimateRoomDecay(new Float32Array(SR * 2), SR), null)
+})
+
+test('ROOM on the spectrum: the tail per band, after under before, above the noise', async () => {
+  const { measureVoiceLoss } = await import('../../src/audio/denoiserVoiceLoss.js')
+  const { mix } = inRoom(syllables(SR * 8), 0.5)
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbDecayS: 0.5 }
+  const r = measureVoiceLoss(mix, SR, { ...params, reverbAmount: 100 })
+  assert.ok(r.roomBandsDb, 'a tail is found')
+  const { before, after } = r.roomBandsDb
+  let drawn = 0, cutSum = 0
+  for (let b = 0; b < before.length; b++) {
+    if (!(before[b] === before[b])) { assert.ok(!(after[b] === after[b])); continue }
+    drawn++
+    assert.ok(after[b] <= before[b] + 1e-6, `band ${b}: after ${after[b].toFixed(1)} over before ${before[b].toFixed(1)}`)
+    cutSum += before[b] - after[b]
+  }
+  assert.ok(drawn >= 10, `${drawn} bands drawn`)
+  assert.ok(cutSum / drawn > 0.5, `mean cut ${(cutSum / drawn).toFixed(2)} dB per band`)
+  // The per-band figures sum to the same energy the ROOM row reports, so the two cannot disagree in sign.
+  assert.ok(r.roomDb > 0)
+})
+
+test('ROOM on the spectrum: more ROOM sinks the area, the dashed line holds still', async () => {
+  const { measureVoiceLoss } = await import('../../src/audio/denoiserVoiceLoss.js')
+  const { mix } = inRoom(syllables(SR * 8), 0.5)
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbDecayS: 0.5 }
+  // Mean over the bands every setting draws: the cells are classified against
+  // the tail at the estimate, so the set (and the before line) cannot move.
+  const runs = [25, 50, 100].map(a => measureVoiceLoss(mix, SR, { ...params, reverbAmount: a }).roomBandsDb)
+  const common = [...runs[0].before.keys()].filter(b => runs.every(r => Number.isFinite(r.before[b])))
+  assert.ok(common.length >= 10)
+  const mean = (arr) => common.reduce((s, b) => s + arr[b], 0) / common.length
+  const before = runs.map(r => mean(r.before)), after = runs.map(r => mean(r.after))
+  assert.ok(Math.abs(before[0] - before[2]) < 0.01, `before ${before.map(v => v.toFixed(2))}`)
+  assert.ok(after[0] > after[1] && after[1] > after[2], `after ${after.map(v => v.toFixed(2))}`)
+})
+
+test('ECHO available: full at ECHO 0, shrinks as ECHO rises and is gone at ECHO 100', async () => {
+  const { measureVoiceLoss } = await import('../../src/audio/denoiserVoiceLoss.js')
+  const { mix } = inRoom(syllables(SR * 8), 0.5)
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbDecayS: 0.5 }
+  const runs = [0, 25, 50, 100].map(a => measureVoiceLoss(mix, SR, { ...params, reverbAmount: a }))
+  // The reachable figure is ECHO 100's, whatever the fader says; taken never exceeds it.
+  for (const r of runs) {
+    assert.ok(r.roomMaxDb >= r.roomDb, `taken ${r.roomDb} of ${r.roomMaxDb}`)
+    assert.ok(Math.abs(r.roomMaxDb - runs[3].roomMaxDb) < 1e-9, 'one reachable figure for every setting')
+  }
+  // ECHO 0 still shows the echo (the tail predicted, not applied), on the same cells.
+  assert.ok(runs[0].roomBandsDb, 'an area at ECHO 0')
+  const { before: b0 } = runs[0].roomBandsDb
+  const { before: b3 } = runs[3].roomBandsDb
+  for (let b = 0; b < b0.length; b++) if (Number.isFinite(b0[b])) assert.ok(Math.abs(b0[b] - b3[b]) < 1e-4, `same cells, band ${b}`)
+  const left = runs.map(r => r.roomMaxDb - r.roomDb)
+  assert.ok(left[0] > left[1] && left[1] > left[2] && left[2] > left[3], `left ${left.map(v => v.toFixed(2))}`)
+  assert.ok(left[3] < 1e-9, 'nothing left at ECHO 100')
+  // Per band: the max level sits at or under where ECHO leaves the echo now.
+  const { after, max } = runs[0].roomBandsDb
+  for (let b = 0; b < after.length; b++) {
+    if (Number.isFinite(after[b]) && Number.isFinite(max[b])) assert.ok(max[b] <= after[b] + 1e-6, `band ${b}`)
+  }
+})
+
+test('ECHO 0: VOICE does not hear the predicted tail (it is there for the ECHO area only)', async () => {
+  const { measureVoiceLoss } = await import('../../src/audio/denoiserVoiceLoss.js')
+  const { mix } = inRoom(syllables(SR * 8), 0.5)
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 6, smoothing: 100, reverbAmount: 0 }
+  // A longer room predicts a bigger tail; with ECHO off that may move the
+  // ECHO area but never the voice figure.
+  const short = measureVoiceLoss(mix, SR, { ...params, reverbDecayS: 0.2 })
+  const long = measureVoiceLoss(mix, SR, { ...params, reverbDecayS: 1.2 })
+  assert.ok(short.totalDb != null)
+  assert.equal(short.totalDb, long.totalDb)
+  assert.deepEqual([...short.bandsDb], [...long.bandsDb])
+  assert.ok(long.roomBandsDb && long.roomMaxDb >= long.roomDb, 'the area still shows at ECHO 0')
 })

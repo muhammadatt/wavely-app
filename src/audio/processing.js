@@ -1645,7 +1645,10 @@ export async function learnNoiseProfileRegion(
       worker.terminate()
       reject(err)
     }
-    worker.postMessage({ samples: mono, options: { mode, sampleRate, withFrames: columns > 0 } }, [mono.buffer])
+    // Where one span's samples end and the next's begin: AUTO's steadiness
+    // windows must not bridge two stretches of the file.
+    const joins = spanLengths.slice(0, -1).map((_, i) => spanLengths.slice(0, i + 1).reduce((a, b) => a + b, 0))
+    worker.postMessage({ samples: mono, options: { mode, sampleRate, withFrames: columns > 0, joins } }, [mono.buffer])
   })
 }
 

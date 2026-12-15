@@ -36,10 +36,10 @@ import { usePluginWindow } from '../../composables/usePluginWindow.js'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, reverb, roomDecay, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
+  reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
   profile, profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb,
-  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setNoiseSource,
+  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setEchoStart, setNoiseSource,
   learn, apply, teardown, closeModal,
 } = useDenoiser()
 const { state } = useEditorState()
@@ -59,6 +59,16 @@ const benchOpen = ref(false)
 const METER_LEN = 110
 const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
+/**
+ * One STFT hop (512 samples) at the active file's rate, ms: the Echo start
+ * bench row's step. The kernel rounds the start to whole hops at that rate.
+ */
+const hopMs = computed(() => 512 / ((noiseStrip.value?.sampleRate || 44100) / 1000))
+/** The hops the kernel runs for the stored start (46 ms = the shipping 50 ms, as toKernelParams maps it). */
+const echoStartHops = computed(() => {
+  const ms = echoStart.value === D.echoStart ? 50 : echoStart.value
+  return Math.max(1, Math.round(ms / hopMs.value))
+})
 /** Engraved beside the faders. */
 const SENS_MARKS = [{ value: 12, label: '+12' }, { value: 6, label: '+6' }, { value: 0, label: '0' }, { value: -6, label: '−6' }]
 const REDUCTION_MARKS = [{ value: 60, label: '60' }, { value: 40, label: '40' }, { value: 20, label: '20' }, { value: 0, label: '0' }]
@@ -82,7 +92,7 @@ const ROOM_TAPER = downwardTaper(0, 100)
 
 const TILES = [
   { value: 'selection', label: 'SELECTION', hint: '', title: 'Learn the noise from a stretch you select that has no speech in it' },
-  { value: 'auto', label: 'AUTO', hint: '', title: 'Learn the noise from the pauses: the quietest 10% of the file' },
+  { value: 'auto', label: 'AUTO', hint: '', title: 'Learn the noise from the pauses: up to 2 s of the quietest steady noise in the file' },
   { value: 'adaptive', label: 'ADAPTIVE', hint: '', title: 'No fixed profile: follow the noise level as it rises and falls' },
 ]
 
@@ -150,7 +160,7 @@ const learnButton = computed(() => {
     }
   }
   if (st.kind === 'stale' || st.kind === 'none') {
-    return { label: st.kind === 'none' ? 'Learn' : 'Relearn', primary: false, title: 'Learn the noise from the quietest 10% of the file', run: () => learn('auto') }
+    return { label: st.kind === 'none' ? 'Learn' : 'Relearn', primary: false, title: 'Learn the noise from the quietest steady noise in the file', run: () => learn('auto') }
   }
   return null
 })
@@ -218,23 +228,25 @@ const status = computed(() => {
     }
   }
   if (st.kind === 'none') {
-    return { title: 'Not learned yet', sub: 'switch the plugin on to find the quietest 10% of the file', show: true }
+    return { title: 'Not learned yet', sub: 'switch the plugin on to find the quietest steady noise in the file', show: true }
   }
   const n = pauseCount.value
-  const from = n > 0 ? `${n} ${n === 1 ? 'pause' : 'pauses'}` : 'the quietest 10%'
+  const from = n > 0 ? `${n} ${n === 1 ? 'pause' : 'pauses'}` : 'the quietest steady noise'
   if (st.kind === 'weak') {
     const hz = st.worstGapHz >= 1000 ? `${st.worstGapHz / 1000} kHz` : `${st.worstGapHz} Hz`
     const w = {
+      unsteady: ['No steady pauses found', 'the gaps are too short or full of echo. Try Adaptive'],
       mixed: ['The quiet parts aren’t steady noise', 'speech or a changing noise got in. Try Selection or Adaptive'],
       close: [`The noise comes within ${Math.round(st.worstGapDb)} dB of the voice`, `around ${hz}: reducing it will cost some voice`],
       gap: [`Only ${Math.round(st.gapDb)} dB under the speech`, 'few clean pauses. Try Selection'],
     }[st.why] ?? ['The noise profile may be unreliable', '']
-    return { title: w[0], sub: w[1], warn: true, ready: true, show: true }
+    // The tooltip also names the plugins the noise was heard through.
+    return { title: w[0], sub: w[1], tip: `${w[0]}: ${w[1]}${through(st.upstreamLabels)}`, warn: true, ready: true, show: true }
   }
   const secs = (st.frames * 512) / (st.sampleRate || 44100)
   return {
     title: `Noise learned from ${from}`,
-    sub: `${secs.toFixed(1)} s from the quietest 10% of the file · ${db(st.noiseDb)}, ${Math.round(st.gapDb)} dB under the speech${through(st.upstreamLabels)}`,
+    sub: `${secs.toFixed(1)} s of the quietest steady noise in the file · ${db(st.noiseDb)}, ${Math.round(st.gapDb)} dB under the speech${through(st.upstreamLabels)}`,
     ready: true,
   }
 })
@@ -304,18 +316,32 @@ const voiceResult = computed(() => {
  * owns, before and after), and the decay it was predicted with.
  */
 const roomResult = computed(() => {
-  if (!(reverb.value > 0)) return { value: 'off', title: 'ROOM is off: the room\'s echo is left alone' }
   const d = voiceLoss.value?.roomDb
   const decay = roomDecay.value?.decayS
   const decayText = decay != null
     ? `The room's decay was measured at ${decay.toFixed(2)} s.`
     : 'The room\'s decay is not measured yet (or the file has too few clear word endings to tell), so 0.4 s is assumed.'
   if (d == null) return { value: voiceLossBusy.value ? 'measuring…' : '—', busy: voiceLossBusy.value, title: decayText }
+  // TAKEN OF REACHABLE (owner, December 2026), as REACHED reads the noise:
+  // what these settings take off the echo moments, of what ECHO 100 would.
+  const m = Math.max(d, voiceLoss.value?.roomMaxDb ?? d)
+  const f = x => (x < 0.05 ? '0.0' : x.toFixed(1))
   return {
-    value: `${d < 0.05 ? '0.0' : `−${d.toFixed(1)}`} dB`,
+    value: `${f(d)} of ${f(m)} dB`,
     busy: voiceLossBusy.value,
-    title: `The room's echo tail comes down ${d.toFixed(1)} dB (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). ${decayText} It only lowers the late tail; the room's colour stays.`,
+    title: `${reverb.value > 0 ? '' : 'ECHO is off. '}The moments after words where ECHO predicts echo come down ${f(d)} dB${reverb.value > 0 ? '' : ' (from the noise cut alone)'}; at ECHO 100 they would come down ${f(m)} dB, the most ECHO can take on this material (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The violet area on the display is the rest still available. ${decayText} It only lowers the late tail; the room's colour stays.`,
   }
+})
+
+/**
+ * ROOM on the spectrum: the echo per band before and after the cut, from the
+ * same measurement (voiceLoss.roomBandsDb). Shown at ECHO 0 too (owner,
+ * December 2026): the whole area available, before the fader moves.
+ */
+const roomBands = computed(() => voiceLoss.value?.roomBandsDb ?? null)
+const roomKeyTitle = computed(() => {
+  if (!roomBands.value) return 'The echo ECHO can still take off, once measured'
+  return 'The echo ECHO can still take off, on average: the violet area runs from where ECHO leaves the echo now down to where ECHO 100 would, so it shrinks as you raise ECHO; the dashed line is where it started'
 })
 
 /**
@@ -442,10 +468,10 @@ const fmtPct = v => `${Math.round(v)}`
 
         <div class="dn-status" data-help="status" :class="{ 'is-warn': status.warn }">
           <span class="dn-status-led" :class="{ 'is-on': status.ready, 'is-warn': status.warn }" />
-          <span class="dn-status-text" :title="status.sub ? `${status.title}: ${status.sub}` : status.title"><b>{{ status.title }}</b><span v-if="status.show && status.sub"> · {{ status.sub }}</span></span>
+          <span class="dn-status-text" :title="status.tip ?? (status.sub ? `${status.title}: ${status.sub}` : status.title)"><b>{{ status.title }}</b><span v-if="status.show && status.sub"> · {{ status.sub }}</span></span>
         </div>
 
-        <div data-help="strip">
+        <div class="dn-strip" data-help="strip">
           <NoiseStrip :strip="noiseStrip" :playhead="stripPlayhead" :kind="noiseSource" :accent="ACCENT" :learning="learning" />
         </div>
       </div>
@@ -489,12 +515,12 @@ const fmtPct = v => `${Math.round(v)}`
         </div>
         <div data-help="room">
           <ModulaFader
-            label="ROOM" aria-label="Room"
+            label="ECHO" aria-label="Echo"
             :model-value="reverb" :min="0" :max="100" :step="1"
             :default-value="D.reverb" :format-value="fmtRoom"
             :marks="ROOM_MARKS" :taper="ROOM_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
             :disabled="!engaged"
-            title="Room: how much of the room's echo tail is turned down. OFF leaves it alone. Double-click to reset"
+            title="Echo: how much of the room's echo tail is turned down. OFF leaves it alone. Double-click to reset"
             @update:model-value="setReverb"
           />
         </div>
@@ -502,9 +528,10 @@ const fmtPct = v => `${Math.round(v)}`
         <div class="dn-display">
           <div class="dn-legend">
             <div class="dn-keys">
+              <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
               <span title="Where these settings put the noise, measured: it sinks as THRESH and REDUCTION go up"><i class="dn-key is-leak" />NOISE</span>
               <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
-              <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
+              <span :class="{ 'is-idle': !roomBands }" :title="roomKeyTitle"><i class="dn-key is-room" />ECHO</span>
               <span><i class="dn-key is-voice" />VOICE LOST</span>
             </div>
           </div>
@@ -519,6 +546,9 @@ const fmtPct = v => `${Math.round(v)}`
             :voice-loss-db="voiceLoss?.bandsDb ?? null" :voice-busy="voiceLossBusy"
             :noise-drop-db="noiseDrop"
             :live-in-db="liveSpectrum ? inBandsDb : null"
+            :room-before-db="roomBands?.before ?? null"
+            :room-after-db="roomBands?.after ?? null"
+            :room-max-db="roomBands?.max ?? null"
           />
         </div>
         </div>
@@ -550,7 +580,7 @@ const fmtPct = v => `${Math.round(v)}`
               class="dn-row dn-room" data-help="room-result"
               :class="{ 'is-sub': !(reverb > 0), 'is-busy': roomResult.busy }" :title="roomResult.title"
             >
-              <dt>Room</dt>
+              <dt>Echo</dt>
               <dd>{{ roomResult.value }}</dd>
             </div>
           </dl>
@@ -568,7 +598,7 @@ const fmtPct = v => `${Math.round(v)}`
           </header>
           <div class="dn-status" data-help="status" :class="{ 'is-warn': status.warn }">
             <span class="dn-status-led" :class="{ 'is-on': status.ready, 'is-warn': status.warn }" />
-            <span class="dn-status-text" :title="status.sub ? `${status.title}: ${status.sub}` : status.title"><b>{{ status.title }}</b></span>
+            <span class="dn-status-text" :title="status.tip ?? (status.sub ? `${status.title}: ${status.sub}` : status.title)"><b>{{ status.title }}</b></span>
           </div>
         </section>
         <section class="dn-card dn-io">
@@ -594,6 +624,39 @@ const fmtPct = v => `${Math.round(v)}`
             @input="setSmoothing(+$event.target.value)" @dblclick="setSmoothing(D.smoothing)"
           >
           <span class="dn-bench-value">{{ fmtPct(smoothing) }}</span>
+        </label>
+        <label
+          v-if="benchOpen" class="dn-bench-row"
+          title="ECHO's speech-aware floor: the share of the predicted tail kept where the sound is steady or rising (10 ships). Higher cuts more echo under speech, and more voice. Double-click to reset"
+        >
+          <span class="dn-bench-label">Echo floor</span>
+          <input
+            type="range" min="0" max="100" step="1" :value="roomFloor" :disabled="!engaged"
+            @input="setRoomFloor(+$event.target.value)" @dblclick="setRoomFloor(D.roomFloor)"
+          >
+          <span class="dn-bench-value">{{ fmtPct(roomFloor) }}</span>
+        </label>
+        <label
+          v-if="benchOpen" class="dn-bench-row"
+          title="ECHO's speech-aware fall: how far a sound must drop below its recent peak (dB) before all of the tail counts (9 ships; it starts counting at 3). Lower cuts sooner after a word. Double-click to reset"
+        >
+          <span class="dn-bench-label">Echo fall</span>
+          <input
+            type="range" min="4" max="24" step="0.5" :value="roomFall" :disabled="!engaged"
+            @input="setRoomFall(+$event.target.value)" @dblclick="setRoomFall(D.roomFall)"
+          >
+          <span class="dn-bench-value">{{ roomFall.toFixed(1) }}</span>
+        </label>
+        <label
+          v-if="benchOpen" class="dn-bench-row"
+          title="Where ECHO's predicted tail starts, in whole STFT hops (46 ms ships). Earlier reaches more of the early reflections, and predicts from frames that still hold the voice. Double-click to reset"
+        >
+          <span class="dn-bench-label">Echo start</span>
+          <input
+            type="range" min="1" max="8" step="1" :value="echoStartHops" :disabled="!engaged"
+            @input="setEchoStart(Math.round($event.target.value * hopMs))" @dblclick="setEchoStart(D.echoStart)"
+          >
+          <span class="dn-bench-value">{{ echoStart }}</span>
         </label>
       </div>
       </template>
@@ -646,10 +709,13 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
 .dn-key.is-before { width: 14px; height: 0; border-top: 2px dashed #e8a33d; }
 .dn-key.is-removed-noise { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .45) 0 1px, rgba(255, 255, 255, .08) 1px 4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
+.dn-key.is-room { width: 12px; height: 8px; border-radius: 2px; background: rgba(169, 139, 255, .45); box-shadow: inset 0 1.5px 0 #a98bff; }
 .dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--m-accent) 60%, transparent); }
 
 /* NOISE FROM card */
 .dn-source {
+  /* The waveform takes the screen's spare height (and a resize's extra). */
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -658,6 +724,8 @@ const fmtPct = v => `${Math.round(v)}`
   background: var(--m-panel);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .5);
 }
+.dn-strip { flex: 1; min-height: 140px; display: flex; flex-direction: column; }
+.dn-strip > * { flex: 1; }
 .dn-source-row { display: flex; align-items: center; gap: 12px; }
 .dn-caption { flex: none; font: 600 10px/1 var(--m-font-ui); letter-spacing: .14em; color: #b8c0c7; }
 .dn-spacer { flex: 1; }

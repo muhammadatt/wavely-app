@@ -16,7 +16,7 @@ import { snapshotLevels } from '../audio/effects/levelTap.js'
 import {
   DENOISE_DISPLAY_BANDS, binPowerToDb, displayBandMap, powerToBandsDb,
 } from '../audio/dsp/spectralDenoise.js'
-import { peakColumns } from '../audio/renderer.js'
+import { peakColumns, waveColumns } from '../audio/renderer.js'
 import { noiseDropDb, cachedNoiseDropDb } from '../audio/denoiserNoiseDrop.js'
 import { VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB } from '../audio/denoiserVoiceLoss.js'
 
@@ -51,6 +51,21 @@ export { PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning }
 /** Columns of the panel's noise strip (the whole file, left to right). */
 export const NOISE_STRIP_COLUMNS = 144
 
+/**
+ * Columns of the strip's WAVEFORM, finer than ADAPTIVE's track (which stays at
+ * NOISE_STRIP_COLUMNS, placed by time), so the strip draws a continuous
+ * waveform at the panel's full width.
+ */
+export const NOISE_STRIP_WAVE_COLUMNS = 1024
+
+/**
+ * Columns AUTO's learned frames are marked in, for the strip's amber spans:
+ * finer than NOISE_STRIP_COLUMNS, whose columns grew seconds wide on a long
+ * file and lit the speech round a short pause. Adjacent marks are joined by
+ * the strip, so a pause still draws as one span.
+ */
+export const NOISE_STRIP_QUIET_COLUMNS = 4096
+
 /** Where the noise comes from: the panel's NOISE FROM tiles. */
 export const NOISE_SOURCES = ['selection', 'auto', 'adaptive']
 
@@ -76,7 +91,7 @@ export const NOISE_SOURCES = ['selection', 'auto', 'adaptive']
  * the file.
  *
  * NOISE FROM: SELECTION (a stretch of room tone the user picks and Learns),
- * AUTO (the file's quietest tenth, learned on turn-on) — both LEARNED, each
+ * AUTO (the file's quietest steady noise, ≤ 2 s, learned on turn-on) — both LEARNED, each
  * kept per document, so switching between them never throws a profile away —
  * or ADAPTIVE — the kernel tracks the noise every
  * frame (NoiseTracker, MCRA-2), seeded from the profile when there is one, so
@@ -93,6 +108,10 @@ const copies = pluginCopies((copy, life) => {
   const smoothing = ref(DENOISER_DEFAULTS.smoothing)
   /** ROOM (0–100, 0 = off): late-reverb reduction (denoiserProcessor.js, REVERB). */
   const reverb = ref(DENOISER_DEFAULTS.reverb)
+  /** BENCH only, never saved: ROOM's speech-aware weight — floor (%) and fall (dB). */
+  const roomFloor = ref(DENOISER_DEFAULTS.roomFloor)
+  const roomFall = ref(DENOISER_DEFAULTS.roomFall)
+  const echoStart = ref(DENOISER_DEFAULTS.echoStart)
   /**
    * The active file's room decay, measured (dsp/roomDecay.js): { decayS,
    * decays } or null — not measured yet, too few decays to say, or ROOM never
@@ -178,6 +197,9 @@ const copies = pluginCopies((copy, life) => {
         noiseMode: noiseMode.value,
         reverb: reverb.value,
         reverbDecay: roomDecay.value?.decayS ?? null,
+        roomFloor: roomFloor.value,
+        roomFall: roomFall.value,
+        echoStart: echoStart.value,
       }
     }
 
@@ -232,6 +254,15 @@ const copies = pluginCopies((copy, life) => {
       return peakColumns(state.segments, peakCaches, file.sampleRate, dur, NOISE_STRIP_COLUMNS)
     })
 
+    /** The strip's waveform: signed min / max per column (`waveColumns`), keyed as `stripPeaks`. */
+    const stripWave = computed(() => {
+      void peakCacheVersion.value
+      const dur = totalDuration.value
+      const file = state.currentFile
+      if (!file || !(dur > 0)) return null
+      return waveColumns(state.segments, peakCaches, file.sampleRate, dur, NOISE_STRIP_WAVE_COLUMNS)
+    })
+
     /**
      * The noise strip under the display, for the panel to draw: the file's
      * loudest |sample| per column, and per mode where the noise was heard —
@@ -254,8 +285,11 @@ const copies = pluginCopies((copy, life) => {
       return {
         duration: dur,
         peaks,
+        wave: stripWave.value,
         sampleRate: file.sampleRate,
         quiet: lines(auto) ? auto.noiseColumns ?? null : null,
+        // AUTO found nothing steady and used the quietest frames instead.
+        quietFallback: lines(auto) ? !!auto.fallback : false,
         learnedSpan: lines(sel) ? { start: sel.start, end: sel.end } : null,
         selection: state.selection ? { start: state.selection.start, end: state.selection.end } : null,
         // Read unconditionally: behind the `===` the computed would not
@@ -429,6 +463,9 @@ const copies = pluginCopies((copy, life) => {
     function setThreshold(v) { threshold.value = v; pushParam('threshold', v) }
     function setSmoothing(v) { smoothing.value = v; pushParam('smoothing', v) }
     function setReverb(v) { reverb.value = v; pushParam('reverb', v) }
+    function setRoomFloor(v) { roomFloor.value = v; pushParam('roomFloor', v) }
+    function setRoomFall(v) { roomFall.value = v; pushParam('roomFall', v) }
+    function setEchoStart(v) { echoStart.value = v; pushParam('echoStart', v) }
 
     /** The active file's measured decay, if this file version has one. */
     function syncRoomDecay() {
@@ -525,7 +562,7 @@ const copies = pluginCopies((copy, life) => {
           {
             mode: source === 'selection' ? 'all' : 'auto',
             // The quietest frames' places, drawn on the strip (the whole file).
-            columns: source === 'auto' ? NOISE_STRIP_COLUMNS : 0,
+            columns: source === 'auto' ? NOISE_STRIP_QUIET_COLUMNS : 0,
             renderSpan: upstreamLabels.length === 0 ? null : (a, b, i, n) => {
               pin.check()
               return renderUpstream(
@@ -549,6 +586,7 @@ const copies = pluginCopies((copy, life) => {
           worstGapDb: result.worstGapDb,
           worstGapHz: result.worstGapHz,
           excessDb: result.excessDb,
+          fallback: !!result.fallback,
           frames: result.frames,
           seconds: Math.min(end - start, NOISE_PROFILE_MAX_S),
           start,
@@ -676,10 +714,12 @@ const copies = pluginCopies((copy, life) => {
       // rests; a setting already measured answers at once.
       life.scope.run(() => {
         let timer = null
-        watch([reduction, threshold, smoothing, reverb, roomDecay], () => {
+        watch([reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart], () => {
           const p = {
             reductionDb: reduction.value, thresholdDb: threshold.value, smoothing: smoothing.value,
             reverbAmount: reverb.value, reverbDecayS: roomDecay.value?.decayS,
+            reverbWeightMin: roomFloor.value / 100, reverbWeightHiDb: roomFall.value,
+            reverbLateS: toDenoiserKernelParams({ echoStart: echoStart.value }).reverbLateS,
           }
           const hit = cachedNoiseDropDb(p)
           clearTimeout(timer)
@@ -698,6 +738,9 @@ const copies = pluginCopies((copy, life) => {
         // ROOM's decay: one measurement per file version, on the same worker.
         let decaySeq = 0
         let decayKey = ''
+        // A measurement held back for the decay in flight: measured with the
+        // 0.4 s stand-in, it ran twice per file version (once more on landing).
+        let measureAfterDecay = false
         const region = () => {
           const sel = state.selection
           const dur = totalDuration.value || state.currentFile?.duration || 0
@@ -715,6 +758,13 @@ const copies = pluginCopies((copy, life) => {
               if (had && had.revision > revision) return
               roomDecays.set(docId, { revision, upstream, result })
               syncRoomDecay()
+              // The held-back measurement, now with the decay. When it changed
+              // roomDecay the watcher asks too, and the shared timer keeps one.
+              if (measureAfterDecay) {
+                measureAfterDecay = false
+                clearTimeout(timer)
+                timer = setTimeout(measure, 0)
+              }
               return
             }
             if (e.data.seq !== seq) return
@@ -725,11 +775,13 @@ const copies = pluginCopies((copy, life) => {
           return worker
         }
         /**
-         * With ROOM up, the decay of what REACHES this slot if this file
-         * version (and the slots ahead) has none yet — rendered through the
-         * live slots ahead like the profile and the voice-loss sample, or a
-         * compressor ahead would leave ROOM predicting the raw file's tail.
-         * The worker answers in order, so before the measure that follows.
+         * The decay (ECHO off included: the display shows the echo available)
+         * of what REACHES this slot if this file version (and the slots ahead)
+         * has none yet — rendered through the live slots ahead like the
+         * profile and the voice-loss sample, or a compressor ahead would leave
+         * ROOM predicting the raw file's tail. True when a measurement was
+         * sent: the worker answers in order, and the measure that wanted it
+         * waits for it.
          */
         async function measureDecay(w, my) {
           const file = state.currentFile
@@ -737,11 +789,13 @@ const copies = pluginCopies((copy, life) => {
           const revision = getDocument(docId)?.revision
           const upstream = upstreamSignature(effect.id)
           const key = `${docId}|${revision}|${upstream}`
-          if (!(reverb.value > 0) || !file || key === decayKey) return
+          // Measured at ECHO 0 too: the display shows the echo available to cut
+          // before the fader moves.
+          if (!file || key === decayKey) return false
           const e = roomDecays.get(docId)
-          if (e && e.revision === revision && e.upstream === upstream) { decayKey = key; syncRoomDecay(); return }
+          if (e && e.revision === revision && e.upstream === upstream) { decayKey = key; syncRoomDecay(); return false }
           const dur = totalDuration.value || file.duration || 0
-          if (!(dur > 0)) return
+          if (!(dur > 0)) return false
           const spans = voiceProfileSpans(0, dur, DECAY_SAMPLE_S, DECAY_SAMPLE_BLOCKS)
           const segments = state.segments
           const { sampleRate, channels } = file
@@ -753,15 +807,16 @@ const copies = pluginCopies((copy, life) => {
                 segs = await renderUpstream(effect.id, segments, sp.start, sp.end)
               } catch (err) {
                 if (my === seq) console.error('Room decay sample through the chain failed:', err)
-                return
+                return false
               }
-              if (my !== seq) return
+              if (my !== seq) return false
             }
             parts.push(renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels))
           }
           const mono = monoOf(parts)
           decayKey = key
           w.postMessage({ type: 'decay', seq: ++decaySeq, docId, revision, upstream, samples: mono, sampleRate }, [mono.buffer])
+          return true
         }
         /** Mono mix of `parts` (channel arrays), end to end. */
         function monoOf(parts) {
@@ -834,12 +889,14 @@ const copies = pluginCopies((copy, life) => {
             w.postMessage({ type: 'sample', samples: mono, sampleRate }, [mono.buffer])
             sampleKey = key
           }
-          await measureDecay(w, my)
+          // A decay just sent: measure once it lands (the worker answers in
+          // order), not now with the stand-in and again after.
+          if (await measureDecay(w, my)) { if (my === seq) measureAfterDecay = true; return }
           if (my !== seq) return
           w.postMessage({ type: 'measure', seq: my, params: toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }) })
         }
         watch(
-          [reduction, threshold, smoothing, reverb, roomDecay, noiseMode, profile, engaged, () => isOpen(windowId),
+          [reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart, noiseMode, profile, engaged, () => isOpen(windowId),
             () => state.selection?.start, () => state.selection?.end,
             () => appState.activeDocumentId, () => getDocument(appState.activeDocumentId)?.revision,
             () => upstreamSignature(effect.id)],
@@ -872,13 +929,13 @@ const copies = pluginCopies((copy, life) => {
     })
 
     return {
-      reduction, threshold, smoothing, reverb, roomDecay, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck,
+      reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck,
       engaged, delta, learning, learningStep,
       profile, profileInfo, profileStatus, profileBandsDb,
       inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb, noiseDrop, depthLimited,
       voiceLoss, voiceLossBusy,
       hasSelection,
-      toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setNoiseMode,
+      toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setEchoStart, setNoiseMode,
       setLearnFrom, setNoiseSource,
       learn, apply, teardown,
       openModal: () => openWindow(windowId),
