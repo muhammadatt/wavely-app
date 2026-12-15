@@ -72,6 +72,18 @@ test('a file longer than the canvas is wide in pixels still fits (no 1 px/s floo
   assert.ok(Math.abs(span.end - dur) < 1e-6)
 })
 
+test('a long file fits with the touch edge margin too', () => {
+  const dur = 45 * 60
+  const width = 1700
+  const pps = fitPixelsPerSecond({ duration: dur, widthPx: width, gutterPx: G })
+  assert.ok(pps < 1)
+  assert.ok(Math.abs((width - 2 * G) / pps - dur) < 1e-6, 'the whole file is in view')
+  const b = scrollBounds({ duration: dur, widthPx: width, pps, gutterPx: G })
+  assert.ok(Math.abs(b.max - b.min) < 1e-9, 'one scroll position')
+  assert.ok(Math.abs((0 - b.min) * pps - G) < 1e-6, 'start drawn the margin in')
+  assert.ok(Math.abs(width - (dur - b.min) * pps - G) < 1e-6, 'end drawn the margin in')
+})
+
 test('fitted with a margin, the file is drawn the margin in from both sides', () => {
   const pps = fitPixelsPerSecond({ duration: DUR, widthPx: W, gutterPx: G })
   assert.equal(pps, (W - 2 * G) / DUR)
