@@ -62,6 +62,8 @@ export const DENOISER_LATENCY_SAMPLES = DENOISE_FFT_SIZE + DENOISE_HOP_SIZE
  * Dereverb plugin's 4 s.
  */
 export const DENOISER_DISTANCE_PREROLL_S = 4
+/** The offline DISTANCE tally skips this much of the sample while the filter learns the room (~1.2 s of memory). */
+const DISTANCE_TALLY_SETTLE_S = 1.5
 
 /** A frame's bins are solved in this interleaved order (every 8th, then the next offset) — dereverbProcessor.js. */
 function interleavedOrder(F, stride) {
@@ -279,13 +281,19 @@ class DenoiseChannel {
     this.solved = upTo
   }
 
-  /** Finish the pending frame's WPE solve and blend: Z ← mix·min(Z, |Y|) + (1 − mix)·Y. */
-  finishWpe(mix) {
+  /**
+   * Finish the pending frame's WPE solve and blend: Z ← mix·min(Z, |Y|) + (1 − mix)·Y.
+   * `keepR` (the offline DISTANCE tally): also keep R = Y − min(Z, |Y|), the
+   * reverberation DISTANCE 100 takes off this frame, whatever `mix` is.
+   */
+  finishWpe(mix, keepR = false) {
     if (!this.wpeFrame) return
     this.solveTo(this.F)
     this.wpe.endFrame()
     const { zRe, zIm, yRe, yIm } = this
     const dry = 1 - mix
+    const rRe = keepR ? (this.rRe ??= new Float64Array(this.F)) : null
+    const rIm = keepR ? (this.rIm ??= new Float64Array(this.F)) : null
     for (let f = 0; f < this.F; f++) {
       // ⚠ NEVER LOUDER THAN THE INPUT, bin by bin (dereverbProcessor.js): a Z
       // above Y is the prediction being wrong (after a seek or a stop). Z
@@ -298,6 +306,10 @@ class DenoiseChannel {
         const g = pz > 0 ? Math.sqrt(py / pz) : 0
         zr *= g
         zi *= g
+      }
+      if (rRe) {
+        rRe[f] = yRe[f] - zr
+        rIm[f] = yIm[f] - zi
       }
       zRe[f] = mix * zr + dry * yRe[f]
       zIm[f] = mix * zi + dry * yIm[f]
@@ -418,6 +430,7 @@ export class DenoiserKernel {
     this.channels = []
     this.sinceHop = 0
     this.distanceMix = 0
+    this.distanceTally = false
     this.framePartSilent = false // the pending frame's, taken when it started
     this.detRe = new Float64Array(bins) // the channel mean the gain is decided on
     this.detIm = new Float64Array(bins)
@@ -566,6 +579,12 @@ export class DenoiserKernel {
     if (mix > 0 && !(this.distanceMix > 0)) for (const ch of this.channels) ch.wpeFresh = true
     this.distanceMix = mix
     this.transientLocal = +p.transientLocal > 0
+    // Offline tally only (`distanceTally`, never the worklet): run the WPE
+    // filter even at DISTANCE 0 — blended at mix 0, so the audio is the input
+    // exactly — to measure the reverberation DISTANCE can take off.
+    const tallyDist = !!p.distanceTally
+    if (tallyDist && !this.distanceTally && !(mix > 0)) for (const ch of this.channels) ch.wpeFresh = true
+    this.distanceTally = tallyDist
   }
 
   _noisePrefix() {
@@ -858,6 +877,51 @@ export class DenoiserKernel {
     }
   }
 
+  /**
+   * DISTANCE's half of the offline tally (`distanceTally`): per display band,
+   * the power of R — the reverberation WPE predicts and DISTANCE 100 removes
+   * (DenoiseChannel.finishWpe) — on the cells where it stands over the noise
+   * mean, before the cut and after this frame's noise gain. What DISTANCE m
+   * leaves of it is (1 − m)² of the after (the blend is linear in R); the
+   * panel scales it, so a DISTANCE move needs no re-measurement. The first
+   * DISTANCE_TALLY_SETTLE_S are left out while the filter learns the room.
+   */
+  _tallyDistance(nDet) {
+    const t = this.voiceTally
+    const noise = this.noise
+    if (!noise) return
+    if (t.distSkip == null) t.distSkip = Math.round((DISTANCE_TALLY_SETTLE_S * this.sampleRate) / this.hopSize)
+    if (t.distSkip > 0) { t.distSkip--; return }
+    if (!t.distCellsB) {
+      t.distCellsB = new Float64Array(DENOISE_DISPLAY_BANDS)
+      t.distInB = new Float64Array(DENOISE_DISPLAY_BANDS)
+      t.distOutB = new Float64Array(DENOISE_DISPLAY_BANDS)
+      t.distIn = 0
+      t.distOut = 0
+    }
+    const { gain, bandMap } = this
+    const chans = this.channels
+    const inv = 1 / this.thresholdLin
+    const s = 1 / nDet
+    for (let k = 0; k < this.binCount; k++) {
+      const b = bandMap[k]
+      if (b < 0) continue
+      let r = 0
+      let i = 0
+      for (let c = 0; c < nDet; c++) { r += chans[c].rRe[k]; i += chans[c].rIm[k] }
+      r *= s
+      i *= s
+      const p = r * r + i * i
+      if (!(p >= noise[k] * inv)) continue
+      const gp = gain[k] * gain[k] * p
+      t.distCellsB[b]++
+      t.distInB[b] += p
+      t.distOutB[b] += gp
+      t.distIn += p
+      t.distOut += gp
+    }
+  }
+
   /** IN is the input's power (before DISTANCE as well), OUT the gain on what the gain was decided on. */
   _meter(powers) {
     const { gain, bandMap, meterIn, meterOut } = this
@@ -994,7 +1058,8 @@ export class DenoiserKernel {
     const bins = this.binCount
     if (lead.pending) {
       const mix = this.distanceMix
-      for (const ch of chans) ch.finishWpe(mix)
+      const keepR = !!(this.distanceTally && this.voiceTally && lead.wpeFrame)
+      for (const ch of chans) ch.finishWpe(mix, keepR)
       // Decide on the mean of the channels the input carries (the profile is
       // learned on the same mix), or on channel 0's own spectrum.
       const nDet = Math.min(nIn, chans.length)
@@ -1028,12 +1093,13 @@ export class DenoiserKernel {
       }
       const mask = this.transientLocal ? this._transientMask(re, im) : null
       this._decide(re, im, bins)
+      if (keepR) this._tallyDistance(nDet)
       this._bgPowers = null
       for (const ch of chans) ch.synth(this.gain, this.delta, mask ? this.tGain : null, mask)
     }
     // ADAPTIVE: a frame that still holds a run of zeros is not tracked (see _decide).
     this.framePartSilent = this.sampleCount - this.lastZeroRunAt < this.fftSize + this.hopSize
-    const on = this.distanceMix > 0
+    const on = this.distanceMix > 0 || this.distanceTally
     for (const ch of chans) ch.startFrame(on)
   }
 

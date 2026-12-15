@@ -94,6 +94,9 @@ const ROOM_TAPER = downwardTaper(0, 100)
  * DISTANCE (dev only, December 2026): the Dereverb plugin's online WPE on this
  * plugin's own STFT, before the noise gain — so the noise is learned from the
  * file as it is, whatever DISTANCE is set to. Downward like the others.
+ * SHOWN AS REVERB (owner, December 2026): it takes the room's reverberation
+ * off the voice while it speaks, ECHO the tail after words — two jobs, two
+ * plain names. Panel only: the param, ids and `data-help` keep `distance`.
  */
 const showDistance = DEV_TUNING_PANELS
 const DISTANCE_MARKS = ROOM_MARKS
@@ -354,6 +357,17 @@ const roomKeyTitle = computed(() => {
 })
 
 /**
+ * REVERB (DISTANCE, dev) on the spectrum: the reverberation the WPE filter
+ * can take off, from the same measurement (voiceLoss.distanceBandsDb); the
+ * fader's share is applied in DenoiseSpectrum, so a move needs no re-measure.
+ */
+const reverbBands = computed(() => voiceLoss.value?.distanceBandsDb ?? null)
+const reverbKeyTitle = computed(() => {
+  if (!reverbBands.value) return 'The reverberation REVERB can still take off, once measured'
+  return 'The reverberation REVERB can still take off, on average where it stands over the noise: the blue area runs from where REVERB leaves it now down to the noise, so it shrinks as you raise REVERB and is gone at 100; the dashed line is where it started. Measured on a short sample, while the filter is still learning the room, so on a long file it takes a little more'
+})
+
+/**
  * The window is resizable: a drag's extra height goes to the spectrum and the
  * faders beside it (one height, so the fader's travel stays level with the plot).
  */
@@ -535,23 +549,24 @@ const fmtPct = v => `${Math.round(v)}`
         </div>
         <div v-if="showDistance" data-help="distance" data-bench>
           <ModulaFader
-            label="DISTANCE" aria-label="Distance"
+            label="REVERB" aria-label="Reverb"
             :model-value="distance" :min="0" :max="100" :step="1"
             :default-value="D.distance" :format-value="fmtRoom"
             :marks="DISTANCE_MARKS" :taper="DISTANCE_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
             :disabled="!engaged"
-            title="Distance (dev): takes the room's reverberation off the voice (the Dereverb plugin's online WPE), before the noise cut. It learns the room as it plays. OFF leaves it alone. Double-click to reset"
+            title="Reverb (dev): takes the room's reverberation off the voice while it speaks (the Dereverb plugin's online WPE), before the noise cut; ECHO turns down the tail after words. It learns the room as it plays. OFF leaves it alone. Double-click to reset"
             @update:model-value="setDistance"
           />
         </div>
         </div>
         <div class="dn-display">
           <div class="dn-legend">
-            <div class="dn-keys">
+            <div class="dn-keys" :class="{ 'is-dense': showDistance }">
               <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
               <span title="Where these settings put the noise, measured: it sinks as THRESH and REDUCTION go up"><i class="dn-key is-leak" />NOISE</span>
               <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
               <span :class="{ 'is-idle': !roomBands }" :title="roomKeyTitle"><i class="dn-key is-room" />ECHO</span>
+              <span v-if="showDistance" :class="{ 'is-idle': !reverbBands }" :title="reverbKeyTitle"><i class="dn-key is-reverb" />REVERB</span>
               <span><i class="dn-key is-voice" />VOICE LOST</span>
             </div>
           </div>
@@ -569,6 +584,9 @@ const fmtPct = v => `${Math.round(v)}`
             :room-before-db="roomBands?.before ?? null"
             :room-after-db="roomBands?.after ?? null"
             :room-max-db="roomBands?.max ?? null"
+            :reverb-before-db="showDistance ? reverbBands?.before ?? null : null"
+            :reverb-after-db="showDistance ? reverbBands?.after ?? null : null"
+            :reverb-mix="distance / 100"
           />
         </div>
         </div>
@@ -730,6 +748,9 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-keys { margin-right: auto; display: flex; align-items: center; gap: 12px; }
 .dn-keys > span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .dn-keys > span.is-idle { opacity: .4; }
+/* With REVERB's key (dev) six keys share the row: tighter, so VOICE LOST still fits. */
+.dn-keys.is-dense { gap: 9px; letter-spacing: .07em; }
+.dn-keys.is-dense > span { gap: 5px; }
 .dn-key { display: inline-block; width: 14px; height: 2px; }
 .dn-key.is-now { height: 2px; border-radius: 1px; background: #d6dee2; }
 .dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
@@ -737,6 +758,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
 .dn-key.is-before { width: 14px; height: 0; border-top: 2px dashed #e8a33d; }
 .dn-key.is-removed-noise { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .45) 0 1px, rgba(255, 255, 255, .08) 1px 4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
+.dn-key.is-reverb { width: 12px; height: 8px; border-radius: 2px; background: rgba(94, 162, 255, .45); box-shadow: inset 0 1.5px 0 #5ea2ff; }
 .dn-key.is-room { width: 12px; height: 8px; border-radius: 2px; background: rgba(169, 139, 255, .45); box-shadow: inset 0 1.5px 0 #a98bff; }
 .dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--m-accent) 60%, transparent); }
 

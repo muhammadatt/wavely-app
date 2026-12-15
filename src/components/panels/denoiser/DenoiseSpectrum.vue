@@ -13,6 +13,8 @@
  * top, as deep as the settings' mean cut on the voice there (`voiceLossDb`)
  * and stronger in colour the deeper (full at VOICE_LANE_FULL_DB) — the other
  * side of the trade-off: the noise sinks, the red grows.
+ * ECHO (violet) and REVERB (blue, dev — the DISTANCE param) are "available"
+ * areas: what each fader could still take off, shrinking as it rises.
  * Removed (owner, December 2026): a grey VOICE area (the voice's level per
  * band) and a point readout under the plot reading the voice-to-noise gap at
  * one frequency — they explained the red strip but did not help choose a
@@ -55,6 +57,16 @@ const props = defineProps({
   roomAfterDb: { type: Object, default: null },
   /** The same at ECHO 100 (after): the most ECHO can reach. The area is ECHO after → this. */
   roomMaxDb: { type: Object, default: null },
+  /**
+   * REVERB (the DISTANCE param, dev): the reverberation the WPE filter takes
+   * off at its top, per display band, dB on the profile's scale — before the
+   * cut and after the noise gain at REVERB 0 (denoiserVoiceLoss.js
+   * distanceBands). NaN where too few. null = not shown.
+   */
+  reverbBeforeDb: { type: Object, default: null },
+  reverbAfterDb: { type: Object, default: null },
+  /** The REVERB fader, 0–1: it leaves (1 − mix)² of the reverberation's power. */
+  reverbMix: { type: Number, default: 0 },
 })
 
 /** The voice-lost strip above the plot: its box (px, added to `height`), and the bars' reach. */
@@ -66,6 +78,8 @@ const VOICE_LANE_FULL_DB = 6
 const VOICE_RED = '#ff5f57'
 /** ROOM's colour: apart from the noise's amber, the voice's red and INPUT's grey. */
 const ROOM_VIOLET = '#a98bff'
+/** REVERB's colour: blue, apart from ECHO's violet. */
+const REVERB_BLUE = '#5ea2ff'
 
 
 const MIN_DB = -120
@@ -183,26 +197,14 @@ function draw(now = performance.now()) {
     }
   }
 
-  // ECHO AVAILABLE (owner, December 2026): the echo these settings could
-  // still take off — an area from where ECHO leaves it now down to where ECHO
-  // 100 would leave it, so it shrinks as the fader rises and is gone at the
-  // top; the dashed line is where the echo moments started (ECHO off). Drawn
-  // like NOISE: an amount still to remove, not a level. Two earlier pictures
-  // — the echo's level (before dashed, after filled) and an "echo removed"
-  // band — read as a target ECHO could only dent (2–4 dB on a real room), and
-  // the level held the word's own dying end too. The area stops at the
-  // noise's own area, so the two never mix into a third colour. Bands with
-  // too few tail cells are gaps, not guesses.
-  const rb = props.roomBeforeDb
-  const ra = props.roomAfterDb
-  const rm = props.roomMaxDb
-  if (rb && ra && rm && rb.length === ra.length && rm.length === ra.length) {
-    const n = ra.length
-    const a = props.voiceBusy ? 0.5 : 1
-    const ok = b => ra[b] === ra[b] && rb[b] === rb[b] && rm[b] === rm[b]
+  /**
+   * An "available" area: per band from `topDb` down to `bottomDb` (clamped at
+   * the noise's area, so the two never mix into a third colour), with a
+   * dashed line at `startDb`, where it started. Runs of drawable bands only;
+   * a run touching an end of the axis is held out to the plot's side.
+   */
+  const availableArea = (n, ok, topDb, bottomDb, startDb, colour, a) => {
     const floorY = b => (line && line.length === n ? yOfDb(noiseAfter(b)) : base)
-    // Runs of drawable bands, each as points [x, band]; a run touching an end
-    // of the axis is held out to the plot's side, as the other curves are.
     const runs = []
     let run = null
     for (let b = 0; b < n; b++) {
@@ -211,9 +213,9 @@ function draw(now = performance.now()) {
       run.push([xOfBand(b, n), b])
       if (b === n - 1) run.push([GL + pw, b])
     }
-    const top = b => yOfDb(Math.max(ra[b], rm[b]))
-    const bottom = b => Math.max(top(b), Math.min(yOfDb(rm[b]), floorY(b)))
-    g.fillStyle = withAlpha(ROOM_VIOLET, 0.5 * a)
+    const top = b => yOfDb(topDb(b))
+    const bottom = b => Math.max(top(b), Math.min(yOfDb(bottomDb(b)), floorY(b)))
+    g.fillStyle = withAlpha(colour, 0.5 * a)
     for (const r of runs) {
       for (let i = 0; i + 1 < r.length; i++) {
         const [x0, b0] = r[i]
@@ -227,21 +229,62 @@ function draw(now = performance.now()) {
         g.fill()
       }
     }
-    const strokeRuns = (yOf, style, dash) => {
-      g.setLineDash(dash)
-      g.strokeStyle = style
-      g.lineWidth = 1.2
-      g.lineJoin = 'round'
-      for (const r of runs) {
-        if (r.length < 2) continue
-        g.beginPath()
-        r.forEach(([x, b], i) => (i ? g.lineTo(x, yOf(b)) : g.moveTo(x, yOf(b))))
-        g.stroke()
-      }
-      g.setLineDash([])
+    g.setLineDash([4, 3])
+    g.strokeStyle = withAlpha(colour, 0.8 * a)
+    g.lineWidth = 1.2
+    g.lineJoin = 'round'
+    for (const r of runs) {
+      if (r.length < 2) continue
+      g.beginPath()
+      r.forEach(([x, b], i) => (i ? g.lineTo(x, yOfDb(startDb(b))) : g.moveTo(x, yOfDb(startDb(b)))))
+      g.stroke()
     }
-    // Where the echo moments started: dashed, as NOISE PROFILE is.
-    strokeRuns(b => yOfDb(rb[b]), withAlpha(ROOM_VIOLET, 0.8 * a), [4, 3])
+    g.setLineDash([])
+  }
+  const fadeA = props.voiceBusy ? 0.5 : 1
+
+  // REVERB AVAILABLE (dev): the reverberation the WPE filter can still take
+  // off — from where these settings leave it (the measured after × (1 − mix)²)
+  // down to the noise, since REVERB 100 removes all of what it predicts. So
+  // it shrinks as the fader rises and is gone at the top; dashed where it
+  // started. Drawn first, under ECHO: it sits mostly inside speech, ECHO
+  // after words.
+  const vb = props.reverbBeforeDb
+  const va = props.reverbAfterDb
+  if (vb && va && vb.length === va.length) {
+    const left = 1 - Math.min(1, Math.max(0, props.reverbMix))
+    const shift = left > 0 ? 20 * Math.log10(left) : -Infinity
+    availableArea(
+      va.length,
+      b => va[b] === va[b] && vb[b] === vb[b],
+      b => va[b] + shift,
+      () => -Infinity,
+      b => vb[b],
+      REVERB_BLUE, fadeA,
+    )
+  }
+
+  // ECHO AVAILABLE (owner, December 2026): the echo these settings could
+  // still take off — an area from where ECHO leaves it now down to where ECHO
+  // 100 would leave it, so it shrinks as the fader rises and is gone at the
+  // top; the dashed line is where the echo moments started (ECHO off). Drawn
+  // like NOISE: an amount still to remove, not a level. Two earlier pictures
+  // — the echo's level (before dashed, after filled) and an "echo removed"
+  // band — read as a target ECHO could only dent (2–4 dB on a real room), and
+  // the level held the word's own dying end too. Bands with too few tail
+  // cells are gaps, not guesses.
+  const rb = props.roomBeforeDb
+  const ra = props.roomAfterDb
+  const rm = props.roomMaxDb
+  if (rb && ra && rm && rb.length === ra.length && rm.length === ra.length) {
+    availableArea(
+      ra.length,
+      b => ra[b] === ra[b] && rb[b] === rb[b] && rm[b] === rm[b],
+      b => Math.max(ra[b], rm[b]),
+      b => rm[b],
+      b => rb[b],
+      ROOM_VIOLET, fadeA,
+    )
   }
 
   // INPUT, while playing: the input per band, one solid line.
@@ -299,7 +342,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb, props.roomBeforeDb, props.roomAfterDb], schedule)
+watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb, props.roomBeforeDb, props.roomAfterDb, props.roomMaxDb, props.reverbBeforeDb, props.reverbAfterDb, props.reverbMix], schedule)
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)

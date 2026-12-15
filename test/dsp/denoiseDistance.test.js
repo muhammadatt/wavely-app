@@ -10,6 +10,7 @@ import {
   DENOISER_PREROLL_S, DENOISER_ADAPTIVE_PREROLL_S, DENOISER_DISTANCE_PREROLL_S,
 } from '../../src/audio/denoiserProcessor.js'
 import { DENOISE_FFT_SIZE, DENOISE_HOP_SIZE } from '../../src/audio/dsp/spectralDenoise.js'
+import { measureVoiceLoss } from '../../src/audio/denoiserVoiceLoss.js'
 
 const SR = 44100
 const L = DENOISER_LATENCY_SAMPLES
@@ -232,4 +233,33 @@ test('pre-roll: DISTANCE needs the Dereverb plugin\'s 4 s', () => {
 test('processDenoiserBuffer reports the new latency', () => {
   const { latencySamples } = processDenoiserBuffer([new Float32Array(SR / 4)], SR, {})
   assert.equal(latencySamples, L)
+})
+
+test('REVERB on the display: the offline tally runs the filter without touching the audio or the other figures', () => {
+  const { wet } = roomScene(6, 0.002)
+  const profile = new Float32Array(DENOISE_FFT_SIZE / 2 + 1).fill((0.004 ** 2 / 12) * (3 * DENOISE_FFT_SIZE) / 8)
+  const base = { profile, reductionDb: 12, reverbAmount: 50, reverbDecayS: 0.6 }
+  // The kernel's own output: bit-identical with the tally on at DISTANCE 0.
+  const a = render(wet, base)
+  const b = render(wet, { ...base, distanceTally: true })
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff = Math.max(diff, Math.abs(a[i] - b[i]))
+  assert.equal(diff, 0)
+  // VOICE and ECHO read the same; REVERB's bands come with them.
+  const off = measureVoiceLoss(wet, SR, base)
+  const on = measureVoiceLoss(wet, SR, { ...base, distanceTally: true })
+  assert.equal(off.distanceBandsDb, null)
+  assert.equal(on.totalDb, off.totalDb)
+  assert.equal(on.roomDb, off.roomDb)
+  assert.deepEqual(Array.from(on.bandsDb), Array.from(off.bandsDb))
+  const d = on.distanceBandsDb
+  assert.ok(d, 'no REVERB bands on a reverberant scene')
+  let drawn = 0
+  for (let k = 0; k < d.before.length; k++) {
+    if (!(d.before[k] === d.before[k])) continue
+    drawn++
+    // After the noise gain it can only be lower.
+    assert.ok(d.after[k] <= d.before[k] + 1e-6, `band ${k}: after ${d.after[k]} over before ${d.before[k]}`)
+  }
+  assert.ok(drawn > 10, `only ${drawn} bands drawn`)
 })

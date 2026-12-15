@@ -19,7 +19,7 @@ import {
 import { peakColumns, waveColumns } from '../audio/renderer.js'
 import { noiseDropDb, cachedNoiseDropDb } from '../audio/denoiserNoiseDrop.js'
 import { VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB } from '../audio/denoiserVoiceLoss.js'
-
+import { DEV_TUNING_PANELS } from '../devFlags.js'
 import {
   PROFILE_GAP_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning, selectionCheck,
 } from '../audio/dsp/spectralDenoise.js'
@@ -909,7 +909,10 @@ const copies = pluginCopies((copy, life) => {
           // order), not now with the stand-in and again after.
           if (await measureDecay(w, my)) { if (my === seq) measureAfterDecay = true; return }
           if (my !== seq) return
-          w.postMessage({ type: 'measure', seq: my, params: toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }) })
+          // DISTANCE's band on the display (dev, like the fader): the filter is
+          // run alongside, tally only, and the panel scales it by the fader.
+          const params = { ...toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }), distanceTally: DEV_TUNING_PANELS }
+          w.postMessage({ type: 'measure', seq: my, params })
         }
         watch(
           [reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart, noiseMode, profile, engaged, () => isOpen(windowId),
