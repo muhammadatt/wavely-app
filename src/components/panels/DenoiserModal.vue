@@ -59,8 +59,16 @@ const benchOpen = ref(false)
 const METER_LEN = 110
 const METER_FLOOR_DB = -90
 const D = DENOISER_DEFAULTS
-/** One STFT hop (512 samples at 44.1 kHz), the Echo start bench row's step. */
-const HOP_MS = 512 / 44.1
+/**
+ * One STFT hop (512 samples) at the active file's rate, ms: the Echo start
+ * bench row's step. The kernel rounds the start to whole hops at that rate.
+ */
+const hopMs = computed(() => 512 / ((noiseStrip.value?.sampleRate || 44100) / 1000))
+/** The hops the kernel runs for the stored start (46 ms = the shipping 50 ms, as toKernelParams maps it). */
+const echoStartHops = computed(() => {
+  const ms = echoStart.value === D.echoStart ? 50 : echoStart.value
+  return Math.max(1, Math.round(ms / hopMs.value))
+})
 /** Engraved beside the faders. */
 const SENS_MARKS = [{ value: 12, label: '+12' }, { value: 6, label: '+6' }, { value: 0, label: '0' }, { value: -6, label: '−6' }]
 const REDUCTION_MARKS = [{ value: 60, label: '60' }, { value: 40, label: '40' }, { value: 20, label: '20' }, { value: 0, label: '0' }]
@@ -645,8 +653,8 @@ const fmtPct = v => `${Math.round(v)}`
         >
           <span class="dn-bench-label">Echo start</span>
           <input
-            type="range" min="1" max="8" step="1" :value="Math.round(echoStart / HOP_MS)" :disabled="!engaged"
-            @input="setEchoStart(Math.round($event.target.value * HOP_MS))" @dblclick="setEchoStart(D.echoStart)"
+            type="range" min="1" max="8" step="1" :value="echoStartHops" :disabled="!engaged"
+            @input="setEchoStart(Math.round($event.target.value * hopMs))" @dblclick="setEchoStart(D.echoStart)"
           >
           <span class="dn-bench-value">{{ echoStart }}</span>
         </label>

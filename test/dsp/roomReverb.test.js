@@ -260,3 +260,17 @@ test('ECHO available: full at ECHO 0, shrinks as ECHO rises and is gone at ECHO 
     if (Number.isFinite(after[b]) && Number.isFinite(max[b])) assert.ok(max[b] <= after[b] + 1e-6, `band ${b}`)
   }
 })
+
+test('ECHO 0: VOICE does not hear the predicted tail (it is there for the ECHO area only)', async () => {
+  const { measureVoiceLoss } = await import('../../src/audio/denoiserVoiceLoss.js')
+  const { mix } = inRoom(syllables(SR * 8), 0.5)
+  const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 6, smoothing: 100, reverbAmount: 0 }
+  // A longer room predicts a bigger tail; with ECHO off that may move the
+  // ECHO area but never the voice figure.
+  const short = measureVoiceLoss(mix, SR, { ...params, reverbDecayS: 0.2 })
+  const long = measureVoiceLoss(mix, SR, { ...params, reverbDecayS: 1.2 })
+  assert.ok(short.totalDb != null)
+  assert.equal(short.totalDb, long.totalDb)
+  assert.deepEqual([...short.bandsDb], [...long.bandsDb])
+  assert.ok(long.roomBandsDb && long.roomMaxDb >= long.roomDb, 'the area still shows at ECHO 0')
+})

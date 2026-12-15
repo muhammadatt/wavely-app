@@ -88,12 +88,14 @@ export function measureVoiceLoss(mono, sampleRate, kernelParams) {
   const roomDb = roomDropDb(tally)
   const roomBandsDb = roomDb == null ? null : roomBands(tally)
   let roomMaxDb = null
-  if (roomBandsDb) {
+  // Whenever there is a tail, even one too thin to draw per band: the ECHO
+  // row's "of" figure must not fall back to what is already taken.
+  if (roomDb != null) {
     const amount = +kernelParams.reverbAmount || 0
     const reach = amount >= ECHO_REACH_AMOUNT ? tally : runTally(mono, sampleRate, { ...kernelParams, reverbAmount: ECHO_REACH_AMOUNT })
     roomMaxDb = roomDropDb(reach)
-    roomBandsDb.max = roomBands(reach)?.after ?? roomBandsDb.after
     if (!(roomMaxDb >= roomDb)) roomMaxDb = roomDb // never "reached" more than reachable
+    if (roomBandsDb) roomBandsDb.max = roomBands(reach)?.after ?? roomBandsDb.after
   }
   return { ...voiceResult(tally), roomDb, roomMaxDb, roomBandsDb }
 }

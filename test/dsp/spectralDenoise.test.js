@@ -590,3 +590,33 @@ test('AUTO: no steady stretch anywhere falls back to the quietest share and says
   const steady = learnNoiseProfile(noise(n, 0.01, 5))
   assert.ok(steady.ok && !steady.fallback && steady.frames === Math.round(2 * SR / 512))
 })
+
+test('noiseFrameColumns: on a grid finer than a hop, consecutive frames mark every column between them', () => {
+  const sr = 44100, hop = 512, fft = 2048
+  // 2 s over 4096 columns (~0.5 ms each, ~24 to a hop): a run of 20 frames
+  // is one unbroken run of lit columns.
+  const frames = Int32Array.from({ length: 20 }, (_, i) => 40 + i)
+  const cols = noiseFrameColumns(frames, [{ start: 0, end: 2 }], [2 * sr], 0, 2, sr, 4096)
+  const lit = [...cols.keys()].filter(c => cols[c] > 0)
+  assert.ok(lit.length > 400, `${lit.length} columns`)
+  assert.equal(lit[lit.length - 1] - lit[0] + 1, lit.length, 'no gaps')
+  const centre = (40 * hop + fft / 2) / sr
+  assert.ok(Math.abs(lit[0] * 2 / 4096 - (centre - hop / sr / 2)) < 1e-3)
+})
+
+test('AUTO: a steady window never bridges a join between spans', () => {
+  // Steady noise in 0.15 s pieces joined end to end: whole, it is all steady;
+  // told where the joins are, no 0.2 s window avoids one, so it falls back.
+  const n = SR * 6
+  const x = noise(n, 0.01, 9)
+  assert.ok(!learnNoiseProfile(x).fallback)
+  const piece = Math.round(SR * 0.15)
+  const joins = []
+  for (let j = piece; j < n; j += piece) joins.push(j)
+  const p = learnNoiseProfile(x, { joins })
+  assert.ok(p.ok && p.fallback)
+  // Pieces long enough for a window between joins still count as steady.
+  const wide = []
+  for (let j = SR; j < n; j += SR) wide.push(j)
+  assert.ok(!learnNoiseProfile(x, { joins: wide }).fallback)
+})

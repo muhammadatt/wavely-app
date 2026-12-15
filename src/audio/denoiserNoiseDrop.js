@@ -42,7 +42,14 @@ function powerOf(a, from, to) {
 }
 
 const cache = new Map()
-const key = (p) => `${+p.reductionDb.toFixed(2)}|${+p.thresholdDb.toFixed(2)}|${+p.smoothing.toFixed(1)}|${+(p.reverbAmount ?? 0).toFixed(1)}|${+(p.reverbDecayS ?? 0).toFixed(3)}|${p.reverbWeightMin ?? ''}|${p.reverbWeightHiDb ?? ''}|${p.reverbLateS ?? ''}`
+// With ECHO off the room's settings render nothing, so they stay out of the
+// key: a room decay landing at ECHO 0 is not a new setting to measure.
+const key = (p) => {
+  const base = `${+p.reductionDb.toFixed(2)}|${+p.thresholdDb.toFixed(2)}|${+p.smoothing.toFixed(1)}`
+  const amount = +(p.reverbAmount ?? 0)
+  if (!(amount > 0)) return base
+  return `${base}|${+amount.toFixed(1)}|${+(p.reverbDecayS ?? 0).toFixed(3)}|${p.reverbWeightMin ?? ''}|${p.reverbWeightHiDb ?? ''}|${p.reverbLateS ?? ''}`
+}
 
 /** The cached drop (dB, ≥ 0) for these settings, or undefined if not yet measured. */
 export function cachedNoiseDropDb(p) {

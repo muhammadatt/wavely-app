@@ -293,7 +293,9 @@ export class DenoiserKernel {
       this.reverbLag = lag
       if (this.reverbRing) {
         this.reverbRing = Array.from({ length: lag + 1 }, () => new Float64Array(this.binCount))
-        this.reverbHead = 0
+        // The whole history starts again: a smoothed PSD and peaks carried
+        // over from the old lag would predict from a ring of zeros.
+        this._resetReverb()
       }
     }
     const lagS = (this.reverbLag * this.hopSize) / this.sampleRate
@@ -563,35 +565,36 @@ export class DenoiserKernel {
       for (let k = 0; k < late.length; k++) ref[k] = late[k] * c
       late = ref
     }
+    // VOICE hears the tail only while ECHO is on. At ECHO 0 the tail is
+    // predicted for the ROOM tally alone (`reverbTally`): the noise cut takes
+    // the tail with everything else, and VOICE reads as it did with no tail.
+    const vlate = this.reverbOn ? late : null
     for (let k = 0; k < powers.length; k++) {
       const b = bandMap[k]
       if (b < 0) continue
       t.cells++
-      const base = noise[k] * inv + (late ? late[k] : 0)
       const p = powers[k]
-      if (p <= base * VOICE_MARGIN) {
-        // REVERB: a cell the predicted tail owns (at least the noise's mean,
-        // and not voice) is ROOM — its energy before and after, so the panel
-        // can say how far the tail came down (power-weighted: the tail is
-        // heard as energy, not as a count of cells).
-        if (late && late[k] >= noise[k] * inv) {
-          const gp = gain[k] * gain[k] * p
-          t.roomIn += p
-          t.roomOut += gp
-          // Per display band too, for the spectrum's ROOM area.
-          if (t.roomCellsB) {
-            t.roomCellsB[b]++
-            t.roomInB[b] += p
-            t.roomOutB[b] += gp
-          }
+      // ROOM: a cell the predicted tail owns (at least the noise's mean, and
+      // under it + the noise by VOICE_MARGIN) — its energy before and after
+      // (power-weighted: the tail is heard as energy, not a count of cells).
+      // The same cells at every ECHO setting, ECHO 0 included.
+      if (late && late[k] >= noise[k] * inv && p <= (noise[k] * inv + late[k]) * VOICE_MARGIN) {
+        const gp = gain[k] * gain[k] * p
+        t.roomIn += p
+        t.roomOut += gp
+        if (t.roomCellsB) {
+          t.roomCellsB[b]++
+          t.roomInB[b] += p
+          t.roomOutB[b] += gp
         }
-        continue
       }
+      const base = noise[k] * inv + (vlate ? vlate[k] : 0)
+      if (p <= base * VOICE_MARGIN) continue
       // And a neighbour over VOICE_NEIGHBOUR: a partial or a fricative
       // spreads over bins (Hann's main lobe), a noise outlier stands alone —
       // alone, ~30 of them in 10 s of pure noise read as a 14 dB "cut".
-      const lo = k > 0 ? powers[k - 1] / (noise[k - 1] * inv + (late ? late[k - 1] : 0)) : 0
-      const hi = k + 1 < powers.length ? powers[k + 1] / (noise[k + 1] * inv + (late ? late[k + 1] : 0)) : 0
+      const lo = k > 0 ? powers[k - 1] / (noise[k - 1] * inv + (vlate ? vlate[k - 1] : 0)) : 0
+      const hi = k + 1 < powers.length ? powers[k + 1] / (noise[k + 1] * inv + (vlate ? vlate[k + 1] : 0)) : 0
       if (lo <= VOICE_NEIGHBOUR && hi <= VOICE_NEIGHBOUR) continue
       // Each voice cell counts once, as its cut in dB: power weighting let
       // the loud vowels (gain 1) hide every quiet detail cut away.

@@ -207,17 +207,19 @@ export const AUTO_STEADY_RANGE_DB = 6
 /**
  * The quietest steady frames, up to `take`, in frame order — or null when
  * fewer than `minFrames` qualify. `levels` is [{ f, db }] for every non-silent
- * frame, in frame order.
+ * frame, in frame order; `broken` (per frame, optional) marks frames that are
+ * not continuous audio (they straddle a join), which no window may hold.
  */
 export function quietestSteadyFrames(levels, frameCount, {
   take,
+  broken = null,
   minFrames = 16,
   halfWidth = 9,
   spreadDb = AUTO_STEADY_SPREAD_DB,
   rangeDb = AUTO_STEADY_RANGE_DB,
 } = {}) {
   const dbAt = new Float64Array(frameCount).fill(NaN)
-  for (const l of levels) dbAt[l.f] = l.db
+  for (const l of levels) if (!broken?.[l.f]) dbAt[l.f] = l.db
   const steady = []
   for (const l of levels) {
     const a = l.f - halfWidth, b = l.f + halfWidth
@@ -251,6 +253,8 @@ export function quietestSteadyFrames(levels, frameCount, {
  *            steady does it fall back to the quietest `quietFraction` of frames
  *            (`fallback: true`).
  *   'all'  — every non-silent frame: the caller says the samples ARE room tone.
+ * `joins`: sample offsets where one span of the file ends and another starts
+ *   (the caller joined them); AUTO's steady windows never cross one.
  *
  * The profile is the per-bin MEDIAN of the chosen frames' power (÷ ln 2, see
  * MEDIAN_TO_MEAN), not the mean: on a file with few clean pauses the quietest
@@ -284,6 +288,7 @@ export function learnNoiseProfile(samples, {
   minFrames = 16,
   withFrames = false,
   sampleRate = 44100,
+  joins = null,
 } = {}) {
   const bins = rfftBinCount(fftSize)
   const n = samples.length
@@ -311,7 +316,20 @@ export function learnNoiseProfile(samples, {
   if (mode === 'all') {
     chosen = levels
   } else {
+    // Frames that straddle a join between spans (samples ending one place
+    // and starting another) are not continuous audio: no steady window may
+    // hold one, so none bridges two stretches of the file.
+    let broken = null
+    if (joins?.length) {
+      broken = new Uint8Array(frameCount)
+      for (const j of joins) {
+        const lo = Math.max(0, Math.floor((j - fftSize) / hopSize) + 1)
+        const hi = Math.min(frameCount - 1, Math.ceil(j / hopSize) - 1)
+        for (let f = lo; f <= hi; f++) broken[f] = 1
+      }
+    }
     chosen = quietestSteadyFrames(levels, frameCount, {
+      broken,
       take: Math.max(minFrames, Math.round(targetSeconds * sampleRate / hopSize)),
       minFrames,
       halfWidth: Math.max(1, Math.round(AUTO_STEADY_WINDOW_S * sampleRate / hopSize)),
@@ -510,7 +528,9 @@ export function selectionCheck(selPeaks, filePeaks, seconds) {
  * Where on the timeline the noise was heard, for Spectral Denoise's strip: the
  * share (0–1) of each of `columns` equal slices of [start, end) that the
  * learned frames cover. Frames are indices into the joined spans (each span's
- * samples follow the last's), placed by their centre.
+ * samples follow the last's); each covers the hop round its centre, so on a
+ * fine grid (columns shorter than a hop) consecutive frames still mark every
+ * column between them and a pause reads as one run.
  */
 export function noiseFrameColumns(frames, spans, spanLengths, start, end, sampleRate, columns,
   { fftSize = DENOISE_FFT_SIZE, hopSize = DENOISE_HOP_SIZE } = {}) {
@@ -520,15 +540,22 @@ export function noiseFrameColumns(frames, spans, spanLengths, start, end, sample
   const offsets = []
   let acc = 0
   for (const n of spanLengths) { offsets.push(acc); acc += n }
-  // One frame's share of a column: a hop's worth of time.
-  const share = (hopSize / sampleRate) / (span / columns)
+  const colS = span / columns
+  const halfHopS = hopSize / sampleRate / 2
   let k = 0
   for (const f of frames) {
     const centre = f * hopSize + fftSize / 2
     while (k + 1 < offsets.length && centre >= offsets[k + 1]) k++
     const t = spans[k].start + (centre - offsets[k]) / sampleRate
-    const c = Math.floor(((t - start) / span) * columns)
-    if (c >= 0 && c < columns) out[c] = Math.min(1, out[c] + share)
+    // The hop round the centre, shared out over the columns it overlaps.
+    const a = t - halfHopS - start
+    const z = t + halfHopS - start
+    const c0 = Math.max(0, Math.floor(a / colS))
+    const c1 = Math.min(columns - 1, Math.floor(z / colS))
+    for (let c = c0; c <= c1; c++) {
+      const cover = Math.min(z, (c + 1) * colS) - Math.max(a, c * colS)
+      if (cover > 0) out[c] = Math.min(1, out[c] + cover / colS)
+    }
   }
   return out
 }

@@ -52,11 +52,19 @@ export { PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning }
 export const NOISE_STRIP_COLUMNS = 144
 
 /**
- * Columns of the strip's WAVEFORM: finer than the strip's marks (the quietest
- * frames, ADAPTIVE's track, which stay at NOISE_STRIP_COLUMNS and are placed by
- * time), so the strip draws a continuous waveform at the panel's full width.
+ * Columns of the strip's WAVEFORM, finer than ADAPTIVE's track (which stays at
+ * NOISE_STRIP_COLUMNS, placed by time), so the strip draws a continuous
+ * waveform at the panel's full width.
  */
 export const NOISE_STRIP_WAVE_COLUMNS = 1024
+
+/**
+ * Columns AUTO's learned frames are marked in, for the strip's amber spans:
+ * finer than NOISE_STRIP_COLUMNS, whose columns grew seconds wide on a long
+ * file and lit the speech round a short pause. Adjacent marks are joined by
+ * the strip, so a pause still draws as one span.
+ */
+export const NOISE_STRIP_QUIET_COLUMNS = 4096
 
 /** Where the noise comes from: the panel's NOISE FROM tiles. */
 export const NOISE_SOURCES = ['selection', 'auto', 'adaptive']
@@ -554,7 +562,7 @@ const copies = pluginCopies((copy, life) => {
           {
             mode: source === 'selection' ? 'all' : 'auto',
             // The quietest frames' places, drawn on the strip (the whole file).
-            columns: source === 'auto' ? NOISE_STRIP_COLUMNS : 0,
+            columns: source === 'auto' ? NOISE_STRIP_QUIET_COLUMNS : 0,
             renderSpan: upstreamLabels.length === 0 ? null : (a, b, i, n) => {
               pin.check()
               return renderUpstream(
@@ -730,6 +738,9 @@ const copies = pluginCopies((copy, life) => {
         // ROOM's decay: one measurement per file version, on the same worker.
         let decaySeq = 0
         let decayKey = ''
+        // A measurement held back for the decay in flight: measured with the
+        // 0.4 s stand-in, it ran twice per file version (once more on landing).
+        let measureAfterDecay = false
         const region = () => {
           const sel = state.selection
           const dur = totalDuration.value || state.currentFile?.duration || 0
@@ -747,6 +758,13 @@ const copies = pluginCopies((copy, life) => {
               if (had && had.revision > revision) return
               roomDecays.set(docId, { revision, upstream, result })
               syncRoomDecay()
+              // The held-back measurement, now with the decay. When it changed
+              // roomDecay the watcher asks too, and the shared timer keeps one.
+              if (measureAfterDecay) {
+                measureAfterDecay = false
+                clearTimeout(timer)
+                timer = setTimeout(measure, 0)
+              }
               return
             }
             if (e.data.seq !== seq) return
@@ -757,11 +775,13 @@ const copies = pluginCopies((copy, life) => {
           return worker
         }
         /**
-         * With ROOM up, the decay of what REACHES this slot if this file
-         * version (and the slots ahead) has none yet — rendered through the
-         * live slots ahead like the profile and the voice-loss sample, or a
-         * compressor ahead would leave ROOM predicting the raw file's tail.
-         * The worker answers in order, so before the measure that follows.
+         * The decay (ECHO off included: the display shows the echo available)
+         * of what REACHES this slot if this file version (and the slots ahead)
+         * has none yet — rendered through the live slots ahead like the
+         * profile and the voice-loss sample, or a compressor ahead would leave
+         * ROOM predicting the raw file's tail. True when a measurement was
+         * sent: the worker answers in order, and the measure that wanted it
+         * waits for it.
          */
         async function measureDecay(w, my) {
           const file = state.currentFile
@@ -771,11 +791,11 @@ const copies = pluginCopies((copy, life) => {
           const key = `${docId}|${revision}|${upstream}`
           // Measured at ECHO 0 too: the display shows the echo available to cut
           // before the fader moves.
-          if (!file || key === decayKey) return
+          if (!file || key === decayKey) return false
           const e = roomDecays.get(docId)
-          if (e && e.revision === revision && e.upstream === upstream) { decayKey = key; syncRoomDecay(); return }
+          if (e && e.revision === revision && e.upstream === upstream) { decayKey = key; syncRoomDecay(); return false }
           const dur = totalDuration.value || file.duration || 0
-          if (!(dur > 0)) return
+          if (!(dur > 0)) return false
           const spans = voiceProfileSpans(0, dur, DECAY_SAMPLE_S, DECAY_SAMPLE_BLOCKS)
           const segments = state.segments
           const { sampleRate, channels } = file
@@ -787,15 +807,16 @@ const copies = pluginCopies((copy, life) => {
                 segs = await renderUpstream(effect.id, segments, sp.start, sp.end)
               } catch (err) {
                 if (my === seq) console.error('Room decay sample through the chain failed:', err)
-                return
+                return false
               }
-              if (my !== seq) return
+              if (my !== seq) return false
             }
             parts.push(renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels))
           }
           const mono = monoOf(parts)
           decayKey = key
           w.postMessage({ type: 'decay', seq: ++decaySeq, docId, revision, upstream, samples: mono, sampleRate }, [mono.buffer])
+          return true
         }
         /** Mono mix of `parts` (channel arrays), end to end. */
         function monoOf(parts) {
@@ -868,7 +889,9 @@ const copies = pluginCopies((copy, life) => {
             w.postMessage({ type: 'sample', samples: mono, sampleRate }, [mono.buffer])
             sampleKey = key
           }
-          await measureDecay(w, my)
+          // A decay just sent: measure once it lands (the worker answers in
+          // order), not now with the stand-in and again after.
+          if (await measureDecay(w, my)) { if (my === seq) measureAfterDecay = true; return }
           if (my !== seq) return
           w.postMessage({ type: 'measure', seq: my, params: toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }) })
         }
