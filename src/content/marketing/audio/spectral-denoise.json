@@ -1,8 +1,8 @@
 {
   "samples": {
     "fan": {
-      "off": "/effects/spectral-denoise/audio/fan-off.mp3",
-      "on": "/effects/spectral-denoise/audio/fan-on.mp3",
+      "off": "/effects/room-denoise/audio/fan-off.mp3",
+      "on": "/effects/room-denoise/audio/fan-on.mp3",
       "seconds": 20.48,
       "channels": 1,
       "levelDb": {
@@ -15,8 +15,8 @@
       }
     },
     "drums": {
-      "off": "/effects/spectral-denoise/audio/drums-off.mp3",
-      "on": "/effects/spectral-denoise/audio/drums-on.mp3",
+      "off": "/effects/room-denoise/audio/drums-off.mp3",
+      "on": "/effects/room-denoise/audio/drums-on.mp3",
       "seconds": 21.29,
       "channels": 2,
       "levelDb": {
@@ -29,8 +29,8 @@
       }
     },
     "viking": {
-      "off": "/effects/spectral-denoise/audio/viking-off.mp3",
-      "on": "/effects/spectral-denoise/audio/viking-on.mp3",
+      "off": "/effects/room-denoise/audio/viking-off.mp3",
+      "on": "/effects/room-denoise/audio/viking-on.mp3",
       "seconds": 22.6,
       "channels": 1,
       "levelDb": {
@@ -43,8 +43,8 @@
       }
     },
     "female": {
-      "off": "/effects/spectral-denoise/audio/female-off.mp3",
-      "on": "/effects/spectral-denoise/audio/female-on.mp3",
+      "off": "/effects/room-denoise/audio/female-off.mp3",
+      "on": "/effects/room-denoise/audio/female-on.mp3",
       "seconds": 18.98,
       "channels": 2,
       "levelDb": {

@@ -1042,3 +1042,35 @@ test('the reduction the meter reports is the one the blend leaves', () => {
     'trim leaked into a notch depth it should cancel out of',
   )
 })
+
+test('stereo stays in step through the mono blocks a stopped transport gets', () => {
+  // Built mono, handed mono while stopped: a channel or detector that joined or
+  // fell behind on another hop phase applied gains decided for another moment.
+  const n = SR * 2
+  const x = new Float32Array(n)
+  let s = 7
+  for (let i = 0; i < n; i++) {
+    s = (s * 1103515245 + 12345) >>> 0
+    x[i] = 0.2 * Math.sin(2 * Math.PI * 2500 * i / SR) + 0.05 * (s / 4294967296 - 0.5)
+  }
+  const k = new ResonanceKernel(SR)
+  k.setParams(toKernelParams(RESONANCE_DEFAULTS))
+  const N = 128
+  const block = (chs, src, at) => {
+    const inp = Array.from({ length: chs }, () => (src ? src.subarray(at, at + N) : new Float32Array(N)))
+    const out = Array.from({ length: chs }, () => new Float32Array(N))
+    k.process(inp, out, N)
+    return out
+  }
+  for (let i = 0; i < 7; i++) block(1, null, 0)
+  let worst = 0
+  for (const gap of [3, 5, 1]) {
+    for (let at = 0; at + N <= n; at += N) {
+      const [l, r] = block(2, x, at)
+      for (let i = 0; i < N; i++) worst = Math.max(worst, Math.abs(l[i] - r[i]))
+    }
+    for (let i = 0; i < gap; i++) block(1, null, 0)
+  }
+  // ~7e-7 left is float32 rounding; left behind it was 0.3.
+  assert.ok(worst < 1e-5, `channels ${worst.toExponential(2)} apart`)
+})

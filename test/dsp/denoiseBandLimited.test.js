@@ -52,7 +52,7 @@ for (const noiseMode of ['learned', 'adaptive']) {
   test(`ECHO on a band-limited source stays finite (${noiseMode})`, () => {
     const x = source()
     const profile = learnNoiseProfile(x).profile
-    for (const p of [{ reverbAmount: 50 }, { reverbAmount: 100, reductionDb: 30 }]) {
+    for (const p of [{ reverbAmount: 50 }, { reverbAmount: 100, reductionDb: 30 }, { reverbAmount: 50, distanceMix: 1 }]) {
       const y = processDenoiserBuffer([x], SR, { profile, noiseMode, reductionDb: 18, reverbDecayS: 0.34, ...p }).channelData[0]
       const bad = y.findIndex(v => !Number.isFinite(v))
       assert.equal(bad, -1, `${JSON.stringify(p)}: non-finite from ${(bad / SR).toFixed(2)} s`)

@@ -33,8 +33,11 @@ export class StftProcessor {
    * @param {object} opts
    * @param {number} [opts.fftSize=2048]
    * @param {number} [opts.hopSize=512]
+   * @param {Float64Array} [opts.window] analysis AND synthesis window
+   *   (default periodic Hann). The overlap-add divides by the accumulated
+   *   window², so any window with overlap reconstructs exactly.
    */
-  constructor({ fftSize = 2048, hopSize = 512 } = {}) {
+  constructor({ fftSize = 2048, hopSize = 512, window = null } = {}) {
     if (fftSize % hopSize !== 0) {
       throw new Error('fftSize must be an integer multiple of hopSize')
     }
@@ -42,7 +45,8 @@ export class StftProcessor {
     this.hopSize = hopSize
     this.binCount = rfftBinCount(fftSize)
     this.fft = getFFT(fftSize)
-    this.window = hannPeriodic(fftSize)
+    this.window = window ?? hannPeriodic(fftSize)
+    if (this.window.length !== fftSize) throw new Error('window length must equal fftSize')
 
     // Input side: circular buffer holding the most recent fftSize samples.
     this.inRing = new Float64Array(fftSize)
@@ -92,6 +96,22 @@ export class StftProcessor {
     this.outWrite = this.hopSize
     this.outCount = this.hopSize
     this.frameCount = 0
+  }
+
+  /**
+   * Join `other`'s clock: the same hop phase and output delay, with this
+   * instance's own (silent) history. For a channel that appears mid-stream
+   * beside one already running — framed from its own zero it would cut frames
+   * at different samples and leave a gain decided on one channel's frame
+   * applied to another moment on this one.
+   */
+  alignTo(other) {
+    this.inWrite = other.inWrite
+    this.sinceHop = other.sinceHop
+    this.outRead = other.outRead
+    this.outWrite = other.outWrite
+    this.outCount = other.outCount
+    this.frameCount = other.frameCount
   }
 
   /**

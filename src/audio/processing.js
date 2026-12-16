@@ -114,6 +114,9 @@ import { MAX_ANALYSIS_SECONDS as HUM_MAX_ANALYSIS_SECONDS } from './dsp/humDetec
 import { ensureDenoiserWorklet } from './denoiserWorkletLoader.js'
 import { DENOISER_LATENCY_SAMPLES, denoiserPreRollS } from './denoiserProcessor.js'
 import { DENOISER_DEFAULTS, toKernelParams as toDenoiserKernelParams } from './effects/denoiser.js'
+import { ensureDereverbWorklet } from './dereverbWorkletLoader.js'
+import { DEREVERB_LATENCY_SAMPLES, DEREVERB_PREROLL_S } from './dereverbProcessor.js'
+import { DEREVERB_DEFAULTS, toKernelParams as toDereverbKernelParams } from './effects/dereverb.js'
 import { noiseFrameColumns } from './dsp/spectralDenoise.js'
 export { noiseFrameColumns }
 
@@ -1654,8 +1657,8 @@ export async function learnNoiseProfileRegion(
 
 
 /**
- * Apply Spectral Denoise to a region. The STFT delays the output by one frame,
- * rendered long and trimmed; the pre-roll (1 s LEARNED, 4 s ADAPTIVE) lets the
+ * Apply Spectral Denoise to a region. The STFT (and DISTANCE's deferred
+ * solve) delay the output by DENOISER_LATENCY_SAMPLES, rendered long and trimmed; the pre-roll (1 s LEARNED, 4 s ADAPTIVE) lets the
  * estimates settle as they have in the preview. Not chunked (prototype).
  */
 export function applyDenoiserRegion(segments, start, end, params, sampleRate, channels) {
@@ -1666,8 +1669,28 @@ export function applyDenoiserRegion(segments, start, end, params, sampleRate, ch
     kernelParams,
     latencySamples: DENOISER_LATENCY_SAMPLES,
     // ADAPTIVE's tracker needs ~2 s to settle on what the region opens with;
-    // LEARNED only the decision-directed estimate's 0.6 s.
-    preRollSamples: denoiserPreRollS(kernelParams.noiseMode) * sampleRate,
+    // LEARNED only the decision-directed estimate's 0.6 s; DISTANCE's WPE
+    // filter learns the room from nothing (4 s, the Dereverb plugin's).
+    preRollSamples: denoiserPreRollS(kernelParams.noiseMode, kernelParams.distanceMix) * sampleRate,
+  })
+}
+
+/**
+ * Apply Dereverb (online WPE) to a region. The STFT and the deferred solve
+ * delay the output by DEREVERB_LATENCY_SAMPLES, rendered long and trimmed. The
+ * filter starts from nothing, so DEREVERB_PREROLL_S of the audio before the
+ * region lets it learn the room first. ⚠ Not sample-identical to the preview,
+ * whose filter has learned from wherever playback started — both are the same
+ * room's filter, converging on the same answer (see DEREVERB_PREROLL_S). Not
+ * chunked: the filter's memory is long.
+ */
+export function applyDereverbRegion(segments, start, end, params, sampleRate, channels) {
+  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+    ensureWorklet: ensureDereverbWorklet,
+    processorName: 'dereverb-processor',
+    kernelParams: toDereverbKernelParams({ ...DEREVERB_DEFAULTS, ...params }),
+    latencySamples: DEREVERB_LATENCY_SAMPLES,
+    preRollSamples: Math.round(DEREVERB_PREROLL_S * sampleRate),
   })
 }
 

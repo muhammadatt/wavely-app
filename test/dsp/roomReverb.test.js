@@ -274,3 +274,33 @@ test('ECHO 0: VOICE does not hear the predicted tail (it is there for the ECHO a
   assert.deepEqual([...short.bandsDb], [...long.bandsDb])
   assert.ok(long.roomBandsDb && long.roomMaxDb >= long.roomDb, 'the area still shows at ECHO 0')
 })
+
+test('ECHO has its own depth: its cut no longer follows NOISE, and steady noise keeps NOISE’s depth', async () => {
+  // Before December 2026 the tail shared Reduction's floor, so a gentle NOISE
+  // setting held ECHO back. Now a bin the tail dominates takes ECHO's depth
+  // (echoDepthFor), blended by the tail's share of noise + tail.
+  const { echoDepthFor } = await import('../../src/audio/denoiserProcessor.js')
+  assert.equal(echoDepthFor(50), 20)
+  assert.equal(echoDepthFor(100), 40)
+  const room = inRoom(syllables(SR * 6), 0.5)
+  const base = { noiseMode: 'adaptive', thresholdDb: 3, smoothing: 100, reverbAmount: 100, reverbDecayS: 0.5 }
+  const db = ({ before, after }) => 10 * Math.log10(energy(before, () => true) / energy(after, () => true))
+  const late = (reductionDb, reverbDepthDb) => db(splitRender(room, { ...base, reductionDb, reverbDepthDb }).late)
+  const shared = late(30, null) - late(6, null)
+  const own = late(30, 'auto') - late(6, 'auto')
+  assert.ok(Math.abs(own) < Math.abs(shared) - 0.5, `late tail R6 → R30: shared ${shared.toFixed(2)} dB, own depth ${own.toFixed(2)} dB`)
+  // ECHO's depth set to NOISE's renders as the old shared floor (to rounding).
+  const p = { ...base, profile: learnNoiseProfile(room.mix).profile, noiseMode: 'learned', reductionDb: 12 }
+  const a = processDenoiserBuffer([room.mix], SR, { ...p, reverbDepthDb: null }).channelData[0]
+  const b = processDenoiserBuffer([room.mix], SR, { ...p, reverbDepthDb: 12 }).channelData[0]
+  let worst = 0
+  for (let i = 0; i < a.length; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]))
+  assert.ok(worst < 1e-5, `depth = NOISE vs shared: ${worst}`)
+  // Steady noise: ECHO's estimate rides on it too, and must not deepen NOISE.
+  const { noiseDropDb } = await import('../../src/audio/denoiserNoiseDrop.js')
+  for (const reductionDb of [6, 12]) {
+    const off = noiseDropDb({ reductionDb, thresholdDb: 3, smoothing: 100 })
+    const on = noiseDropDb({ reductionDb, thresholdDb: 3, smoothing: 100, reverbAmount: 100, reverbDecayS: 0.4 })
+    assert.ok(Math.abs(on - off) < 0.1, `NOISE ${reductionDb}: steady noise ${off.toFixed(2)} dB, with ECHO 100 ${on.toFixed(2)}`)
+  }
+})

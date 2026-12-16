@@ -1,0 +1,18 @@
+{
+  "samples": {
+    "echo": {
+      "off": "/effects/dereverb/audio/echo-off.mp3",
+      "on": "/effects/dereverb/audio/echo-on.mp3",
+      "seconds": 9.61,
+      "channels": 2,
+      "levelDb": {
+        "off": -19.78,
+        "on": -20.36
+      },
+      "peakDb": {
+        "off": 0,
+        "on": -0.23
+      }
+    }
+  }
+}

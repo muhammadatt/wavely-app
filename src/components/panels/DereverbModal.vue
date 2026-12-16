@@ -1,112 +1,155 @@
 <script setup>
 /**
- * Dereverb — the Noise Reduction 4b face (offlineFace.css): STRENGTH tiles with
- * a line on the chosen one, then a MIX card. An OFFLINE process: Process the
- * selection, listen in the editor, Undo if it is wrong (useDereverb.js).
+ * Dereverb — online WPE, live (useDereverb.js). One control: MIX. IN / OUT
+ * meters either side, DELTA to hear what is removed. The filter learns the room
+ * as the audio plays, so there is nothing to set up first.
  */
+import { ref } from 'vue'
 import { useDereverb, DEREVERB_DEFAULTS } from '../../composables/useDereverb.js'
-import { useEditorState } from '../../composables/useEditorState.js'
 import ModulaKnob from '../modula/ModulaKnob.vue'
-import ModulaButton from '../modula/ModulaButton.vue'
-import ModulaField from '../modula/ModulaField.vue'
+import LevelMeter from '../meters/LevelMeter.vue'
 import FloatingWindow from './FloatingWindow.vue'
-import { computed } from 'vue'
-import { radioArrowKey, radioTabStop } from '../../ui/radioKeys.js'
 import { usePluginWindow } from '../../composables/usePluginWindow.js'
+import { isDereverbBenchVisible } from '../../audio/effects/dereverbBench.js'
 
 defineProps({ z: { type: Number, default: 500 } })
 
-const { params, processing, setStrength, setMix, apply, cancel, closeModal } = useDereverb()
-const { state } = useEditorState()
+const {
+  mix, delay, memory, engaged, delta, inputLevels, outputLevels,
+  toggleEngaged, toggleDelta, setMix, setDelay, setMemory, apply, teardown, closeModal,
+} = useDereverb()
+
+const { isPlaying, togglePlayback, close, applyAndClose } = usePluginWindow({
+  engaged,
+  toggle: toggleEngaged,
+  apply,
+  teardown,
+  closeModal,
+})
+
+/** The dev-only tuning bench under the faceplate (dereverbBench.js). */
+const showBench = isDereverbBenchVisible()
+const benchOpen = ref(false)
 
 const ACCENT = '#e8a33d'
-const D = DEREVERB_DEFAULTS
-
-const STRENGTHS = [
-  { value: 'light', label: 'Light', sub: 'Short tail, fastest' },
-  { value: 'medium', label: 'Medium', sub: 'Most rooms' },
-  { value: 'strong', label: 'Strong', sub: 'Long tail, slowest' },
-]
-
-const ABOUT = {
-  light: 'Takes out the first tenth of a second of the room’s tail. Quick, and the gentlest on the voice.',
-  medium: 'Takes out about a fifth of a second of tail. The right first choice for a small or medium room.',
-  strong: 'Reaches further into the tail with finer timing, for a live room. Several times slower than Medium.',
-}
-
-const strengthStop = computed(() => radioTabStop(STRENGTHS, s => s.value === params.strength))
-const pick = s => setStrength(s.value)
-
-const { applyAndClose } = usePluginWindow({ apply, closeModal, closeOnlyOnSuccess: true })
+const METER_H = 180
 </script>
 
 <template>
   <FloatingWindow
     window-id="dereverb"
     :z="z"
-    :width="520"
+    :width="460"
     :accent="ACCENT"
     design="modula"
     brand-lead="DE"
     brand-tail="REVERB"
-    :show-engage="false"
-    offline
+    :engaged="engaged"
+    show-delta
+    :delta="delta"
+    :delta-disabled="!engaged"
+    delta-title="Hear only the room being removed"
+    show-preview
+    previewable
+    :previewing="isPlaying"
     show-apply
-    apply-label="Process selection"
-    apply-label-short="Process"
     apply-feature="dereverb"
-    :apply-disabled="processing"
-    apply-disabled-hint="Dereverb is running"
+    :apply-disabled="!engaged"
+    apply-disabled-hint="Turn DeReverb on to apply it"
+    @toggle-engaged="toggleEngaged"
+    @toggle-delta="toggleDelta"
+    @toggle-preview="togglePlayback"
     @apply="applyAndClose"
+    @close="close"
   >
-    <div class="of-tiles" data-help="strength" role="radiogroup" aria-label="Dereverb strength">
-      <button
-        v-for="(s, i) in STRENGTHS" :key="s.value"
-        type="button" class="of-tile m-focusable" role="radio"
-        :class="{ 'is-on': params.strength === s.value }"
-        :aria-checked="String(params.strength === s.value)"
-        :tabindex="i === strengthStop ? 0 : -1"
-        :disabled="processing"
-        @click="pick(s)" @keydown="radioArrowKey($event, i, STRENGTHS, pick)"
-      >
-        <span class="of-tile-label">{{ s.label }}</span>
-        <span class="of-tile-sub">{{ s.sub }}</span>
-      </button>
-    </div>
-    <p class="of-mode-about">{{ ABOUT[params.strength] ?? '' }}</p>
-
-    <section class="of-card of-wide" data-help="mix">
-      <div class="of-wide-text">
-        <span class="of-card-name">MIX</span>
-        <span class="of-about">Below 100% blends some of the room back in.</span>
+    <div class="dr-grid">
+      <div class="dr-meter" data-help="in-meter">
+        <LevelMeter variant="modula" scale-side="left" :levels="inputLevels" label="IN" :height="METER_H" />
       </div>
-      <div class="of-wide-controls">
+
+      <div class="dr-panel">
         <ModulaKnob
-          variant="halo" :size="56"
-          :model-value="params.mix" :min="0" :max="1" :step="0.01"
-          :default-value="D.mix" :color="ACCENT" aria-label="Mix"
-          :disabled="processing"
-          title="How much of the processed audio to keep. Drag up or down; double-click to reset"
+          data-help="mix"
+          variant="led" :size="140" show-value editable
+          :model-value="mix" :min="0" :max="100" :step="1"
+          :default-value="DEREVERB_DEFAULTS.mix"
+          label="Mix" :color="ACCENT" :format-value="v => `${Math.round(v)}%`"
+          :disabled="!engaged"
+          title="How much of the dereverberated audio to keep. Double-click to reset; click the value to type one"
           @update:model-value="setMix"
         />
-        <ModulaField
-          :model-value="Math.round(params.mix * 100)" :min="0" :max="100" :step="1"
-          :width="52" :default-value="Math.round(D.mix * 100)" :format-value="v => `${Math.round(v)}%`"
-          :disabled="processing" aria-label="Mix"
-          @update:model-value="v => setMix(v / 100)"
-        />
+        <p class="dr-about">
+          Learns the room as it plays, then takes its reverb off the voice.
+          Give it a couple of seconds of speech to settle.
+        </p>
       </div>
-    </section>
 
-    <template #offline-note>
-      <span v-if="processing" class="of-running">
-        <span class="of-running-lamp"></span>
-        <span class="of-running-text">{{ state.processingStage || 'Starting…' }}</span>
-        <ModulaButton variant="ghost" size="sm" @click="cancel">Cancel</ModulaButton>
-      </span>
-      <span v-else class="of-note">No preview · renders in your browser</span>
-    </template>
+      <div class="dr-meter" data-help="out-meter">
+        <LevelMeter variant="modula" scale-side="right" :levels="outputLevels" label="OUT" :height="METER_H" />
+      </div>
+    </div>
+
+    <div v-if="showBench" class="dr-bench-wrap" data-bench>
+      <button
+        type="button" class="dr-bench-toggle" :aria-expanded="benchOpen"
+        @click="benchOpen = !benchOpen"
+      >BENCH {{ benchOpen ? '▴' : '▾' }}</button>
+      <template v-if="benchOpen">
+        <div class="dr-bench-row" title="Prediction delay in frames: changing it re-learns the room">
+          <span class="dr-bench-label">Delay</span>
+          <button
+            v-for="d in [2, 4]" :key="d" type="button" class="dr-bench-opt"
+            :class="{ on: delay === d }" @click="setDelay(d)"
+          >{{ d }}{{ d === 2 ? ' (ships)' : '' }}</button>
+        </div>
+        <div class="dr-bench-row" title="How long the filter remembers the room">
+          <span class="dr-bench-label">Memory</span>
+          <button
+            v-for="m in [['short', '1.2 s (ships)'], ['long', '12 s']]" :key="m[0]" type="button"
+            class="dr-bench-opt" :class="{ on: memory === m[0] }" @click="setMemory(m[0])"
+          >{{ m[1] }}</button>
+        </div>
+        <p class="dr-bench-note">C = 2 / 1.2 s · D = 4 / 12 s. A new delay starts the filter over.</p>
+      </template>
+    </div>
   </FloatingWindow>
 </template>
 
-<style scoped src="./offlineFace.css"></style>
+<style scoped>
+.dr-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+}
+.dr-meter {
+  display: flex;
+  justify-content: center;
+  padding: 12px 4px;
+}
+.dr-panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 14px 16px;
+  border-radius: 16px;
+  background: var(--m-panel);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .5);
+}
+.dr-about {
+  margin: 0 6px;
+  text-align: center;
+  font: 500 10px/1.5 var(--m-font-ui);
+  color: var(--m-ink-4);
+}
+.dr-bench-wrap { margin-top: 10px; border-top: 1px dashed rgba(127, 127, 127, .3); padding-top: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.dr-bench-toggle { background: none; border: 0; cursor: pointer; font: 600 10px/1 var(--m-font-ui); letter-spacing: .12em; color: #8a929a; }
+.dr-bench-toggle:hover { color: #c3c9cf; }
+.dr-bench-row { align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 0 8px; }
+.dr-bench-label { flex: none; width: 70px; font: 600 10px/1 var(--m-font-ui); letter-spacing: .08em; color: #aeb6bd; }
+.dr-bench-opt { flex: 1; padding: 5px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .03); color: #aeb6bd; font: 500 11px/1 var(--m-font-ui); cursor: pointer; }
+.dr-bench-opt.on { border-color: var(--m-accent, #e8a33d); color: #fff; background: rgba(232, 163, 61, .15); }
+.dr-bench-note { margin: 0; font: 500 10px/1.4 var(--m-font-ui); color: var(--m-ink-4); }
+</style>

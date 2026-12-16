@@ -22,15 +22,19 @@
  * 50 / 150 ms after word ends): input −4.4 / −14.5, ROOM (speech-aware)
  * −4.5 / −17.8, WPE (STRONG) −4.9 / −16.0, with the speech level −0.4 dB and
  * the top end untouched. It must run on the whole region at once (the
- * statistics are sums over every frame), hence an OFFLINE plugin.
+ * statistics are sums over every frame).
  *
  * ⚠ ORDER: BEFORE A DENOISER. WPE assumes a fixed linear room; a denoiser's
  * time-varying gains break that, and its ADAPTIVE tracker reads cleaner pauses
  * once the tail is gone (WPE → denoise −8.1 dB in the true gaps against
  * denoise → WPE −7.3, the same cost to the speech).
  *
- * The functions here are pure (no worker, no DOM); dereverbApply.js plans the
- * blocks and bin ranges and workers/dereverbWorker.js runs them.
+ * ⚠ THE PLUGIN NO LONGER USES THIS MODULE: Dereverb runs ONLINE WPE
+ * (wpeOnline.js), live, which took as much tail off the echo clip at the MEDIUM
+ * configuration (−16.2 dB) as this batch solve does at STRONG (−16.0). It is
+ * kept as the reference the online filter is checked against (and the one
+ * checked against nara_wpe itself), in test/dsp/wpe.test.js. Its block /
+ * worker apply path was removed with the switch (recoverable from git).
  */
 
 import { getFFT, rfftBinCount } from './fft.js'

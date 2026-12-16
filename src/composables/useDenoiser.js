@@ -19,7 +19,6 @@ import {
 import { peakColumns, waveColumns } from '../audio/renderer.js'
 import { noiseDropDb, cachedNoiseDropDb } from '../audio/denoiserNoiseDrop.js'
 import { VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB } from '../audio/denoiserVoiceLoss.js'
-
 import {
   PROFILE_GAP_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning, selectionCheck,
 } from '../audio/dsp/spectralDenoise.js'
@@ -112,6 +111,14 @@ const copies = pluginCopies((copy, life) => {
   const roomFloor = ref(DENOISER_DEFAULTS.roomFloor)
   const roomFall = ref(DENOISER_DEFAULTS.roomFall)
   const echoStart = ref(DENOISER_DEFAULTS.echoStart)
+  /** BENCH only, never saved: hold the open gain to a click's burst (kernel TRANSIENTS). */
+  const transients = ref(DENOISER_DEFAULTS.transients)
+  /**
+   * DISTANCE (0–100, 0 = off; shown as REVERB): online WPE dereverberation on the denoiser's own STFT,
+   * before the noise gain — the Dereverb plugin inside this one. Saved with
+   * the settings; the room it learns is not (it re-learns as it plays).
+   */
+  const distance = ref(DENOISER_DEFAULTS.distance)
   /**
    * The active file's room decay, measured (dsp/roomDecay.js): { decayS,
    * decays } or null — not measured yet, too few decays to say, or ROOM never
@@ -200,6 +207,8 @@ const copies = pluginCopies((copy, life) => {
         roomFloor: roomFloor.value,
         roomFall: roomFall.value,
         echoStart: echoStart.value,
+        distance: distance.value,
+        transients: transients.value,
       }
     }
 
@@ -288,8 +297,10 @@ const copies = pluginCopies((copy, life) => {
         wave: stripWave.value,
         sampleRate: file.sampleRate,
         quiet: lines(auto) ? auto.noiseColumns ?? null : null,
-        // AUTO found nothing steady and used the quietest frames instead.
-        quietFallback: lines(auto) ? !!auto.fallback : false,
+        // AUTO found nothing steady, used the quietest frames instead, and
+        // they read as more than noise (the 'unsteady' warning) — a clean
+        // fallback is shown like any learned profile.
+        quietFallback: lines(auto) ? profileWarning({ source: 'auto', ...auto }) === 'unsteady' : false,
         learnedSpan: lines(sel) ? { start: sel.start, end: sel.end } : null,
         selection: state.selection ? { start: state.selection.start, end: state.selection.end } : null,
         // Read unconditionally: behind the `===` the computed would not
@@ -466,6 +477,8 @@ const copies = pluginCopies((copy, life) => {
     function setRoomFloor(v) { roomFloor.value = v; pushParam('roomFloor', v) }
     function setRoomFall(v) { roomFall.value = v; pushParam('roomFall', v) }
     function setEchoStart(v) { echoStart.value = v; pushParam('echoStart', v) }
+    function setDistance(v) { distance.value = v; pushParam('distance', v) }
+    function setTransients(v) { transients.value = !!v; pushParam('transients', !!v) }
 
     /** The active file's measured decay, if this file version has one. */
     function syncRoomDecay() {
@@ -646,7 +659,7 @@ const copies = pluginCopies((copy, life) => {
           showToast('Select a stretch with no speech and press Learn first')
           return false
         }
-        const pin = pinActiveDocument('Spectral Denoise')
+        const pin = pinActiveDocument('Room Denoise')
         await learn('auto')
         try {
           pin.check()
@@ -661,7 +674,7 @@ const copies = pluginCopies((copy, life) => {
       // The shared render-and-commit (pin, processing overlay, peak cache,
       // refusal on a tab switch): CLAUDE.md, "Pin every apply to its document".
       const out = await applyToRegion({
-        what: 'Spectral Denoise',
+        what: 'Room Denoise',
         label: 'spectral denoise',
         busy: 'Removing noise...',
         start,
@@ -832,7 +845,10 @@ const copies = pluginCopies((copy, life) => {
         }
         async function measure() {
           const file = state.currentFile
-          const p = currentParams()
+          // VOICE is the noise gain's alone: DISTANCE's filter learns the room
+          // over seconds, and the sample's short blocks would show it barely
+          // started (WPE takes ~0.6 dB off the speech, measured on the echo clip).
+          const p = { ...currentParams(), distance: 0 }
           // While on, or while its window is open even with it off: the panel's
           // RESULT is a prediction from the settings, and showed the noise half
           // of it with the plugin off while the voice half read "—".
@@ -893,7 +909,10 @@ const copies = pluginCopies((copy, life) => {
           // order), not now with the stand-in and again after.
           if (await measureDecay(w, my)) { if (my === seq) measureAfterDecay = true; return }
           if (my !== seq) return
-          w.postMessage({ type: 'measure', seq: my, params: toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }) })
+          // REVERB's band on the display: the filter is run alongside, tally
+          // only, and the panel scales it by the fader (~1.8× the measurement).
+          const params = { ...toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }), distanceTally: true }
+          w.postMessage({ type: 'measure', seq: my, params })
         }
         watch(
           [reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart, noiseMode, profile, engaged, () => isOpen(windowId),
@@ -913,7 +932,7 @@ const copies = pluginCopies((copy, life) => {
     registerChainPlugin({
       id: effect.id,
       windowId,
-      label: 'Spectral Denoise',
+      label: 'Room Denoise',
       dispose: life.dispose,
       isActive: () => engaged.value,
       setActive: (on) => { if (engaged.value !== on) toggleEngaged() },
@@ -929,13 +948,13 @@ const copies = pluginCopies((copy, life) => {
     })
 
     return {
-      reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck,
+      reduction, threshold, smoothing, reverb, distance, roomDecay, roomFloor, roomFall, echoStart, transients, noiseMode, learnFrom, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck,
       engaged, delta, learning, learningStep,
       profile, profileInfo, profileStatus, profileBandsDb,
       inputLevels, outputLevels, reductionDb, inBandsDb, outBandsDb, noiseDrop, depthLimited,
       voiceLoss, voiceLossBusy,
       hasSelection,
-      toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setEchoStart, setNoiseMode,
+      toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setEchoStart, setDistance, setTransients, setNoiseMode,
       setLearnFrom, setNoiseSource,
       learn, apply, teardown,
       openModal: () => openWindow(windowId),

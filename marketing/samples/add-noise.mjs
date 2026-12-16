@@ -1,6 +1,6 @@
 // add-noise.mjs RAW_DIR OUT_ROOT — rebuilds Spectral Denoise's dry sources by
 // adding the noise each sample's brief describes to a clean take, so the page
-// has a known problem to fix. Output: OUT_ROOT/spectral-denoise/<id>.wav,
+// has a known problem to fix. Output: OUT_ROOT/room-denoise/<id>.wav,
 // 24-bit 44.1 kHz, the source's channel count (each channel its own noise).
 //
 // Sources (SOURCES below): the fan take is an ElevenLabs download,
@@ -97,7 +97,7 @@ const SOURCES = {
   viking: { path: join(RAW, 'viking-tales.mp3'), asIs: true, cutS: 22.6 },
 }
 
-mkdirSync(join(OUT, 'spectral-denoise'), { recursive: true })
+mkdirSync(join(OUT, 'room-denoise'), { recursive: true })
 for (const [id, src] of Object.entries(SOURCES)) {
   if (!existsSync(src.path)) { console.log(`${id}: no source at ${src.path}, skipped`); continue }
   let { x: dry, ch } = decode(src.path, src.loops)
@@ -107,7 +107,7 @@ for (const [id, src] of Object.entries(SOURCES)) {
     for (let i = n - fade; i < n; i++) for (let c = 0; c < ch; c++) dry[i * ch + c] *= (n - 1 - i) / fade
   }
   if (src.asIs) {
-    writeWav(dry, ch, join(OUT, 'spectral-denoise', `${id}.wav`))
+    writeWav(dry, ch, join(OUT, 'room-denoise', `${id}.wav`))
     console.log(`${id}: ${ch} ch, ${(dry.length / ch / SR).toFixed(1)} s, as is, rms ${rmsDb(dry).toFixed(1)} dBFS, peak ${peakDb(dry).toFixed(1)}`)
     continue
   }
@@ -122,6 +122,6 @@ for (const [id, src] of Object.entries(SOURCES)) {
   }
   const p = peakDb(x)
   if (p > -0.5) gain(x, -0.5 - p)
-  writeWav(x, ch, join(OUT, 'spectral-denoise', `${id}.wav`))
+  writeWav(x, ch, join(OUT, 'room-denoise', `${id}.wav`))
   console.log(`${id}: ${ch} ch, ${(n / SR).toFixed(1)} s, source rms ${rmsDb(dry).toFixed(1)} dBFS, noise rms ${noiseRms.toFixed(1)}, peak ${peakDb(x).toFixed(1)}`)
 }
