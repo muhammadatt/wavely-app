@@ -71,7 +71,6 @@ const echoStartHops = computed(() => {
   return Math.max(1, Math.round(ms / hopMs.value))
 })
 /** Engraved beside the faders. */
-const SENS_MARKS = [{ value: 12, label: '+12' }, { value: 6, label: '+6' }, { value: 0, label: '0' }, { value: -6, label: '−6' }]
 const REDUCTION_MARKS = [{ value: 60, label: '60' }, { value: 40, label: '40' }, { value: 20, label: '20' }, { value: 0, label: '0' }]
 const ROOM_MARKS = [{ value: 100, label: '100' }, { value: 50, label: '50' }, { value: 0, label: 'OFF' }]
 /**
@@ -88,7 +87,6 @@ const downwardTaper = (min, max) => Object.freeze({
   fromPct: p => max - p * (max - min),
 })
 const REDUCTION_TAPER = downwardTaper(0, 60)
-const SENS_TAPER = downwardTaper(-6, 12)
 const ROOM_TAPER = downwardTaper(0, 100)
 /**
  * DISTANCE (dev only, December 2026): the Dereverb plugin's online WPE on this
@@ -104,6 +102,8 @@ const DISTANCE_MARKS = ROOM_MARKS
  *  ~330 px from the display): a 32 px slot with a 20 px scale, 11 px readouts. */
 const FADER_THICKNESS = 32
 const FADER_MARK_W = 20
+/** THRESH's horizontal slot on the NOISE PROFILE card, px. */
+const THRESH_LEN = 170
 const DISTANCE_TAPER = ROOM_TAPER
 
 const TILES = [
@@ -518,17 +518,6 @@ const fmtPct = v => `${Math.round(v)}`
       <div class="dn-scope">
         <div class="dn-spectrum-row">
         <div class="dn-faders">
-        <div data-help="threshold">
-          <ModulaFader
-            label="THRESH" aria-label="Threshold"
-            :model-value="threshold" :min="-6" :max="12" :step="1"
-            :default-value="D.threshold" :format-value="fmtSignedDb"
-            :marks="SENS_MARKS" :taper="SENS_TAPER" :unity="0" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
-            :disabled="!engaged"
-            title="Threshold: how much of the sound counts as noise; higher catches more. Double-click to reset"
-            @update:model-value="setThreshold"
-          />
-        </div>
         <div data-help="reduction">
           <!-- Shown as NOISE (owner, December 2026): it sets the noise's depth
                alone since ECHO took a depth of its own; the code keeps
@@ -644,6 +633,23 @@ const fmtPct = v => `${Math.round(v)}`
           <div class="dn-status" data-help="status" :class="{ 'is-warn': status.warn }">
             <span class="dn-status-led" :class="{ 'is-on': status.ready, 'is-warn': status.warn }" />
             <span class="dn-status-text" :title="status.tip ?? (status.sub ? `${status.title}: ${status.sub}` : status.title)"><b>{{ status.title }}</b></span>
+          </div>
+          <!-- THRESH lives here (owner, December 2026): it decides what counts
+               as noise — the profile × THRESH is the line the gain works
+               against — where NOISE / ECHO / REVERB beside the display set
+               amounts, each moving its own area. Left to right, as the
+               number: right catches more. -->
+          <div class="dn-thresh" data-help="threshold">
+            <span class="dn-thresh-cap">THRESH</span>
+            <ModulaFader
+              orientation="horizontal" readout="end" aria-label="Threshold"
+              :model-value="threshold" :min="-6" :max="12" :step="1"
+              :default-value="D.threshold" :format-value="fmtSignedDb"
+              :length="THRESH_LEN" :thickness="24" readout-size="sm" :readout-min-width="46"
+              :disabled="!engaged"
+              title="Threshold: how much of the sound counts as noise; further right catches more. Double-click to reset"
+              @update:model-value="setThreshold"
+            />
           </div>
         </section>
         <section class="dn-card dn-io">
@@ -910,6 +916,9 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-profile .dn-status { align-items: flex-start; }
 .dn-profile .dn-status-led { margin-top: 5px; }
 .dn-profile .dn-status-text { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.4; }
+.dn-thresh { display: flex; align-items: center; gap: 10px; margin-top: auto; }
+.dn-thresh-cap { flex: none; font: 600 9.5px/1 var(--m-font-ui); letter-spacing: .12em; color: rgba(255, 255, 255, .5); }
+.dn-thresh :deep(.m-fader.is-h) { gap: 8px; }
 .dn-back {
   flex: none; height: 22px; padding: 0 9px; border: 0; border-radius: 6px; cursor: pointer; white-space: nowrap;
   font: 700 9.5px/1 var(--m-font-ui); letter-spacing: .1em;
