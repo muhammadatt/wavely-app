@@ -117,10 +117,12 @@ export const DENOISER_KERNEL_DEFAULTS = {
   profile: null, // Float32Array of |X|² per bin — the noise (LEARNED) or the tracker's seed (ADAPTIVE)
   noiseMode: 'learned', // 'learned' | 'adaptive'
   reductionDb: 12, // depth of the gain floor
-  // TRANSIENTS (December 2026, bench): a frame whose energy sits in a short
-  // burst (a click) takes its open gain only around the burst, the rest of the
-  // frame the gain its background alone would get. 0 = off, bit-identical.
-  transientLocal: 0,
+  // TRANSIENTS (CLICKS; December 2026, SHIPS ON — owner: an improvement on
+  // the stuck echo / noise round a mouth click, if not a cure): a frame whose
+  // energy sits in a short burst takes its open gain only around the burst,
+  // the rest of the frame the gain its background alone would get. 0 = off,
+  // bit-identical to the kernel before it.
+  transientLocal: 1,
   thresholdDb: 3, // the profile is scaled by this before the gain rule
   smoothing: 100, // 0–100 (100 since December 2026: lower cut in and out in DELTA)
   // 'floor' (ships): ξmin follows Reduction (xiMinFor), so Reduction past ~20 dB

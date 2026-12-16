@@ -701,7 +701,7 @@ const fmtPct = v => `${Math.round(v)}`
         </label>
         <label
           v-if="benchOpen" class="dn-bench-row"
-          title="Clicks: hold the open gain to a click's own few ms instead of the whole 46 ms frame, so the noise and room tail around a mouth click are cut like the pause they sit in. Off ships"
+          title="Clicks: hold the open gain to a click's own few ms instead of the whole 46 ms frame, so the noise and room tail around a mouth click are cut like the pause they sit in. On ships"
         >
           <span class="dn-bench-label">Clicks</span>
           <input type="checkbox" :checked="transients" :disabled="!engaged" @change="setTransients($event.target.checked)">

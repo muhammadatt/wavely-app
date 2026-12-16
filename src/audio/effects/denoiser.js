@@ -28,7 +28,7 @@ export const DENOISER_DEFAULTS = {
   roomFloor: 10, // % of the predicted tail kept where the sound is steady or rising
   roomFall: 9, // dB below the recent peak at which all of the tail counts
   echoStart: 46, // ms: where the predicted tail starts (whole hops; 46 = four, the shipping 50 ms)
-  transients: false, // the gain held to the burst on a click (kernel transientLocal), off ships
+  transients: true, // the gain held to the burst on a click (kernel transientLocal), ON ships (owner, December 2026)
   // DEV ONLY (DEV_TUNING_PANELS): 0–100, online WPE dereverberation (the
   // Dereverb plugin's) on the same STFT, before the noise gain. 0 = off.
   distance: 0,
