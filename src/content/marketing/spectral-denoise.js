@@ -60,6 +60,7 @@ export default {
   hotspots: [
     { shot: 'threshold' },
     { shot: 'reduction' },
+    { shot: 'distance' },
     { shot: 'room' },
     { shot: 'spectrum' },
     { shot: 'floor' },
