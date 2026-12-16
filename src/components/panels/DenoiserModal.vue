@@ -105,7 +105,7 @@ const DISTANCE_MARKS = ROOM_MARKS
 const FADER_THICKNESS = 32
 const FADER_MARK_W = 20
 /** THRESH's colour: its well, caption and the THRESH line on the display. */
-const THRESH_COLOUR = '#5fd0b8'
+const THRESH_COLOUR = '#f2f4f5'
 const DISTANCE_TAPER = ROOM_TAPER
 
 const TILES = [
@@ -773,18 +773,18 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
 .dn-spectrum-row { display: flex; align-items: flex-end; gap: 6px; }
 /* THRESH, then NOISE / ECHO / REVERB, left of the plot. THRESH's well is
-   tinted its line's teal and set apart by a gap and a hairline. */
+   tinted neutral (white, as its line; teal until December 2026, owner: too busy) and set apart by a gap and a hairline. */
 .dn-thresh-fader { padding-right: 8px; margin-right: 2px; border-right: 1px solid rgba(255, 255, 255, .07); }
 .dn-thresh-fader :deep(.m-slot) {
-  background: linear-gradient(180deg, #17322f, #132826);
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(95, 208, 184, .22), 0 1px 0 rgba(255, 255, 255, .04);
+  background: linear-gradient(180deg, #262a2e, #202327);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(242, 244, 245, .16), 0 1px 0 rgba(255, 255, 255, .04);
 }
-.dn-thresh-fader :deep(.m-caption) { color: #5fd0b8; }
+.dn-thresh-fader :deep(.m-caption) { color: #f2f4f5; }
 /* NOISE / ECHO / REVERB captions in their display areas' colours, as THRESH's. */
 .dn-fader-noise :deep(.m-caption) { color: var(--m-accent); }
 .dn-fader-echo :deep(.m-caption) { color: #a98bff; }
 .dn-fader-reverb :deep(.m-caption) { color: #5ea2ff; }
-.dn-thresh-fader :deep(.m-mark-line) { background: rgba(95, 208, 184, .18); }
+.dn-thresh-fader :deep(.m-mark-line) { background: rgba(242, 244, 245, .16); }
 .dn-faders { flex: none; display: flex; gap: 6px; padding: 0 2px 0 2px; }
 
 /* NOISE screen */
@@ -823,11 +823,11 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-keys.is-dense { gap: 9px; letter-spacing: .07em; }
 .dn-keys.is-dense > span { gap: 5px; }
 .dn-key { display: inline-block; width: 14px; height: 2px; }
-.dn-key.is-now { height: 2px; border-radius: 1px; background: #d6dee2; }
+.dn-key.is-now { height: 2px; border-radius: 1px; background: #8c969d; }
 .dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
 .dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
-.dn-key.is-thresh { width: 14px; height: 0; border-top: 2px solid #5fd0b8; }
+.dn-key.is-thresh { width: 14px; height: 0; border-top: 2px solid #f2f4f5; }
 .dn-key.is-removed-noise { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .45) 0 1px, rgba(255, 255, 255, .08) 1px 4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
 .dn-key.is-reverb { width: 12px; height: 8px; border-radius: 2px; background: rgba(94, 162, 255, .45); box-shadow: inset 0 1.5px 0 #5ea2ff; }
 .dn-key.is-room { width: 12px; height: 8px; border-radius: 2px; background: rgba(169, 139, 255, .45); box-shadow: inset 0 1.5px 0 #a98bff; }

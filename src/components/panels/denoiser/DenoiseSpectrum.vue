@@ -21,8 +21,8 @@
  * setting; before them, a hatched NOISE REMOVED band, a draggable Sensitivity
  * line and a live OUT line. With nothing to draw a `message` says why. Draws
  * only — every curve is handed in.
- * INPUT (owner, December 2026), while playing only: a thin light-grey
- * line of the input's level per band right now (`liveInDb`), one solid colour.
+ * INPUT (owner, December 2026), while playing only: a thin mid-grey
+ * line (light grey until THRESH's line went white) of the input's level per band right now (`liveInDb`), one solid colour.
  * It was tinted by the live cut (white → amber, then grey → red where voice was
  * cut) and both were removed: the colour flickered and said nothing the red
  * VOICE LOST strip does not. Smoothed lightly for the eye (LIVE_SMOOTH per
@@ -47,7 +47,7 @@ const props = defineProps({
   /** Sensitivity, dB, taken back off `profileDb` for the noise level. */
   threshold: { type: Number, default: 0 },
   /** The THRESH line's colour (the fader's well). */
-  thresholdColour: { type: String, default: '#5fd0b8' },
+  thresholdColour: { type: String, default: '#f2f4f5' },
   /** Mean cut on the voice per display band, dB (NaN = too little voice to say), or null. */
   voiceLossDb: { type: Object, default: null },
   /** A newer voice measurement is running: the lane is drawn faded. */
@@ -95,7 +95,7 @@ const REVERB_BLUE = '#5ea2ff'
 
 
 const MIN_DB = -120
-const LIVE_COLOUR = 'rgba(214, 222, 226, 0.85)'
+const LIVE_COLOUR = 'rgba(140, 150, 157, 0.9)'
 /** Share of each meter update the drawn line moves by (in dB): enough to calm the flicker. */
 const LIVE_SMOOTH = 0.5
 const MAX_DB = -20
