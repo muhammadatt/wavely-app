@@ -795,11 +795,27 @@ export class DenoiserKernel {
     this._gainPass(powers, noise, noisePrefix, gain, false)
     if (bg) for (let k = 0; k < bins; k++) powers[k] = this._fullPowers[k] // the meter / tally read the full frame
 
-
+    // With TRANSIENTS the frame is synthesised on two paths — the background
+    // gain outside the burst, the full frame's inside it — so the meter and the
+    // tally read the gain that delivers the same power: the two paths' power,
+    // each on its share of the frame.
+    const applied = this.gain
+    if (bg) {
+      const eff = this._effGain ??= new Float64Array(bins)
+      const t = this.tGain
+      const share = this._bgShare
+      for (let k = 0; k < bins; k++) {
+        const full = powers[k]
+        const out = Math.min(bg[k] * share, full)
+        eff[k] = full > 0 ? Math.sqrt((gain[k] * gain[k] * out + t[k] * t[k] * (full - out)) / full) : gain[k]
+      }
+      this.gain = eff
+    }
     // Voice = well over the noise AND the predicted tail, so a reverb tail cut
     // away is not counted as voice lost.
     if (this.voiceTally) this._tallyVoice(powers, baseNoise, this.reverbTrack ? this.reverbLate : null)
     this._meter(powers)
+    this.gain = applied
   }
 
   /**
@@ -1109,6 +1125,7 @@ export class DenoiserKernel {
     const bg = this._bgP ??= new Float64Array(this.binCount)
     for (let k = 0; k < this.binCount; k++) bg[k] = (bRe[k] * bRe[k] + bIm[k] * bIm[k]) * sc
     this._bgPowers = bg
+    this._bgShare = keep / all // of the frame's power, outside the burst
     this.tGain ??= new Float64Array(this.binCount)
     return m
   }

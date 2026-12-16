@@ -5,7 +5,7 @@ import { useWindows } from './useWindows.js'
 import { registerChainPlugin } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import { applyDereverbRegion, computePeakCache } from '../audio/processing.js'
-import { getEffectChain } from '../audio/effectChain.js'
+import { getEffectChain, getEffectChainIfExists } from '../audio/effectChain.js'
 import { dereverbEffect as soloDereverbEffect, DEREVERB_DEFAULTS, DEREVERB_BENCH_DEFAULTS } from '../audio/effects/dereverb.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
 
@@ -88,12 +88,15 @@ const copies = pluginCopies((copy, life) => {
       engaged.value = !engaged.value
       chain.setEnabled(effect.id, engaged.value)
       if (engaged.value) {
+        // A copy turned back on may have been off across a tab switch (the
+        // watcher below resets only an engaged copy): start from no room.
+        nodesOf(chain)?.reset()
         chain.updateParam(effect.id, 'mix', mix.value)
         chain.updateParam(effect.id, 'delay', delay.value)
         chain.updateParam(effect.id, 'memory', memory.value)
         startMeters(chain)
       } else {
-        if (delta.value) toggleDelta()
+        clearDelta()
         stopMeters()
       }
     }
@@ -103,6 +106,14 @@ const copies = pluginCopies((copy, life) => {
       const nodes = engaged.value ? nodesOf(getEffectChain(getAudioContext())) : null
       nodes?.setDelta(delta.value)
       if (!engaged.value) delta.value = false
+    }
+
+    // DELTA off, in the ref AND the node — the node keeps playing what is
+    // removed until told otherwise, whether the copy is engaged or not.
+    function clearDelta() {
+      delta.value = false
+      const chain = getEffectChainIfExists()
+      if (chain) nodesOf(chain)?.setDelta(false)
     }
 
     function setMix(v) {
@@ -154,6 +165,9 @@ const copies = pluginCopies((copy, life) => {
 
     function teardown() {
       stopMeters()
+      // A monitoring aid: never leave a slot playing only what is removed
+      // after its window closes.
+      clearDelta()
     }
 
     // A tab switch: the live filter forgets the last file's room and learns
