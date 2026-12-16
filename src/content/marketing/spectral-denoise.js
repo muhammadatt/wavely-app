@@ -35,9 +35,9 @@ export default {
     {
       id: 'drums',
       title: 'Drum loop with room noise',
-      text: 'The room noise between the hits is gone, and the cymbals and snare keep their sparkle.',
-      settings: { reduction: 18 },
-      setting: 'LEARNED (auto), Noise 18 dB, Threshold +3 dB',
+      text: 'The room noise between the hits is gone, Reverb and Echo pull the room sound off each hit, and the cymbals and snare keep their sparkle.',
+      settings: { reduction: 18, distance: 100, reverb: 100 },
+      setting: 'LEARNED (auto), Noise 18 dB, Reverb 100, Echo 100, Threshold +3 dB',
       brief: 'A drum loop with steady room or background noise between the hits. Untreated.',
     },
     {
