@@ -39,7 +39,7 @@ const METER_H = 180
   <FloatingWindow
     window-id="dereverb"
     :z="z"
-    :width="460"
+    :width="560"
     :accent="ACCENT"
     design="modula"
     brand-lead="DE"
