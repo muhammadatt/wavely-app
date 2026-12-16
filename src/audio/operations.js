@@ -51,6 +51,41 @@ export function findSegmentAtTime(segments, time) {
 }
 
 /**
+ * Two times closer than this are the same boundary (far under one sample).
+ *
+ * Segment edges are float sums: a split segment's end is `outputStart +
+ * (sourceEnd − sourceStart)`, which rounds differently from the time it was
+ * split at, so a selection edge and the segment edge made from it routinely
+ * disagree by ~1e-14 s. Exact comparisons then misjudge which side of the
+ * selection a segment is on — a Cut that removed nothing, an Apply whose
+ * render was never spliced in. So splits snap to a boundary within this
+ * distance, and segments are placed by their MIDPOINT, never their edges.
+ */
+export const TIME_EPS = 1e-9
+
+/** The middle of a segment on the timeline — what decides which side it is on. */
+function segmentMid(seg) {
+  return seg.outputStart + getSegmentDuration(seg) / 2
+}
+
+/** True when the segment lies inside [start, end) — call after splitting there. */
+export function isSegmentWithin(seg, start, end) {
+  const mid = segmentMid(seg)
+  return mid > start && mid < end
+}
+
+/**
+ * The segments covering [start, end), split at both edges — the selection's
+ * audio, as Cut and Copy put it on the clipboard.
+ */
+export function segmentsWithin(segments, start, end) {
+  if (start >= end) return []
+  let result = splitSegmentsAtTime(segments, start)
+  result = splitSegmentsAtTime(result, end)
+  return result.filter(seg => isSegmentWithin(seg, start, end))
+}
+
+/**
  * Deep clone a segment array (for undo snapshots).
  * Does NOT clone AudioBuffer references — they are immutable.
  */
@@ -69,7 +104,8 @@ export function splitSegmentsAtTime(segments, time) {
     const dur = getSegmentDuration(seg)
     const segEnd = seg.outputStart + dur
 
-    if (time > seg.outputStart && time < segEnd) {
+    // Within TIME_EPS of an edge the edge IS the split (see TIME_EPS): no sliver.
+    if (time > seg.outputStart + TIME_EPS && time < segEnd - TIME_EPS) {
       const splitOffset = time - seg.outputStart
 
       if (seg.sourceBuffer === null) {
@@ -123,11 +159,7 @@ export function deleteRegion(segments, start, end) {
   result = splitSegmentsAtTime(result, end)
 
   // Remove segments fully within [start, end)
-  result = result.filter(seg => {
-    const segEnd = seg.outputStart + getSegmentDuration(seg)
-    const isInside = seg.outputStart >= start && segEnd <= end
-    return !isInside
-  })
+  result = result.filter(seg => !isSegmentWithin(seg, start, end))
 
   return recalcOutputStarts(result)
 }
@@ -141,10 +173,7 @@ export function trimToSelection(segments, start, end) {
   let result = splitSegmentsAtTime(segments, start)
   result = splitSegmentsAtTime(result, end)
 
-  result = result.filter(seg => {
-    const segEnd = seg.outputStart + getSegmentDuration(seg)
-    return seg.outputStart >= start && segEnd <= end
-  })
+  result = result.filter(seg => isSegmentWithin(seg, start, end))
 
   return recalcOutputStarts(result)
 }
@@ -154,7 +183,7 @@ export function trimToSelection(segments, start, end) {
  */
 export function trimBefore(segments, time) {
   let result = splitSegmentsAtTime(segments, time)
-  result = result.filter(seg => seg.outputStart >= time)
+  result = result.filter(seg => segmentMid(seg) > time)
   return recalcOutputStarts(result)
 }
 
@@ -163,10 +192,7 @@ export function trimBefore(segments, time) {
  */
 export function trimAfter(segments, time) {
   let result = splitSegmentsAtTime(segments, time)
-  result = result.filter(seg => {
-    const segEnd = seg.outputStart + getSegmentDuration(seg)
-    return segEnd <= time
-  })
+  result = result.filter(seg => segmentMid(seg) < time)
   return recalcOutputStarts(result)
 }
 
@@ -184,8 +210,7 @@ export function silenceRegion(segments, start, end) {
 
   let replaced = false
   for (const seg of result) {
-    const segEnd = seg.outputStart + getSegmentDuration(seg)
-    const isInside = seg.outputStart >= start && segEnd <= end
+    const isInside = isSegmentWithin(seg, start, end)
 
     if (isInside) {
       if (!replaced) {
@@ -220,11 +245,9 @@ export function splitAtPlayhead(segments, time) {
 export function insertSegments(segments, position, clipboardSegments) {
   let result = splitSegmentsAtTime(segments, position)
 
-  const before = result.filter(seg => {
-    const segEnd = seg.outputStart + getSegmentDuration(seg)
-    return segEnd <= position
-  })
-  const after = result.filter(seg => seg.outputStart >= position)
+  // Complementary tests, so no segment can fall in neither list.
+  const before = result.filter(seg => segmentMid(seg) < position)
+  const after = result.filter(seg => segmentMid(seg) >= position)
 
   const inserted = clipboardSegments.map(seg => ({ ...seg, id: uuidv4() }))
 
@@ -245,8 +268,7 @@ export function replaceRegionWithBuffer(segments, start, end, newBuffer, newBuff
   let replaced = false
 
   for (const seg of result) {
-    const segEnd = seg.outputStart + getSegmentDuration(seg)
-    const isInside = seg.outputStart >= start && segEnd <= end
+    const isInside = isSegmentWithin(seg, start, end)
 
     if (isInside) {
       if (!replaced) {

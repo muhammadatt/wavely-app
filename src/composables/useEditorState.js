@@ -9,7 +9,7 @@ import {
   trimAfter,
   silenceRegion,
   splitAtPlayhead,
-  splitSegmentsAtTime,
+  segmentsWithin,
   insertSegments,
   replaceRegionWithBuffer,
 } from '../audio/operations.js'
@@ -845,20 +845,11 @@ export function useEditorState() {
     return true
   }
 
-  function segmentsInRange(segments, start, end) {
-    let split = splitSegmentsAtTime(segments, start)
-    split = splitSegmentsAtTime(split, end)
-    return split.filter(seg => {
-      const segEnd = seg.outputStart + (seg.sourceBuffer === null ? seg.duration : seg.sourceEnd - seg.sourceStart)
-      return seg.outputStart >= start && segEnd <= end
-    })
-  }
-
   function performCut() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('cut')
     const { start, end } = state.selection
-    const inner = segmentsInRange(state.segments, start, end)
+    const inner = segmentsWithin(state.segments, start, end)
     appState.clipboard = inner.map(seg => ({ ...seg, outputStart: seg.outputStart - start }))
     state.segments = deleteRegion(state.segments, start, end)
     state.selection = null
@@ -872,7 +863,7 @@ export function useEditorState() {
   function performCopy() {
     if (!state.selection) return
     const { start, end } = state.selection
-    const inner = segmentsInRange(state.segments, start, end)
+    const inner = segmentsWithin(state.segments, start, end)
     appState.clipboard = inner.map(seg => ({ ...seg, outputStart: seg.outputStart - start }))
   }
 
