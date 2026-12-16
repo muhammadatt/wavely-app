@@ -252,7 +252,7 @@ function draw(now = performance.now()) {
   // power-summed with the noise under it) down to the noise or 40 dB under
   // where it started, whichever is higher, since REVERB 100 removes all of what it predicts. So
   // it shrinks as the fader rises and is gone at the top; dashed where it
-  // started. Drawn first, under ECHO: it sits mostly inside speech, ECHO
+  // started. Not dimmed while the voice-loss run re-measures. Drawn first, under ECHO: it sits mostly inside speech, ECHO
   // after words.
   const vb = props.reverbBeforeDb
   const va = props.reverbAfterDb
@@ -279,7 +279,10 @@ function draw(now = performance.now()) {
       topOf,
       b => va[b] - REVERB_SHOWN_DB,
       b => vb[b],
-      REVERB_BLUE, fadeA,
+      // Full strength while it re-measures (owner, December 2026): it
+      // dimmed for seconds after every NOISE / ECHO move; it now updates in
+      // place when the new figures land.
+      REVERB_BLUE, 1,
     )
   }
 
