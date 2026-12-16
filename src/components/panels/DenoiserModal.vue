@@ -100,6 +100,10 @@ const ROOM_TAPER = downwardTaper(0, 100)
  */
 const showDistance = DEV_TUNING_PANELS
 const DISTANCE_MARKS = ROOM_MARKS
+/** The faders' slim strip (owner, December 2026: four kit-width faders took
+ *  ~330 px from the display): a 32 px slot with a 20 px scale, 11 px readouts. */
+const FADER_THICKNESS = 32
+const FADER_MARK_W = 20
 const DISTANCE_TAPER = ROOM_TAPER
 
 const TILES = [
@@ -519,7 +523,7 @@ const fmtPct = v => `${Math.round(v)}`
             label="THRESH" aria-label="Threshold"
             :model-value="threshold" :min="-6" :max="12" :step="1"
             :default-value="D.threshold" :format-value="fmtSignedDb"
-            :marks="SENS_MARKS" :taper="SENS_TAPER" :unity="0" :length="faderLen" :thickness="44" :readout-min-width="52"
+            :marks="SENS_MARKS" :taper="SENS_TAPER" :unity="0" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
             :disabled="!engaged"
             title="Threshold: how much of the sound counts as noise; higher catches more. Double-click to reset"
             @update:model-value="setThreshold"
@@ -533,7 +537,7 @@ const fmtPct = v => `${Math.round(v)}`
             label="NOISE" aria-label="Noise"
             :model-value="reduction" :min="0" :max="60" :step="1"
             :default-value="D.reduction" :format-value="fmtDb"
-            :marks="REDUCTION_MARKS" :taper="REDUCTION_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
+            :marks="REDUCTION_MARKS" :taper="REDUCTION_TAPER" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
             :disabled="!engaged"
             title="Noise: how far the noise is turned down (the echo has its own depth on ECHO). Double-click to reset"
             @update:model-value="setReduction"
@@ -544,7 +548,7 @@ const fmtPct = v => `${Math.round(v)}`
             label="ECHO" aria-label="Echo"
             :model-value="reverb" :min="0" :max="100" :step="1"
             :default-value="D.reverb" :format-value="fmtRoom"
-            :marks="ROOM_MARKS" :taper="ROOM_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
+            :marks="ROOM_MARKS" :taper="ROOM_TAPER" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
             :disabled="!engaged"
             title="Echo: how far the room's echo tail is turned down, with its own depth whatever NOISE is set to. OFF leaves it alone. Double-click to reset"
             @update:model-value="setReverb"
@@ -555,7 +559,7 @@ const fmtPct = v => `${Math.round(v)}`
             label="REVERB" aria-label="Reverb"
             :model-value="distance" :min="0" :max="100" :step="1"
             :default-value="D.distance" :format-value="fmtRoom"
-            :marks="DISTANCE_MARKS" :taper="DISTANCE_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
+            :marks="DISTANCE_MARKS" :taper="DISTANCE_TAPER" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
             :disabled="!engaged"
             title="Reverb (dev): takes the room's reverberation off the voice while it speaks (the Dereverb plugin's online WPE), before the noise cut; ECHO turns down the tail after words. It learns the room as it plays. OFF leaves it alone. Double-click to reset"
             @update:model-value="setDistance"
@@ -729,7 +733,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
 .dn-spectrum-row { display: flex; align-items: flex-end; gap: 6px; }
 /* THRESH and REDUCTION together, left of the plot. */
-.dn-faders { flex: none; display: flex; gap: 14px; padding: 0 4px 0 6px; }
+.dn-faders { flex: none; display: flex; gap: 6px; padding: 0 2px 0 2px; }
 
 /* NOISE screen */
 .dn-setup-head { display: flex; flex-direction: column; gap: 7px; padding: 4px 2px 0; }
