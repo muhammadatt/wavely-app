@@ -82,7 +82,7 @@ const props = defineProps({
    */
   reverbBeforeDb: { type: Object, default: null },
   reverbAfterDb: { type: Object, default: null },
-  /** The REVERB fader, 0–1: it leaves (1 − mix)² of the reverberation's power. */
+  /** The REVERB blend, 0–0.99 (distanceMixFor: 0.4 dB a fader step): it leaves (1 − mix)² of the reverberation's power. */
   reverbMix: { type: Number, default: 0 },
 })
 
@@ -275,8 +275,9 @@ function draw(now = performance.now()) {
   const va = props.reverbAfterDb
   if (vb && va && vb.length === va.length && shown('reverb')) {
     const left = 1 - Math.min(1, Math.max(0, props.reverbMix))
-    // The fader is a linear blend, so what is left is 20·log10(1 − mix) dB:
-    // −6 at 50, −20 at 90, −40 at 99 and −∞ only at 100. Drawn down to the
+    // The blend leaves 20·log10(1 − mix) dB; since December 2026 the fader is
+    // in dB (distanceMixFor), so that is −0.4 dB a step: −20 at 50, −40 at
+    // 100 (it was the blend itself: −6 at 50, −20 at 90, −∞ only at 100). Drawn down to the
     // noise, a band whose reverb stood 80 dB over the noise was still half
     // its area at 99 and vanished in one step at 100. So the area stops
     // REVERB_SHOWN_DB under where it started (a leftover that far under the

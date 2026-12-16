@@ -14,7 +14,7 @@
 import { ensureDenoiserWorklet } from '../denoiserWorkletLoader.js'
 import { createLevelTap } from './levelTap.js'
 import { DENOISE_DISPLAY_BANDS } from '../dsp/spectralDenoise.js'
-import { DENOISER_KERNEL_DEFAULTS, DENOISER_LATENCY_SAMPLES } from '../denoiserProcessor.js'
+import { DENOISER_KERNEL_DEFAULTS, DENOISER_LATENCY_SAMPLES, distanceMixFor } from '../denoiserProcessor.js'
 
 export const DENOISER_DEFAULTS = {
   profile: null, // Float32Array |X|² per bin, from learnNoiseProfile
@@ -57,7 +57,7 @@ export function toKernelParams(params) {
     reverbWeightHiDb: params.roomFall ?? DENOISER_DEFAULTS.roomFall,
     reverbLateS: params.echoStart == null || params.echoStart === DENOISER_DEFAULTS.echoStart
       ? DENOISER_KERNEL_DEFAULTS.reverbLateS : params.echoStart / 1000,
-    distanceMix: Math.max(0, Math.min(100, +params.distance || 0)) / 100,
+    distanceMix: distanceMixFor(params.distance),
     transientLocal: params.transients ? 1 : 0,
   }
 }

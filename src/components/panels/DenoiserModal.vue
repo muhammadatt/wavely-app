@@ -25,6 +25,7 @@
 import { computed, ref, watch } from 'vue'
 import { useDenoiser, VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB } from '../../composables/useDenoiser.js'
 import { DENOISER_DEFAULTS } from '../../audio/effects/denoiser.js'
+import { distanceMixFor } from '../../audio/denoiserProcessor.js'
 import { useEditorState } from '../../composables/useEditorState.js'
 import { isDenoiserBenchVisible } from '../../audio/effects/denoiserBench.js'
 import LevelMeter from '../meters/LevelMeter.vue'
@@ -637,7 +638,7 @@ const fmtPct = v => `${Math.round(v)}`
             :echo-amount="reverb"
             :reverb-before-db="showDistance ? reverbBands?.before ?? null : null"
             :reverb-after-db="showDistance ? reverbBands?.after ?? null : null"
-            :reverb-mix="distance / 100"
+            :reverb-mix="distanceMixFor(distance)"
           />
         </div>
         </div>

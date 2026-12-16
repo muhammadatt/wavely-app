@@ -180,6 +180,20 @@ export function echoDepthFor(amount) {
   return clamp(+amount || 0, 0, 100) * ECHO_DEPTH_DB_PER_STEP
 }
 
+/**
+ * REVERB (the `distance` param, 0–100) → the kernel's blend (owner, December
+ * 2026): the fader is IN dB, 0.4 dB of reverberation off a step, so 50 takes
+ * 20 dB and 100 takes 40 — even travel like NOISE's. It was the blend itself
+ * (distance / 100), which leaves 20·log10(1 − mix) dB: −6 at 50, −20 at 90,
+ * most of the change in the last tenth of the fader. 100 is a 0.99 blend
+ * (−40 dB), not 1.
+ */
+export const REVERB_DB_PER_STEP = 0.4
+export function distanceMixFor(distance) {
+  const v = clamp(+distance || 0, 0, 100)
+  return v > 0 ? 1 - 10 ** (-(v * REVERB_DB_PER_STEP) / 20) : 0
+}
+
 /** The input power the estimate decays is smoothed a little across frames (Lebart's periodogram smoothing). */
 const REVERB_PSD_SMOOTH = 0.3
 // ROOM 100 = 3× the estimate (owner, December 2026), 50 = 1×.

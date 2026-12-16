@@ -263,3 +263,13 @@ test('REVERB on the display: the offline tally runs the filter without touching 
   }
   assert.ok(drawn > 10, `only ${drawn} bands drawn`)
 })
+
+test('the REVERB fader is in dB: 0.4 dB of reverberation off a step, 0 is off', async () => {
+  const { distanceMixFor } = await import('../../src/audio/denoiserProcessor.js')
+  const leftDb = v => 20 * Math.log10(1 - distanceMixFor(v))
+  assert.equal(distanceMixFor(0), 0)
+  assert.ok(Math.abs(leftDb(25) + 10) < 1e-9)
+  assert.ok(Math.abs(leftDb(50) + 20) < 1e-9)
+  assert.ok(Math.abs(leftDb(100) + 40) < 1e-9)
+  assert.equal(distanceMixFor(150), distanceMixFor(100))
+})
