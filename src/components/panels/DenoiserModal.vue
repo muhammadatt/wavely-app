@@ -357,9 +357,11 @@ const roomResult = computed(() => {
  * December 2026): the whole area available, before the fader moves.
  */
 const roomBands = computed(() => voiceLoss.value?.roomBandsDb ?? null)
+/** ECHO's area (owner, December 2026: on REVERB's footing): the predicted tail per band, ECHO's depth taken off in DenoiseSpectrum. */
+const echoTailBands = computed(() => voiceLoss.value?.echoTailBandsDb ?? null)
 const roomKeyTitle = computed(() => {
-  if (!roomBands.value) return 'The echo ECHO can still take off, once measured'
-  return 'The echo ECHO can still take off, on average: the violet area runs from where ECHO leaves the echo now down to where ECHO 100 would, so it shrinks as you raise ECHO; the dashed line is where it started'
+  if (!echoTailBands.value) return 'The echo ECHO can still take off, once measured'
+  return 'The echo ECHO aims at, on average where its predicted tail stands over the noise: the violet area runs from where ECHO’s depth leaves it now down to the noise, so it shrinks as you raise ECHO and is gone at 100; the dashed line is where it started. It is the echo ECHO targets, not the drop you will measure: RESULT’s ECHO row is that'
 })
 
 /**
@@ -397,7 +399,7 @@ const legendKeys = computed(() => [
   { id: 'thresh', key: 'is-thresh', label: 'THRESH', title: "The THRESH fader's line: sound under it counts as noise. It moves with the fader" },
   { id: 'noise', key: 'is-leak', label: 'NOISE', title: 'Where these settings put the noise, measured: it sinks as NOISE goes down or THRESH goes up; the dashed line is where it started' },
   ...(showDistance ? [{ id: 'reverb', key: 'is-reverb', label: 'REVERB', title: reverbKeyTitle.value, idle: !reverbBands.value }] : []),
-  { id: 'echo', key: 'is-room', label: 'ECHO', title: roomKeyTitle.value, idle: !roomBands.value },
+  { id: 'echo', key: 'is-room', label: 'ECHO', title: roomKeyTitle.value, idle: !echoTailBands.value },
   { id: 'voice', key: 'is-voice', label: 'VOICE LOST', title: 'How much these settings cut into the voice, per frequency, in the strip above the plot' },
 ])
 
@@ -631,6 +633,8 @@ const fmtPct = v => `${Math.round(v)}`
             :room-before-db="roomBands?.before ?? null"
             :room-after-db="roomBands?.after ?? null"
             :room-max-db="roomBands?.max ?? null"
+            :echo-tail-db="echoTailBands?.before ?? null"
+            :echo-amount="reverb"
             :reverb-before-db="showDistance ? reverbBands?.before ?? null : null"
             :reverb-after-db="showDistance ? reverbBands?.after ?? null : null"
             :reverb-mix="distance / 100"

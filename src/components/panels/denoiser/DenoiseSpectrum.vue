@@ -29,6 +29,7 @@
  * meter update), never fed back to anything.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { echoDepthFor } from '../../../audio/denoiserProcessor.js'
 
 const props = defineProps({
   /** The noise the kernel decides against, per band, dB, WITH Sensitivity added (the noise level is this − threshold). */
@@ -65,6 +66,14 @@ const props = defineProps({
   roomAfterDb: { type: Object, default: null },
   /** The same at ECHO 100 (after): the most ECHO can reach. The area is ECHO after → this. */
   roomMaxDb: { type: Object, default: null },
+  /**
+   * ECHO's AREA (owner, December 2026: on REVERB's footing): the predicted
+   * late tail per display band, at the estimate, where it stands over the
+   * noise (denoiserVoiceLoss.js tailBands). The fader's depth (echoDepthFor
+   * `echoAmount`) is taken off here, so a move needs no re-measure.
+   */
+  echoTailDb: { type: Object, default: null },
+  echoAmount: { type: Number, default: 0 },
   /**
    * REVERB (the DISTANCE param, dev): the reverberation the WPE filter takes
    * off at its top, per display band, dB on the profile's scale — before the
@@ -294,26 +303,30 @@ function draw(now = performance.now()) {
     )
   }
 
-  // ECHO AVAILABLE (owner, December 2026): the echo these settings could
-  // still take off — an area from where ECHO leaves it now down to where ECHO
-  // 100 would leave it, so it shrinks as the fader rises and is gone at the
-  // top; the dashed line is where the echo moments started (ECHO off). Drawn
-  // like NOISE: an amount still to remove, not a level. Two earlier pictures
-  // — the echo's level (before dashed, after filled) and an "echo removed"
-  // band — read as a target ECHO could only dent (2–4 dB on a real room), and
-  // the level held the word's own dying end too. Bands with too few tail
-  // cells are gaps, not guesses.
-  const rb = props.roomBeforeDb
-  const ra = props.roomAfterDb
-  const rm = props.roomMaxDb
-  if (rb && ra && rm && rb.length === ra.length && rm.length === ra.length && shown('echo')) {
+  // ECHO AVAILABLE (owner, December 2026), ON REVERB'S FOOTING (owner,
+  // December 2026: ECHO's band was thin beside REVERB's because the two were
+  // drawn differently): the predicted tail itself, from where ECHO's depth
+  // (0.4 dB a step, 20 at 50, 40 at 100) leaves it — power-summed with the
+  // noise under it — down to the noise or 40 dB under where it started. Gone
+  // at 100; dashed where it started. ⚠ Like REVERB's, it is what ECHO aims
+  // at, not the measured drop in the sound (RESULT's ECHO row): it was drawn
+  // as before → ECHO 100 measured, a band of ~3 dB on a real room, until then.
+  const et = props.echoTailDb
+  if (et && shown('echo')) {
+    const depth = echoDepthFor(props.echoAmount)
+    const hasFloor = line && line.length === et.length
+    const topOf = b => {
+      const floorP = hasFloor ? 10 ** (noiseAfter(b) / 10) : 0
+      const p = floorP + 10 ** ((et[b] - depth) / 10)
+      return 10 * Math.log10(p)
+    }
     availableArea(
-      ra.length,
-      b => ra[b] === ra[b] && rb[b] === rb[b] && rm[b] === rm[b],
-      b => Math.max(ra[b], rm[b]),
-      b => rm[b],
-      b => rb[b],
-      // Full strength while it re-measures too (owner, December 2026).
+      et.length,
+      b => et[b] === et[b],
+      topOf,
+      b => et[b] - echoDepthFor(100),
+      b => et[b],
+      // Full strength while it re-measures (owner, December 2026).
       ROOM_VIOLET, 1,
     )
   }
@@ -389,7 +402,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb, props.roomBeforeDb, props.roomAfterDb, props.roomMaxDb, props.reverbBeforeDb, props.reverbAfterDb, props.reverbMix, props.thresholdColour, props.layers], schedule, { deep: true })
+watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb, props.roomBeforeDb, props.roomAfterDb, props.roomMaxDb, props.echoTailDb, props.echoAmount, props.reverbBeforeDb, props.reverbAfterDb, props.reverbMix, props.thresholdColour, props.layers], schedule, { deep: true })
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)

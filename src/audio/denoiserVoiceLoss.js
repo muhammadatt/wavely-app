@@ -97,7 +97,7 @@ export function measureVoiceLoss(mono, sampleRate, kernelParams) {
     if (!(roomMaxDb >= roomDb)) roomMaxDb = roomDb // never "reached" more than reachable
     if (roomBandsDb) roomBandsDb.max = roomBands(reach)?.after ?? roomBandsDb.after
   }
-  return { ...voiceResult(tally), roomDb, roomMaxDb, roomBandsDb, distanceBandsDb: distanceBands(tally) }
+  return { ...voiceResult(tally), roomDb, roomMaxDb, roomBandsDb, echoTailBandsDb: tailBands(tally), distanceBandsDb: distanceBands(tally) }
 }
 
 /**
@@ -129,6 +129,34 @@ function distanceBands(t) {
     any = true
   }
   return any ? { before, after } : null
+}
+
+/**
+ * ECHO's tail per display band (owner, December 2026: drawn on REVERB's
+ * footing): the mean power of the PREDICTED late tail at the estimate on the
+ * cells where it stands over the noise mean (DenoiserKernel._tallyVoice),
+ * binPowerToDb's scale, pooled ±SMOOTH_BANDS. The panel takes ECHO's depth
+ * (echoDepthFor) off it. ⚠ Like REVERB's, it is the part ECHO aims at, not the
+ * drop in the sound: the cells hold the voice too, and the decision-directed
+ * ξ holds the cut back just after a word, so RESULT's ECHO row (measured)
+ * reads far less. NaN where too few cells; null with no tail.
+ */
+function tailBands(t) {
+  if (!t.tailCellsB) return null
+  const n = DENOISE_DISPLAY_BANDS
+  const before = new Float32Array(n).fill(NaN)
+  let any = false
+  for (let b = 0; b < n; b++) {
+    let c = 0, i = 0
+    for (let j = Math.max(0, b - SMOOTH_BANDS); j <= Math.min(n - 1, b + SMOOTH_BANDS); j++) {
+      c += t.tailCellsB[j]
+      i += t.tailInB[j]
+    }
+    if (c < ROOM_BAND_MIN_CELLS || !(i > 0)) continue
+    before[b] = binPowerToDb(i / c)
+    any = true
+  }
+  return any ? { before } : null
 }
 
 /** The ECHO setting the "available" area measures against: the fader's top. */

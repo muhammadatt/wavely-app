@@ -902,6 +902,19 @@ export class DenoiserKernel {
       // under it + the noise by VOICE_MARGIN) — its energy before and after
       // (power-weighted: the tail is heard as energy, not a count of cells).
       // The same cells at every ECHO setting, ECHO 0 included.
+      // ECHO's AVAILABLE area (owner, December 2026: on REVERB's footing):
+      // the predicted tail itself, at the estimate, on every cell where it
+      // stands over the noise mean — speech included, as REVERB's R is. The
+      // panel draws what the fader's depth leaves of it, so an ECHO move
+      // needs no re-measurement.
+      if (late && late[k] >= noise[k] * inv) {
+        if (!t.tailCellsB) {
+          t.tailCellsB = new Float64Array(DENOISE_DISPLAY_BANDS)
+          t.tailInB = new Float64Array(DENOISE_DISPLAY_BANDS)
+        }
+        t.tailCellsB[b]++
+        t.tailInB[b] += late[k]
+      }
       if (late && late[k] >= noise[k] * inv && p <= (noise[k] * inv + late[k]) * VOICE_MARGIN) {
         const gp = gain[k] * gain[k] * p
         t.roomIn += p
