@@ -21,6 +21,12 @@
  * and ADDED to N for the gain rule — noise and reverb are decided on together,
  * so the clip is not suppressed twice. 0 renders bit-identically.
  *
+ * DISTANCE (distanceMix > 0, dev only): before any of this, each channel's
+ * spectrum goes through the Dereverb plugin's online WPE (dsp/wpeOnline.js),
+ * capped at |Y| per bin and blended with Y by the mix; the gain is decided on
+ * the result. The solve is spread over the hop after its frame, so the output
+ * leaves a hop later — always, so DISTANCE never moves the audio.
+ *
  * G' multiplies every channel's spectrum. On more than one channel the gain is
  * DECIDED on the channel mean, the same signal the profile is learned from, so
  * the image never moves (the Reso Tame kernel's linked-detection pattern).
@@ -33,14 +39,47 @@
  * `?worker&url`.
  */
 
-import { StftProcessor } from './dsp/stft.js'
-import { rfftBinCount } from './dsp/fft.js'
+import { hannPeriodic } from './dsp/stft.js'
+import { getFFT, rfftBinCount } from './dsp/fft.js'
+import { OnlineWpe } from './dsp/wpeOnline.js'
 import {
   DENOISE_FFT_SIZE, DENOISE_HOP_SIZE, DD_ALPHA, XI_MIN, lsaGain, xiMinFor, overSubtractionFor,
   DENOISE_DISPLAY_BANDS, displayBandMap, NoiseTracker, powerToRmsDb, SILENCE_FLOOR_DB,
 } from './dsp/spectralDenoise.js'
 
-export const DENOISER_LATENCY_SAMPLES = DENOISE_FFT_SIZE
+/**
+ * fftSize of the STFT plus one hop: a frame's DISTANCE (WPE) solve is spread
+ * over the hop after it (see DenoiseChannel), so its output leaves a hop
+ * later. Constant — the same with DISTANCE off — so turning it on or off never
+ * moves the audio.
+ */
+export const DENOISER_LATENCY_SAMPLES = DENOISE_FFT_SIZE + DENOISE_HOP_SIZE
+
+/**
+ * DISTANCE (December 2026, dev only): online WPE (dsp/wpeOnline.js, the
+ * Dereverb plugin's) on the same STFT, BEFORE the noise gain. 0 = off (no WPE
+ * runs). The filter learns the room as it plays, so the pre-roll is the
+ * Dereverb plugin's 4 s.
+ */
+export const DENOISER_DISTANCE_PREROLL_S = 4
+/** The offline DISTANCE tally skips this much of the sample while the filter learns the room (~1.2 s of memory). */
+const DISTANCE_TALLY_SETTLE_S = 1.5
+
+/** A frame's bins are solved in this interleaved order (every 8th, then the next offset) — dereverbProcessor.js. */
+function interleavedOrder(F, stride) {
+  const order = new Int32Array(F)
+  let n = 0
+  for (let o = 0; o < stride; o++) for (let f = o; f < F; f += stride) order[n++] = f
+  return order
+}
+
+/** TRANSIENTS (bench): envelope blocks (1.45 ms at 44.1 kHz) and the burst test — loudest block over the median. */
+const TRANSIENT_BLOCK = 64
+const TRANSIENT_CREST = 10 ** (9 / 10)
+const TRANSIENT_LO_DB = 4
+const TRANSIENT_HI_DB = 10
+const TRANSIENT_MIN_BG = 0.5
+const TRANSIENT_EDGE = 0.003
 
 /** Half-width of the local-SNR window that decides where smoothing acts: ±16 bins ≈ ±344 Hz at 44.1 kHz. */
 const LOCAL_BINS = 16
@@ -69,14 +108,21 @@ export const DENOISER_ADAPTIVE_PREROLL_S = 4
 
 export const NOISE_MODES = ['learned', 'adaptive']
 
-export function denoiserPreRollS(noiseMode) {
-  return noiseMode === 'adaptive' ? DENOISER_ADAPTIVE_PREROLL_S : DENOISER_PREROLL_S
+export function denoiserPreRollS(noiseMode, distance = 0) {
+  const base = noiseMode === 'adaptive' ? DENOISER_ADAPTIVE_PREROLL_S : DENOISER_PREROLL_S
+  return distance > 0 ? Math.max(base, DENOISER_DISTANCE_PREROLL_S) : base
 }
 
 export const DENOISER_KERNEL_DEFAULTS = {
   profile: null, // Float32Array of |X|² per bin — the noise (LEARNED) or the tracker's seed (ADAPTIVE)
   noiseMode: 'learned', // 'learned' | 'adaptive'
   reductionDb: 12, // depth of the gain floor
+  // TRANSIENTS (CLICKS; December 2026, SHIPS ON — owner: an improvement on
+  // the stuck echo / noise round a mouth click, if not a cure): a frame whose
+  // energy sits in a short burst takes its open gain only around the burst,
+  // the rest of the frame the gain its background alone would get. 0 = off,
+  // bit-identical to the kernel before it.
+  transientLocal: 1,
   thresholdDb: 3, // the profile is scaled by this before the gain rule
   smoothing: 100, // 0–100 (100 since December 2026: lower cut in and out in DELTA)
   // 'floor' (ships): ξmin follows Reduction (xiMinFor), so Reduction past ~20 dB
@@ -91,6 +137,11 @@ export const DENOISER_KERNEL_DEFAULTS = {
   // Late-reverb reduction (December 2026): 0 = off and bit-identical; 50 puts
   // the model's own estimate of the late tail beside the noise, 100 twice it.
   reverbAmount: 0,
+  // ECHO's own depth (dB): the floor a bin the predicted tail dominates is
+  // held above, blended per bin with Reduction's by the tail's share of the
+  // noise + tail. 'auto' (ships) = echoDepthFor(ECHO); a number = that depth;
+  // null = Reduction's, one shared floor (before December 2026).
+  reverbDepthDb: 'auto',
   // The room's decay (T60, s): measured per file (dsp/roomDecay.js), this
   // until it is.
   reverbDecayS: 0.4,
@@ -102,6 +153,9 @@ export const DENOISER_KERNEL_DEFAULTS = {
   // Where the predicted tail starts (s), on the BENCH only (Echo start):
   // rounded to whole hops, at least one. REVERB_LATE_S ships.
   reverbLateS: 0.05, // = REVERB_LATE_S (defined below)
+  // DISTANCE: 0–1, the share of the WPE output (a spectral blend with the
+  // input, as the Dereverb plugin's Mix). 0 = off: no WPE runs.
+  distanceMix: 0,
 }
 
 /**
@@ -110,6 +164,36 @@ export const DENOISER_KERNEL_DEFAULTS = {
  * whole frame back (2048 / 512: four hops), so a frame never predicts itself.
  */
 export const REVERB_LATE_S = 0.05
+/**
+ * ECHO's own depth (dB) for a fader position (December 2026, owner: NOISE
+ * should govern noise alone). Before it, the echo tail shared Reduction's
+ * floor, so a gentle NOISE setting also held ECHO back (echo clip, ECHO 50,
+ * tail 100 ms after a word: −15.8 dB at Reduction 6, −17.0 at 30). Tied to
+ * the fader so ECHO stays one control: 50 → 20 dB, 100 → 40. Past ~20 dB the
+ * decision-directed ξ, not the floor, limits the cut, so the top of the
+ * fader buys little more echo for its voice cost. Reasoned, not auditioned.
+ */
+export const ECHO_DEPTH_DB_PER_STEP = 0.4
+/** Below this share of the noise + tail, a bin takes NOISE's depth alone (see _gainPass). */
+const ECHO_SHARE_FROM = 0.25
+export function echoDepthFor(amount) {
+  return clamp(+amount || 0, 0, 100) * ECHO_DEPTH_DB_PER_STEP
+}
+
+/**
+ * REVERB (the `distance` param, 0–100) → the kernel's blend (owner, December
+ * 2026): the fader is IN dB, 0.4 dB of reverberation off a step, so 50 takes
+ * 20 dB and 100 takes 40 — even travel like NOISE's. It was the blend itself
+ * (distance / 100), which leaves 20·log10(1 − mix) dB: −6 at 50, −20 at 90,
+ * most of the change in the last tenth of the fader. 100 is a 0.99 blend
+ * (−40 dB), not 1.
+ */
+export const REVERB_DB_PER_STEP = 0.4
+export function distanceMixFor(distance) {
+  const v = clamp(+distance || 0, 0, 100)
+  return v > 0 ? 1 - 10 ** (-(v * REVERB_DB_PER_STEP) / 20) : 0
+}
+
 /** The input power the estimate decays is smoothed a little across frames (Lebart's periodogram smoothing). */
 const REVERB_PSD_SMOOTH = 0.3
 // ROOM 100 = 3× the estimate (owner, December 2026), 50 = 1×.
@@ -147,6 +231,183 @@ function clamp(v, lo, hi) {
 export const VOICE_MARGIN = 10
 /** …with a neighbouring bin at least this far over its own noise (4.8 dB). */
 export const VOICE_NEIGHBOUR = 3
+
+/**
+ * One channel's framing, DISTANCE solve and synthesis (the Dereverb plugin's
+ * DereverbChannel on the denoiser's periodic Hann): at each hop boundary the
+ * frame just completed is transformed (startFrame) and, with DISTANCE on, its
+ * WPE solve is spread over the next hop (solveTo); at the following boundary
+ * it is finished (finishWpe), the kernel decides one gain on all channels and
+ * each channel synthesises its frame with it (synth).
+ */
+class DenoiseChannel {
+  constructor(fft, window, size, hop) {
+    this.fft = fft
+    this.window = window
+    this.size = size
+    this.hop = hop
+    this.F = rfftBinCount(size)
+    this.inRing = new Float64Array(size)
+    this.frame = new Float64Array(size)
+    // The pending frame: Y (the input, kept for MIX / DELTA / the meter) and
+    // Z (WPE's output, solved in place; = Y with DISTANCE off).
+    this.yRe = new Float64Array(this.F)
+    this.yIm = new Float64Array(this.F)
+    this.zRe = new Float64Array(this.F)
+    this.zIm = new Float64Array(this.F)
+    this.ola = new Float64Array(size)
+    this.olaWin = new Float64Array(size)
+    this.outCap = size + 2 * hop
+    this.outRing = new Float64Array(this.outCap)
+    this.wpe = null // allocated on first use (~3.7 MB of P per channel)
+    this.wpeFresh = true // the filter starts over at the next frame
+    this.order = null
+    this.reset()
+  }
+
+  reset() {
+    this.inRing.fill(0)
+    this.inWrite = 0
+    this.ola.fill(0)
+    this.olaWin.fill(0)
+    this.outRing.fill(0)
+    this.outRead = 0
+    // Two hops of silence pre-loaded: one the plain STFT needs, one for the
+    // deferred solve — with the framing, exactly DENOISER_LATENCY_SAMPLES.
+    this.outWrite = 2 * this.hop
+    this.pending = false
+    this.wpeFrame = false
+    this.solved = 0
+    this.wpeFresh = true
+  }
+
+  /** Join `lead`'s clock (a channel that appears mid-stream). */
+  alignTo(lead) {
+    this.inWrite = lead.inWrite
+    this.outRead = lead.outRead
+    this.outWrite = lead.outWrite
+  }
+
+  /** Window and transform the frame that just completed; begin its WPE solve. */
+  startFrame(distanceOn) {
+    const { inRing, frame, window, size } = this
+    let r = this.inWrite // the oldest sample sits at the write cursor
+    for (let i = 0; i < size; i++) {
+      frame[i] = inRing[r] * window[i]
+      r = r + 1 === size ? 0 : r + 1
+    }
+    this.fft.rfft(frame, this.yRe, this.yIm)
+    this.zRe.set(this.yRe)
+    this.zIm.set(this.yIm)
+    this.pending = true
+    this.solved = 0
+    this.wpeFrame = distanceOn
+    if (distanceOn) {
+      if (!this.wpe) {
+        this.wpe = new OnlineWpe(this.F)
+        this.order = interleavedOrder(this.F, 8)
+      } else if (this.wpeFresh) this.wpe.reset()
+      this.wpeFresh = false
+      this.wpe.beginFrame(this.zRe, this.zIm)
+    }
+  }
+
+  solveTo(upTo) {
+    if (!this.wpeFrame || upTo <= this.solved) return
+    this.wpe.processBins(this.zRe, this.zIm, this.solved, upTo, this.order)
+    this.solved = upTo
+  }
+
+  /**
+   * Finish the pending frame's WPE solve and blend: Z ← mix·min(Z, |Y|) + (1 − mix)·Y.
+   * `keepR` (the offline DISTANCE tally): also keep R = Y − min(Z, |Y|), the
+   * reverberation DISTANCE 100 takes off this frame, whatever `mix` is.
+   */
+  finishWpe(mix, keepR = false) {
+    if (!this.wpeFrame) return
+    this.solveTo(this.F)
+    this.wpe.endFrame()
+    const { zRe, zIm, yRe, yIm } = this
+    const dry = 1 - mix
+    const rRe = keepR ? (this.rRe ??= new Float64Array(this.F)) : null
+    const rIm = keepR ? (this.rIm ??= new Float64Array(this.F)) : null
+    for (let f = 0; f < this.F; f++) {
+      // ⚠ NEVER LOUDER THAN THE INPUT, bin by bin (dereverbProcessor.js): a Z
+      // above Y is the prediction being wrong (after a seek or a stop). Z
+      // keeps its phase at Y's magnitude; the filter learned from the uncapped Z.
+      let zr = zRe[f]
+      let zi = zIm[f]
+      const pz = zr * zr + zi * zi
+      const py = yRe[f] * yRe[f] + yIm[f] * yIm[f]
+      if (pz > py) {
+        const g = pz > 0 ? Math.sqrt(py / pz) : 0
+        zr *= g
+        zi *= g
+      }
+      if (rRe) {
+        rRe[f] = yRe[f] - zr
+        rIm[f] = yIm[f] - zi
+      }
+      zRe[f] = mix * zr + dry * yRe[f]
+      zIm[f] = mix * zi + dry * yIm[f]
+    }
+  }
+
+  /** Apply the gain (DELTA: what is removed, Y − g·Z), synthesise, emit one hop. */
+  synth(gain, delta, tGain = null, mask = null) {
+    const { zRe, zIm, yRe, yIm, frame, window, ola, olaWin, size, hop, F } = this
+    if (mask) {
+      // TRANSIENTS: the background's gain everywhere, the full frame's on the
+      // burst — Z·g + m(n)·IFFT(Z·(gT − g)); DELTA = y − that.
+      const dRe = this.dRe ??= new Float64Array(F)
+      const dIm = this.dIm ??= new Float64Array(F)
+      const dt = this.dt ??= new Float64Array(size)
+      for (let f = 0; f < F; f++) {
+        const d = tGain[f] - gain[f]
+        dRe[f] = zRe[f] * d
+        dIm[f] = zIm[f] * d
+        zRe[f] *= gain[f]
+        zIm[f] *= gain[f]
+      }
+      this.fft.irfft(dRe, dIm, dt)
+      this.fft.irfft(zRe, zIm, frame)
+      for (let i = 0; i < size; i++) frame[i] += mask[i] * dt[i]
+      if (delta) {
+        this.fft.irfft(yRe, yIm, dt)
+        for (let i = 0; i < size; i++) frame[i] = dt[i] - frame[i]
+      }
+    } else {
+    if (delta) {
+      for (let f = 0; f < F; f++) {
+        zRe[f] = yRe[f] - gain[f] * zRe[f]
+        zIm[f] = yIm[f] - gain[f] * zIm[f]
+      }
+    } else {
+      for (let f = 0; f < F; f++) {
+        zRe[f] *= gain[f]
+        zIm[f] *= gain[f]
+      }
+    }
+    this.fft.irfft(zRe, zIm, frame)
+    }
+    for (let i = 0; i < size; i++) {
+      const w = window[i]
+      ola[i] += frame[i] * w
+      olaWin[i] += w * w
+    }
+    for (let i = 0; i < hop; i++) {
+      const d = olaWin[i]
+      this.outRing[this.outWrite] = d > 1e-12 ? ola[i] / d : 0
+      this.outWrite = this.outWrite + 1 === this.outCap ? 0 : this.outWrite + 1
+    }
+    ola.copyWithin(0, hop)
+    ola.fill(0, size - hop)
+    olaWin.copyWithin(0, hop)
+    olaWin.fill(0, size - hop)
+    this.pending = false
+    this.wpeFrame = false
+  }
+}
 
 export class DenoiserKernel {
   constructor(sampleRate) {
@@ -200,9 +461,17 @@ export class DenoiserKernel {
     this.prefix = new Float64Array(bins + 1)
     this.delta = false
 
-    this.stfts = []
-    this.detStft = null
-    this.detMix = null
+    // Framing (DenoiseChannel): one per channel, on one shared hop clock.
+    this.fft = getFFT(this.fftSize)
+    this.window = hannPeriodic(this.fftSize)
+    this.channels = []
+    this.sinceHop = 0
+    this.distanceMix = 0
+    this.distanceTally = false
+    this.framePartSilent = false // the pending frame's, taken when it started
+    this.detRe = new Float64Array(bins) // the channel mean the gain is decided on
+    this.detIm = new Float64Array(bins)
+    this.inPowers = null // the INPUT's power for the meter, with DISTANCE on
 
     // Metering: power-weighted reduction and display spectra since the last read.
     this.bandMap = displayBandMap(sampleRate, this.fftSize)
@@ -221,15 +490,11 @@ export class DenoiserKernel {
     // worklet, so the live path does no extra work.
     this.voiceTally = null
 
-    this._decideAndApply = (re, im, n) => { this._decide(re, im, n); this._apply(re, im, n) }
-    this._decideOnly = (re, im, n) => this._decide(re, im, n)
-    this._applyOnly = (re, im, n) => this._apply(re, im, n)
-
     this.setParams({})
   }
 
   get latencySamples() {
-    return this.fftSize
+    return this.fftSize + this.hopSize
   }
 
   setParams(partial) {
@@ -319,6 +584,15 @@ export class DenoiserKernel {
     // Turned on mid-stream, it starts from an empty history rather than one
     // left over from an earlier run.
     if (predict > 0 && !this.reverbTrack) this._resetReverb()
+    // ECHO's depth: its own floor / ξmin / β, blended per bin in _gainPass.
+    const dp = p.reverbDepthDb
+    const ed = dp === null ? NaN : dp === undefined || dp === 'auto' ? echoDepthFor(amount) : +dp
+    if (Number.isFinite(ed)) {
+      const fe = 10 ** (-clamp(ed, 0, 60) / 20)
+      const xe = p.xiRule === 'fixed' ? XI_MIN : xiMinFor(fe, t)
+      const be = p.deepRule === 'off' ? 1 : overSubtractionFor(clamp(ed, 0, 60))
+      this.echoDepth = { lnFn: Math.log(this.floor), lnFe: Math.log(fe), lnXn: Math.log(this.xiMin), lnXe: Math.log(xe), bn: this.beta, be }
+    } else this.echoDepth = null
     this.reverbOn = amount > 0
     this.reverbTrack = predict > 0
     // Speech-aware weight (the bench's Room floor / Room fall; the shipping
@@ -344,6 +618,19 @@ export class DenoiserKernel {
       this.halfWidth[k] = hz < 1000 ? 2 : hz < 4000 ? 4 : 8
     }
     if (this.noise) this._noisePrefix()
+
+    // DISTANCE: turned on, each channel's filter starts over at its next frame
+    // rather than resume a room learned on audio heard before.
+    const mix = clamp(+p.distanceMix || 0, 0, 1)
+    if (mix > 0 && !(this.distanceMix > 0)) for (const ch of this.channels) ch.wpeFresh = true
+    this.distanceMix = mix
+    this.transientLocal = +p.transientLocal > 0
+    // Offline tally only (`distanceTally`, never the worklet): run the WPE
+    // filter even at DISTANCE 0 — blended at mix 0, so the audio is the input
+    // exactly — to measure the reverberation DISTANCE can take off.
+    const tallyDist = !!p.distanceTally
+    if (tallyDist && !this.distanceTally && !(mix > 0)) for (const ch of this.channels) ch.wpeFresh = true
+    this.distanceTally = tallyDist
   }
 
   _noisePrefix() {
@@ -359,8 +646,8 @@ export class DenoiserKernel {
   }
 
   reset() {
-    for (const s of this.stfts) s.reset()
-    this.detStft?.reset()
+    for (const ch of this.channels) ch.reset()
+    this.sinceHop = 0
     this.lastZeroRunAt = this.sampleCount // the STFT starts from zeros again
     this.zeroRun = 0
     this.prevClean.fill(0)
@@ -447,8 +734,7 @@ export class DenoiserKernel {
       // the signal starts or stops are part silence, read quiet without being
       // silent, and drag the minimum down — under the windowed minimum for up
       // to two windows (16 dB low for 3 s at the start of a clip, measured).
-      const partSilent = this.sampleCount - this.lastZeroRunAt < this.fftSize + this.hopSize
-      if (!partSilent && powerToRmsDb(P, this.fftSize) > SILENCE_FLOOR_DB) this.tracker.update(P)
+      if (!this.framePartSilent && powerToRmsDb(P, this.fftSize) > SILENCE_FLOOR_DB) this.tracker.update(P)
       if (!this.tracker.started) {
         this._meter(P)
         return
@@ -470,7 +756,7 @@ export class DenoiserKernel {
       return
     }
 
-    const { prevClean, smoothGain, gain, prefix, halfWidth, floor, timeCoef, xiMin, beta } = this
+    const { gain } = this
     // The gain rule decides against the noise alone, or with REVERB the noise
     // plus this frame's predicted late tail (not scaled by Threshold, which is
     // a statement about the noise).
@@ -495,17 +781,87 @@ export class DenoiserKernel {
     powerPrefix[0] = 0
     for (let k = 0; k < bins; k++) powerPrefix[k + 1] = powerPrefix[k] + powers[k]
 
-    // 1. MMSE-LSA per bin, decision-directed a priori SNR.
+    // TRANSIENTS: the full frame's gain, decided on the state as it stands
+    // and kept off it; the state follows the BACKGROUND, decided below.
+    this._baseNoise = this.reverbOn ? baseNoise : null
+    const bg = this._bgPowers
+    if (bg) {
+      (this._fullPowers ??= new Float64Array(bins)).set(powers)
+      this._gainPass(powers, noise, noisePrefix, this.tGain, true)
+      powers.set(bg)
+      powerPrefix[0] = 0
+      for (let k = 0; k < bins; k++) powerPrefix[k + 1] = powerPrefix[k] + powers[k]
+    }
+    this._gainPass(powers, noise, noisePrefix, gain, false)
+    if (bg) for (let k = 0; k < bins; k++) powers[k] = this._fullPowers[k] // the meter / tally read the full frame
+
+    // With TRANSIENTS the frame is synthesised on two paths — the background
+    // gain outside the burst, the full frame's inside it — so the meter and the
+    // tally read the gain that delivers the same power: the two paths' power,
+    // each on its share of the frame.
+    const applied = this.gain
+    if (bg) {
+      const eff = this._effGain ??= new Float64Array(bins)
+      const t = this.tGain
+      const share = this._bgShare
+      for (let k = 0; k < bins; k++) {
+        const full = powers[k]
+        const out = Math.min(bg[k] * share, full)
+        eff[k] = full > 0 ? Math.sqrt((gain[k] * gain[k] * out + t[k] * t[k] * (full - out)) / full) : gain[k]
+      }
+      this.gain = eff
+    }
+    // Voice = well over the noise AND the predicted tail, so a reverb tail cut
+    // away is not counted as voice lost.
+    if (this.voiceTally) this._tallyVoice(powers, baseNoise, this.reverbTrack ? this.reverbLate : null)
+    this._meter(powers)
+    this.gain = applied
+  }
+
+  /**
+   * MMSE-LSA per bin (decision-directed a priori SNR), then the smoothing,
+   * into `out`. `scratch`: read the state, write none of it (TRANSIENTS' full
+   * frame, decided beside the background that carries the state on).
+   */
+  _gainPass(powers, noise, noisePrefix, out, scratch) {
+    const bins = powers.length
+    const { prefix, halfWidth, floor, timeCoef, xiMin, beta } = this
+    const P = this._gp ??= new Float64Array(bins)
+    const powerPrefix = this._gpPrefix ??= new Float64Array(bins + 1)
+    powerPrefix[0] = 0
+    for (let k = 0; k < bins; k++) powerPrefix[k + 1] = powerPrefix[k] + powers[k]
+    const prevClean = this.prevClean
+    const smoothGain = this.smoothGain
+    const nextClean = scratch ? (this._sc ??= new Float64Array(bins)) : prevClean
+    const nextSmooth = scratch ? (this._ss ??= new Float64Array(bins)) : smoothGain
+    const gain = out
+    const amount = this.smoothAmount
+    // ECHO's own depth: where the tail makes up a share (1 − w) of what the
+    // gain decides against, that share of the floor, ξmin and β are ECHO's.
+    const ed = this.echoDepth && this._baseNoise ? this.echoDepth : null
+    const base = this._baseNoise
+    const floors = ed ? (this._floors ??= new Float64Array(bins)) : null
     for (let k = 0; k < bins; k++) {
       const n = noise[k]
       const gamma = powers[k] / n
-      let xi = DD_ALPHA * (prevClean[k] / n) + (1 - DD_ALPHA) * Math.max(gamma - beta, 0)
-      if (xi < xiMin) xi = xiMin
+      let b = beta, xm = xiMin
+      if (ed) {
+        // The tail's share, with ECHO_SHARE_FROM taken off: on steady noise
+        // the estimate (its own past, weighted as steady) is a few % of the
+        // total and must leave the noise at NOISE's depth.
+        const share = 1 - base[k] / n
+        const v = share > ECHO_SHARE_FROM ? (share - ECHO_SHARE_FROM) / (1 - ECHO_SHARE_FROM) : 0
+        const w = 1 - v
+        floors[k] = Math.exp(w * ed.lnFn + v * ed.lnFe)
+        xm = Math.exp(w * ed.lnXn + v * ed.lnXe)
+        b = w * ed.bn + v * ed.be
+      }
+      let xi = DD_ALPHA * (prevClean[k] / n) + (1 - DD_ALPHA) * Math.max(gamma - b, 0)
+      if (xi < xm) xi = xm
       const g = lsaGain(xi, gamma)
       P[k] = g
-      prevClean[k] = g * g * powers[k]
+      nextClean[k] = g * g * powers[k]
     }
-
     // 2. Smoothing, weighted by how noise-dominated the neighbourhood is.
     prefix[0] = 0
     for (let k = 0; k < bins; k++) prefix[k + 1] = prefix[k] + P[k]
@@ -536,14 +892,10 @@ export class DenoiserKernel {
       // and lets go at once where the voice is (w = 0).
       const c = timeCoef * w
       const sm = c * smoothGain[k] + (1 - c) * target
-      smoothGain[k] = sm
-      gain[k] = floor + (1 - floor) * sm
+      nextSmooth[k] = sm
+      const f = floors ? floors[k] : floor
+      gain[k] = f + (1 - f) * sm
     }
-
-    // Voice = well over the noise AND the predicted tail, so a reverb tail cut
-    // away is not counted as voice lost.
-    if (this.voiceTally) this._tallyVoice(powers, baseNoise, this.reverbTrack ? this.reverbLate : null)
-    this._meter(powers)
   }
 
   /**
@@ -580,6 +932,19 @@ export class DenoiserKernel {
       // under it + the noise by VOICE_MARGIN) — its energy before and after
       // (power-weighted: the tail is heard as energy, not a count of cells).
       // The same cells at every ECHO setting, ECHO 0 included.
+      // ECHO's AVAILABLE area (owner, December 2026: on REVERB's footing):
+      // the predicted tail itself, at the estimate, on every cell where it
+      // stands over the noise mean — speech included, as REVERB's R is. The
+      // panel draws what the fader's depth leaves of it, so an ECHO move
+      // needs no re-measurement.
+      if (late && late[k] >= noise[k] * inv) {
+        if (!t.tailCellsB) {
+          t.tailCellsB = new Float64Array(DENOISE_DISPLAY_BANDS)
+          t.tailInB = new Float64Array(DENOISE_DISPLAY_BANDS)
+        }
+        t.tailCellsB[b]++
+        t.tailInB[b] += late[k]
+      }
       if (late && late[k] >= noise[k] * inv && p <= (noise[k] * inv + late[k]) * VOICE_MARGIN) {
         const gp = gain[k] * gain[k] * p
         t.roomIn += p
@@ -606,11 +971,58 @@ export class DenoiserKernel {
     }
   }
 
+  /**
+   * DISTANCE's half of the offline tally (`distanceTally`): per display band,
+   * the power of R — the reverberation WPE predicts and DISTANCE 100 removes
+   * (DenoiseChannel.finishWpe) — on the cells where it stands over the noise
+   * mean, before the cut and after this frame's noise gain. What DISTANCE m
+   * leaves of it is (1 − m)² of the after (the blend is linear in R); the
+   * panel scales it, so a DISTANCE move needs no re-measurement. The first
+   * DISTANCE_TALLY_SETTLE_S are left out while the filter learns the room.
+   */
+  _tallyDistance(nDet) {
+    const t = this.voiceTally
+    const noise = this.noise
+    if (!noise) return
+    if (t.distSkip == null) t.distSkip = Math.round((DISTANCE_TALLY_SETTLE_S * this.sampleRate) / this.hopSize)
+    if (t.distSkip > 0) { t.distSkip--; return }
+    if (!t.distCellsB) {
+      t.distCellsB = new Float64Array(DENOISE_DISPLAY_BANDS)
+      t.distInB = new Float64Array(DENOISE_DISPLAY_BANDS)
+      t.distOutB = new Float64Array(DENOISE_DISPLAY_BANDS)
+      t.distIn = 0
+      t.distOut = 0
+    }
+    const { gain, bandMap } = this
+    const chans = this.channels
+    const inv = 1 / this.thresholdLin
+    const s = 1 / nDet
+    for (let k = 0; k < this.binCount; k++) {
+      const b = bandMap[k]
+      if (b < 0) continue
+      let r = 0
+      let i = 0
+      for (let c = 0; c < nDet; c++) { r += chans[c].rRe[k]; i += chans[c].rIm[k] }
+      r *= s
+      i *= s
+      const p = r * r + i * i
+      if (!(p >= noise[k] * inv)) continue
+      const gp = gain[k] * gain[k] * p
+      t.distCellsB[b]++
+      t.distInB[b] += p
+      t.distOutB[b] += gp
+      t.distIn += p
+      t.distOut += gp
+    }
+  }
+
+  /** IN is the input's power (before DISTANCE as well), OUT the gain on what the gain was decided on. */
   _meter(powers) {
     const { gain, bandMap, meterIn, meterOut } = this
+    const inP = this.inPowers ?? powers
     for (let k = 0; k < powers.length; k++) {
-      const p = powers[k]
-      const gp = gain[k] * gain[k] * p
+      const p = inP[k]
+      const gp = gain[k] * gain[k] * powers[k]
       this.meterP += p
       this.meterGP += gp
       const b = bandMap[k]
@@ -622,36 +1034,173 @@ export class DenoiserKernel {
     this.meterFrames++
   }
 
-  _apply(re, im, bins) {
-    const gain = this.gain
-    if (this.delta) {
-      for (let k = 0; k < bins; k++) {
-        const g = 1 - gain[k]
-        re[k] *= g
-        im[k] *= g
+  /**
+   * TRANSIENTS: find a short burst in this frame (a click) and, if there is
+   * one, set the BACKGROUND's power (the frame with the burst cut out) for
+   * _decide, and return the burst's time mask m(n) (1 on the burst, 0 on
+   * the background) for synth. Null when the frame holds no burst.
+   *
+   * Why: the frame is 2048 samples (46 ms) and overlaps by a hop, so a 2 ms
+   * click sits in four frames and opens the gain over ±46 ms of whatever is
+   * around it — on the owner's clips a 90 ms hole in the cut, the noise and
+   * room tail heard through it ("the echo sticks to the click").
+   */
+  _transientMask(re, im) {
+    const size = this.fftSize
+    const td = this._td ??= new Float64Array(size)
+    const noise = this.noise
+    if (!noise) return null
+    // The envelope is read on the NOISE-WHITENED frame: steady noise is then
+    // flat in time and level across the spectrum, so a click stands out of
+    // it at any colour of noise (a low rumble hid the clicks broadband).
+    const wRe = this._wRe ??= new Float64Array(this.binCount)
+    const wIm = this._wIm ??= new Float64Array(this.binCount)
+    // With ECHO the background is the noise plus the room's tail (last frame's estimate).
+    const late = this.reverbOn ? this.reverbLate : null
+    for (let k = 0; k < this.binCount; k++) {
+      // A bin with no noise (above a low-rate source's band) is left out.
+      const nk = noise[k] + (late ? late[k] : 0)
+      const s = nk > 1e-18 ? 1 / Math.sqrt(nk) : 0
+      wRe[k] = re[k] * s
+      wIm[k] = im[k] * s
+    }
+    this.fft.irfft(wRe, wIm, td)
+    const w = this.window
+    const B = TRANSIENT_BLOCK
+    const nb = size / B
+    const e = this._tdE ??= new Float64Array(nb)
+    const valid = this._tdV ??= new Uint8Array(nb)
+    const sorted = this._tdS ??= new Float64Array(nb)
+    let nv = 0
+    for (let b = 0; b < nb; b++) {
+      let s = 0
+      let ww = 0
+      for (let i = b * B; i < (b + 1) * B; i++) { s += td[i] * td[i]; ww += w[i] * w[i] }
+      valid[b] = ww / B >= TRANSIENT_EDGE ? 1 : 0
+      e[b] = valid[b] ? s / ww : 0
+      if (valid[b]) sorted[nv++] = e[b]
+    }
+    if (nv < 8) return null
+    const v = sorted.subarray(0, nv).sort()
+    const med = v[nv >> 1]
+    const max = v[nv - 1]
+    if (!(med > 1e-20) || max < med * TRANSIENT_CREST) return null
+    // Per block: 0 within TRANSIENT_LO_DB of the background, 1 from
+    // TRANSIENT_HI_DB over it; spread one block either side.
+    const mb = this._tdM ??= new Float64Array(nb)
+    let last = 0
+    for (let b = 0; b < nb; b++) {
+      if (!valid[b]) { mb[b] = -1; continue }
+      const db = 10 * Math.log10(e[b] / med)
+      mb[b] = last = db <= TRANSIENT_LO_DB ? 0 : db >= TRANSIENT_HI_DB ? 1 : (db - TRANSIENT_LO_DB) / (TRANSIENT_HI_DB - TRANSIENT_LO_DB)
+    }
+    for (let b = nb - 1; b >= 0; b--) if (mb[b] < 0) mb[b] = last; else last = mb[b]
+    const md = this._tdD ??= new Float64Array(nb)
+    for (let b = 0; b < nb; b++) md[b] = Math.max(mb[b], b > 0 ? mb[b - 1] : 0, b + 1 < nb ? mb[b + 1] : 0)
+    // Per sample: linear between block centres.
+    const m = this._mask ??= new Float64Array(size)
+    let keep = 0
+    let all = 0
+    for (let i = 0; i < size; i++) {
+      const x = (i + 0.5) / B - 0.5
+      const b0 = Math.max(0, Math.min(nb - 1, Math.floor(x)))
+      const b1 = Math.min(nb - 1, b0 + 1)
+      const f = Math.max(0, Math.min(1, x - b0))
+      const mi = md[b0] + (md[b1] - md[b0]) * f
+      m[i] = mi
+      const ww = w[i] * w[i]
+      all += ww
+      keep += ww * (1 - mi) * (1 - mi)
+    }
+    // Most of the frame must be background, or the burst IS the frame.
+    if (keep < all * TRANSIENT_MIN_BG) return null
+    // The background's spectrum: the frame with the burst cut out, its power
+    // scaled back to a whole frame's.
+    this.fft.irfft(re, im, td)
+    for (let i = 0; i < size; i++) td[i] *= 1 - m[i]
+    const bRe = this._bRe ??= new Float64Array(this.binCount)
+    const bIm = this._bIm ??= new Float64Array(this.binCount)
+    this.fft.rfft(td, bRe, bIm)
+    const sc = all / keep
+    const bg = this._bgP ??= new Float64Array(this.binCount)
+    for (let k = 0; k < this.binCount; k++) bg[k] = (bRe[k] * bRe[k] + bIm[k] * bIm[k]) * sc
+    this._bgPowers = bg
+    this._bgShare = keep / all // of the frame's power, outside the burst
+    this.tGain ??= new Float64Array(this.binCount)
+    return m
+  }
+
+  _ensureChannels(n) {
+    // ⚠ A channel that appears mid-stream (the worklet starts mono and turns
+    // stereo at the first Play) joins channel 0's clock: one gain is decided
+    // per frame and every channel applies it, so their frames must fall on the
+    // same samples. With a frame pending it transforms its own (silent) one.
+    while (this.channels.length < n) {
+      const ch = new DenoiseChannel(this.fft, this.window, this.fftSize, this.hopSize)
+      const lead = this.channels[0]
+      if (lead) {
+        ch.alignTo(lead)
+        if (lead.pending) ch.startFrame(false)
       }
-    } else if (this.noise) {
-      for (let k = 0; k < bins; k++) {
-        re[k] *= gain[k]
-        im[k] *= gain[k]
-      }
+      this.channels.push(ch)
     }
   }
 
-  _ensureChannels(nOut, nIn) {
-    while (this.stfts.length < nOut) {
-      this.stfts.push(new StftProcessor({ fftSize: this.fftSize, hopSize: this.hopSize }))
+  /** A hop completed: finish the pending frame on every channel, decide, synthesise; start the next. */
+  _hop(nIn) {
+    const chans = this.channels
+    const lead = chans[0]
+    const bins = this.binCount
+    if (lead.pending) {
+      const mix = this.distanceMix
+      const keepR = !!(this.distanceTally && this.voiceTally && lead.wpeFrame)
+      for (const ch of chans) ch.finishWpe(mix, keepR)
+      // Decide on the mean of the channels the input carries (the profile is
+      // learned on the same mix), or on channel 0's own spectrum.
+      const nDet = Math.min(nIn, chans.length)
+      let re = lead.zRe
+      let im = lead.zIm
+      if (nDet > 1) {
+        re = this.detRe
+        im = this.detIm
+        re.set(lead.zRe)
+        im.set(lead.zIm)
+        for (let c = 1; c < nDet; c++) {
+          const { zRe, zIm } = chans[c]
+          for (let k = 0; k < bins; k++) { re[k] += zRe[k]; im[k] += zIm[k] }
+        }
+        const s = 1 / nDet
+        for (let k = 0; k < bins; k++) { re[k] *= s; im[k] *= s }
+      }
+      // With DISTANCE the meter's IN is the input before it.
+      this.inPowers = null
+      if (lead.wpeFrame) {
+        const P = this.inPowers = this._inPow ??= new Float64Array(bins)
+        const s = 1 / nDet
+        for (let k = 0; k < bins; k++) {
+          let r = 0
+          let i = 0
+          for (let c = 0; c < nDet; c++) { r += chans[c].yRe[k]; i += chans[c].yIm[k] }
+          r *= s
+          i *= s
+          P[k] = r * r + i * i
+        }
+      }
+      const mask = this.transientLocal ? this._transientMask(re, im) : null
+      this._decide(re, im, bins)
+      if (keepR) this._tallyDistance(nDet)
+      this._bgPowers = null
+      for (const ch of chans) ch.synth(this.gain, this.delta, mask ? this.tGain : null, mask)
     }
-    if (nIn > 1 && !this.detStft) {
-      this.detStft = new StftProcessor({ fftSize: this.fftSize, hopSize: this.hopSize })
-      this.detMix = new Float64Array(this.hopSize)
-    }
+    // ADAPTIVE: a frame that still holds a run of zeros is not tracked (see _decide).
+    this.framePartSilent = this.sampleCount - this.lastZeroRunAt < this.fftSize + this.hopSize
+    const on = this.distanceMix > 0 || this.distanceTally
+    for (const ch of chans) ch.startFrame(on)
   }
 
   /**
-   * Process one block. Walked in pieces of at most one hop so a single frame
-   * boundary falls in each piece — the gain decided there is the one every
-   * channel applies (see ResonanceKernel.process).
+   * Process one block. Every channel advances on one shared hop clock, and a
+   * frame's DISTANCE solve is spread over the hop after it, in step with it.
    */
   process(inputChannels, outputChannels, n) {
     const nIn = inputChannels.length
@@ -660,40 +1209,45 @@ export class DenoiserKernel {
       for (let ch = 0; ch < nOut; ch++) outputChannels[ch].fill(0, 0, n)
       return
     }
-    this._ensureChannels(nOut, nIn)
-
-    let off = 0
-    while (off < n) {
-      const len = Math.min(this.hopSize, n - off)
+    this._ensureChannels(Math.max(nOut, nIn))
+    const chans = this.channels
+    const nCh = chans.length
+    const size = this.fftSize
+    const hop = this.hopSize
+    let since = this.sinceHop
+    for (let i = 0; i < n; i++) {
       // Runs of exact digital zeros (a stopped transport, a silence segment,
-      // the STFT's own start): noted before the frame they end up in is decided.
-      for (let i = 0; i < len; i++) {
-        let zero = true
-        for (let ch = 0; ch < nIn && zero; ch++) if (inputChannels[ch][off + i] !== 0) zero = false
-        this.zeroRun = zero ? this.zeroRun + 1 : 0
-        this.sampleCount++
-        if (this.zeroRun >= ZERO_RUN_SAMPLES) this.lastZeroRunAt = this.sampleCount
+      // the STFT's own start), noted before the frame they end up in starts.
+      let zero = true
+      for (let c = 0; c < nIn && zero; c++) if (inputChannels[c][i] !== 0) zero = false
+      this.zeroRun = zero ? this.zeroRun + 1 : 0
+      this.sampleCount++
+      if (this.zeroRun >= ZERO_RUN_SAMPLES) this.lastZeroRunAt = this.sampleCount
+      // ⚠ EVERY CHANNEL ADVANCES, even one this block does not carry (Web
+      // Audio hands a worklet mono while the transport is stopped): a channel
+      // left behind came back on another hop phase. It takes the last input.
+      for (let c = 0; c < nCh; c++) {
+        const ch = chans[c]
+        ch.inRing[ch.inWrite] = inputChannels[c < nIn ? c : nIn - 1][i]
+        ch.inWrite = ch.inWrite + 1 === size ? 0 : ch.inWrite + 1
       }
-      if (this.detStft) {
-        const mix = this.detMix
-        const scale = 1 / nIn
-        for (let i = 0; i < len; i++) {
-          let acc = 0
-          for (let ch = 0; ch < nIn; ch++) acc += inputChannels[ch][off + i]
-          mix[i] = acc * scale
-        }
-        this.detStft.analyze(mix, len, this._decideOnly)
+      if (++since === hop) {
+        since = 0
+        this._hop(nIn)
       }
-      for (let ch = 0; ch < nOut; ch++) {
-        const src = inputChannels[ch < nIn ? ch : nIn - 1]
-        this.stfts[ch].process(
-          src.subarray(off, off + len),
-          outputChannels[ch].subarray(off, off + len),
-          len,
-          ch === 0 && !this.detStft ? this._decideAndApply : this._applyOnly,
-        )
+      for (let c = 0; c < nCh; c++) {
+        const ch = chans[c]
+        if (c < nOut) outputChannels[c][i] = ch.outRing[ch.outRead]
+        ch.outRead = ch.outRead + 1 === ch.outCap ? 0 : ch.outRead + 1
       }
-      off += len
+    }
+    this.sinceHop = since
+    // Solve the pending frames in step with the hop: by the end of this block,
+    // the share of bins the share of the hop that has passed.
+    if (chans[0].wpeFrame) {
+      const F = this.binCount
+      const upTo = Math.min(F, Math.ceil((F * since) / hop))
+      for (let c = 0; c < nCh; c++) chans[c].solveTo(upTo)
     }
   }
 

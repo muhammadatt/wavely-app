@@ -1,6 +1,6 @@
 <script setup>
 /**
- * Spectral Denoise (prototype) — a browser-only noise-profile denoiser.
+ * Room Denoise (was Spectral Denoise; display name only — ids, files and the `spectral-denoise` keys keep it) — a browser-only noise-profile denoiser.
  *
  * TWO SCREENS (owner, December 2026, after VoiceRx's analyse-then-results):
  * the NOISE screen — the NOISE FROM card: SELECTION / AUTO / ADAPTIVE tiles,
@@ -8,10 +8,11 @@
  * the noise was heard — shows while there is no noise to work from (no
  * profile, not ADAPTIVE) and whenever the user goes back to it ("Noise
  * profile" on the other screen); it is left by Continue, never by itself. The
- * REDUCE screen: the spectrum, with THRESH and REDUCTION as two faders together
- * beside it (the big Reduction knob stood apart from the Sensitivity fader it
- * works with; owner, December 2026), under it what Reduction measurably does,
- * the status line with the button back, and a slim IN / OUT pair in a well.
+ * REDUCE screen: the spectrum, with THRESH and the NOISE / ECHO (/ REVERB) faders beside
+ * it, each moving its own area, and under it what they measurably do, the
+ * NOISE PROFILE card (the status line and the button back) and a slim IN / OUT
+ * pair in a well. THRESH is the first fader, in its own colour, and draws its
+ * line on the display (owner, December 2026).
  * Leftover noise (Smoothing) is off the panel, in a dev-only BENCH under the
  * faceplate (denoiserBench.js: it did nothing audible at the default Reduction). The meters were tall
  * ladders at both ends of the row and could not show what this plugin does —
@@ -24,6 +25,7 @@
 import { computed, ref, watch } from 'vue'
 import { useDenoiser, VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB } from '../../composables/useDenoiser.js'
 import { DENOISER_DEFAULTS } from '../../audio/effects/denoiser.js'
+import { distanceMixFor } from '../../audio/denoiserProcessor.js'
 import { useEditorState } from '../../composables/useEditorState.js'
 import { isDenoiserBenchVisible } from '../../audio/effects/denoiserBench.js'
 import LevelMeter from '../meters/LevelMeter.vue'
@@ -36,10 +38,10 @@ import { usePluginWindow } from '../../composables/usePluginWindow.js'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  reduction, threshold, smoothing, reverb, roomDecay, roomFloor, roomFall, echoStart, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
+  reduction, threshold, smoothing, reverb, distance, roomDecay, roomFloor, roomFall, echoStart, transients, noiseDrop, depthLimited, voiceLoss, voiceLossBusy, noiseSource, noiseStrip, stripPlayhead, selectionNoiseCheck, engaged, delta, learning,
   profile, profileStatus, profileBandsDb,
   inputLevels, outputLevels, reductionDb, inBandsDb,
-  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setRoomFloor, setRoomFall, setEchoStart, setNoiseSource,
+  toggleEngaged, toggleDelta, setReduction, setThreshold, setSmoothing, setReverb, setDistance, setRoomFloor, setRoomFall, setEchoStart, setTransients, setNoiseSource,
   learn, apply, teardown, closeModal,
 } = useDenoiser()
 const { state } = useEditorState()
@@ -72,7 +74,7 @@ const echoStartHops = computed(() => {
 /** Engraved beside the faders. */
 const SENS_MARKS = [{ value: 12, label: '+12' }, { value: 6, label: '+6' }, { value: 0, label: '0' }, { value: -6, label: '−6' }]
 const REDUCTION_MARKS = [{ value: 60, label: '60' }, { value: 40, label: '40' }, { value: 20, label: '20' }, { value: 0, label: '0' }]
-const ROOM_MARKS = [{ value: 100, label: '100' }, { value: 50, label: '50' }, { value: 0, label: 'OFF' }]
+const ROOM_MARKS = [{ value: 100, label: '100' }, { value: 50, label: '50' }, { value: 0, label: '0' }]
 /**
  * Both faders run DOWNWARD (owner, December 2026): 0 / −6 at the top, the
  * most at the bottom, so pulling either down cleans harder and moves the same
@@ -87,8 +89,23 @@ const downwardTaper = (min, max) => Object.freeze({
   fromPct: p => max - p * (max - min),
 })
 const REDUCTION_TAPER = downwardTaper(0, 60)
-const SENS_TAPER = downwardTaper(-6, 12)
 const ROOM_TAPER = downwardTaper(0, 100)
+/**
+ * DISTANCE (December 2026; out of dev for launch, December 2026): the Dereverb plugin's online WPE on this
+ * plugin's own STFT, before the noise gain — so the noise is learned from the
+ * file as it is, whatever DISTANCE is set to. Downward like the others.
+ * SHOWN AS REVERB (owner, December 2026): it takes the room's reverberation
+ * off the voice while it speaks, ECHO the tail after words — two jobs, two
+ * plain names. Panel only: the param, ids and `data-help` keep `distance`.
+ */
+const DISTANCE_MARKS = ROOM_MARKS
+/** The faders' slim strip (owner, December 2026: four kit-width faders took
+ *  ~330 px from the display): a 32 px slot with a 20 px scale, 11 px readouts. */
+const FADER_THICKNESS = 32
+const FADER_MARK_W = 20
+/** THRESH's colour: its well, caption and the THRESH line on the display. */
+const THRESH_COLOUR = '#f2f4f5'
+const DISTANCE_TAPER = ROOM_TAPER
 
 const TILES = [
   { value: 'selection', label: 'SELECTION', hint: '', title: 'Learn the noise from a stretch you select that has no speech in it' },
@@ -285,7 +302,7 @@ const reductionResult = computed(() => {
     depth: `${Math.round(drop)} of ${Math.round(reduction.value)} dB`,
     limited,
     title: limited
-      ? `The noise goes down ${Math.round(drop)} dB of the ${Math.round(reduction.value)} asked for. Pull THRESH further down to go deeper.`
+      ? `The noise goes down ${Math.round(drop)} dB of the ${Math.round(reduction.value)} asked for. Raise THRESH to go deeper.`
       : `The noise goes down ${Math.round(drop)} dB at these settings.`,
   }
 })
@@ -306,7 +323,7 @@ const voiceResult = computed(() => {
     value: `${shown} dB`,
     level: d >= VOICE_LOSS_WARN_DB ? 'warn' : d >= VOICE_LOSS_TOUCH_DB ? 'touch' : 'ok',
     busy: voiceLossBusy.value,
-    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Move THRESH or REDUCTION back up to cut less.`,
+    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Lower THRESH or move NOISE back up to cut less.`,
   }
 })
 
@@ -339,10 +356,51 @@ const roomResult = computed(() => {
  * December 2026): the whole area available, before the fader moves.
  */
 const roomBands = computed(() => voiceLoss.value?.roomBandsDb ?? null)
+/** ECHO's area (owner, December 2026: on REVERB's footing): the predicted tail per band, ECHO's depth taken off in DenoiseSpectrum. */
+const echoTailBands = computed(() => voiceLoss.value?.echoTailBandsDb ?? null)
 const roomKeyTitle = computed(() => {
-  if (!roomBands.value) return 'The echo ECHO can still take off, once measured'
-  return 'The echo ECHO can still take off, on average: the violet area runs from where ECHO leaves the echo now down to where ECHO 100 would, so it shrinks as you raise ECHO; the dashed line is where it started'
+  if (!echoTailBands.value) return 'The echo ECHO can still take off, once measured'
+  return 'The echo ECHO aims at, on average where its predicted tail stands over the noise: the violet area runs from where ECHO’s depth leaves it now down to the noise, so it shrinks as you raise ECHO and is gone at 100; the dashed line is where it started. It is the echo ECHO targets, not the drop you will measure: RESULT’s ECHO row is that'
 })
+
+/**
+ * REVERB (DISTANCE) on the spectrum: the reverberation the WPE filter
+ * can take off, from the same measurement (voiceLoss.distanceBandsDb); the
+ * fader's share is applied in DenoiseSpectrum, so a move needs no re-measure.
+ */
+const reverbBands = computed(() => voiceLoss.value?.distanceBandsDb ?? null)
+const reverbKeyTitle = computed(() => {
+  if (!reverbBands.value) return 'The reverberation REVERB can still take off, once measured'
+  return 'The reverberation REVERB can still take off, on average where it stands over the noise: the blue area runs from where REVERB leaves it now down to the noise, so it shrinks as you raise REVERB and is gone at 100; the dashed line is where it started. Measured on a short sample, while the filter is still learning the room, so on a long file it takes a little more'
+})
+
+/**
+ * The display's layers, each turned on or off by clicking its legend key
+ * (owner, December 2026), kept per browser. INPUT is not one: it shows only
+ * while playing. The dashed line where the noise started is part of NOISE.
+ */
+const LAYERS_KEY = 'wavely:denoiser-layers'
+const LAYER_IDS = ['thresh', 'noise', 'echo', 'reverb', 'voice']
+function readLayers() {
+  const out = Object.fromEntries(LAYER_IDS.map(id => [id, true]))
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAYERS_KEY) ?? '{}')
+    for (const id of LAYER_IDS) if (saved?.[id] === false) out[id] = false
+  } catch { /* unreadable: all shown */ }
+  return out
+}
+const layers = ref(readLayers())
+function toggleLayer(id) {
+  layers.value = { ...layers.value, [id]: !layers.value[id] }
+  try { localStorage.setItem(LAYERS_KEY, JSON.stringify(layers.value)) } catch { /* private mode: not kept */ }
+}
+const legendKeys = computed(() => [
+  { id: 'thresh', key: 'is-thresh', label: 'THRESH', title: "The THRESH fader's line: sound under it counts as noise. It moves with the fader" },
+  { id: 'noise', key: 'is-leak', label: 'NOISE', title: 'Where these settings put the noise, measured: it sinks as NOISE goes down or THRESH goes up; the dashed line is where it started' },
+  { id: 'reverb', key: 'is-reverb', label: 'REVERB', title: reverbKeyTitle.value, idle: !reverbBands.value },
+  { id: 'echo', key: 'is-room', label: 'ECHO', title: roomKeyTitle.value, idle: !echoTailBands.value },
+  { id: 'voice', key: 'is-voice', label: 'VOICE LOST', title: 'How much these settings cut into the voice, per frequency, in the strip above the plot' },
+])
 
 /**
  * The window is resizable: a drag's extra height goes to the spectrum and the
@@ -395,7 +453,7 @@ const closeSetup = () => { if (hasNoise.value) setupOpen.value = false }
 
 const fmtDb = v => `${v.toFixed(0)} dB`
 const fmtSignedDb = v => `${v > 0 ? '+' : ''}${v.toFixed(0)} dB`
-const fmtRoom = v => (v > 0 ? `${v.toFixed(0)}` : 'OFF')
+const fmtRoom = v => v.toFixed(0)
 const fmtPct = v => `${Math.round(v)}`
 </script>
 
@@ -409,7 +467,7 @@ const fmtPct = v => `${Math.round(v)}`
     @update:height-delta="heightDelta = $event"
     :accent="ACCENT"
     design="modula"
-    brand-lead="SPECTRAL"
+    brand-lead="ROOM"
     brand-tail="DENOISE"
     :engaged="engaged"
     show-delta
@@ -422,7 +480,7 @@ const fmtPct = v => `${Math.round(v)}`
     show-apply
     :apply-disabled="!engaged || learning || (needsProfile && noiseSource === 'selection')"
     :apply-disabled-hint="learning ? 'Learning the noise…'
-      : !engaged ? 'Turn Spectral Denoise on to apply it'
+      : !engaged ? 'Turn Room Denoise on to apply it'
         : 'Learn a noise profile first'"
     @toggle-engaged="toggleEngaged"
     @toggle-delta="toggleDelta"
@@ -491,26 +549,46 @@ const fmtPct = v => `${Math.round(v)}`
       <div class="dn-scope">
         <div class="dn-spectrum-row">
         <div class="dn-faders">
-        <div data-help="threshold">
+        <div class="dn-thresh-fader" data-help="threshold">
+          <!-- THRESH, apart from the amounts (owner, December 2026): it decides
+               what counts as noise, drawn as the THRESH line on the display.
+               Its own well colour, and it runs UP (+12 at the top) so the
+               fader and its line move the same way; NOISE / ECHO / REVERB run
+               down. It sat on the NOISE PROFILE card for a while and was easy
+               to miss. -->
           <ModulaFader
             label="THRESH" aria-label="Threshold"
             :model-value="threshold" :min="-6" :max="12" :step="1"
             :default-value="D.threshold" :format-value="fmtSignedDb"
-            :marks="SENS_MARKS" :taper="SENS_TAPER" :unity="0" :length="faderLen" :thickness="44" :readout-min-width="52"
+            :marks="SENS_MARKS" :unity="0" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
             :disabled="!engaged"
-            title="Threshold: how much of the sound counts as noise; higher catches more. Double-click to reset"
+            title="Threshold: how loud a sound can be and still count as noise — the THRESH line on the display. Higher catches more noise, and more of the voice. Double-click to reset"
             @update:model-value="setThreshold"
           />
         </div>
         <div data-help="reduction">
+          <!-- Shown as NOISE (owner, December 2026): it sets the noise's depth
+               alone since ECHO took a depth of its own; the code keeps
+               `reduction` and data-help="reduction". -->
           <ModulaFader
-            label="REDUCTION" aria-label="Reduction"
+            label="NOISE" aria-label="Noise"
             :model-value="reduction" :min="0" :max="60" :step="1"
             :default-value="D.reduction" :format-value="fmtDb"
-            :marks="REDUCTION_MARKS" :taper="REDUCTION_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
+            :marks="REDUCTION_MARKS" :taper="REDUCTION_TAPER" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
             :disabled="!engaged"
-            title="Reduction: how far the noise is turned down. Double-click to reset"
+            title="Noise: how far the noise is turned down (the echo has its own depth on ECHO). Double-click to reset"
             @update:model-value="setReduction"
+          />
+        </div>
+        <div data-help="distance">
+          <ModulaFader
+            label="REVERB" aria-label="Reverb"
+            :model-value="distance" :min="0" :max="100" :step="1"
+            :default-value="D.distance" :format-value="fmtRoom"
+            :marks="DISTANCE_MARKS" :taper="DISTANCE_TAPER" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
+            :disabled="!engaged"
+            title="Reverb: takes the room's reverberation off the voice while it speaks (the DeReverb plugin's online WPE), before the noise cut; ECHO turns down the tail after words. It learns the room as it plays. 0 leaves it alone. Double-click to reset"
+            @update:model-value="setDistance"
           />
         </div>
         <div data-help="room">
@@ -518,21 +596,24 @@ const fmtPct = v => `${Math.round(v)}`
             label="ECHO" aria-label="Echo"
             :model-value="reverb" :min="0" :max="100" :step="1"
             :default-value="D.reverb" :format-value="fmtRoom"
-            :marks="ROOM_MARKS" :taper="ROOM_TAPER" :length="faderLen" :thickness="44" :readout-min-width="52"
+            :marks="ROOM_MARKS" :taper="ROOM_TAPER" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
             :disabled="!engaged"
-            title="Echo: how much of the room's echo tail is turned down. OFF leaves it alone. Double-click to reset"
+            title="Echo: how far the room's echo tail is turned down, with its own depth whatever NOISE is set to. 0 leaves it alone. Double-click to reset"
             @update:model-value="setReverb"
           />
         </div>
         </div>
         <div class="dn-display">
           <div class="dn-legend">
-            <div class="dn-keys">
+            <div class="dn-keys is-dense">
               <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
-              <span title="Where these settings put the noise, measured: it sinks as THRESH and REDUCTION go up"><i class="dn-key is-leak" />NOISE</span>
-              <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
-              <span :class="{ 'is-idle': !roomBands }" :title="roomKeyTitle"><i class="dn-key is-room" />ECHO</span>
-              <span><i class="dn-key is-voice" />VOICE LOST</span>
+              <button
+                v-for="k in legendKeys" :key="k.id" type="button" class="dn-toggle"
+                :class="{ 'is-idle': k.idle, 'is-off': !layers[k.id] }"
+                :aria-pressed="layers[k.id] ? 'true' : 'false'"
+                :title="`${k.title}. Click to ${layers[k.id] ? 'hide' : 'show'} it`"
+                @click="toggleLayer(k.id)"
+              ><i class="dn-key" :class="k.key" />{{ k.label }}</button>
             </div>
           </div>
         <div class="dn-spectrum" data-help="spectrum">
@@ -543,12 +624,19 @@ const fmtPct = v => `${Math.round(v)}`
             :height="plotH"
             :message="spectrumMessage"
             :threshold="threshold"
+            :threshold-colour="THRESH_COLOUR"
+            :layers="layers"
             :voice-loss-db="voiceLoss?.bandsDb ?? null" :voice-busy="voiceLossBusy"
             :noise-drop-db="noiseDrop"
             :live-in-db="liveSpectrum ? inBandsDb : null"
             :room-before-db="roomBands?.before ?? null"
             :room-after-db="roomBands?.after ?? null"
             :room-max-db="roomBands?.max ?? null"
+            :echo-tail-db="echoTailBands?.before ?? null"
+            :echo-amount="reverb"
+            :reverb-before-db="reverbBands?.before ?? null"
+            :reverb-after-db="reverbBands?.after ?? null"
+            :reverb-mix="distanceMixFor(distance)"
           />
         </div>
         </div>
@@ -658,6 +746,14 @@ const fmtPct = v => `${Math.round(v)}`
           >
           <span class="dn-bench-value">{{ echoStart }}</span>
         </label>
+        <label
+          v-if="benchOpen" class="dn-bench-row"
+          title="Clicks: hold the open gain to a click's own few ms instead of the whole 46 ms frame, so the noise and room tail around a mouth click are cut like the pause they sit in. On ships"
+        >
+          <span class="dn-bench-label">Clicks</span>
+          <input type="checkbox" :checked="transients" :disabled="!engaged" @change="setTransients($event.target.checked)">
+          <span class="dn-bench-value">{{ transients ? 'ON' : 'OFF' }}</span>
+        </label>
       </div>
       </template>
     </div>
@@ -679,8 +775,15 @@ const fmtPct = v => `${Math.round(v)}`
 /* Spectrum: legend and noise floor over the display. */
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
 .dn-spectrum-row { display: flex; align-items: flex-end; gap: 6px; }
-/* THRESH and REDUCTION together, left of the plot. */
-.dn-faders { flex: none; display: flex; gap: 14px; padding: 0 4px 0 6px; }
+/* THRESH, then NOISE / ECHO / REVERB, left of the plot. THRESH's well is
+   a DEEP NAVY well (owner, December 2026: a neutral well read the same as the others; teal was too busy) ; its caption is the kit's, as the others' (owner, December 2026: coloured captions were tried and dropped) and set apart by a gap and a hairline. */
+.dn-thresh-fader { padding-right: 8px; margin-right: 2px; border-right: 1px solid rgba(255, 255, 255, .07); }
+.dn-thresh-fader :deep(.m-slot) {
+  background: linear-gradient(180deg, #113054, #152962);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(120, 150, 235, .28), 0 1px 0 rgba(255, 255, 255, .04);
+}
+.dn-thresh-fader :deep(.m-mark-line) { background: rgba(150, 175, 240, .22); }
+.dn-faders { flex: none; display: flex; gap: 6px; padding: 0 2px 0 2px; }
 
 /* NOISE screen */
 .dn-setup-head { display: flex; flex-direction: column; gap: 7px; padding: 4px 2px 0; }
@@ -702,13 +805,29 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-keys { margin-right: auto; display: flex; align-items: center; gap: 12px; }
 .dn-keys > span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .dn-keys > span.is-idle { opacity: .4; }
+/* A layer's key is its on / off switch: off, it dims and its swatch empties. */
+.dn-toggle {
+  display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  padding: 3px 5px; margin: -3px -5px; border: 0; border-radius: 5px;
+  background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer;
+}
+.dn-toggle:hover { background: rgba(255, 255, 255, .06); }
+.dn-toggle:focus-visible { outline: 1px solid rgba(255, 255, 255, .5); outline-offset: 0; }
+.dn-toggle.is-idle { opacity: .55; }
+.dn-toggle.is-off { opacity: .35; }
+.dn-toggle.is-off .dn-key { filter: grayscale(1); }
+.dn-keys.is-dense > .dn-toggle { gap: 5px; }
+/* With REVERB's key six keys share the row: tighter, so VOICE LOST still fits. */
+.dn-keys.is-dense { gap: 9px; letter-spacing: .07em; }
+.dn-keys.is-dense > span { gap: 5px; }
 .dn-key { display: inline-block; width: 14px; height: 2px; }
-.dn-key.is-now { height: 2px; border-radius: 1px; background: #d6dee2; }
+.dn-key.is-now { height: 2px; border-radius: 1px; background: #8c969d; }
 .dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
 .dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
-.dn-key.is-before { width: 14px; height: 0; border-top: 2px dashed #e8a33d; }
+.dn-key.is-thresh { width: 14px; height: 0; border-top: 2px solid #f2f4f5; }
 .dn-key.is-removed-noise { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .45) 0 1px, rgba(255, 255, 255, .08) 1px 4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
+.dn-key.is-reverb { width: 12px; height: 8px; border-radius: 2px; background: rgba(94, 162, 255, .45); box-shadow: inset 0 1.5px 0 #5ea2ff; }
 .dn-key.is-room { width: 12px; height: 8px; border-radius: 2px; background: rgba(169, 139, 255, .45); box-shadow: inset 0 1.5px 0 #a98bff; }
 .dn-key.is-leak { width: 12px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--m-accent) 60%, transparent); }
 

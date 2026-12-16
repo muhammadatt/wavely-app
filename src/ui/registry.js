@@ -557,7 +557,7 @@ const ALL_OPERATIONS = [
     // preview and no chain slot — Process the selection, Undo if it is wrong.
     id: 'noise-reduction',
     label: 'Noise Reduction',
-    desc: 'Remove background noise',
+    desc: 'AI cleanup for any noise',
     category: 'clean',
     group: 'Noise',
     icon: 'noise',
@@ -574,12 +574,12 @@ const ALL_OPERATIONS = [
     // above for steady noise (hiss, fans, room tone). In the chain a slot
     // learns its noise from what the slots ahead of it produce.
     id: 'spectral-denoise',
-    label: 'Spectral Denoise',
-    desc: 'Remove steady hiss',
+    label: 'Room Denoise',
+    desc: 'Hiss, reverb and echo',
     category: 'clean',
     group: 'Noise',
     icon: 'noise',
-    keywords: ['denoise', 'noise', 'hiss', 'background', 'room tone', 'fan', 'hvac', 'spectral', 'noise profile', 'clean', 'browser'],
+    keywords: ['denoise', 'noise', 'hiss', 'reverb', 'echo', 'room', 'dereverb', 'spectral denoise', 'background', 'room tone', 'fan', 'hvac', 'spectral', 'noise profile', 'clean', 'browser'],
     requires: 'selection',
     // Runs live in the playback chain, so it can take a slot — see chainPlugins().
     chain: true,
@@ -587,20 +587,20 @@ const ALL_OPERATIONS = [
     component: DenoiserModal,
   },
   {
-    // WPE dereverberation in the browser (src/audio/dsp/wpe.js). Solved over
-    // the whole selection, so an OFFLINE process with no live node and no
-    // chain slot. Meant to run BEFORE Spectral Denoise, not after.
+    // Online WPE dereverberation in the browser (src/audio/dsp/wpeOnline.js):
+    // live, so it previews and takes a chain slot. Meant to run BEFORE
+    // Room Denoise and compression, not after.
     id: 'dereverb',
-    label: 'Dereverb',
-    desc: 'Remove room echo',
+    label: 'DeReverb',
+    desc: 'Reduce room reverb',
     category: 'clean',
     group: 'Noise',
     icon: 'reverb',
     keywords: ['reverb', 'echo', 'room', 'dereverb', 'de-reverb', 'reflections', 'boxy', 'wpe', 'room sound', 'clean'],
     requires: 'selection',
     feature: 'dereverb',
-    offline: true,
-    release: 'dev',
+    // Runs live in the playback chain, so it can take a slot — see chainPlugins().
+    chain: true,
     surface: 'window',
     component: DereverbModal,
   },

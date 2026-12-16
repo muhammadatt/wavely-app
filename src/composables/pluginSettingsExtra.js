@@ -28,6 +28,7 @@ import { useSibilanceEditor } from './useSibilanceEditor.js'
 import { useVocalSaturation } from './useVocalSaturation.js'
 import { useVoiceRx } from './useVoiceRx.js'
 import { useDenoiser } from './useDenoiser.js'
+import { useDereverb } from './useDereverb.js'
 import { LIMITER_MODES } from '../audio/effects/softClipperParams.js'
 import { CEILING_PRESETS } from '../audio/ceilingPresets.js'
 import {
@@ -294,6 +295,7 @@ export function denoiserSettings(api) {
       threshold: api.threshold.value,
       smoothing: api.smoothing.value,
       reverb: api.reverb.value,
+      distance: api.distance.value,
       noiseMode: api.noiseMode.value,
       learnFrom: api.learnFrom.value,
     }),
@@ -305,8 +307,19 @@ export function denoiserSettings(api) {
         ['reduction', [0, 60], api.setReduction],
         ['threshold', [-6, 12], api.setThreshold],
         ['reverb', [0, 100], api.setReverb],
+        ['distance', [0, 100], api.setDistance],
         ['smoothing', [0, 100], api.setSmoothing],
       ])
+    },
+  }
+}
+
+/** Stored: Mix. The room the filter has learned is not (it re-learns as it plays). */
+export function dereverbSettings(api) {
+  return {
+    read: () => ({ mix: api.mix.value }),
+    write: (raw) => {
+      writeFields(asObject(raw), [['mix', [0, 100], api.setMix]])
     },
   }
 }
@@ -320,4 +333,5 @@ export const EXTRA_PLUGIN_SETTINGS = {
   'vocal-saturation': { use: useVocalSaturation, io: vocalSaturationSettings },
   'voicerx': { use: useVoiceRx, io: voiceRxSettings },
   'spectral-denoise': { use: useDenoiser, io: denoiserSettings },
+  'dereverb': { use: useDereverb, io: dereverbSettings },
 }

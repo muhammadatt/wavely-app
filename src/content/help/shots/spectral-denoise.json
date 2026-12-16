@@ -1,134 +1,145 @@
 {
   "panel": {
-    "src": "/help/shots/spectral-denoise/panel.jpg",
+    "src": "/help/shots/room-denoise/panel.jpg",
     "w": 820,
-    "h": 543,
+    "h": 540,
     "radius": 22
   },
   "controls": {
     "spectrum": {
-      "src": "/help/shots/spectral-denoise/spectrum.png",
-      "w": 532,
+      "src": "/help/shots/room-denoise/spectrum.png",
+      "w": 541,
       "h": 222,
       "at": {
-        "x": 278,
-        "y": 116,
-        "w": 520,
+        "x": 269,
+        "y": 113,
+        "w": 529,
         "h": 210
       }
     },
     "floor": {
-      "src": "/help/shots/spectral-denoise/floor.png",
+      "src": "/help/shots/room-denoise/floor.png",
       "w": 196,
       "h": 29,
       "at": {
         "x": 34,
-        "y": 381,
+        "y": 378,
         "w": 184,
         "h": 17
       }
     },
     "status": {
-      "src": "/help/shots/spectral-denoise/status.png",
-      "w": 196,
+      "src": "/help/shots/room-denoise/status.png",
+      "w": 204,
       "h": 27,
       "at": {
         "x": 252,
-        "y": 381,
-        "w": 184,
+        "y": 378,
+        "w": 192,
         "h": 15
       }
     },
     "noise-profile": {
-      "src": "/help/shots/spectral-denoise/noise-profile.png",
+      "src": "/help/shots/room-denoise/noise-profile.png",
       "w": 77,
       "h": 34,
       "at": {
         "x": 502,
-        "y": 351,
+        "y": 348,
         "w": 65,
         "h": 22
       }
     },
     "voice-loss": {
-      "src": "/help/shots/spectral-denoise/voice-loss.png",
+      "src": "/help/shots/room-denoise/voice-loss.png",
       "w": 196,
       "h": 29,
       "at": {
         "x": 34,
-        "y": 419,
-        "w": 184,
-        "h": 17
-      }
-    },
-    "reduction": {
-      "src": "/help/shots/spectral-denoise/reduction.png",
-      "w": 84,
-      "h": 262,
-      "at": {
-        "x": 112,
-        "y": 76,
-        "w": 72,
-        "h": 250
-      }
-    },
-    "room": {
-      "src": "/help/shots/spectral-denoise/room.png",
-      "w": 82,
-      "h": 262,
-      "at": {
-        "x": 198,
-        "y": 76,
-        "w": 70,
-        "h": 250
-      }
-    },
-    "room-result": {
-      "src": "/help/shots/spectral-denoise/room-result.png",
-      "w": 196,
-      "h": 29,
-      "at": {
-        "x": 34,
-        "y": 438,
+        "y": 416,
         "w": 184,
         "h": 17
       }
     },
     "threshold": {
-      "src": "/help/shots/spectral-denoise/threshold.png",
-      "w": 82,
-      "h": 262,
+      "src": "/help/shots/room-denoise/threshold.png",
+      "w": 73,
+      "h": 259,
       "at": {
-        "x": 28,
+        "x": 24,
         "y": 76,
-        "w": 70,
-        "h": 250
+        "w": 61,
+        "h": 247
+      }
+    },
+    "reduction": {
+      "src": "/help/shots/room-denoise/reduction.png",
+      "w": 64,
+      "h": 259,
+      "at": {
+        "x": 93,
+        "y": 76,
+        "w": 52,
+        "h": 247
+      }
+    },
+    "distance": {
+      "src": "/help/shots/room-denoise/distance.png",
+      "w": 64,
+      "h": 259,
+      "at": {
+        "x": 151,
+        "y": 76,
+        "w": 52,
+        "h": 247
+      }
+    },
+    "room": {
+      "src": "/help/shots/room-denoise/room.png",
+      "w": 64,
+      "h": 259,
+      "at": {
+        "x": 209,
+        "y": 76,
+        "w": 52,
+        "h": 247
+      }
+    },
+    "room-result": {
+      "src": "/help/shots/room-denoise/room-result.png",
+      "w": 196,
+      "h": 29,
+      "at": {
+        "x": 34,
+        "y": 435,
+        "w": 184,
+        "h": 17
       }
     },
     "in-meter": {
-      "src": "/help/shots/spectral-denoise/in-meter.png",
+      "src": "/help/shots/room-denoise/in-meter.png",
       "w": 197,
       "h": 21,
       "at": {
         "x": 601,
-        "y": 380,
+        "y": 377,
         "w": 185,
         "h": 9
       }
     },
     "out-meter": {
-      "src": "/help/shots/spectral-denoise/out-meter.png",
+      "src": "/help/shots/room-denoise/out-meter.png",
       "w": 197,
       "h": 21,
       "at": {
         "x": 601,
-        "y": 397,
+        "y": 394,
         "w": 185,
         "h": 9
       }
     },
     "delta": {
-      "src": "/help/shots/spectral-denoise/delta.png",
+      "src": "/help/shots/room-denoise/delta.png",
       "w": 91,
       "h": 42,
       "at": {
@@ -139,7 +150,7 @@
       }
     },
     "bypass": {
-      "src": "/help/shots/spectral-denoise/bypass.png",
+      "src": "/help/shots/room-denoise/bypass.png",
       "w": 71,
       "h": 42,
       "at": {
@@ -150,47 +161,47 @@
       }
     },
     "preview": {
-      "src": "/help/shots/spectral-denoise/preview.png",
+      "src": "/help/shots/room-denoise/preview.png",
       "w": 84,
       "h": 44,
       "at": {
         "x": 570,
-        "y": 498,
+        "y": 495,
         "w": 72,
         "h": 32
       }
     },
     "apply": {
-      "src": "/help/shots/spectral-denoise/apply.png",
+      "src": "/help/shots/room-denoise/apply.png",
       "w": 166,
       "h": 44,
       "at": {
         "x": 650,
-        "y": 498,
+        "y": 495,
         "w": 154,
         "h": 32
       }
     },
     "noise-from": {
-      "src": "/help/shots/spectral-denoise/noise-from.png",
+      "src": "/help/shots/room-denoise/noise-from.png",
       "w": 303,
       "h": 46
     },
     "continue": {
-      "src": "/help/shots/spectral-denoise/continue.png",
-      "w": 110,
+      "src": "/help/shots/room-denoise/continue.png",
+      "w": 109,
       "h": 42
     },
     "strip": {
-      "src": "/help/shots/spectral-denoise/strip.png",
+      "src": "/help/shots/room-denoise/strip.png",
       "w": 760,
       "h": 180
     }
   },
   "face": {
-    "src": "/help/shots/spectral-denoise/face.jpg",
+    "src": "/help/shots/room-denoise/face.jpg",
     "w": 820,
-    "h": 425,
+    "h": 422,
     "x": 0,
     "y": 58
   }

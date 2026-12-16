@@ -1666,7 +1666,12 @@ export class ResonanceKernel {
 
   _ensureChannels(n, detectFrom = n) {
     while (this.stfts.length < n) {
-      this.stfts.push(new StftProcessor({ fftSize: this.frameSize, hopSize: this.hopSize }))
+      const stft = new StftProcessor({ fftSize: this.frameSize, hopSize: this.hopSize })
+      // ⚠ A channel that appears mid-stream (the worklet starts mono and turns
+      // stereo at the first Play) joins channel 0's hop phase: channel 0's
+      // frame decides the gain every channel applies.
+      if (this.stfts.length) stft.alignTo(this.stfts[0])
+      this.stfts.push(stft)
       // ⚠ NO PRE-ROLL IS WIRED FOR THIS STAGE, AND ONE WOULD NOT HELP. Every
       // other latent plugin's preview/apply disagreement is a CONVERGENCE
       // problem — cold state that settles given enough lead-in — and
@@ -1699,6 +1704,7 @@ export class ResonanceKernel {
     // decided by its own frame.
     if (detectFrom > 1 && !this.detStft) {
       this.detStft = new StftProcessor({ fftSize: this.frameSize, hopSize: this.hopSize })
+      this.detStft.alignTo(this.stfts[0])
       this.detMix = new Float64Array(this.hopSize)
     }
   }
@@ -1752,9 +1758,17 @@ export class ResonanceKernel {
         this.detStft.analyze(mix, len, this._analyzeOnly)
       }
 
-      for (let ch = 0; ch < nOut; ch++) {
+      // ⚠ EVERY CHANNEL ADVANCES, even one this block does not carry (Web
+      // Audio hands a worklet mono while the transport is stopped): one left
+      // behind came back on another hop phase. Its output goes to scratch.
+      for (let ch = 0; ch < this.stfts.length; ch++) {
         const source = inputChannels[ch < nIn ? ch : nIn - 1]
-        const target = outputChannels[ch]
+        let target
+        if (ch < nOut) target = outputChannels[ch]
+        else {
+          if (!this.scratch || this.scratch.length < n) this.scratch = new Float32Array(n)
+          target = this.scratch
+        }
         this.stfts[ch].process(
           whole ? source : source.subarray(off, off + len),
           whole ? target : target.subarray(off, off + len),

@@ -468,7 +468,8 @@ export const PROFILE_EXCESS_WARN_DB = 4
 /**
  * Why a learned profile is suspect, or null. `info` is the stored profile's.
  * 'unsteady': AUTO found no steady stretch anywhere (it fell back to the
- * quietest frames) — the pauses are too short or hold echo tails, so the fix is
+ * quietest frames) AND they read as more than steady noise (excessDb past
+ * PROFILE_EXCESS_WARN_DB) — the pauses hold echo tails or speech, so the fix is
  * a different source, not a cleaner pause (owner, December 2026: 'mixed' said
  * speech got in on a file whose pauses were all decaying echo).
  * 'mixed': the frames held more than steady noise (both sources). 'close' /
@@ -478,8 +479,13 @@ export const PROFILE_EXCESS_WARN_DB = 4
  */
 export function profileWarning(info) {
   if (!info) return null
-  // AUTO found no steady stretch anywhere and took the quietest frames instead.
-  if (info.source === 'auto' && info.fallback) return 'unsteady'
+  // AUTO found no steady stretch anywhere and took the quietest frames, AND
+  // those frames measure as more than steady noise. A fallback alone is no
+  // fault (owner, December 2026): narration whose pauses are short or uneven
+  // (the Viking read, the drum loop, the owner's help-shots clip) fails the
+  // 0.3 s steady test yet its quietest frames make a clean profile (excess
+  // 0.4–1.5 dB) — the rule the live app used — and it warned anyway.
+  if (info.source === 'auto' && info.fallback && info.excessDb > PROFILE_EXCESS_WARN_DB) return 'unsteady'
   if (info.excessDb > PROFILE_EXCESS_WARN_DB) return 'mixed'
   if (info.source !== 'auto') return null
   if (info.worstGapDb < PROFILE_BAND_GAP_WARN_DB) return 'close'

@@ -47,6 +47,7 @@ export default function render(channels, settings) {
     reductionDb: p.reduction,
     thresholdDb: p.threshold,
     smoothing: p.smoothing,
+    transientLocal: 1, // CLICKS ships on
   }
   const out = renderAligned(channels, DENOISER_LATENCY_SAMPLES,
     padded => processDenoiserBuffer(padded, SR, kp).channelData)

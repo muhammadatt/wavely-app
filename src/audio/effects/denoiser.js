@@ -14,7 +14,7 @@
 import { ensureDenoiserWorklet } from '../denoiserWorkletLoader.js'
 import { createLevelTap } from './levelTap.js'
 import { DENOISE_DISPLAY_BANDS } from '../dsp/spectralDenoise.js'
-import { DENOISER_KERNEL_DEFAULTS, DENOISER_LATENCY_SAMPLES } from '../denoiserProcessor.js'
+import { DENOISER_KERNEL_DEFAULTS, DENOISER_LATENCY_SAMPLES, distanceMixFor } from '../denoiserProcessor.js'
 
 export const DENOISER_DEFAULTS = {
   profile: null, // Float32Array |X|² per bin, from learnNoiseProfile
@@ -28,6 +28,11 @@ export const DENOISER_DEFAULTS = {
   roomFloor: 10, // % of the predicted tail kept where the sound is steady or rising
   roomFall: 9, // dB below the recent peak at which all of the tail counts
   echoStart: 46, // ms: where the predicted tail starts (whole hops; 46 = four, the shipping 50 ms)
+  transients: true, // the gain held to the burst on a click (kernel transientLocal), ON ships (owner, December 2026)
+  // REVERB on the panel: 0–100 (0.4 dB a step, distanceMixFor), online WPE
+  // dereverberation (the Dereverb plugin's) on the same STFT, before the
+  // noise gain. 0 = off.
+  distance: 0,
 }
 
 /** UI param name → kernel param name (toKernelParams). */
@@ -35,6 +40,8 @@ const KERNEL_KEY = {
   profile: 'profile', noiseMode: 'noiseMode', reduction: 'reductionDb', threshold: 'thresholdDb', smoothing: 'smoothing',
   reverb: 'reverbAmount', reverbDecay: 'reverbDecayS',
   roomFloor: 'reverbWeightMin', roomFall: 'reverbWeightHiDb', echoStart: 'reverbLateS',
+  transients: 'transientLocal',
+  distance: 'distanceMix',
 }
 
 /** Map UI param names to kernel param names. */
@@ -51,6 +58,8 @@ export function toKernelParams(params) {
     reverbWeightHiDb: params.roomFall ?? DENOISER_DEFAULTS.roomFall,
     reverbLateS: params.echoStart == null || params.echoStart === DENOISER_DEFAULTS.echoStart
       ? DENOISER_KERNEL_DEFAULTS.reverbLateS : params.echoStart / 1000,
+    distanceMix: distanceMixFor(params.distance),
+    transientLocal: params.transients ? 1 : 0,
   }
 }
 

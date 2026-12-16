@@ -362,8 +362,9 @@ test('profileWarning: excess warns on both sources; the gaps only on AUTO', () =
   assert.equal(profileWarning({ ...sel, excessDb: 7 }), 'mixed')
   // A profile from before the measurement existed reads as clean.
   assert.equal(profileWarning({ source: 'auto', gapDb: 30 }), null)
-  // AUTO found no steady stretch at all: its own message, whatever the excess.
-  assert.equal(profileWarning({ ...clean, fallback: true }), 'unsteady')
+  // AUTO found no steady stretch: its own message once the frames read as more than noise.
+  // A fallback whose frames measure clean is no fault: the old rule, the live app's.
+  assert.equal(profileWarning({ ...clean, fallback: true }), null)
   assert.equal(profileWarning({ ...clean, fallback: true, excessDb: 9 }), 'unsteady')
 })
 
@@ -636,4 +637,33 @@ test('AUTO: a pause too short for minFrames never lets a held vowel set the ceil
   // With enough noise frames it learns the noise only.
   const ok = quietestSteadyFrames(levels, 200, { take: 172, minFrames: 8, halfWidth: 9 })
   assert.ok(ok.length >= 8 && ok.every(l => l.db === -65))
+})
+
+test('stereo stays in step through the mono blocks a stopped transport gets', () => {
+  // Built mono, handed mono while stopped: a channel or detector that joined
+  // or fell behind on another hop phase applied gains decided for another moment.
+  const n = SR * 3
+  const x = noiseOf(n, () => 0.05, 7)
+  for (const mode of ['learned', 'adaptive']) {
+    const k = new DenoiserKernel(SR)
+    k.setParams({ noiseMode: mode })
+    if (mode === 'learned') k.setProfile?.(null)
+    const N = 128
+    const block = (chs, src, at) => {
+      const inp = Array.from({ length: chs }, () => (src ? src.subarray(at, at + N) : new Float32Array(N)))
+      const out = Array.from({ length: chs }, () => new Float32Array(N))
+      k.process(inp, out, N)
+      return out
+    }
+    for (let i = 0; i < 7; i++) block(1, null, 0)
+    let worst = 0
+    for (const gap of [3, 5, 1]) {
+      for (let at = 0; at + N <= n; at += N) {
+        const [l, r] = block(2, x, at)
+        for (let i = 0; i < N; i++) worst = Math.max(worst, Math.abs(l[i] - r[i]))
+      }
+      for (let i = 0; i < gap; i++) block(1, null, 0)
+    }
+    assert.ok(worst < 1e-9, `${mode}: channels ${worst.toExponential(2)} apart`)
+  }
 })
