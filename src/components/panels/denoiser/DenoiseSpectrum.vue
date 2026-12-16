@@ -245,7 +245,6 @@ function draw(now = performance.now()) {
     }
     g.setLineDash([])
   }
-  const fadeA = props.voiceBusy ? 0.5 : 1
 
   // REVERB AVAILABLE (dev): the reverberation the WPE filter can still take
   // off — from where these settings leave it (the measured after × (1 − mix)²,
@@ -305,7 +304,8 @@ function draw(now = performance.now()) {
       b => Math.max(ra[b], rm[b]),
       b => rm[b],
       b => rb[b],
-      ROOM_VIOLET, fadeA,
+      // Full strength while it re-measures too (owner, December 2026).
+      ROOM_VIOLET, 1,
     )
   }
 
