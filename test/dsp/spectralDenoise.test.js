@@ -362,8 +362,9 @@ test('profileWarning: excess warns on both sources; the gaps only on AUTO', () =
   assert.equal(profileWarning({ ...sel, excessDb: 7 }), 'mixed')
   // A profile from before the measurement existed reads as clean.
   assert.equal(profileWarning({ source: 'auto', gapDb: 30 }), null)
-  // AUTO found no steady stretch at all: its own message, whatever the excess.
-  assert.equal(profileWarning({ ...clean, fallback: true }), 'unsteady')
+  // AUTO found no steady stretch: its own message once the frames read as more than noise.
+  // A fallback whose frames measure clean is no fault: the old rule, the live app's.
+  assert.equal(profileWarning({ ...clean, fallback: true }), null)
   assert.equal(profileWarning({ ...clean, fallback: true, excessDb: 9 }), 'unsteady')
 })
 

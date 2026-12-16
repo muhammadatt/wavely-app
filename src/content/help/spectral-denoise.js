@@ -55,7 +55,7 @@ export default {
       shot: 'status',
       text: 'One line saying where the noise was learned, on both screens. Hover it for the details: how much was learned, how loud the noise is, how far it sits under the speech and, in the Effect Chain, the effects it was heard through.',
       details: [
-        'On AUTO, “No steady pauses found” means no gap in the file holds steady noise long enough to learn from — the gaps are too short, or filled with the echo of the words before them — so it fell back on the file’s quietest moments, which are mostly that echo. Use ADAPTIVE for a file like that, or SELECTION with a stretch of pure room tone if there is one.',
+        'On AUTO, “No steady pauses found” means no gap in the file holds steady noise long enough to learn from, so it fell back on the file’s quietest moments, and those turned out to hold more than noise: usually the echo of the words before them. (When the quietest moments measure as clean noise, it just uses them and says nothing.) Use ADAPTIVE for a file like that, or SELECTION with a stretch of pure room tone if there is one.',
         'It turns amber when the noise it learned looks doubtful: when the quiet moments AUTO found are not steady noise (on a file with few clean pauses they take in breaths and quiet syllables, or the noise changes level), when the noise comes within 12 dB of the voice in one part of the spectrum, or when a SELECTION holds more than room tone. Try SELECTION with a stretch of pure room tone, or ADAPTIVE.',
         'In the Effect Chain, it turns amber when the effects before this one have changed since the noise was learned.',
       ],

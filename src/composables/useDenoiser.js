@@ -297,8 +297,10 @@ const copies = pluginCopies((copy, life) => {
         wave: stripWave.value,
         sampleRate: file.sampleRate,
         quiet: lines(auto) ? auto.noiseColumns ?? null : null,
-        // AUTO found nothing steady and used the quietest frames instead.
-        quietFallback: lines(auto) ? !!auto.fallback : false,
+        // AUTO found nothing steady, used the quietest frames instead, and
+        // they read as more than noise (the 'unsteady' warning) — a clean
+        // fallback is shown like any learned profile.
+        quietFallback: lines(auto) ? profileWarning({ source: 'auto', ...auto }) === 'unsteady' : false,
         learnedSpan: lines(sel) ? { start: sel.start, end: sel.end } : null,
         selection: state.selection ? { start: state.selection.start, end: state.selection.end } : null,
         // Read unconditionally: behind the `===` the computed would not
