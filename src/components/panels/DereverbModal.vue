@@ -79,7 +79,7 @@ const METER_H = 180
           @update:model-value="setMix"
         />
         <p class="dr-about">
-          Learns the room as it plays, then takes its echo out of the voice.
+          Learns the room as it plays, then takes its reverb off the voice.
           Give it a couple of seconds of speech to settle.
         </p>
       </div>

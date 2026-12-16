@@ -62,3 +62,6 @@ gone), but most clips are still synthetic. Three kinds of source:
   source is skipped).
 
 Real recordings still beat any of them: drop one in and re-render.
+
+- **DeReverb** (December 2026): one clip, the owner's echo clip (a voice in a
+  reverberant room, 9.6 s stereo), used as it is.

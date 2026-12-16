@@ -601,7 +601,6 @@ const ALL_OPERATIONS = [
     feature: 'dereverb',
     // Runs live in the playback chain, so it can take a slot — see chainPlugins().
     chain: true,
-    release: 'dev',
     surface: 'window',
     component: DereverbModal,
   },
