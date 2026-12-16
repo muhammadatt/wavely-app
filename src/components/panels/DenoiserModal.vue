@@ -775,14 +775,17 @@ const fmtPct = v => `${Math.round(v)}`
 /* Spectrum: legend and noise floor over the display. */
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
 .dn-spectrum-row { display: flex; align-items: flex-end; gap: 6px; }
-/* THRESH, then NOISE / ECHO / REVERB, left of the plot. THRESH's well is
-   a DEEP NAVY well (owner, December 2026: a neutral well read the same as the others; teal was too busy) ; its caption is the kit's, as the others' (owner, December 2026: coloured captions were tried and dropped) and set apart by a gap and a hairline. */
+/* THRESH, then NOISE / ECHO / REVERB, left of the plot. THRESH's well is a
+   LIGHTER NEUTRAL GREY, still sunken (owner, December 2026: the deep navy well,
+   #113054 → #152962, read as disjointed; teal before it was too busy); its
+   caption is the kit's, as the others' (coloured captions were tried and
+   dropped) and set apart by a gap and a hairline. */
 .dn-thresh-fader { padding-right: 8px; margin-right: 2px; border-right: 1px solid rgba(255, 255, 255, .07); }
 .dn-thresh-fader :deep(.m-slot) {
-  background: linear-gradient(180deg, #113054, #152962);
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(120, 150, 235, .28), 0 1px 0 rgba(255, 255, 255, .04);
+  background: linear-gradient(180deg, #3b3f45, #32363b);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .65), inset 0 0 0 1px rgba(255, 255, 255, .07), 0 1px 0 rgba(255, 255, 255, .04);
 }
-.dn-thresh-fader :deep(.m-mark-line) { background: rgba(150, 175, 240, .22); }
+.dn-thresh-fader :deep(.m-mark-line) { background: rgba(255, 255, 255, .2); }
 .dn-faders { flex: none; display: flex; gap: 6px; padding: 0 2px 0 2px; }
 
 /* NOISE screen */
