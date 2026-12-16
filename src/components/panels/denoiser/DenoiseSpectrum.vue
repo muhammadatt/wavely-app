@@ -73,6 +73,8 @@ const props = defineProps({
 const LANE_BOX = 30
 const LANE_PAD = 4
 const VOICE_LANE_MAX_DB = 12
+/** How far under where it started the REVERB area reaches (dB): the fader's leftover past it is not drawn. */
+const REVERB_SHOWN_DB = 40
 /** A bar's colour is at full strength from this cut (dB), faint below it. */
 const VOICE_LANE_FULL_DB = 6
 const VOICE_RED = '#ff5f57'
@@ -244,8 +246,9 @@ function draw(now = performance.now()) {
   const fadeA = props.voiceBusy ? 0.5 : 1
 
   // REVERB AVAILABLE (dev): the reverberation the WPE filter can still take
-  // off — from where these settings leave it (the measured after × (1 − mix)²)
-  // down to the noise, since REVERB 100 removes all of what it predicts. So
+  // off — from where these settings leave it (the measured after × (1 − mix)²,
+  // power-summed with the noise under it) down to the noise or 40 dB under
+  // where it started, whichever is higher, since REVERB 100 removes all of what it predicts. So
   // it shrinks as the fader rises and is gone at the top; dashed where it
   // started. Drawn first, under ECHO: it sits mostly inside speech, ECHO
   // after words.
@@ -253,12 +256,26 @@ function draw(now = performance.now()) {
   const va = props.reverbAfterDb
   if (vb && va && vb.length === va.length) {
     const left = 1 - Math.min(1, Math.max(0, props.reverbMix))
-    const shift = left > 0 ? 20 * Math.log10(left) : -Infinity
+    // The fader is a linear blend, so what is left is 20·log10(1 − mix) dB:
+    // −6 at 50, −20 at 90, −40 at 99 and −∞ only at 100. Drawn down to the
+    // noise, a band whose reverb stood 80 dB over the noise was still half
+    // its area at 99 and vanished in one step at 100. So the area stops
+    // REVERB_SHOWN_DB under where it started (a leftover that far under the
+    // reverb, inside speech, is not heard) and closes smoothly by 99; and
+    // the leftover is summed IN POWER with the noise it sits on, so where the
+    // reverb is near the noise the top lands on the noise line, not under it.
+    const lp = left * left
+    const hasFloor = line && line.length === va.length
+    const topOf = b => {
+      const floorP = hasFloor ? 10 ** (noiseAfter(b) / 10) : 0
+      const p = floorP + lp * 10 ** (va[b] / 10)
+      return p > 0 ? 10 * Math.log10(p) : -Infinity
+    }
     availableArea(
       va.length,
       b => va[b] === va[b] && vb[b] === vb[b],
-      b => va[b] + shift,
-      () => -Infinity,
+      topOf,
+      b => va[b] - REVERB_SHOWN_DB,
       b => vb[b],
       REVERB_BLUE, fadeA,
     )
