@@ -25,7 +25,7 @@ export default {
         'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. With the NOISE fader at 0 it sits where the noise started; pulling that fader down or raising THRESH sinks it, and a dashed amber line stays where it began: the noise the plugin works from, learned from the pauses or your selection, or on ADAPTIVE the level it is tracking. CHANGE on the NOISE PROFILE card learns it again.',
         'The solid teal line (THRESH) is the line the plugin decides against: the noise profile raised by the THRESH fader, and it moves as soon as the fader does. Sound under it counts as noise and is turned down; sound above it is kept.',
         'While the file plays, a thin grey line (INPUT) shows the sound coming in at each frequency right now: in a pause it drops onto the noise profile, in speech the voice rises above it. It is hidden while stopped.',
-        'A violet area (ECHO) shows the echo ECHO could still take off: at each frequency it runs from where these settings leave the echo, in the moments after words where the plugin predicts one, down to where ECHO 100 would leave it. It shows in full with the ECHO fader OFF, so you can see what there is to take before you move it; raising ECHO shrinks it, and at ECHO 100 it is gone. The dashed violet line is where those moments started, so the gap from the line to the area is what ECHO has already taken. RESULT’s ECHO row says the same in numbers: taken, of what ECHO can reach. It is an average over a sample of the selection (or the file), like VOICE LOST, and does not move while playing. Only the late tail is counted: the first reflections arrive with the voice and are left alone, and what ECHO cannot reach is not drawn as if it could be.',
+        'A violet area (ECHO) shows the echo ECHO could still take off: at each frequency it runs from where these settings leave the echo, in the moments after words where the plugin predicts one, down to where ECHO 100 would leave it. It shows in full with the ECHO fader at 0, so you can see what there is to take before you move it; raising ECHO shrinks it, and at ECHO 100 it is gone. The dashed violet line is where those moments started, so the gap from the line to the area is what ECHO has already taken. RESULT’s ECHO row says the same in numbers: taken, of what ECHO can reach. It is an average over a sample of the selection (or the file), like VOICE LOST, and does not move while playing. Only the late tail is counted: the first reflections arrive with the voice and are left alone, and what ECHO cannot reach is not drawn as if it could be.',
         'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Raising THRESH or pulling the NOISE fader down grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
         'Each name in the legend above the display — THRESH, NOISE, ECHO, REVERB where it shows, and VOICE LOST — is also a switch: click it to hide that layer, click again to bring it back. A hidden one is greyed out in the legend. With VOICE LOST hidden the plot takes the strip’s height. The browser remembers your choice.',
       ],
@@ -112,20 +112,20 @@ export default {
     {
       label: 'ECHO',
       shot: 'room',
-      text: 'The right fader: how much of the room’s echo tail is turned down, the sound that hangs on after each word. At OFF the echo is left alone.',
+      text: 'The right fader: how much of the room’s echo tail is turned down, the sound that hangs on after each word. At 0 the echo is left alone.',
       details: [
         'Lower on the fader (a higher number) takes more of the tail. At 50 it takes what the plugin predicts the room left behind; at 100, three times that, and at 25 a third. More takes more of the voice too, and the VOICE row shows it.',
         'The prediction needs to know how long the room rings. The plugin measures that from the file, where words stop abruptly; the ECHO row’s tooltip says what it found. A file with few clear word endings is given 0.4 s, a typical small room.',
         'It shortens the late echo, after about the first 50 ms. The first reflections, which give a voice its boxy “in a room” colour, arrive with the voice and stay; an EQ is the tool for that colour.',
         'It has its own depth, separate from the NOISE fader’s: the further down ECHO goes, the deeper the echo may be cut (20 dB at 50, 40 at 100), whatever NOISE is set to. Most of what ECHO takes, it takes by 50; the bottom of the fader adds a little more echo for a little more voice.',
       ],
-      range: 'OFF, then 1 to 100',
-      default: 'OFF',
+      range: '0 to 100',
+      default: '0',
     },
     {
       label: 'Echo',
       shot: 'room-result',
-      text: 'The ECHO row of the RESULT card: how far the room’s echo tail comes down at these settings, measured on the same sample as the VOICE row, as taken of reachable: what these settings take off the echo moments, of what ECHO 100 would. With ECHO off it still reads, so you can see what is there to take (the little it shows then is the noise cut).',
+      text: 'The ECHO row of the RESULT card: how far the room’s echo tail comes down at these settings, measured on the same sample as the VOICE row, as taken of reachable: what these settings take off the echo moments, of what ECHO 100 would. With ECHO at 0 it still reads, so you can see what is there to take (the little it shows then is the noise cut).',
     },
     {
       label: 'IN',

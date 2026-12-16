@@ -74,7 +74,7 @@ const echoStartHops = computed(() => {
 /** Engraved beside the faders. */
 const SENS_MARKS = [{ value: 12, label: '+12' }, { value: 6, label: '+6' }, { value: 0, label: '0' }, { value: -6, label: '−6' }]
 const REDUCTION_MARKS = [{ value: 60, label: '60' }, { value: 40, label: '40' }, { value: 20, label: '20' }, { value: 0, label: '0' }]
-const ROOM_MARKS = [{ value: 100, label: '100' }, { value: 50, label: '50' }, { value: 0, label: 'OFF' }]
+const ROOM_MARKS = [{ value: 100, label: '100' }, { value: 50, label: '50' }, { value: 0, label: '0' }]
 /**
  * Both faders run DOWNWARD (owner, December 2026): 0 / −6 at the top, the
  * most at the bottom, so pulling either down cleans harder and moves the same
@@ -452,7 +452,7 @@ const closeSetup = () => { if (hasNoise.value) setupOpen.value = false }
 
 const fmtDb = v => `${v.toFixed(0)} dB`
 const fmtSignedDb = v => `${v > 0 ? '+' : ''}${v.toFixed(0)} dB`
-const fmtRoom = v => (v > 0 ? `${v.toFixed(0)}` : 'OFF')
+const fmtRoom = v => v.toFixed(0)
 const fmtPct = v => `${Math.round(v)}`
 </script>
 
@@ -565,7 +565,7 @@ const fmtPct = v => `${Math.round(v)}`
             @update:model-value="setThreshold"
           />
         </div>
-        <div data-help="reduction">
+        <div class="dn-fader-noise" data-help="reduction">
           <!-- Shown as NOISE (owner, December 2026): it sets the noise's depth
                alone since ECHO took a depth of its own; the code keeps
                `reduction` and data-help="reduction". -->
@@ -579,25 +579,25 @@ const fmtPct = v => `${Math.round(v)}`
             @update:model-value="setReduction"
           />
         </div>
-        <div data-help="room">
+        <div class="dn-fader-echo" data-help="room">
           <ModulaFader
             label="ECHO" aria-label="Echo"
             :model-value="reverb" :min="0" :max="100" :step="1"
             :default-value="D.reverb" :format-value="fmtRoom"
             :marks="ROOM_MARKS" :taper="ROOM_TAPER" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
             :disabled="!engaged"
-            title="Echo: how far the room's echo tail is turned down, with its own depth whatever NOISE is set to. OFF leaves it alone. Double-click to reset"
+            title="Echo: how far the room's echo tail is turned down, with its own depth whatever NOISE is set to. 0 leaves it alone. Double-click to reset"
             @update:model-value="setReverb"
           />
         </div>
-        <div v-if="showDistance" data-help="distance" data-bench>
+        <div v-if="showDistance" class="dn-fader-reverb" data-help="distance" data-bench>
           <ModulaFader
             label="REVERB" aria-label="Reverb"
             :model-value="distance" :min="0" :max="100" :step="1"
             :default-value="D.distance" :format-value="fmtRoom"
             :marks="DISTANCE_MARKS" :taper="DISTANCE_TAPER" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
             :disabled="!engaged"
-            title="Reverb (dev): takes the room's reverberation off the voice while it speaks (the Dereverb plugin's online WPE), before the noise cut; ECHO turns down the tail after words. It learns the room as it plays. OFF leaves it alone. Double-click to reset"
+            title="Reverb (dev): takes the room's reverberation off the voice while it speaks (the Dereverb plugin's online WPE), before the noise cut; ECHO turns down the tail after words. It learns the room as it plays. 0 leaves it alone. Double-click to reset"
             @update:model-value="setDistance"
           />
         </div>
@@ -780,6 +780,10 @@ const fmtPct = v => `${Math.round(v)}`
   box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(95, 208, 184, .22), 0 1px 0 rgba(255, 255, 255, .04);
 }
 .dn-thresh-fader :deep(.m-caption) { color: #5fd0b8; }
+/* NOISE / ECHO / REVERB captions in their display areas' colours, as THRESH's. */
+.dn-fader-noise :deep(.m-caption) { color: var(--m-accent); }
+.dn-fader-echo :deep(.m-caption) { color: #a98bff; }
+.dn-fader-reverb :deep(.m-caption) { color: #5ea2ff; }
 .dn-thresh-fader :deep(.m-mark-line) { background: rgba(95, 208, 184, .18); }
 .dn-faders { flex: none; display: flex; gap: 6px; padding: 0 2px 0 2px; }
 
