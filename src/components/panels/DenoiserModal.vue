@@ -396,8 +396,8 @@ function toggleLayer(id) {
 const legendKeys = computed(() => [
   { id: 'thresh', key: 'is-thresh', label: 'THRESH', title: "The THRESH fader's line: sound under it counts as noise. It moves with the fader" },
   { id: 'noise', key: 'is-leak', label: 'NOISE', title: 'Where these settings put the noise, measured: it sinks as NOISE goes down or THRESH goes up; the dashed line is where it started' },
-  { id: 'echo', key: 'is-room', label: 'ECHO', title: roomKeyTitle.value, idle: !roomBands.value },
   ...(showDistance ? [{ id: 'reverb', key: 'is-reverb', label: 'REVERB', title: reverbKeyTitle.value, idle: !reverbBands.value }] : []),
+  { id: 'echo', key: 'is-room', label: 'ECHO', title: roomKeyTitle.value, idle: !roomBands.value },
   { id: 'voice', key: 'is-voice', label: 'VOICE LOST', title: 'How much these settings cut into the voice, per frequency, in the strip above the plot' },
 ])
 
@@ -565,7 +565,7 @@ const fmtPct = v => `${Math.round(v)}`
             @update:model-value="setThreshold"
           />
         </div>
-        <div class="dn-fader-noise" data-help="reduction">
+        <div data-help="reduction">
           <!-- Shown as NOISE (owner, December 2026): it sets the noise's depth
                alone since ECHO took a depth of its own; the code keeps
                `reduction` and data-help="reduction". -->
@@ -579,18 +579,7 @@ const fmtPct = v => `${Math.round(v)}`
             @update:model-value="setReduction"
           />
         </div>
-        <div class="dn-fader-echo" data-help="room">
-          <ModulaFader
-            label="ECHO" aria-label="Echo"
-            :model-value="reverb" :min="0" :max="100" :step="1"
-            :default-value="D.reverb" :format-value="fmtRoom"
-            :marks="ROOM_MARKS" :taper="ROOM_TAPER" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
-            :disabled="!engaged"
-            title="Echo: how far the room's echo tail is turned down, with its own depth whatever NOISE is set to. 0 leaves it alone. Double-click to reset"
-            @update:model-value="setReverb"
-          />
-        </div>
-        <div v-if="showDistance" class="dn-fader-reverb" data-help="distance" data-bench>
+        <div v-if="showDistance" data-help="distance" data-bench>
           <ModulaFader
             label="REVERB" aria-label="Reverb"
             :model-value="distance" :min="0" :max="100" :step="1"
@@ -599,6 +588,17 @@ const fmtPct = v => `${Math.round(v)}`
             :disabled="!engaged"
             title="Reverb (dev): takes the room's reverberation off the voice while it speaks (the Dereverb plugin's online WPE), before the noise cut; ECHO turns down the tail after words. It learns the room as it plays. 0 leaves it alone. Double-click to reset"
             @update:model-value="setDistance"
+          />
+        </div>
+        <div data-help="room">
+          <ModulaFader
+            label="ECHO" aria-label="Echo"
+            :model-value="reverb" :min="0" :max="100" :step="1"
+            :default-value="D.reverb" :format-value="fmtRoom"
+            :marks="ROOM_MARKS" :taper="ROOM_TAPER" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
+            :disabled="!engaged"
+            title="Echo: how far the room's echo tail is turned down, with its own depth whatever NOISE is set to. 0 leaves it alone. Double-click to reset"
+            @update:model-value="setReverb"
           />
         </div>
         </div>
@@ -773,17 +773,12 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
 .dn-spectrum-row { display: flex; align-items: flex-end; gap: 6px; }
 /* THRESH, then NOISE / ECHO / REVERB, left of the plot. THRESH's well is
-   a DEEP NAVY well (owner, December 2026: a neutral well read the same as the others; teal was too busy) under a white caption, as its line and set apart by a gap and a hairline. */
+   a DEEP NAVY well (owner, December 2026: a neutral well read the same as the others; teal was too busy) ; its caption is the kit's, as the others' (owner, December 2026: coloured captions were tried and dropped) and set apart by a gap and a hairline. */
 .dn-thresh-fader { padding-right: 8px; margin-right: 2px; border-right: 1px solid rgba(255, 255, 255, .07); }
 .dn-thresh-fader :deep(.m-slot) {
   background: linear-gradient(180deg, #1a2850, #121c3a);
   box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(120, 150, 235, .28), 0 1px 0 rgba(255, 255, 255, .04);
 }
-.dn-thresh-fader :deep(.m-caption) { color: #f2f4f5; }
-/* NOISE / ECHO / REVERB captions in their display areas' colours, as THRESH's. */
-.dn-fader-noise :deep(.m-caption) { color: var(--m-accent); }
-.dn-fader-echo :deep(.m-caption) { color: #a98bff; }
-.dn-fader-reverb :deep(.m-caption) { color: #5ea2ff; }
 .dn-thresh-fader :deep(.m-mark-line) { background: rgba(150, 175, 240, .22); }
 .dn-faders { flex: none; display: flex; gap: 6px; padding: 0 2px 0 2px; }
 

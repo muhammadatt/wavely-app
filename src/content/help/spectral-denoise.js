@@ -11,7 +11,7 @@ export default {
     'Select the part of the file to clean, or the whole file.',
     'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
     'Play, and pull the NOISE fader down until the noise in the pauses is low enough. Both faders run downward: lower on the fader is more.',
-    'Raise THRESH (the white fader, first on the left) to take the noise further down (the amber NOISE sinks), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower THRESH or move the NOISE fader back up if it does. If the noise will not go down as far as the NOISE fader asks (REACHED, "36 of 50 dB", turns amber), raise THRESH further.',
+    'Raise THRESH (the navy fader, first on the left) to take the noise further down (the amber NOISE sinks), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower THRESH or move the NOISE fader back up if it does. If the noise will not go down as far as the NOISE fader asks (REACHED, "36 of 50 dB", turns amber), raise THRESH further.',
     'If the room echoes, pull ECHO down until the gaps between words sound drier, watching the voice figure: removing echo costs the voice a little level. To learn the noise again, press CHANGE on the NOISE PROFILE card.',
     'Apply.',
   ],
@@ -89,7 +89,7 @@ export default {
     {
       label: 'THRESH',
       shot: 'threshold',
-      text: 'Threshold, the white fader on the left: how much counts as noise. Up (a higher number) catches more of it. It draws the white THRESH line on the display, the noise profile raised by this many dB, and the line moves with the fader: sound under it counts as noise. Unlike NOISE, ECHO and REVERB, which set amounts and run down, it runs up, with its line.',
+      text: 'Threshold, the navy fader on the left: how much counts as noise. Up (a higher number) catches more of it. It draws the white THRESH line on the display, the noise profile raised by this many dB, and the line moves with the fader: sound under it counts as noise. Unlike NOISE, ECHO and REVERB, which set amounts and run down, it runs up, with its line.',
       details: [
         'The number is how far above the noise’s average level a sound must be to count as more than noise, in dB. Noise wobbles a few dB above its own average, so at 0 dB its louder moments pass as sound and come through; at +6 dB nearly all of it is caught. Double-click the fader to reset it.',
         'It sets how far above the learned noise a sound must be to be kept. Raise it if some noise still comes through or the NOISE fader stops short. Lower it if quiet parts of the voice are being removed.',
