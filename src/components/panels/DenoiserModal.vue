@@ -587,7 +587,7 @@ const fmtPct = v => `${Math.round(v)}`
             :default-value="D.distance" :format-value="fmtRoom"
             :marks="DISTANCE_MARKS" :taper="DISTANCE_TAPER" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
             :disabled="!engaged"
-            title="Reverb: takes the room's reverberation off the voice while it speaks (the Dereverb plugin's online WPE), before the noise cut; ECHO turns down the tail after words. It learns the room as it plays. 0 leaves it alone. Double-click to reset"
+            title="Reverb: takes the room's reverberation off the voice while it speaks (the DeReverb plugin's online WPE), before the noise cut; ECHO turns down the tail after words. It learns the room as it plays. 0 leaves it alone. Double-click to reset"
             @update:model-value="setDistance"
           />
         </div>

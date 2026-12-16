@@ -120,7 +120,7 @@ export function createDereverb(audioContext) {
 
 export const dereverbEffect = {
   id: 'dereverb',
-  name: 'Dereverb',
+  name: 'DeReverb',
   latencySamples: DEREVERB_LATENCY_SAMPLES,
   createNodes(audioContext) {
     return createDereverb(audioContext)

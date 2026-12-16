@@ -591,8 +591,8 @@ const ALL_OPERATIONS = [
     // live, so it previews and takes a chain slot. Meant to run BEFORE
     // Room Denoise and compression, not after.
     id: 'dereverb',
-    label: 'Dereverb',
-    desc: 'Reverb alone, no denoise',
+    label: 'DeReverb',
+    desc: 'Reduce room reverb',
     category: 'clean',
     group: 'Noise',
     icon: 'reverb',

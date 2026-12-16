@@ -55,7 +55,7 @@ const METER_H = 180
     show-apply
     apply-feature="dereverb"
     :apply-disabled="!engaged"
-    apply-disabled-hint="Turn Dereverb on to apply it"
+    apply-disabled-hint="Turn DeReverb on to apply it"
     @toggle-engaged="toggleEngaged"
     @toggle-delta="toggleDelta"
     @toggle-preview="togglePlayback"

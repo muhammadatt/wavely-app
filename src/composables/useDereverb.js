@@ -134,18 +134,18 @@ const copies = pluginCopies((copy, life) => {
       if (!state.selection) return false
       if (!useEntitlements().request('dereverb')) return false
       const { start, end } = state.selection
-      const pin = pinActiveDocument('Dereverb')
+      const pin = pinActiveDocument('DeReverb')
       startProcessing('Applying Dereverb...', pin.docId)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()
-        const bufferId = replaceRegion(start, end, buffer, 'Dereverb', pin.docId, pin.selection)
+        const bufferId = replaceRegion(start, end, buffer, 'DeReverb', pin.docId, pin.selection)
         setPeakCache(bufferId, await computePeakCache(buffer, 256))
-        showToast('Dereverb applied')
+        showToast('DeReverb applied')
         return true
       } catch (err) {
         console.error('Dereverb failed:', err)
-        showToast(err instanceof DocumentSwitchedError ? err.message : 'Dereverb failed')
+        showToast(err instanceof DocumentSwitchedError ? err.message : 'DeReverb failed')
         return false
       } finally {
         endProcessing(pin.docId)
@@ -171,7 +171,7 @@ const copies = pluginCopies((copy, life) => {
     registerChainPlugin({
       id: effect.id,
       windowId,
-      label: 'Dereverb',
+      label: 'DeReverb',
       dispose: life.dispose,
       isActive: () => engaged.value,
       setActive: (on) => { if (engaged.value !== on) toggleEngaged() },
