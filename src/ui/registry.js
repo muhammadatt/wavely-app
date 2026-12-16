@@ -557,7 +557,7 @@ const ALL_OPERATIONS = [
     // preview and no chain slot — Process the selection, Undo if it is wrong.
     id: 'noise-reduction',
     label: 'Noise Reduction',
-    desc: 'Remove background noise',
+    desc: 'AI cleanup for any noise',
     category: 'clean',
     group: 'Noise',
     icon: 'noise',
@@ -575,7 +575,7 @@ const ALL_OPERATIONS = [
     // learns its noise from what the slots ahead of it produce.
     id: 'spectral-denoise',
     label: 'Room Denoise',
-    desc: 'Remove steady hiss',
+    desc: 'Hiss, reverb and echo',
     category: 'clean',
     group: 'Noise',
     icon: 'noise',
@@ -589,10 +589,10 @@ const ALL_OPERATIONS = [
   {
     // Online WPE dereverberation in the browser (src/audio/dsp/wpeOnline.js):
     // live, so it previews and takes a chain slot. Meant to run BEFORE
-    // Spectral Denoise and compression, not after.
+    // Room Denoise and compression, not after.
     id: 'dereverb',
     label: 'Dereverb',
-    desc: 'Remove room echo',
+    desc: 'Reverb alone, no denoise',
     category: 'clean',
     group: 'Noise',
     icon: 'reverb',
