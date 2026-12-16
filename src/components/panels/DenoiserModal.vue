@@ -8,10 +8,11 @@
  * the noise was heard — shows while there is no noise to work from (no
  * profile, not ADAPTIVE) and whenever the user goes back to it ("Noise
  * profile" on the other screen); it is left by Continue, never by itself. The
- * REDUCE screen: the spectrum, with THRESH and REDUCTION as two faders together
- * beside it (the big Reduction knob stood apart from the Sensitivity fader it
- * works with; owner, December 2026), under it what Reduction measurably does,
- * the status line with the button back, and a slim IN / OUT pair in a well.
+ * REDUCE screen: the spectrum, with the NOISE / ECHO (/ REVERB) faders beside
+ * it, each moving its own area, and under it what they measurably do, the
+ * NOISE PROFILE card (the status line, the button back and THRESH — it decides
+ * what counts as noise, so it sits with the profile; owner, December 2026) and
+ * a slim IN / OUT pair in a well.
  * Leftover noise (Smoothing) is off the panel, in a dev-only BENCH under the
  * faceplate (denoiserBench.js: it did nothing audible at the default Reduction). The meters were tall
  * ladders at both ends of the row and could not show what this plugin does —
@@ -301,7 +302,7 @@ const reductionResult = computed(() => {
     depth: `${Math.round(drop)} of ${Math.round(reduction.value)} dB`,
     limited,
     title: limited
-      ? `The noise goes down ${Math.round(drop)} dB of the ${Math.round(reduction.value)} asked for. Pull THRESH further down to go deeper.`
+      ? `The noise goes down ${Math.round(drop)} dB of the ${Math.round(reduction.value)} asked for. Move THRESH further right to go deeper.`
       : `The noise goes down ${Math.round(drop)} dB at these settings.`,
   }
 })
@@ -322,7 +323,7 @@ const voiceResult = computed(() => {
     value: `${shown} dB`,
     level: d >= VOICE_LOSS_WARN_DB ? 'warn' : d >= VOICE_LOSS_TOUCH_DB ? 'touch' : 'ok',
     busy: voiceLossBusy.value,
-    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Move THRESH or NOISE back up to cut less.`,
+    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Move THRESH left or NOISE back up to cut less.`,
   }
 })
 
@@ -559,7 +560,7 @@ const fmtPct = v => `${Math.round(v)}`
           <div class="dn-legend">
             <div class="dn-keys" :class="{ 'is-dense': showDistance }">
               <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
-              <span title="Where these settings put the noise, measured: it sinks as the THRESH and NOISE faders go down"><i class="dn-key is-leak" />NOISE</span>
+              <span title="Where these settings put the noise, measured: it sinks as NOISE goes down or THRESH goes right"><i class="dn-key is-leak" />NOISE</span>
               <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
               <span :class="{ 'is-idle': !roomBands }" :title="roomKeyTitle"><i class="dn-key is-room" />ECHO</span>
               <span v-if="showDistance" :class="{ 'is-idle': !reverbBands }" :title="reverbKeyTitle"><i class="dn-key is-reverb" />REVERB</span>
@@ -738,7 +739,7 @@ const fmtPct = v => `${Math.round(v)}`
 /* Spectrum: legend and noise floor over the display. */
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
 .dn-spectrum-row { display: flex; align-items: flex-end; gap: 6px; }
-/* THRESH and REDUCTION together, left of the plot. */
+/* NOISE / ECHO / REVERB, left of the plot. */
 .dn-faders { flex: none; display: flex; gap: 6px; padding: 0 2px 0 2px; }
 
 /* NOISE screen */
