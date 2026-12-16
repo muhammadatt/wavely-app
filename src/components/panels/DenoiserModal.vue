@@ -773,18 +773,18 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
 .dn-spectrum-row { display: flex; align-items: flex-end; gap: 6px; }
 /* THRESH, then NOISE / ECHO / REVERB, left of the plot. THRESH's well is
-   tinted neutral (white, as its line; teal until December 2026, owner: too busy) and set apart by a gap and a hairline. */
+   a DEEP NAVY well (owner, December 2026: a neutral well read the same as the others; teal was too busy) under a white caption, as its line and set apart by a gap and a hairline. */
 .dn-thresh-fader { padding-right: 8px; margin-right: 2px; border-right: 1px solid rgba(255, 255, 255, .07); }
 .dn-thresh-fader :deep(.m-slot) {
-  background: linear-gradient(180deg, #262a2e, #202327);
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(242, 244, 245, .16), 0 1px 0 rgba(255, 255, 255, .04);
+  background: linear-gradient(180deg, #1a2850, #121c3a);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(120, 150, 235, .28), 0 1px 0 rgba(255, 255, 255, .04);
 }
 .dn-thresh-fader :deep(.m-caption) { color: #f2f4f5; }
 /* NOISE / ECHO / REVERB captions in their display areas' colours, as THRESH's. */
 .dn-fader-noise :deep(.m-caption) { color: var(--m-accent); }
 .dn-fader-echo :deep(.m-caption) { color: #a98bff; }
 .dn-fader-reverb :deep(.m-caption) { color: #5ea2ff; }
-.dn-thresh-fader :deep(.m-mark-line) { background: rgba(242, 244, 245, .16); }
+.dn-thresh-fader :deep(.m-mark-line) { background: rgba(150, 175, 240, .22); }
 .dn-faders { flex: none; display: flex; gap: 6px; padding: 0 2px 0 2px; }
 
 /* NOISE screen */
