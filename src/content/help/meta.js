@@ -53,7 +53,7 @@ export const HELP_META = {
   'hf-limiter': { title: 'Hi-Freq Limiter', category: 'clean' },
   'resonance-suppressor': { title: 'Reso Tame', category: 'tone', oldSlugs: ['reso-soothe'] },
   plosive: { title: 'Plosive Tamer', category: 'clean' },
-  'spectral-denoise': { title: 'Spectral Denoise', category: 'clean' },
+  'spectral-denoise': { title: 'Room Denoise', category: 'clean', oldSlugs: ['spectral-denoise'] },
   dereverb: { title: 'Dereverb', category: 'clean', release: 'dev' },
   'hum-remover': { title: 'Hum Remover', category: 'clean' },
   'spectrum-analyzer': { title: 'Spectrum Analyzer', category: 'clean' },

@@ -75,7 +75,7 @@ const props = defineProps({
   echoTailDb: { type: Object, default: null },
   echoAmount: { type: Number, default: 0 },
   /**
-   * REVERB (the DISTANCE param, dev): the reverberation the WPE filter takes
+   * REVERB (the DISTANCE param): the reverberation the WPE filter takes
    * off at its top, per display band, dB on the profile's scale — before the
    * cut and after the noise gain at REVERB 0 (denoiserVoiceLoss.js
    * distanceBands). NaN where too few. null = not shown.
@@ -264,7 +264,7 @@ function draw(now = performance.now()) {
     g.setLineDash([])
   }
 
-  // REVERB AVAILABLE (dev): the reverberation the WPE filter can still take
+  // REVERB AVAILABLE: the reverberation the WPE filter can still take
   // off — from where these settings leave it (the measured after × (1 − mix)²,
   // power-summed with the noise under it) down to the noise or 40 dB under
   // where it started, whichever is higher, since REVERB 100 removes all of what it predicts. So

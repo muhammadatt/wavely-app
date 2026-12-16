@@ -90,7 +90,7 @@ import hfLimiter from './hf-limiter.js'
 import resonanceSuppressor from './resonance-suppressor.js'
 import humRemover from './hum-remover.js'
 import spectralDenoise from './spectral-denoise.js'
-import { HELP_META, helpSlug } from '../help/meta.js'
+import { HELP_META, helpSlug, helpSlugsFor } from '../help/meta.js'
 
 export const MARKETING = {
   'opto-smooth': optoSmooth,
@@ -123,7 +123,17 @@ export function marketingUrl(windowId) {
   return `/effects/${marketingSlug(windowId)}/`
 }
 
-const ID_BY_SLUG = new Map(Object.keys(MARKETING).map(id => [marketingSlug(id), id]))
+/**
+ * Every URL segment a page answers to: its slug, then the help page's
+ * `oldSlugs` (a product rename, e.g. Spectral Denoise → Room Denoise), so old
+ * links and `?try=` / `?open=` links keep working. The build writes a copy of
+ * the page at each, its canonical link on the new one.
+ */
+export function marketingSlugsFor(windowId) {
+  return helpSlugsFor(windowId)
+}
+
+const ID_BY_SLUG = new Map(Object.keys(MARKETING).flatMap(id => marketingSlugsFor(id).map(slug => [slug, id])))
 
 /** The window id a URL segment names, or null. */
 export function marketingIdForSlug(slug) {

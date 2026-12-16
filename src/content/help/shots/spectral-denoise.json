@@ -1,13 +1,13 @@
 {
   "panel": {
-    "src": "/help/shots/spectral-denoise/panel.jpg",
+    "src": "/help/shots/room-denoise/panel.jpg",
     "w": 820,
     "h": 543,
     "radius": 22
   },
   "controls": {
     "spectrum": {
-      "src": "/help/shots/spectral-denoise/spectrum.png",
+      "src": "/help/shots/room-denoise/spectrum.png",
       "w": 532,
       "h": 222,
       "at": {
@@ -18,7 +18,7 @@
       }
     },
     "floor": {
-      "src": "/help/shots/spectral-denoise/floor.png",
+      "src": "/help/shots/room-denoise/floor.png",
       "w": 196,
       "h": 29,
       "at": {
@@ -29,7 +29,7 @@
       }
     },
     "status": {
-      "src": "/help/shots/spectral-denoise/status.png",
+      "src": "/help/shots/room-denoise/status.png",
       "w": 196,
       "h": 27,
       "at": {
@@ -40,7 +40,7 @@
       }
     },
     "noise-profile": {
-      "src": "/help/shots/spectral-denoise/noise-profile.png",
+      "src": "/help/shots/room-denoise/noise-profile.png",
       "w": 77,
       "h": 34,
       "at": {
@@ -51,7 +51,7 @@
       }
     },
     "voice-loss": {
-      "src": "/help/shots/spectral-denoise/voice-loss.png",
+      "src": "/help/shots/room-denoise/voice-loss.png",
       "w": 196,
       "h": 29,
       "at": {
@@ -62,7 +62,7 @@
       }
     },
     "reduction": {
-      "src": "/help/shots/spectral-denoise/reduction.png",
+      "src": "/help/shots/room-denoise/reduction.png",
       "w": 84,
       "h": 262,
       "at": {
@@ -73,7 +73,7 @@
       }
     },
     "room": {
-      "src": "/help/shots/spectral-denoise/room.png",
+      "src": "/help/shots/room-denoise/room.png",
       "w": 82,
       "h": 262,
       "at": {
@@ -84,7 +84,7 @@
       }
     },
     "room-result": {
-      "src": "/help/shots/spectral-denoise/room-result.png",
+      "src": "/help/shots/room-denoise/room-result.png",
       "w": 196,
       "h": 29,
       "at": {
@@ -95,7 +95,7 @@
       }
     },
     "threshold": {
-      "src": "/help/shots/spectral-denoise/threshold.png",
+      "src": "/help/shots/room-denoise/threshold.png",
       "w": 82,
       "h": 262,
       "at": {
@@ -106,7 +106,7 @@
       }
     },
     "in-meter": {
-      "src": "/help/shots/spectral-denoise/in-meter.png",
+      "src": "/help/shots/room-denoise/in-meter.png",
       "w": 197,
       "h": 21,
       "at": {
@@ -117,7 +117,7 @@
       }
     },
     "out-meter": {
-      "src": "/help/shots/spectral-denoise/out-meter.png",
+      "src": "/help/shots/room-denoise/out-meter.png",
       "w": 197,
       "h": 21,
       "at": {
@@ -128,7 +128,7 @@
       }
     },
     "delta": {
-      "src": "/help/shots/spectral-denoise/delta.png",
+      "src": "/help/shots/room-denoise/delta.png",
       "w": 91,
       "h": 42,
       "at": {
@@ -139,7 +139,7 @@
       }
     },
     "bypass": {
-      "src": "/help/shots/spectral-denoise/bypass.png",
+      "src": "/help/shots/room-denoise/bypass.png",
       "w": 71,
       "h": 42,
       "at": {
@@ -150,7 +150,7 @@
       }
     },
     "preview": {
-      "src": "/help/shots/spectral-denoise/preview.png",
+      "src": "/help/shots/room-denoise/preview.png",
       "w": 84,
       "h": 44,
       "at": {
@@ -161,7 +161,7 @@
       }
     },
     "apply": {
-      "src": "/help/shots/spectral-denoise/apply.png",
+      "src": "/help/shots/room-denoise/apply.png",
       "w": 166,
       "h": 44,
       "at": {
@@ -172,23 +172,23 @@
       }
     },
     "noise-from": {
-      "src": "/help/shots/spectral-denoise/noise-from.png",
+      "src": "/help/shots/room-denoise/noise-from.png",
       "w": 303,
       "h": 46
     },
     "continue": {
-      "src": "/help/shots/spectral-denoise/continue.png",
+      "src": "/help/shots/room-denoise/continue.png",
       "w": 110,
       "h": 42
     },
     "strip": {
-      "src": "/help/shots/spectral-denoise/strip.png",
+      "src": "/help/shots/room-denoise/strip.png",
       "w": 760,
       "h": 180
     }
   },
   "face": {
-    "src": "/help/shots/spectral-denoise/face.jpg",
+    "src": "/help/shots/room-denoise/face.jpg",
     "w": 820,
     "h": 425,
     "x": 0,

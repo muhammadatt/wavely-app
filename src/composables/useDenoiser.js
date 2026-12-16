@@ -19,7 +19,6 @@ import {
 import { peakColumns, waveColumns } from '../audio/renderer.js'
 import { noiseDropDb, cachedNoiseDropDb } from '../audio/denoiserNoiseDrop.js'
 import { VOICE_LOSS_TOUCH_DB, VOICE_LOSS_WARN_DB } from '../audio/denoiserVoiceLoss.js'
-import { DEV_TUNING_PANELS } from '../devFlags.js'
 import {
   PROFILE_GAP_WARN_DB, PROFILE_BAND_GAP_WARN_DB, PROFILE_EXCESS_WARN_DB, profileWarning, selectionCheck,
 } from '../audio/dsp/spectralDenoise.js'
@@ -115,8 +114,7 @@ const copies = pluginCopies((copy, life) => {
   /** BENCH only, never saved: hold the open gain to a click's burst (kernel TRANSIENTS). */
   const transients = ref(DENOISER_DEFAULTS.transients)
   /**
-   * DISTANCE (0–100, 0 = off; DEV ONLY, the panel shows it under
-   * DEV_TUNING_PANELS): online WPE dereverberation on the denoiser's own STFT,
+   * DISTANCE (0–100, 0 = off; shown as REVERB): online WPE dereverberation on the denoiser's own STFT,
    * before the noise gain — the Dereverb plugin inside this one. Saved with
    * the settings; the room it learns is not (it re-learns as it plays).
    */
@@ -659,7 +657,7 @@ const copies = pluginCopies((copy, life) => {
           showToast('Select a stretch with no speech and press Learn first')
           return false
         }
-        const pin = pinActiveDocument('Spectral Denoise')
+        const pin = pinActiveDocument('Room Denoise')
         await learn('auto')
         try {
           pin.check()
@@ -674,7 +672,7 @@ const copies = pluginCopies((copy, life) => {
       // The shared render-and-commit (pin, processing overlay, peak cache,
       // refusal on a tab switch): CLAUDE.md, "Pin every apply to its document".
       const out = await applyToRegion({
-        what: 'Spectral Denoise',
+        what: 'Room Denoise',
         label: 'spectral denoise',
         busy: 'Removing noise...',
         start,
@@ -909,9 +907,9 @@ const copies = pluginCopies((copy, life) => {
           // order), not now with the stand-in and again after.
           if (await measureDecay(w, my)) { if (my === seq) measureAfterDecay = true; return }
           if (my !== seq) return
-          // DISTANCE's band on the display (dev, like the fader): the filter is
-          // run alongside, tally only, and the panel scales it by the fader.
-          const params = { ...toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }), distanceTally: DEV_TUNING_PANELS }
+          // REVERB's band on the display: the filter is run alongside, tally
+          // only, and the panel scales it by the fader (~1.8× the measurement).
+          const params = { ...toDenoiserKernelParams({ ...DENOISER_DEFAULTS, ...p }), distanceTally: true }
           w.postMessage({ type: 'measure', seq: my, params })
         }
         watch(
@@ -932,7 +930,7 @@ const copies = pluginCopies((copy, life) => {
     registerChainPlugin({
       id: effect.id,
       windowId,
-      label: 'Spectral Denoise',
+      label: 'Room Denoise',
       dispose: life.dispose,
       isActive: () => engaged.value,
       setActive: (on) => { if (engaged.value !== on) toggleEngaged() },

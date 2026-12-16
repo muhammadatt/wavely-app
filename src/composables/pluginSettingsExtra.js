@@ -21,7 +21,6 @@
  *   - dev-only bench / tuning controls the shipping panel does not show are left
  *     out, so a saved chain carries what a user could have set and nothing else.
  */
-import { DEV_TUNING_PANELS } from '../devFlags.js'
 import { useSoftClipper } from './useSoftClipper.js'
 import { useVoxPressor } from './useVoxPressor.js'
 import { useHumRemover } from './useHumRemover.js'
@@ -296,8 +295,7 @@ export function denoiserSettings(api) {
       threshold: api.threshold.value,
       smoothing: api.smoothing.value,
       reverb: api.reverb.value,
-      // DISTANCE is dev only: a production build neither saves nor loads it.
-      ...(DEV_TUNING_PANELS ? { distance: api.distance.value } : {}),
+      distance: api.distance.value,
       noiseMode: api.noiseMode.value,
       learnFrom: api.learnFrom.value,
     }),
@@ -309,7 +307,7 @@ export function denoiserSettings(api) {
         ['reduction', [0, 60], api.setReduction],
         ['threshold', [-6, 12], api.setThreshold],
         ['reverb', [0, 100], api.setReverb],
-        ...(DEV_TUNING_PANELS ? [['distance', [0, 100], api.setDistance]] : []),
+        ['distance', [0, 100], api.setDistance],
         ['smoothing', [0, 100], api.setSmoothing],
       ])
     },

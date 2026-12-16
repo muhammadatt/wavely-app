@@ -1,6 +1,6 @@
 <script setup>
 /**
- * Spectral Denoise (prototype) — a browser-only noise-profile denoiser.
+ * Room Denoise (was Spectral Denoise; display name only — ids, files and the `spectral-denoise` keys keep it) — a browser-only noise-profile denoiser.
  *
  * TWO SCREENS (owner, December 2026, after VoiceRx's analyse-then-results):
  * the NOISE screen — the NOISE FROM card: SELECTION / AUTO / ADAPTIVE tiles,
@@ -34,7 +34,6 @@ import DenoiseSpectrum from './denoiser/DenoiseSpectrum.vue'
 import ModulaFader from '../modula/ModulaFader.vue'
 import NoiseStrip from './denoiser/NoiseStrip.vue'
 import { usePluginWindow } from '../../composables/usePluginWindow.js'
-import { DEV_TUNING_PANELS } from '../../devFlags.js'
 
 defineProps({ z: { type: Number, default: 500 } })
 
@@ -92,14 +91,13 @@ const downwardTaper = (min, max) => Object.freeze({
 const REDUCTION_TAPER = downwardTaper(0, 60)
 const ROOM_TAPER = downwardTaper(0, 100)
 /**
- * DISTANCE (dev only, December 2026): the Dereverb plugin's online WPE on this
+ * DISTANCE (December 2026; out of dev for launch, December 2026): the Dereverb plugin's online WPE on this
  * plugin's own STFT, before the noise gain — so the noise is learned from the
  * file as it is, whatever DISTANCE is set to. Downward like the others.
  * SHOWN AS REVERB (owner, December 2026): it takes the room's reverberation
  * off the voice while it speaks, ECHO the tail after words — two jobs, two
  * plain names. Panel only: the param, ids and `data-help` keep `distance`.
  */
-const showDistance = DEV_TUNING_PANELS
 const DISTANCE_MARKS = ROOM_MARKS
 /** The faders' slim strip (owner, December 2026: four kit-width faders took
  *  ~330 px from the display): a 32 px slot with a 20 px scale, 11 px readouts. */
@@ -366,7 +364,7 @@ const roomKeyTitle = computed(() => {
 })
 
 /**
- * REVERB (DISTANCE, dev) on the spectrum: the reverberation the WPE filter
+ * REVERB (DISTANCE) on the spectrum: the reverberation the WPE filter
  * can take off, from the same measurement (voiceLoss.distanceBandsDb); the
  * fader's share is applied in DenoiseSpectrum, so a move needs no re-measure.
  */
@@ -399,7 +397,7 @@ function toggleLayer(id) {
 const legendKeys = computed(() => [
   { id: 'thresh', key: 'is-thresh', label: 'THRESH', title: "The THRESH fader's line: sound under it counts as noise. It moves with the fader" },
   { id: 'noise', key: 'is-leak', label: 'NOISE', title: 'Where these settings put the noise, measured: it sinks as NOISE goes down or THRESH goes up; the dashed line is where it started' },
-  ...(showDistance ? [{ id: 'reverb', key: 'is-reverb', label: 'REVERB', title: reverbKeyTitle.value, idle: !reverbBands.value }] : []),
+  { id: 'reverb', key: 'is-reverb', label: 'REVERB', title: reverbKeyTitle.value, idle: !reverbBands.value },
   { id: 'echo', key: 'is-room', label: 'ECHO', title: roomKeyTitle.value, idle: !echoTailBands.value },
   { id: 'voice', key: 'is-voice', label: 'VOICE LOST', title: 'How much these settings cut into the voice, per frequency, in the strip above the plot' },
 ])
@@ -469,7 +467,7 @@ const fmtPct = v => `${Math.round(v)}`
     @update:height-delta="heightDelta = $event"
     :accent="ACCENT"
     design="modula"
-    brand-lead="SPECTRAL"
+    brand-lead="ROOM"
     brand-tail="DENOISE"
     :engaged="engaged"
     show-delta
@@ -482,7 +480,7 @@ const fmtPct = v => `${Math.round(v)}`
     show-apply
     :apply-disabled="!engaged || learning || (needsProfile && noiseSource === 'selection')"
     :apply-disabled-hint="learning ? 'Learning the noise…'
-      : !engaged ? 'Turn Spectral Denoise on to apply it'
+      : !engaged ? 'Turn Room Denoise on to apply it'
         : 'Learn a noise profile first'"
     @toggle-engaged="toggleEngaged"
     @toggle-delta="toggleDelta"
@@ -582,14 +580,14 @@ const fmtPct = v => `${Math.round(v)}`
             @update:model-value="setReduction"
           />
         </div>
-        <div v-if="showDistance" data-help="distance" data-bench>
+        <div data-help="distance">
           <ModulaFader
             label="REVERB" aria-label="Reverb"
             :model-value="distance" :min="0" :max="100" :step="1"
             :default-value="D.distance" :format-value="fmtRoom"
             :marks="DISTANCE_MARKS" :taper="DISTANCE_TAPER" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
             :disabled="!engaged"
-            title="Reverb (dev): takes the room's reverberation off the voice while it speaks (the Dereverb plugin's online WPE), before the noise cut; ECHO turns down the tail after words. It learns the room as it plays. 0 leaves it alone. Double-click to reset"
+            title="Reverb: takes the room's reverberation off the voice while it speaks (the Dereverb plugin's online WPE), before the noise cut; ECHO turns down the tail after words. It learns the room as it plays. 0 leaves it alone. Double-click to reset"
             @update:model-value="setDistance"
           />
         </div>
@@ -607,7 +605,7 @@ const fmtPct = v => `${Math.round(v)}`
         </div>
         <div class="dn-display">
           <div class="dn-legend">
-            <div class="dn-keys" :class="{ 'is-dense': showDistance }">
+            <div class="dn-keys is-dense">
               <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
               <button
                 v-for="k in legendKeys" :key="k.id" type="button" class="dn-toggle"
@@ -636,8 +634,8 @@ const fmtPct = v => `${Math.round(v)}`
             :room-max-db="roomBands?.max ?? null"
             :echo-tail-db="echoTailBands?.before ?? null"
             :echo-amount="reverb"
-            :reverb-before-db="showDistance ? reverbBands?.before ?? null : null"
-            :reverb-after-db="showDistance ? reverbBands?.after ?? null : null"
+            :reverb-before-db="reverbBands?.before ?? null"
+            :reverb-after-db="reverbBands?.after ?? null"
             :reverb-mix="distanceMixFor(distance)"
           />
         </div>
@@ -819,7 +817,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-toggle.is-off { opacity: .35; }
 .dn-toggle.is-off .dn-key { filter: grayscale(1); }
 .dn-keys.is-dense > .dn-toggle { gap: 5px; }
-/* With REVERB's key (dev) six keys share the row: tighter, so VOICE LOST still fits. */
+/* With REVERB's key six keys share the row: tighter, so VOICE LOST still fits. */
 .dn-keys.is-dense { gap: 9px; letter-spacing: .07em; }
 .dn-keys.is-dense > span { gap: 5px; }
 .dn-key { display: inline-block; width: 14px; height: 2px; }

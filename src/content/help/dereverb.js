@@ -11,7 +11,7 @@ export default {
     'Press Preview and listen for a couple of seconds while it learns the room.',
     'Switch ON / BYPASS to compare. Use DELTA to hear only the echo it is taking out.',
     'If the voice sounds hollow or dry, lower MIX.',
-    'Apply. Then run Spectral Denoise for any hiss that is left.',
+    'Apply. Then run Room Denoise for any hiss that is left.',
   ],
 
   controls: [
@@ -40,7 +40,7 @@ export default {
 
   notes: [
     'It learns the room from the audio as it plays and starts over when you switch files. The first second or two after you turn it on removes less. Apply reads a few seconds of the audio before the selection, so the selection is processed with the room already learned.',
-    'Run it before Spectral Denoise and before compression. Dereverb assumes the room is the same throughout, which the changing gains of a denoiser or a compressor are not.',
+    'Run it before Room Denoise and before compression. Dereverb assumes the room is the same throughout, which the changing gains of a denoiser or a compressor are not.',
     'It takes out the late tail of the room. The early reflections that colour a voice, a boxy sound, arrive with the voice itself and stay.',
     'It adds about 58 ms of delay while previewing. Apply lines the result up exactly.',
     'Preview is free. Applying Dereverb is a Pro feature.',

@@ -1,18 +1,18 @@
 export default {
-  summary: 'Turns down steady background noise, such as hiss, fans and room tone, in the browser, using a noise profile learned from the recording.',
+  summary: 'Cleans up the noise a home studio adds to a voice — steady hiss, fans and room tone, the room’s reverb and its echo — in the browser, using a noise profile learned from the recording.',
 
   intro: [
-    'Spectral Denoise learns what the background noise of a recording sounds like and turns that noise down wherever it is louder than the voice, all in the browser with no upload.',
-    'It works on steady noise: hiss, a computer fan, air conditioning, preamp noise. Noise that changes from moment to moment, such as traffic, keyboards or other voices, passes through. For that, use Noise Reduction. ECHO also turns down the echo a room leaves after each word, the tail that fills the gaps when the mic is a little far away in an untreated room; it shortens that tail, not the boxy colour the room gives the voice itself.',
+    'Room Denoise (called Spectral Denoise until December 2026) is made for the noise of a home studio. It learns what the background noise of a recording sounds like and turns that noise down wherever it is louder than the voice, all in the browser with no upload.',
+    'It works on steady noise: hiss, a computer fan, air conditioning, preamp noise. Noise that changes from moment to moment, such as wind, traffic, a crying baby, keyboards or other voices, passes through. For that, use Noise Reduction. ECHO also turns down the echo a room leaves after each word, the tail that fills the gaps when the mic is a little far away in an untreated room; it shortens that tail, not the boxy colour the room gives the voice itself. REVERB takes the room off the voice while it speaks: it learns how the room rings as the file plays and subtracts the reverberation it predicts, making a voice recorded a little far from the mic sound closer.',
     'NOISE FROM chooses where the noise comes from: a SELECTION of room tone you pick, AUTO (up to two seconds of the quietest steady noise in the file), or ADAPTIVE, which follows the noise as it plays, for noise that rises and falls or a place in the Effect Chain after a compressor.',
   ],
 
   quickStart: [
     'Select the part of the file to clean, or the whole file.',
     'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
-    'Play, and pull the NOISE fader down until the noise in the pauses is low enough. Both faders run downward: lower on the fader is more.',
+    'Play, and pull the NOISE fader down until the noise in the pauses is low enough. NOISE, REVERB and ECHO run downward: lower on the fader is more.',
     'Raise THRESH (the navy fader, first on the left) to take the noise further down (the amber NOISE sinks), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower THRESH or move the NOISE fader back up if it does. If the noise will not go down as far as the NOISE fader asks (REACHED, "36 of 50 dB", turns amber), raise THRESH further.',
-    'If the room echoes, pull ECHO down until the gaps between words sound drier, watching the voice figure: removing echo costs the voice a little level. To learn the noise again, press CHANGE on the NOISE PROFILE card.',
+    'If the voice sounds distant or roomy, pull REVERB down until it sounds closer. If the room echoes, pull ECHO down until the gaps between words sound drier, watching the voice figure: removing echo costs the voice a little level. To learn the noise again, press CHANGE on the NOISE PROFILE card.',
     'Apply.',
   ],
 
@@ -25,9 +25,10 @@ export default {
         'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. With the NOISE fader at 0 it sits where the noise started; pulling that fader down or raising THRESH sinks it, and a dashed amber line stays where it began: the noise the plugin works from, learned from the pauses or your selection, or on ADAPTIVE the level it is tracking. CHANGE on the NOISE PROFILE card learns it again.',
         'The solid white line (THRESH) is the line the plugin decides against: the noise profile raised by the THRESH fader, and it moves as soon as the fader does. Sound under it counts as noise and is turned down; sound above it is kept.',
         'While the file plays, a thin grey line (INPUT) shows the sound coming in at each frequency right now: in a pause it drops onto the noise profile, in speech the voice rises above it. It is hidden while stopped.',
+        'A blue area (REVERB) shows the reverberation REVERB aims at: at each frequency, the part of the sound the plugin predicts is the room ringing, where it stands over the noise, from where the REVERB fader leaves it now down to the noise. It shows in full with REVERB at 0; pulling REVERB down shrinks it, and at 100 it is gone. The dashed blue line is where it started. Like the ECHO area, it shows what the fader aims at, not how much quieter the sound will measure: the reverberation sits under the voice, so taking it away lowers the overall level far less than the area suggests. It is measured on a short sample while the plugin is still learning the room, so on a long file REVERB takes a little more than it shows.',
         'A violet area (ECHO) shows the echo ECHO aims at: at each frequency, the late tail the plugin predicts where it stands over the noise, from where ECHO’s depth leaves it now down to the noise. It shows in full with the ECHO fader at 0, so you can see what there is to take before you move it; raising ECHO shrinks it, and at ECHO 100 it is gone. The dashed violet line is where it started. It is drawn the way the blue REVERB area is, and like that one it shows what the control aims at, not how much quieter the sound will measure: the echo overlaps the voice, and the cut is held back in the first moments after a word. RESULT’s ECHO row is the measured figure: taken, of what ECHO can reach. It is an average over a sample of the selection (or the file), like VOICE LOST, and does not move while playing. Only the late tail is counted: the first reflections arrive with the voice and are left alone.',
         'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Raising THRESH or pulling the NOISE fader down grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
-        'Each name in the legend above the display — THRESH, NOISE, ECHO, REVERB where it shows, and VOICE LOST — is also a switch: click it to hide that layer, click again to bring it back. A hidden one is greyed out in the legend. With VOICE LOST hidden the plot takes the strip’s height. The browser remembers your choice.',
+        'Each name in the legend above the display — THRESH, NOISE, REVERB, ECHO and VOICE LOST — is also a switch: click it to hide that layer, click again to bring it back. A hidden one is greyed out in the legend. With VOICE LOST hidden the plot takes the strip’s height. The browser remembers your choice.',
       ],
     },
     {
@@ -110,9 +111,22 @@ export default {
       default: '12 dB',
     },
     {
+      label: 'REVERB',
+      shot: 'distance',
+      text: 'The fader between NOISE and ECHO: how much of the room’s reverberation is taken off the voice while it speaks, so a voice recorded a little far from the mic sounds closer. At 0 the room is left alone.',
+      details: [
+        'Lower on the fader (a higher number) takes more: each step takes 0.4 dB more of the reverberation, so 25 takes 10 dB, 50 takes 20 dB and 100 takes 40 dB.',
+        'It learns how the room rings as the file plays, from the sound itself, so there is nothing to set up. It takes a second or two to settle when playback starts or jumps; Apply starts a few seconds early so the whole selection is treated alike.',
+        'REVERB works on the room under the voice and ECHO on the tail after each word. They work well together: REVERB for distance, ECHO for the gaps.',
+        'Too much can thin the voice. Use DELTA to hear what it takes: if you hear the voice in it, back off.',
+      ],
+      range: '0 to 100',
+      default: '0',
+    },
+    {
       label: 'ECHO',
       shot: 'room',
-      text: 'The right fader: how much of the room’s echo tail is turned down, the sound that hangs on after each word. At 0 the echo is left alone.',
+      text: 'The last fader: how much of the room’s echo tail is turned down, the sound that hangs on after each word. At 0 the echo is left alone.',
       details: [
         'Lower on the fader (a higher number) takes more of the tail. At 50 it takes what the plugin predicts the room left behind; at 100, three times that, and at 25 a third. More takes more of the voice too, and the VOICE row shows it.',
         'The prediction needs to know how long the room rings. The plugin measures that from the file, where words stop abruptly; the ECHO row’s tooltip says what it found. A file with few clear word endings is given 0.4 s, a typical small room.',
@@ -142,6 +156,7 @@ export default {
   notes: [
     'In the Effect Chain, it learns the noise as it sounds after the effects before it, then keeps that profile for preview and Apply. If you change those effects, the status line says so: press Relearn to learn again. Put it first in the chain for the best result, before any compressor.',
     'The profile is kept for each open file, so every tab is cleaned with its own noise, and so is the room’s measured decay for ECHO.',
+    'REVERB works best on the raw recording: put Room Denoise before any compressor or other denoiser in the chain, since it models a room that does not change.',
     'Everything runs on your device. Nothing is uploaded.',
   ],
 }

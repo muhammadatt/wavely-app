@@ -39,7 +39,7 @@ const URL_ = `http://localhost:${PORT}/`
 const PANELS = [
   'LA Vintage 2A', 'LA Classic 76', 'Soft Clipper', 'Scheps Parallel',
   'Reso Soothe', 'EQ', 'Air Boost', 'De-Esser', 'Hi-Freq Limiter', 'PHATaSS', 'Saturation Bench', 'Cambridge Inflator', 'Tube Sat',
-  'Loudness Normalize', 'Auto Leveler', 'Plosive Tamer', 'Noise Reduction', 'Spectral Denoise', 'Dereverb', 'VoxPressor',
+  'Loudness Normalize', 'Auto Leveler', 'Plosive Tamer', 'Noise Reduction', 'Room Denoise', 'Dereverb', 'VoxPressor',
 ]
 
 function writeProbeWav(path) {
@@ -324,7 +324,7 @@ try {
       await page.keyboard.press('Enter'); await page.waitForTimeout(1500)
     }
     const chainWin = page.locator('.win-frame').filter({ hasText: 'EFFECT CHAIN' })
-    const dnWin = page.locator('.win-frame').filter({ hasText: 'SPECTRAL' })
+    const dnWin = page.locator('.win-frame').filter({ hasText: 'ROOM' })
     const addFromPicker = async (label) => {
       await chainWin.getByRole('button', { name: 'Add effect', exact: true }).dispatchEvent('click'); await page.waitForTimeout(300)
       await page.keyboard.type(label); await page.waitForTimeout(250)
@@ -344,7 +344,7 @@ try {
     try {
       await openOp('Effect Chain')
       await addFromPicker('Air Boost')
-      await addFromPicker('Spectral Denoise')
+      await addFromPicker('Room Denoise')
       heard = await learned()
       const lamp = chainWin.locator('.pc-row').first().locator('button').filter({ hasText: /ON|BYPASS/ }).first()
       await lamp.dispatchEvent('click'); await page.waitForTimeout(400)
@@ -353,7 +353,7 @@ try {
       back = await status()
       await chainWin.locator('.pc-name').first().dispatchEvent('click'); await page.waitForTimeout(1200)
       const air = page.locator('.win-frame').filter({ hasText: /AIR/ })
-        .filter({ hasNotText: 'EFFECT CHAIN' }).filter({ hasNotText: 'SPECTRAL' })
+        .filter({ hasNotText: 'EFFECT CHAIN' }).filter({ hasNotText: 'ROOM DENOISE' })
       await air.locator('[role="slider"]').first().focus()
       await page.keyboard.press('ArrowUp'); await page.waitForTimeout(400)
       knob = await status()
