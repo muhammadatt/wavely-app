@@ -374,6 +374,34 @@ const reverbKeyTitle = computed(() => {
 })
 
 /**
+ * The display's layers, each turned on or off by clicking its legend key
+ * (owner, December 2026), kept per browser. INPUT is not one: it shows only
+ * while playing. The dashed line where the noise started is part of NOISE.
+ */
+const LAYERS_KEY = 'wavely:denoiser-layers'
+const LAYER_IDS = ['thresh', 'noise', 'echo', 'reverb', 'voice']
+function readLayers() {
+  const out = Object.fromEntries(LAYER_IDS.map(id => [id, true]))
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAYERS_KEY) ?? '{}')
+    for (const id of LAYER_IDS) if (saved?.[id] === false) out[id] = false
+  } catch { /* unreadable: all shown */ }
+  return out
+}
+const layers = ref(readLayers())
+function toggleLayer(id) {
+  layers.value = { ...layers.value, [id]: !layers.value[id] }
+  try { localStorage.setItem(LAYERS_KEY, JSON.stringify(layers.value)) } catch { /* private mode: not kept */ }
+}
+const legendKeys = computed(() => [
+  { id: 'thresh', key: 'is-thresh', label: 'THRESH', title: "The THRESH fader's line: sound under it counts as noise. It moves with the fader" },
+  { id: 'noise', key: 'is-leak', label: 'NOISE', title: 'Where these settings put the noise, measured: it sinks as NOISE goes down or THRESH goes up; the dashed line is where it started' },
+  { id: 'echo', key: 'is-room', label: 'ECHO', title: roomKeyTitle.value, idle: !roomBands.value },
+  ...(showDistance ? [{ id: 'reverb', key: 'is-reverb', label: 'REVERB', title: reverbKeyTitle.value, idle: !reverbBands.value }] : []),
+  { id: 'voice', key: 'is-voice', label: 'VOICE LOST', title: 'How much these settings cut into the voice, per frequency, in the strip above the plot' },
+])
+
+/**
  * The window is resizable: a drag's extra height goes to the spectrum and the
  * faders beside it (one height, so the fader's travel stays level with the plot).
  */
@@ -578,12 +606,13 @@ const fmtPct = v => `${Math.round(v)}`
           <div class="dn-legend">
             <div class="dn-keys" :class="{ 'is-dense': showDistance }">
               <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
-              <span title="Where these settings put the noise, measured: it sinks as NOISE goes down or THRESH goes up"><i class="dn-key is-leak" />NOISE</span>
-              <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
-              <span title="The THRESH fader's line: sound under it counts as noise. It moves with the fader"><i class="dn-key is-thresh" />THRESH</span>
-              <span :class="{ 'is-idle': !roomBands }" :title="roomKeyTitle"><i class="dn-key is-room" />ECHO</span>
-              <span v-if="showDistance" :class="{ 'is-idle': !reverbBands }" :title="reverbKeyTitle"><i class="dn-key is-reverb" />REVERB</span>
-              <span><i class="dn-key is-voice" />VOICE LOST</span>
+              <button
+                v-for="k in legendKeys" :key="k.id" type="button" class="dn-toggle"
+                :class="{ 'is-idle': k.idle, 'is-off': !layers[k.id] }"
+                :aria-pressed="layers[k.id] ? 'true' : 'false'"
+                :title="`${k.title}. Click to ${layers[k.id] ? 'hide' : 'show'} it`"
+                @click="toggleLayer(k.id)"
+              ><i class="dn-key" :class="k.key" />{{ k.label }}</button>
             </div>
           </div>
         <div class="dn-spectrum" data-help="spectrum">
@@ -595,6 +624,7 @@ const fmtPct = v => `${Math.round(v)}`
             :message="spectrumMessage"
             :threshold="threshold"
             :threshold-colour="THRESH_COLOUR"
+            :layers="layers"
             :voice-loss-db="voiceLoss?.bandsDb ?? null" :voice-busy="voiceLossBusy"
             :noise-drop-db="noiseDrop"
             :live-in-db="liveSpectrum ? inBandsDb : null"
@@ -773,6 +803,18 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-keys { margin-right: auto; display: flex; align-items: center; gap: 12px; }
 .dn-keys > span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .dn-keys > span.is-idle { opacity: .4; }
+/* A layer's key is its on / off switch: off, it dims and its swatch empties. */
+.dn-toggle {
+  display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  padding: 3px 5px; margin: -3px -5px; border: 0; border-radius: 5px;
+  background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer;
+}
+.dn-toggle:hover { background: rgba(255, 255, 255, .06); }
+.dn-toggle:focus-visible { outline: 1px solid rgba(255, 255, 255, .5); outline-offset: 0; }
+.dn-toggle.is-idle { opacity: .55; }
+.dn-toggle.is-off { opacity: .35; text-decoration: line-through; text-decoration-thickness: 1px; }
+.dn-toggle.is-off .dn-key { filter: grayscale(1); }
+.dn-keys.is-dense > .dn-toggle { gap: 5px; }
 /* With REVERB's key (dev) six keys share the row: tighter, so VOICE LOST still fits. */
 .dn-keys.is-dense { gap: 9px; letter-spacing: .07em; }
 .dn-keys.is-dense > span { gap: 5px; }
@@ -782,7 +824,6 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
 .dn-key.is-thresh { width: 14px; height: 0; border-top: 2px solid #5fd0b8; }
-.dn-key.is-before { width: 14px; height: 0; border-top: 2px dashed #e8a33d; }
 .dn-key.is-removed-noise { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .45) 0 1px, rgba(255, 255, 255, .08) 1px 4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
 .dn-key.is-reverb { width: 12px; height: 8px; border-radius: 2px; background: rgba(94, 162, 255, .45); box-shadow: inset 0 1.5px 0 #5ea2ff; }
 .dn-key.is-room { width: 12px; height: 8px; border-radius: 2px; background: rgba(169, 139, 255, .45); box-shadow: inset 0 1.5px 0 #a98bff; }

@@ -35,6 +35,12 @@ const props = defineProps({
   profileDb: { type: Object, default: null }, // Float32Array | null
   sampleRate: { type: Number, default: 44100 },
   height: { type: Number, default: 160 },
+  /**
+   * Which layers are drawn (owner, December 2026: each can be turned off from
+   * the legend). A missing key reads as shown. With `voice` off the strip's
+   * height goes to the plot.
+   */
+  layers: { type: Object, default: () => ({}) },
   accent: { type: String, default: '#e8a33d' },
   /** Shown over the plot when there is nothing to draw. */
   message: { type: String, default: '' },
@@ -73,6 +79,8 @@ const props = defineProps({
 
 /** The voice-lost strip above the plot: its box (px, added to `height`), and the bars' reach. */
 const LANE_BOX = 30
+/** Whether layer `k` is drawn (see `layers`). */
+const shown = k => props.layers?.[k] !== false
 const LANE_PAD = 4
 const VOICE_LANE_MAX_DB = 12
 /** How far under where it started the REVERB area reaches (dB): the fader's leftover past it is not drawn. */
@@ -113,6 +121,7 @@ function draw(now = performance.now()) {
   const dpr = window.devicePixelRatio || 1
   const w = box.clientWidth
   const h = props.height + LANE_BOX
+  const laneBox = shown('voice') ? LANE_BOX : 0
   if (el.width !== Math.round(w * dpr) || el.height !== Math.round(h * dpr)) {
     el.width = Math.round(w * dpr)
     el.height = Math.round(h * dpr)
@@ -124,7 +133,7 @@ function draw(now = performance.now()) {
   g.clearRect(0, 0, w, h)
 
   // The plot sits right of the dB labels and above the Hz labels.
-  const GL = 34, GR = 8, GT = LANE_BOX + 8, GB = 20
+  const GL = 34, GR = 8, GT = laneBox + 8, GB = 20
   const pw = Math.max(1, w - GL - GR)
   const ph = Math.max(1, h - GT - GB)
   const nyq = props.sampleRate / 2
@@ -187,7 +196,7 @@ function draw(now = performance.now()) {
   const t = props.threshold
   const drop = Math.max(0, props.noiseDropDb ?? 0)
   const noiseAfter = b => line[b] - t - drop
-  if (line) {
+  if (line && shown('noise')) {
     const n = line.length
     const before = b => line[b] - t
     const after = noiseAfter
@@ -255,7 +264,7 @@ function draw(now = performance.now()) {
   // after words.
   const vb = props.reverbBeforeDb
   const va = props.reverbAfterDb
-  if (vb && va && vb.length === va.length) {
+  if (vb && va && vb.length === va.length && shown('reverb')) {
     const left = 1 - Math.min(1, Math.max(0, props.reverbMix))
     // The fader is a linear blend, so what is left is 20·log10(1 − mix) dB:
     // −6 at 50, −20 at 90, −40 at 99 and −∞ only at 100. Drawn down to the
@@ -297,7 +306,7 @@ function draw(now = performance.now()) {
   const rb = props.roomBeforeDb
   const ra = props.roomAfterDb
   const rm = props.roomMaxDb
-  if (rb && ra && rm && rb.length === ra.length && rm.length === ra.length) {
+  if (rb && ra && rm && rb.length === ra.length && rm.length === ra.length && shown('echo')) {
     availableArea(
       ra.length,
       b => ra[b] === ra[b] && rb[b] === rb[b] && rm[b] === rm[b],
@@ -314,7 +323,7 @@ function draw(now = performance.now()) {
   // moves with the fader at once, before any re-measurement. Sound under it
   // counts as noise. Drawn over the areas, in the fader's colour, labelled at
   // its right end.
-  if (line) {
+  if (line && shown('thresh')) {
     const n = line.length
     stroke(n, b => line[b], withAlpha(props.thresholdColour, 0.95), 1.6)
     const yEnd = yOfDb(line[n - 1] === line[n - 1] ? line[n - 1] : line[n - 2])
@@ -329,7 +338,7 @@ function draw(now = performance.now()) {
   if (props.liveInDb && liveIn) stroke(liveIn.length, b => liveIn[b], LIVE_COLOUR, 1.6)
 
   // VOICE LOST: its own strip above the plot, on the plot's frequency axis.
-  {
+  if (laneBox) {
     const top = LANE_PAD
     const laneH = LANE_BOX - LANE_PAD * 2
     g.fillStyle = 'rgba(255,255,255,.025)'
@@ -380,7 +389,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb, props.roomBeforeDb, props.roomAfterDb, props.roomMaxDb, props.reverbBeforeDb, props.reverbAfterDb, props.reverbMix, props.thresholdColour], schedule)
+watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb, props.roomBeforeDb, props.roomAfterDb, props.roomMaxDb, props.reverbBeforeDb, props.reverbAfterDb, props.reverbMix, props.thresholdColour, props.layers], schedule, { deep: true })
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)
@@ -396,7 +405,7 @@ onBeforeUnmount(() => {
 <template>
   <div ref="wrap" class="ds-wrap" :style="{ height: `${height + LANE_BOX}px` }">
     <canvas ref="canvas" class="ds-canvas" />
-    <p v-if="message" class="ds-message" :style="{ top: `${LANE_BOX + 14}px` }"><span>{{ message }}</span></p>
+    <p v-if="message" class="ds-message" :style="{ top: `${(layers.voice === false ? 0 : LANE_BOX) + 14}px` }"><span>{{ message }}</span></p>
   </div>
 </template>
 
