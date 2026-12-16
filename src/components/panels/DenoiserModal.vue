@@ -8,11 +8,11 @@
  * the noise was heard — shows while there is no noise to work from (no
  * profile, not ADAPTIVE) and whenever the user goes back to it ("Noise
  * profile" on the other screen); it is left by Continue, never by itself. The
- * REDUCE screen: the spectrum, with the NOISE / ECHO (/ REVERB) faders beside
+ * REDUCE screen: the spectrum, with THRESH and the NOISE / ECHO (/ REVERB) faders beside
  * it, each moving its own area, and under it what they measurably do, the
- * NOISE PROFILE card (the status line, the button back and THRESH — it decides
- * what counts as noise, so it sits with the profile; owner, December 2026) and
- * a slim IN / OUT pair in a well.
+ * NOISE PROFILE card (the status line and the button back) and a slim IN / OUT
+ * pair in a well. THRESH is the first fader, in its own colour, and draws its
+ * line on the display (owner, December 2026).
  * Leftover noise (Smoothing) is off the panel, in a dev-only BENCH under the
  * faceplate (denoiserBench.js: it did nothing audible at the default Reduction). The meters were tall
  * ladders at both ends of the row and could not show what this plugin does —
@@ -72,6 +72,7 @@ const echoStartHops = computed(() => {
   return Math.max(1, Math.round(ms / hopMs.value))
 })
 /** Engraved beside the faders. */
+const SENS_MARKS = [{ value: 12, label: '+12' }, { value: 6, label: '+6' }, { value: 0, label: '0' }, { value: -6, label: '−6' }]
 const REDUCTION_MARKS = [{ value: 60, label: '60' }, { value: 40, label: '40' }, { value: 20, label: '20' }, { value: 0, label: '0' }]
 const ROOM_MARKS = [{ value: 100, label: '100' }, { value: 50, label: '50' }, { value: 0, label: 'OFF' }]
 /**
@@ -103,8 +104,8 @@ const DISTANCE_MARKS = ROOM_MARKS
  *  ~330 px from the display): a 32 px slot with a 20 px scale, 11 px readouts. */
 const FADER_THICKNESS = 32
 const FADER_MARK_W = 20
-/** THRESH's horizontal slot on the NOISE PROFILE card, px. */
-const THRESH_LEN = 170
+/** THRESH's colour: its well, caption and the THRESH line on the display. */
+const THRESH_COLOUR = '#5fd0b8'
 const DISTANCE_TAPER = ROOM_TAPER
 
 const TILES = [
@@ -302,7 +303,7 @@ const reductionResult = computed(() => {
     depth: `${Math.round(drop)} of ${Math.round(reduction.value)} dB`,
     limited,
     title: limited
-      ? `The noise goes down ${Math.round(drop)} dB of the ${Math.round(reduction.value)} asked for. Move THRESH further right to go deeper.`
+      ? `The noise goes down ${Math.round(drop)} dB of the ${Math.round(reduction.value)} asked for. Raise THRESH to go deeper.`
       : `The noise goes down ${Math.round(drop)} dB at these settings.`,
   }
 })
@@ -323,7 +324,7 @@ const voiceResult = computed(() => {
     value: `${shown} dB`,
     level: d >= VOICE_LOSS_WARN_DB ? 'warn' : d >= VOICE_LOSS_TOUCH_DB ? 'touch' : 'ok',
     busy: voiceLossBusy.value,
-    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Move THRESH left or NOISE back up to cut less.`,
+    title: `On average the voice is cut ${d.toFixed(1)} dB where it stands well above the noise (measured on a sample of ${state.selection ? 'the selection' : 'the file'}). The red at the top of the display shows where. Lower THRESH or move NOISE back up to cut less.`,
   }
 })
 
@@ -519,6 +520,23 @@ const fmtPct = v => `${Math.round(v)}`
       <div class="dn-scope">
         <div class="dn-spectrum-row">
         <div class="dn-faders">
+        <div class="dn-thresh-fader" data-help="threshold">
+          <!-- THRESH, apart from the amounts (owner, December 2026): it decides
+               what counts as noise, drawn as the THRESH line on the display.
+               Its own well colour, and it runs UP (+12 at the top) so the
+               fader and its line move the same way; NOISE / ECHO / REVERB run
+               down. It sat on the NOISE PROFILE card for a while and was easy
+               to miss. -->
+          <ModulaFader
+            label="THRESH" aria-label="Threshold"
+            :model-value="threshold" :min="-6" :max="12" :step="1"
+            :default-value="D.threshold" :format-value="fmtSignedDb"
+            :marks="SENS_MARKS" :unity="0" :length="faderLen" :thickness="FADER_THICKNESS" :mark-width="FADER_MARK_W" readout-size="sm" :readout-min-width="46"
+            :disabled="!engaged"
+            title="Threshold: how loud a sound can be and still count as noise — the THRESH line on the display. Higher catches more noise, and more of the voice. Double-click to reset"
+            @update:model-value="setThreshold"
+          />
+        </div>
         <div data-help="reduction">
           <!-- Shown as NOISE (owner, December 2026): it sets the noise's depth
                alone since ECHO took a depth of its own; the code keeps
@@ -560,8 +578,9 @@ const fmtPct = v => `${Math.round(v)}`
           <div class="dn-legend">
             <div class="dn-keys" :class="{ 'is-dense': showDistance }">
               <span :class="{ 'is-idle': !liveSpectrum }" title="While playing: the sound coming in right now"><i class="dn-key is-now" />INPUT</span>
-              <span title="Where these settings put the noise, measured: it sinks as NOISE goes down or THRESH goes right"><i class="dn-key is-leak" />NOISE</span>
+              <span title="Where these settings put the noise, measured: it sinks as NOISE goes down or THRESH goes up"><i class="dn-key is-leak" />NOISE</span>
               <span title="The noise the plugin works from: learned, or on ADAPTIVE tracked — where the noise started"><i class="dn-key is-before" />NOISE PROFILE</span>
+              <span title="The THRESH fader's line: sound under it counts as noise. It moves with the fader"><i class="dn-key is-thresh" />THRESH</span>
               <span :class="{ 'is-idle': !roomBands }" :title="roomKeyTitle"><i class="dn-key is-room" />ECHO</span>
               <span v-if="showDistance" :class="{ 'is-idle': !reverbBands }" :title="reverbKeyTitle"><i class="dn-key is-reverb" />REVERB</span>
               <span><i class="dn-key is-voice" />VOICE LOST</span>
@@ -575,6 +594,7 @@ const fmtPct = v => `${Math.round(v)}`
             :height="plotH"
             :message="spectrumMessage"
             :threshold="threshold"
+            :threshold-colour="THRESH_COLOUR"
             :voice-loss-db="voiceLoss?.bandsDb ?? null" :voice-busy="voiceLossBusy"
             :noise-drop-db="noiseDrop"
             :live-in-db="liveSpectrum ? inBandsDb : null"
@@ -634,23 +654,6 @@ const fmtPct = v => `${Math.round(v)}`
           <div class="dn-status" data-help="status" :class="{ 'is-warn': status.warn }">
             <span class="dn-status-led" :class="{ 'is-on': status.ready, 'is-warn': status.warn }" />
             <span class="dn-status-text" :title="status.tip ?? (status.sub ? `${status.title}: ${status.sub}` : status.title)"><b>{{ status.title }}</b></span>
-          </div>
-          <!-- THRESH lives here (owner, December 2026): it decides what counts
-               as noise — the profile × THRESH is the line the gain works
-               against — where NOISE / ECHO / REVERB beside the display set
-               amounts, each moving its own area. Left to right, as the
-               number: right catches more. -->
-          <div class="dn-thresh" data-help="threshold">
-            <span class="dn-thresh-cap">THRESH</span>
-            <ModulaFader
-              orientation="horizontal" readout="end" aria-label="Threshold"
-              :model-value="threshold" :min="-6" :max="12" :step="1"
-              :default-value="D.threshold" :format-value="fmtSignedDb"
-              :length="THRESH_LEN" :thickness="24" readout-size="sm" :readout-min-width="46"
-              :disabled="!engaged"
-              title="Threshold: how much of the sound counts as noise; further right catches more. Double-click to reset"
-              @update:model-value="setThreshold"
-            />
           </div>
         </section>
         <section class="dn-card dn-io">
@@ -739,7 +742,15 @@ const fmtPct = v => `${Math.round(v)}`
 /* Spectrum: legend and noise floor over the display. */
 .dn-scope { display: flex; flex-direction: column; gap: 8px; }
 .dn-spectrum-row { display: flex; align-items: flex-end; gap: 6px; }
-/* NOISE / ECHO / REVERB, left of the plot. */
+/* THRESH, then NOISE / ECHO / REVERB, left of the plot. THRESH's well is
+   tinted its line's teal and set apart by a gap and a hairline. */
+.dn-thresh-fader { padding-right: 8px; margin-right: 2px; border-right: 1px solid rgba(255, 255, 255, .07); }
+.dn-thresh-fader :deep(.m-slot) {
+  background: linear-gradient(180deg, #17322f, #132826);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(95, 208, 184, .22), 0 1px 0 rgba(255, 255, 255, .04);
+}
+.dn-thresh-fader :deep(.m-caption) { color: #5fd0b8; }
+.dn-thresh-fader :deep(.m-mark-line) { background: rgba(95, 208, 184, .18); }
 .dn-faders { flex: none; display: flex; gap: 6px; padding: 0 2px 0 2px; }
 
 /* NOISE screen */
@@ -770,6 +781,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-key.is-in { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4); }
 .dn-key.is-removed { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--m-accent) 0 1.2px, transparent 1.2px 3.5px); }
 .dn-key.is-voice { width: 12px; height: 8px; border-radius: 2px; background: rgba(255, 95, 87, .55); box-shadow: inset 0 -1.5px 0 #ff5f57; }
+.dn-key.is-thresh { width: 14px; height: 0; border-top: 2px solid #5fd0b8; }
 .dn-key.is-before { width: 14px; height: 0; border-top: 2px dashed #e8a33d; }
 .dn-key.is-removed-noise { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .45) 0 1px, rgba(255, 255, 255, .08) 1px 4px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
 .dn-key.is-reverb { width: 12px; height: 8px; border-radius: 2px; background: rgba(94, 162, 255, .45); box-shadow: inset 0 1.5px 0 #5ea2ff; }
@@ -917,9 +929,6 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-profile .dn-status { align-items: flex-start; }
 .dn-profile .dn-status-led { margin-top: 5px; }
 .dn-profile .dn-status-text { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.4; }
-.dn-thresh { display: flex; align-items: center; gap: 10px; margin-top: auto; }
-.dn-thresh-cap { flex: none; font: 600 9.5px/1 var(--m-font-ui); letter-spacing: .12em; color: rgba(255, 255, 255, .5); }
-.dn-thresh :deep(.m-fader.is-h) { gap: 8px; }
 .dn-back {
   flex: none; height: 22px; padding: 0 9px; border: 0; border-radius: 6px; cursor: pointer; white-space: nowrap;
   font: 700 9.5px/1 var(--m-font-ui); letter-spacing: .1em;

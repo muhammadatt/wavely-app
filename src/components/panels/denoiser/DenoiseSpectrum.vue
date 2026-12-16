@@ -40,6 +40,8 @@ const props = defineProps({
   message: { type: String, default: '' },
   /** Sensitivity, dB, taken back off `profileDb` for the noise level. */
   threshold: { type: Number, default: 0 },
+  /** The THRESH line's colour (the fader's well). */
+  thresholdColour: { type: String, default: '#5fd0b8' },
   /** Mean cut on the voice per display band, dB (NaN = too little voice to say), or null. */
   voiceLossDb: { type: Object, default: null },
   /** A newer voice measurement is running: the lane is drawn faded. */
@@ -304,6 +306,22 @@ function draw(now = performance.now()) {
     )
   }
 
+  // THRESH (owner, December 2026): the line the gain decides against — the
+  // noise profile raised by THRESH (`profileDb` already carries it), so it
+  // moves with the fader at once, before any re-measurement. Sound under it
+  // counts as noise. Drawn over the areas, in the fader's colour, labelled at
+  // its right end.
+  if (line) {
+    const n = line.length
+    stroke(n, b => line[b], withAlpha(props.thresholdColour, 0.95), 1.6)
+    const yEnd = yOfDb(line[n - 1] === line[n - 1] ? line[n - 1] : line[n - 2])
+    g.font = "600 9px 'JetBrains Mono', ui-monospace, monospace"
+    g.textAlign = 'right'
+    g.textBaseline = 'bottom'
+    g.fillStyle = withAlpha(props.thresholdColour, 0.95)
+    g.fillText(`THRESH ${t > 0 ? '+' : t < 0 ? '−' : ''}${Math.abs(t)}`, GL + pw - 4, Math.max(GT + 12, Math.min(base - 2, yEnd - 3)))
+  }
+
   // INPUT, while playing: the input per band, one solid line.
   if (props.liveInDb && liveIn) stroke(liveIn.length, b => liveIn[b], LIVE_COLOUR, 1.6)
 
@@ -359,7 +377,7 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(() => draw(performance.now()))
 }
 
-watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb, props.roomBeforeDb, props.roomAfterDb, props.roomMaxDb, props.reverbBeforeDb, props.reverbAfterDb, props.reverbMix], schedule)
+watch(() => [props.profileDb, props.sampleRate, props.threshold, props.voiceLossDb, props.voiceBusy, props.noiseDropDb, props.roomBeforeDb, props.roomAfterDb, props.roomMaxDb, props.reverbBeforeDb, props.reverbAfterDb, props.reverbMix, props.thresholdColour], schedule)
 
 onMounted(() => {
   ro = new ResizeObserver(schedule)

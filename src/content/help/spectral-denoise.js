@@ -11,7 +11,7 @@ export default {
     'Select the part of the file to clean, or the whole file.',
     'Turn the plugin on. The window opens on FIND THE NOISE: on AUTO it learns the noise from the quietest moments of the whole file. Check the status line, then press Continue.',
     'Play, and pull the NOISE fader down until the noise in the pauses is low enough. Both faders run downward: lower on the fader is more.',
-    'Push THRESH (on the NOISE PROFILE card) right to take the noise further down (the amber NOISE sinks), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or move THRESH back left or the NOISE fader back up if it does. If the noise will not go down as far as the NOISE fader asks (REACHED, "36 of 50 dB", turns amber), push THRESH further right.',
+    'Raise THRESH (the teal fader, first on the left) to take the noise further down (the amber NOISE sinks), and watch the red VOICE strip above it and the voice figure under RESULT: stop before the voice figure turns yellow, or lower THRESH or move the NOISE fader back up if it does. If the noise will not go down as far as the NOISE fader asks (REACHED, "36 of 50 dB", turns amber), raise THRESH further.',
     'If the room echoes, pull ECHO down until the gaps between words sound drier, watching the voice figure: removing echo costs the voice a little level. To learn the noise again, press CHANGE on the NOISE PROFILE card.',
     'Apply.',
   ],
@@ -22,10 +22,11 @@ export default {
       shot: 'spectrum',
       text: 'How far these settings push the noise down, and in red along the top, how much of the voice they cut into.',
       details: [
-        'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. With the NOISE fader at 0 it sits where the noise started; pulling that fader down or pushing THRESH right sinks it, and a dashed amber line (NOISE PROFILE) stays where it began: the noise the plugin works from, learned from the pauses or your selection, or on ADAPTIVE the level it is tracking. CHANGE on the NOISE PROFILE card learns it again.',
+        'The amber area (NOISE) is where these settings put the noise, measured — the same figure RESULT prints. With the NOISE fader at 0 it sits where the noise started; pulling that fader down or raising THRESH sinks it, and a dashed amber line (NOISE PROFILE) stays where it began: the noise the plugin works from, learned from the pauses or your selection, or on ADAPTIVE the level it is tracking. CHANGE on the NOISE PROFILE card learns it again.',
+        'The solid teal line (THRESH) is the line the plugin decides against: the noise profile raised by the THRESH fader, and it moves as soon as the fader does. Sound under it counts as noise and is turned down; sound above it is kept.',
         'While the file plays, a thin grey line (INPUT) shows the sound coming in at each frequency right now: in a pause it drops onto the noise profile, in speech the voice rises above it. It is hidden while stopped.',
         'A violet area (ECHO) shows the echo ECHO could still take off: at each frequency it runs from where these settings leave the echo, in the moments after words where the plugin predicts one, down to where ECHO 100 would leave it. It shows in full with the ECHO fader OFF, so you can see what there is to take before you move it; raising ECHO shrinks it, and at ECHO 100 it is gone. The dashed violet line is where those moments started, so the gap from the line to the area is what ECHO has already taken. RESULT’s ECHO row says the same in numbers: taken, of what ECHO can reach. It is an average over a sample of the selection (or the file), like VOICE LOST, and does not move while playing. Only the late tail is counted: the first reflections arrive with the voice and are left alone, and what ECHO cannot reach is not drawn as if it could be.',
-        'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Pushing THRESH right or pulling the NOISE fader down grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
+        'VOICE LOST is the strip along the top, on the same frequency scale: at each frequency, how far on average the settings cut the parts of the sound that stand well above the noise — the voice, and anything else as loud, such as a breath. A bar hangs from the top of the strip, full depth at 12 dB, and turns a stronger red the deeper the cut. Raising THRESH or pulling the NOISE fader down grows it, usually first in the top end, where word endings and sibilance sit near the noise. It is measured on a sample of the selection (or the file), so it shows without playback and settles a moment after a fader stops.',
       ],
     },
     {
@@ -85,12 +86,24 @@ export default {
       ],
     },
     {
+      label: 'THRESH',
+      shot: 'threshold',
+      text: 'Threshold, the teal fader on the left: how much counts as noise. Up (a higher number) catches more of it. It draws the teal THRESH line on the display, the noise profile raised by this many dB, and the line moves with the fader: sound under it counts as noise. Unlike NOISE, ECHO and REVERB, which set amounts and run down, it runs up, with its line.',
+      details: [
+        'The number is how far above the noise’s average level a sound must be to count as more than noise, in dB. Noise wobbles a few dB above its own average, so at 0 dB its louder moments pass as sound and come through; at +6 dB nearly all of it is caught. Double-click the fader to reset it.',
+        'It sets how far above the learned noise a sound must be to be kept. Raise it if some noise still comes through or the NOISE fader stops short. Lower it if quiet parts of the voice are being removed.',
+        'Together with the NOISE fader it decides how far the noise goes down: at 0 dB the noise stops well short of a deep setting, at +6 dB and above it follows the fader.',
+      ],
+      range: '−6 to +12 dB',
+      default: '+3 dB',
+    },
+    {
       label: 'NOISE (fader)',
       shot: 'reduction',
       text: 'The first fader beside the display: how far the noise is turned down, and only the noise — the echo has its own depth on the ECHO fader; its setting shows above it. The RESULT card, below the faders, shows where the noise actually ends up at these settings.',
       details: [
         'Lower on the fader (a higher number) removes more noise. Past about 20 dB the voice can start to sound thin or watery.',
-        'The NOISE and REACHED rows of the RESULT card are measured, not worked out from the fader: where the noise ends up, and how much of the depth the fader asked for it actually got ("36 of 50 dB"). The fader is how deep the noise may go; THRESH decides how much of the sound counts as noise. At a low THRESH the louder noise is left alone, so a deep setting is not reached and the second line turns amber; push THRESH further right to go deeper.',
+        'The NOISE and REACHED rows of the RESULT card are measured, not worked out from the fader: where the noise ends up, and how much of the depth the fader asked for it actually got ("36 of 50 dB"). The fader is how deep the noise may go; THRESH decides how much of the sound counts as noise. At a low THRESH the louder noise is left alone, so a deep setting is not reached and the second line turns amber; raise THRESH to go deeper.',
       ],
       range: '0 to 60 dB',
       default: '12 dB',
@@ -112,18 +125,6 @@ export default {
       label: 'Echo',
       shot: 'room-result',
       text: 'The ECHO row of the RESULT card: how far the room’s echo tail comes down at these settings, measured on the same sample as the VOICE row, as taken of reachable: what these settings take off the echo moments, of what ECHO 100 would. With ECHO off it still reads, so you can see what is there to take (the little it shows then is the noise cut).',
-    },
-    {
-      label: 'THRESH',
-      shot: 'threshold',
-      text: 'Threshold, the slider on the NOISE PROFILE card: how much counts as noise. Further right (a higher number) catches more of it. It sits with the profile because together they draw the line between noise and sound; the faders beside the display each set an amount.',
-      details: [
-        'The number is how far above the noise’s average level a sound must be to count as more than noise, in dB. Noise wobbles a few dB above its own average, so at 0 dB its louder moments pass as sound and come through; at +6 dB nearly all of it is caught. Double-click the slider to reset it.',
-        'It sets how far above the learned noise a sound must be to be kept. Raise it if some noise still comes through or the NOISE fader stops short. Lower it if quiet parts of the voice are being removed.',
-        'Together with the NOISE fader it decides how far the noise goes down: at 0 dB the noise stops well short of a deep setting, at +6 dB and above it follows the fader.',
-      ],
-      range: '−6 to +12 dB',
-      default: '+3 dB',
     },
     {
       label: 'IN',
