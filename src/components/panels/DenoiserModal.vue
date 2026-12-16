@@ -780,7 +780,7 @@ const fmtPct = v => `${Math.round(v)}`
    a DEEP NAVY well (owner, December 2026: a neutral well read the same as the others; teal was too busy) ; its caption is the kit's, as the others' (owner, December 2026: coloured captions were tried and dropped) and set apart by a gap and a hairline. */
 .dn-thresh-fader { padding-right: 8px; margin-right: 2px; border-right: 1px solid rgba(255, 255, 255, .07); }
 .dn-thresh-fader :deep(.m-slot) {
-  background: linear-gradient(180deg, #1a2850, #121c3a);
+  background: linear-gradient(180deg, #113054, #152962);
   box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(120, 150, 235, .28), 0 1px 0 rgba(255, 255, 255, .04);
 }
 .dn-thresh-fader :deep(.m-mark-line) { background: rgba(150, 175, 240, .22); }
