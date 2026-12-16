@@ -812,7 +812,7 @@ const fmtPct = v => `${Math.round(v)}`
 .dn-toggle:hover { background: rgba(255, 255, 255, .06); }
 .dn-toggle:focus-visible { outline: 1px solid rgba(255, 255, 255, .5); outline-offset: 0; }
 .dn-toggle.is-idle { opacity: .55; }
-.dn-toggle.is-off { opacity: .35; text-decoration: line-through; text-decoration-thickness: 1px; }
+.dn-toggle.is-off { opacity: .35; }
 .dn-toggle.is-off .dn-key { filter: grayscale(1); }
 .dn-keys.is-dense > .dn-toggle { gap: 5px; }
 /* With REVERB's key (dev) six keys share the row: tighter, so VOICE LOST still fits. */
