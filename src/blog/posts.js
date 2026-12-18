@@ -152,12 +152,18 @@ export const postPageTitle = post => `${post.title} | crisp.fm`
 
 const initial = name => esc((String(name || '').trim()[0] || '?').toUpperCase())
 
-const byline = post => [
-  `<span class="bl-author"><span class="bl-avatar" aria-hidden="true">${initial(post.author)}</span>${esc(post.author)}</span>`,
-  `<time datetime="${esc(post.date)}">${esc(formatDate(post.date))}</time>`,
-  ...(post.updated ? [`<span>Updated <time datetime="${esc(post.updated)}">${esc(formatDate(post.updated))}</time></span>`] : []),
-  `<span>${post.minutes} min read</span>`,
-].join('<span class="bl-dot" aria-hidden="true">·</span>')
+const CLOCK_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.75V8l2.25 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+/** A post's byline: avatar, author and dates on the left, reading time as a pill on the right. */
+const byline = post => {
+  const dates = [
+    `<time datetime="${esc(post.date)}">${esc(formatDate(post.date))}</time>`,
+    ...(post.updated ? [`<span>Updated <time datetime="${esc(post.updated)}">${esc(formatDate(post.updated))}</time></span>`] : []),
+  ].join('<span class="bl-dot" aria-hidden="true">·</span>')
+  return `<span class="bl-avatar" aria-hidden="true">${initial(post.author)}</span>`
+    + `<span class="bl-byline-who"><span class="bl-author">${esc(post.author)}</span><span class="bl-dates">${dates}</span></span>`
+    + `<span class="bl-readtime">${CLOCK_ICON}${post.minutes} min read</span>`
+}
 
 const card = post => `<li class="bl-card"><a href="${blogUrl(post.slug)}">`
   + (post.category ? `<span class="bl-eyebrow">${esc(post.category)}</span>` : '')
@@ -187,7 +193,7 @@ export function renderPostPage(post, others = []) {
     `<header class="bl-head">`,
     `<h1>${esc(post.title)}</h1>`,
     `<p class="bl-lead">${esc(post.description)}</p>`,
-    `<p class="bl-meta">${byline(post)}</p>`,
+    `<div class="bl-byline">${byline(post)}</div>`,
     `</header>`,
     toc,
     `<div class="bl-body">${post.html}</div>`,
