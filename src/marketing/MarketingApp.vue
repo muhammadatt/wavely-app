@@ -338,10 +338,10 @@ a { color: inherit; }
 }
 .mk-headline {
   margin: 24px 0 0;
-  font-size: clamp(40px, 5.4vw, 80px);
-  line-height: 0.96;
-  font-weight: 800;
-  letter-spacing: -0.045em;
+  font-size: clamp(36px, 4.4vw, 64px);
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.035em;
   color: var(--mk-text);
   text-wrap: balance;
 }
@@ -359,7 +359,7 @@ a { color: inherit; }
 }
 
 .mk-section { padding: clamp(48px, 6vw, 80px) 0 8px; scroll-margin-top: 24px; }
-.mk-h2 { margin: 0; font-size: clamp(28px, 3vw, 44px); line-height: 1.05; font-weight: 800; letter-spacing: -0.04em; }
+.mk-h2 { margin: 0; font-size: clamp(26px, 2.5vw, 36px); line-height: 1.1; font-weight: 700; letter-spacing: -0.03em; }
 .mk-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; margin-bottom: 12px; }
 .mk-head--spaced { margin-bottom: 24px; }
 .mk-note { margin: 0; font: 500 13px var(--mk-mono); text-transform: uppercase; color: var(--mk-muted); }
@@ -369,7 +369,7 @@ a { color: inherit; }
    the numbered features on the right. */
 .mk-overview { display: flex; flex-wrap: wrap; gap: 40px 64px; padding-top: clamp(56px, 7vw, 96px); }
 .mk-overview-head { flex: 1 1 380px; min-width: 0; }
-.mk-overview-title { margin: 20px 0 24px; font-size: clamp(30px, 3.2vw, 48px); line-height: 1; }
+.mk-overview-title { margin: 20px 0 24px; font-size: clamp(28px, 2.8vw, 40px); line-height: 1.05; }
 .mk-overview-text { margin: 16px 0 0; font-size: 16px; line-height: 1.6; color: var(--mk-soft); text-wrap: pretty; }
 .mk-overview-text--lead { margin-top: 0; font-size: 19px; line-height: 1.55; color: var(--mk-text); }
 .mk-features {
