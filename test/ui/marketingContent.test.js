@@ -38,7 +38,7 @@ test('the shape holds: copy, a search description, the overview and its features
     assert.ok(p.overviewTitle.length <= 48 && !/[.]$/.test(p.overviewTitle) && p.overviewTitle !== 'Overview',
       `${id}.overviewTitle: a short line of its own, no full stop`)
     assert.ok(Array.isArray(p.overview) && p.overview.length === 2, `${id}.overview: design 3b is a lead paragraph and one more`)
-    assert.ok(Array.isArray(p.features) && p.features.length >= 10 && p.features.length <= 12, `${id}.features: 10–12 items (owner, November 2026)`)
+    assert.ok(Array.isArray(p.features) && p.features.length >= 8 && p.features.length <= 12, `${id}.features: 8–12 items (owner, December 2026)`)
     assert.equal(new Set(p.features.map(f => f.title)).size, p.features.length, `${id}: a feature title is listed twice`)
     for (const f of p.features) {
       assert.ok(f && typeof f.title === 'string' && typeof f.text === 'string', `${id}: a feature is { title, text }`)
