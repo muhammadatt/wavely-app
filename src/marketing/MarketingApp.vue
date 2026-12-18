@@ -211,8 +211,8 @@ onMounted(() => {
     <!-- ── Index ────────────────────────────────────────────────────────── -->
     <main v-else class="mk-main">
       <section class="mk-index-head">
-        <h1 class="mk-name">Effects</h1>
-        <p class="mk-headline">Studio-grade vocal processing that runs in your browser.</p>
+        <h1 class="mk-index-title">Effects</h1>
+        <p class="mk-index-lede">Studio-grade vocal processing that runs in your browser.</p>
       </section>
       <div class="mk-related">
         <a v-for="r in index" :key="r.id" :href="r.href" class="mk-tile">
@@ -450,6 +450,10 @@ a { color: inherit; }
 .mk-legal a { color: var(--mk-soft); }
 
 .mk-index-head { padding: 56px 0 8px; }
+/* The index keeps its own heading: the effect hero's .mk-name / .mk-headline are
+   restyled for that hero (a gold name, a big headline) and would turn it upside down. */
+.mk-index-title { margin: 10px 0 0; font-size: 52px; line-height: 1.05; font-weight: 800; letter-spacing: -0.02em; }
+.mk-index-lede { margin: 14px 0 0; font-size: 22px; line-height: 1.35; font-weight: 600; color: var(--mk-text); }
 .mk-empty { padding-top: 80px; }
 
 .mk-footer {
@@ -465,6 +469,7 @@ a { color: inherit; }
 @media (max-width: 900px) {
   .mk-hero, .mk-split { grid-template-columns: 1fr; }
   .mk-hero { padding-top: 40px; gap: 32px; }
+  .mk-index-title { font-size: 40px; }
 }
 @media (max-width: 640px) {
   .mk-top { padding: 12px 16px; }
@@ -472,6 +477,7 @@ a { color: inherit; }
   .mk-footer { padding: 20px 16px 32px; }
   .mk-toplink { display: none; }
   .mk-pitch { font-size: 17px; }
+  .mk-index-lede { font-size: 19px; }
   .mk-related { grid-template-columns: 1fr; }
   .mk-overview-text--lead { font-size: 17px; }
 }
