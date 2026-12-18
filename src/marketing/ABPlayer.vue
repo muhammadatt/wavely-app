@@ -92,13 +92,14 @@ function draw() {
     }
   }
   // The take you are hearing is drawn in front; the other sits behind as a ghost.
-  // Neutral on purpose (owner, December 2026: the cyan player was the page's
-  // loudest thing): the processed take a warm off-white, the bypassed one a
-  // cooler, dimmer grey, so the switch still shows in the picture.
+  // Colour only where it means something (owner, December 2026: a fully cyan
+  // player was too loud, a fully grey one too dry): the processed take in the
+  // player's hue (`--ab-fx`, "r, g, b"), the bypassed one a cool grey.
+  const fx = getComputedStyle(el).getPropertyValue('--ab-fx').trim() || '232, 163, 61'
   const ghost = 'rgba(234, 246, 248, 0.12)'
   if (on.value) {
     bars(pk.off, ghost, ghost)
-    bars(pk.on, 'rgba(242, 238, 230, 0.32)', 'rgba(242, 238, 230, 0.92)')
+    bars(pk.on, `rgba(${fx}, 0.34)`, `rgb(${fx})`)
   } else {
     bars(pk.on, ghost, ghost)
     bars(pk.off, 'rgba(200, 210, 218, 0.26)', 'rgba(200, 210, 218, 0.62)')
@@ -206,6 +207,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .ab {
+  /* The player's one hue, as "r, g, b": the editor's amber "on" colour. */
+  --ab-fx: 232, 163, 61;
   display: grid;
   grid-template-columns: minmax(200px, 260px) 1fr;
   gap: 16px;
@@ -237,8 +240,9 @@ onBeforeUnmount(() => {
 }
 .ab-pick:hover { background: rgba(255, 255, 255, 0.05); }
 .ab-pick--on {
-  border-color: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 3px 0 0 rgb(var(--ab-fx));
 }
 .ab-pick--on .ab-pick-setting { color: var(--mk-soft); }
 .ab-pick-title { font-weight: 600; font-size: 14px; }
@@ -318,7 +322,7 @@ onBeforeUnmount(() => {
 }
 /* The one coloured thing in the player: the editor's amber "on" lamp, unlit
    while bypassed. No glow. */
-.ab-seg--fx.ab-seg--on .ab-lamp { background: #e8a33d; }
+.ab-seg--fx.ab-seg--on .ab-lamp { background: rgb(var(--ab-fx)); }
 .ab-time {
   margin-left: auto;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
