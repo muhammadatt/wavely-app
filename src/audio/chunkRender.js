@@ -15,6 +15,7 @@ import { processSaturationBenchBuffer } from './dsp/saturationLayers.js'
 import { processDeEsserBuffer } from './deEsserProcessor.js'
 import { processHFLimiterBuffer } from './hfLimiterProcessor.js'
 import { processPhatassBuffer } from './phatassProcessor.js'
+import { processEventDeEsserBuffer } from './dsp/eventDeEsser.js'
 
 /**
  * The kernels a chunk may render, by name. Each takes the same kernel params
@@ -35,6 +36,9 @@ export const CHUNK_RENDERERS = {
   deEsser: (ch, sr, p) => processDeEsserBuffer(ch, sr, p),
   hfLimiter: (ch, sr, p) => processHFLimiterBuffer(ch, sr, p),
   phatass: (ch, sr, p) => processPhatassBuffer(ch, sr, p),
+  // The De-Esser's EVENT stage: per-sample, no block grid; its memory (the
+  // context follower, an event in progress) is well inside the 6 s run-in.
+  eventDeEsser: (ch, sr, p) => processEventDeEsserBuffer(ch, sr, p),
 }
 
 /**

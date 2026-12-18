@@ -43,6 +43,9 @@ import {
   resoOn, resoKernelParams, softenOn, softenStageKernelParams,
 } from './effects/deEsser.js'
 import { softenLatencySamples } from './deEsserSoftenStage.js'
+import { eventOn, eventKernelParams } from './deEsserParams.js'
+import { eventLatencySamples } from './dsp/eventDeEsser.js'
+import { ensureEventDeEsserWorklet } from './eventDeEsserWorkletLoader.js'
 import { ensureHFLimiterWorklet } from './hfLimiterWorkletLoader.js'
 import {
   HF_LIMITER_DEFAULTS,
@@ -111,6 +114,9 @@ import { MAX_ANALYSIS_SECONDS as HUM_MAX_ANALYSIS_SECONDS } from './dsp/humDetec
 import { ensureDenoiserWorklet } from './denoiserWorkletLoader.js'
 import { DENOISER_LATENCY_SAMPLES, denoiserPreRollS } from './denoiserProcessor.js'
 import { DENOISER_DEFAULTS, toKernelParams as toDenoiserKernelParams } from './effects/denoiser.js'
+import { ensureDereverbWorklet } from './dereverbWorkletLoader.js'
+import { DEREVERB_LATENCY_SAMPLES, DEREVERB_PREROLL_S } from './dereverbProcessor.js'
+import { DEREVERB_DEFAULTS, toKernelParams as toDereverbKernelParams } from './effects/dereverb.js'
 import { noiseFrameColumns } from './dsp/spectralDenoise.js'
 export { noiseFrameColumns }
 
@@ -1130,6 +1136,7 @@ export function measureDeEsserAutoAir(segments, start, end, params, sampleRate, 
     kernelParams: toDeEsserKernelParams(merged),
     resoParams: resoOn(merged) ? resoKernelParams(merged) : null,
     resoFrameSize: HF_RESO_FRAME_SIZE,
+    eventParams: eventOn(merged) ? eventKernelParams(merged) : null,
   }, sampleRate, channels)
 }
 
@@ -1296,6 +1303,17 @@ export function applyDeEsserPluginRegion(segments, start, end, params, sampleRat
     // match a running preview, so with RESO on apply is close to the preview
     // rather than sample-identical.
     postStages: [
+      // EVENT mode: one gain per "s" (dsp/eventDeEsser.js) right after the
+      // softener, which then runs Air alone. Constant latency (the lookahead),
+      // trimmed with the rest; per-sample, so the render is sample-identical to
+      // a preview that started at the region (pre-roll aside).
+      ...(eventOn(merged) ? [{
+        ensureWorklet: ensureEventDeEsserWorklet,
+        processorName: 'event-de-esser-processor',
+        renderer: 'eventDeEsser',
+        kernelParams: eventKernelParams(merged),
+        latencySamples: eventLatencySamples(sampleRate),
+      }] : []),
       ...(resoOn(merged) ? [{
         ensureWorklet: ensureResonanceWorklet,
         processorName: 'resonance-processor',
@@ -1630,14 +1648,17 @@ export async function learnNoiseProfileRegion(
       worker.terminate()
       reject(err)
     }
-    worker.postMessage({ samples: mono, options: { mode, sampleRate, withFrames: columns > 0 } }, [mono.buffer])
+    // Where one span's samples end and the next's begin: AUTO's steadiness
+    // windows must not bridge two stretches of the file.
+    const joins = spanLengths.slice(0, -1).map((_, i) => spanLengths.slice(0, i + 1).reduce((a, b) => a + b, 0))
+    worker.postMessage({ samples: mono, options: { mode, sampleRate, withFrames: columns > 0, joins } }, [mono.buffer])
   })
 }
 
 
 /**
- * Apply Spectral Denoise to a region. The STFT delays the output by one frame,
- * rendered long and trimmed; the pre-roll (1 s LEARNED, 4 s ADAPTIVE) lets the
+ * Apply Spectral Denoise to a region. The STFT (and DISTANCE's deferred
+ * solve) delay the output by DENOISER_LATENCY_SAMPLES, rendered long and trimmed; the pre-roll (1 s LEARNED, 4 s ADAPTIVE) lets the
  * estimates settle as they have in the preview. Not chunked (prototype).
  */
 export function applyDenoiserRegion(segments, start, end, params, sampleRate, channels) {
@@ -1648,8 +1669,28 @@ export function applyDenoiserRegion(segments, start, end, params, sampleRate, ch
     kernelParams,
     latencySamples: DENOISER_LATENCY_SAMPLES,
     // ADAPTIVE's tracker needs ~2 s to settle on what the region opens with;
-    // LEARNED only the decision-directed estimate's 0.6 s.
-    preRollSamples: denoiserPreRollS(kernelParams.noiseMode) * sampleRate,
+    // LEARNED only the decision-directed estimate's 0.6 s; DISTANCE's WPE
+    // filter learns the room from nothing (4 s, the Dereverb plugin's).
+    preRollSamples: denoiserPreRollS(kernelParams.noiseMode, kernelParams.distanceMix) * sampleRate,
+  })
+}
+
+/**
+ * Apply Dereverb (online WPE) to a region. The STFT and the deferred solve
+ * delay the output by DEREVERB_LATENCY_SAMPLES, rendered long and trimmed. The
+ * filter starts from nothing, so DEREVERB_PREROLL_S of the audio before the
+ * region lets it learn the room first. ⚠ Not sample-identical to the preview,
+ * whose filter has learned from wherever playback started — both are the same
+ * room's filter, converging on the same answer (see DEREVERB_PREROLL_S). Not
+ * chunked: the filter's memory is long.
+ */
+export function applyDereverbRegion(segments, start, end, params, sampleRate, channels) {
+  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+    ensureWorklet: ensureDereverbWorklet,
+    processorName: 'dereverb-processor',
+    kernelParams: toDereverbKernelParams({ ...DEREVERB_DEFAULTS, ...params }),
+    latencySamples: DEREVERB_LATENCY_SAMPLES,
+    preRollSamples: Math.round(DEREVERB_PREROLL_S * sampleRate),
   })
 }
 

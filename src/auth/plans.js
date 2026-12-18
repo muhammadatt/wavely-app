@@ -72,6 +72,8 @@ export const FEATURES = {
   audioAnalysis: { requires: 'free', label: 'Audio analysis', server: true },
   sibilanceEditor: { requires: 'pro', label: 'Sibilance Editor' },
   voxPressor: { requires: 'pro', label: 'VoxPressor' },
+  // Live online WPE in the browser: preview for everyone, Apply needs Pro.
+  dereverb: { requires: 'pro', label: 'DeReverb' },
 
   // OFFLINE processes: set up, process the selection, undo if it is wrong.
   // Their changes are not something a free preview demonstrates (a 30 s

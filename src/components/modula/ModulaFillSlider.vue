@@ -62,8 +62,9 @@ const aria = computed(() => ({
     </div>
     <div class="m-fs-hslot m-focusable" v-bind="aria" v-on="handlers">
       <div class="m-fs-hchan"></div>
-      <div class="m-fs-hfill" :style="{ width: `${pct * 100}%`, background: flat ? color : `linear-gradient(90deg, ${deep}, ${color})` }"></div>
-      <div class="m-fs-knob" :style="{ left: `calc(${pct} * (100% - 26px))` }"></div>
+      <!-- The fill runs to the thumb's centre, so it meets the thumb at every value. -->
+      <div class="m-fs-hfill" :style="{ width: `calc(${pct} * (100% - 26px) + 13px)`, background: flat ? color : `linear-gradient(90deg, ${deep}, ${color})` }"></div>
+      <div class="m-fs-knob" :style="{ left: `calc(${pct} * (100% - 26px))`, '--c': color }"><span class="m-fs-pip"></span></div>
     </div>
     <div v-if="ends" class="m-fs-ends"><span>{{ ends[0] }}</span><span>{{ ends[1] }}</span></div>
   </div>
@@ -85,5 +86,8 @@ const aria = computed(() => ({
 .m-fs-hchan { position: absolute; left: 0; right: 0; height: 10px; border-radius: 6px; background: linear-gradient(180deg, #15171a, #212429); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .85), 0 1px 0 rgba(255, 255, 255, .04); }
 .m-fs-hfill { position: absolute; left: 0; height: 10px; border-radius: 6px; }
 .m-fs-knob { position: absolute; width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(160deg, #4c515a, #2a2d33); box-shadow: 0 8px 14px -5px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .18), 0 0 0 1px rgba(0, 0, 0, .6); }
-.m-fs-ends { display: flex; justify-content: space-between; font: 500 10px/1 var(--m-font-mono); color: var(--m-ink-4); }
+/* The thumb carries the slider's colour as a pip, as a knob carries its pointer. */
+.m-fs-knob { display: grid; place-items: center; }
+.m-fs-pip { width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px color-mix(in srgb, var(--c) 55%, transparent); }
+.m-fs-ends { display: flex; justify-content: space-between; font: 500 10px/1 var(--m-font-mono); color: var(--m-ink-2); }
 </style>

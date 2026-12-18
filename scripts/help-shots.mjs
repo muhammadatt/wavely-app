@@ -36,7 +36,8 @@
  * one is present — `scripts/help-shots-audio/voice.wav` for most effects and
  * `drums.wav` for the ones in DRUM_IDS (gitignored: the owner's clips, for
  * screenshots only, NEVER the marketing pages' Hear it audio) — and the
- * generated probe otherwise.
+ * generated probe otherwise (ROOM_IDS get a ROOM probe: steady hiss and real
+ * pauses, so a denoiser has noise to learn).
  *
  * ── RE-BOXING ───────────────────────────────────────────────────────────────
  *   npm run help:shots -- --rebox opto-smooth
@@ -80,6 +81,8 @@ const QUERY = { 'saturation-bench': 'Saturation Workbench', 'plugin-chain': 'Eff
 
 /** Effects shot on the drum loop rather than the voice (tape and density read best on drums). */
 const DRUM_IDS = new Set(['phatass', 'inflator'])
+/** Shot on the ROOM probe (steady hiss, real pauses) when there is no voice.wav: the plain probe's pauses are digital silence, so a denoiser has no noise to learn. */
+const ROOM_IDS = new Set(['spectral-denoise'])
 
 /**
  * Settings dialled in before a window opens, for effects whose factory default
@@ -101,15 +104,34 @@ const SHOT_SETTINGS = {
 const PLAY_SETTLE_MS = 3000
 /** Windows that measure before they act (VoxPressor's stages wait for their makeups). */
 const SETTLE_MS = { 'vox-pressor': 10000 }
+/**
+ * Controls shown only in another view of the window: after the main pass the
+ * script switches to it (a button in `within`, by its text), crops just these,
+ * and switches back. Their `at` boxes are where they sit in that view, over the
+ * main picture — the De-Esser opens on LEVEL, and LOW / HIGH and MONITOR live
+ * in the same display in FREQ.
+ */
+const ALT_VIEWS = {
+  'de-esser': { within: '[data-help="view"]', button: 'FREQ', back: 'LEVEL', shots: ['detect-low', 'detect-high', 'monitor'] },
+}
 /** A button pressed before playing, so the panel shows what it found. */
 const PRESS_FIRST = { 'hum-remover': 'Analyse' }
+/**
+ * Panels with two screens: the button that leaves the first (pressed once it is
+ * enabled, before playing) and the one that goes back to it. The second screen
+ * is the picture; controls only the first screen shows are cropped after
+ * going back, with no `at` box — panel.jpg does not show them, so the tour
+ * gives them no hotspot.
+ */
+const TWO_SCREENS = { 'spectral-denoise': { forward: 'Continue →', back: '[data-help="noise-profile"]' } }
 
 /** The rack the Effect Chain's help picture shows: picker queries, in order. */
 const CHAIN_SAMPLE = ['EQ', 'LA Classic 76', 'LA Vintage 2A', 'De-Esser', 'Air Boost']
 
-function writeProbeWav(path) {
+function writeProbeWav(path, { room = false } = {}) {
   // Speech-like: a pitched, syllabic tone with sibilant bursts and a click per
   // second, so meters and scopes show something rather than sitting flat.
+  // ROOM: a 0.6 s pause every 2 s and steady hiss (~−60 dBFS RMS) under it all.
   const sr = 44100, n = sr * 8, b = Buffer.alloc(44 + n * 2)
   b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVE', 8)
   b.write('fmt ', 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20)
@@ -124,7 +146,9 @@ function writeProbeWav(path) {
     const sib = (t % 1.3) > 1.1 ? 0.12 * rnd() : 0
     const k = i % sr
     const click = k < 200 ? 0.8 * Math.exp(-k / 40) : 0
-    const v = 0.25 * env * (Math.sin(2 * Math.PI * 140 * t) + 0.5 * Math.sin(2 * Math.PI * 280 * t) + 0.2 * Math.sin(2 * Math.PI * 3000 * t)) + sib + click
+    const pause = room && (t % 2) > 1.4
+    const hiss = room ? 0.0017 * rnd() : 0
+    const v = hiss + (pause ? 0 : 0.25 * env * (Math.sin(2 * Math.PI * 140 * t) + 0.5 * Math.sin(2 * Math.PI * 280 * t) + 0.2 * Math.sin(2 * Math.PI * 3000 * t)) + sib + click)
     b.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(v * 32767))), 44 + i * 2)
   }
   writeFileSync(path, b)
@@ -141,6 +165,8 @@ async function waitForServer(ms) {
 
 const wav = join(tmpdir(), 'wavely-help-shots.wav')
 writeProbeWav(wav)
+const roomWav = join(tmpdir(), 'wavely-help-shots-room.wav')
+writeProbeWav(roomWav, { room: true })
 
 // Real clips when present: the voice drives most windows, the drums the DRUM_IDS.
 const AUDIO_DIR = join(ROOT, 'scripts/help-shots-audio')
@@ -148,10 +174,11 @@ const findClip = name => ['wav', 'flac', 'mp3', 'aif', 'aiff', 'm4a']
   .map(e => join(AUDIO_DIR, `${name}.${e}`)).find(existsSync) ?? null
 const voiceClip = findClip('voice')
 const drumClip = findClip('drums')
-const clips = voiceClip ? [voiceClip, ...(drumClip ? [drumClip] : [])] : [wav]
+const clips = voiceClip ? [voiceClip, ...(drumClip ? [drumClip] : [])] : [wav, roomWav]
 /** The tab (file name without its extension) an effect is shot on. */
 const tabFor = id => {
-  const file = DRUM_IDS.has(id) && drumClip ? drumClip : clips[0]
+  const file = DRUM_IDS.has(id) && drumClip ? drumClip
+    : ROOM_IDS.has(id) && !voiceClip ? roomWav : clips[0]
   return file.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')
 }
 console.log(`audio: ${clips.map(c => c.split(/[\\/]/).pop()).join(', ')}${voiceClip ? '' : ' (generated probe — add scripts/help-shots-audio/voice.wav for real audio)'}`)
@@ -293,6 +320,9 @@ async function rebox(id, frame) {
   const writes = []
   for (const c of [...HELP[id].controls, ...WINDOW_CONTROLS]) {
     if (!c.shot) continue
+    // A control from another view (ALT_VIEWS) is not on panel.jpg to cut from:
+    // its picture and box stay as the last full shoot left them.
+    if (ALT_VIEWS[id]?.shots.includes(c.shot)) continue
     const el = frame.locator(`[data-help="${c.shot}"]`).first()
     const b = (await el.count()) ? await el.evaluate(measureControlBox) : null
     if (!b) {
@@ -410,6 +440,12 @@ try {
 
     // Play through the open window so meters, scopes and reduction displays are
     // lit; measurements settle while it runs.
+    if (TWO_SCREENS[id]) {
+      // Spectral Denoise learns on turn-on; Continue is enabled once it has.
+      const fwd = frame.getByRole('button', { name: TWO_SCREENS[id].forward, exact: true }).first()
+      await fwd.click({ timeout: 30000 })
+      await page.waitForTimeout(1500)
+    }
     if (PRESS_FIRST[id]) {
       await frame.getByRole('button', { name: PRESS_FIRST[id], exact: true }).first().click().catch(() => {})
       await page.waitForTimeout(4000)
@@ -464,34 +500,59 @@ try {
       }
     }
 
-    const missing = []
-    for (const c of [...entry.controls, ...WINDOW_CONTROLS]) {
-      if (!c.shot || manifest.controls[c.shot]) continue
-      const el = frame.locator(`[data-help="${c.shot}"]`).first()
-      if (WINDOW_SHOTS.has(c.shot) && !(await el.count())) continue // this window has no such control
-      // The union of the element and every visible descendant: a lamp or
-      // label positioned outside its wrapper's box still belongs in the crop.
-      // The visible union of the element and its descendants (`lib/controlBox.mjs`).
-      const b = (await el.count()) ? await el.evaluate(measureControlBox) : null
-      if (!b || b.width < 2 || b.height < 2) {
-        // An empty window slot (Peak Normalize has no Preview) is not a missing control.
-        if (!WINDOW_SHOTS.has(c.shot)) missing.push(c.shot)
-        continue
+    // Crops every documented control this screen shows. `withAt`: record where
+    // it sits on panel.jpg (false for a screen panel.jpg does not show).
+    // `only`: just these shots (an ALT_VIEWS view); otherwise every shot but those.
+    const alt = ALT_VIEWS[id]
+    async function cropControls(withAt, only = null) {
+      const missing = []
+      for (const c of [...entry.controls, ...WINDOW_CONTROLS]) {
+        if (!c.shot || manifest.controls[c.shot]) continue
+        if (only && !only.includes(c.shot)) continue
+        if (!only && alt?.shots.includes(c.shot)) continue
+        const el = frame.locator(`[data-help="${c.shot}"]`).first()
+        if (WINDOW_SHOTS.has(c.shot) && !(await el.count())) continue // this window has no such control
+        // The visible union of the element and its descendants (`lib/controlBox.mjs`):
+        // a lamp or label positioned outside its wrapper's box still belongs in the crop.
+        const b = (await el.count()) ? await el.evaluate(measureControlBox) : null
+        if (!b || b.width < 2 || b.height < 2) {
+          // An empty window slot (Peak Normalize has no Preview) is not a missing control.
+          if (!WINDOW_SHOTS.has(c.shot)) missing.push(c.shot)
+          continue
+        }
+        const clip = {
+          x: Math.max(0, b.x - PAD), y: Math.max(0, b.y - PAD),
+          width: b.width + 2 * PAD, height: b.height + 2 * PAD,
+        }
+        await busyShot(id, frame, { path: join(outDir, `${c.shot}.png`), clip })
+        manifest.controls[c.shot] = {
+          src: `/help/shots/${slug}/${c.shot}.png`, w: Math.round(clip.width), h: Math.round(clip.height),
+          // Where the control sits on panel.jpg, in its CSS pixels (unpadded):
+          // the marketing page's interactive screenshot places a hotspot here.
+          ...(withAt ? {
+            at: {
+              x: Math.round(b.x - box.x), y: Math.round(b.y - box.y),
+              w: Math.round(b.width), h: Math.round(b.height),
+            },
+          } : {}),
+        }
       }
-      const clip = {
-        x: Math.max(0, b.x - PAD), y: Math.max(0, b.y - PAD),
-        width: b.width + 2 * PAD, height: b.height + 2 * PAD,
-      }
-      await busyShot(id, frame, { path: join(outDir, `${c.shot}.png`), clip })
-      manifest.controls[c.shot] = {
-        src: `/help/shots/${slug}/${c.shot}.png`, w: Math.round(clip.width), h: Math.round(clip.height),
-        // Where the control sits on panel.jpg, in its CSS pixels (unpadded):
-        // the marketing page's interactive screenshot places a hotspot here.
-        at: {
-          x: Math.round(b.x - box.x), y: Math.round(b.y - box.y),
-          w: Math.round(b.width), h: Math.round(b.height),
-        },
-      }
+      return missing
+    }
+    let missing = await cropControls(true)
+    if (TWO_SCREENS[id] && missing.length) {
+      await setPlaying(id, frame, false)
+      await frame.locator(TWO_SCREENS[id].back).first().click()
+      await page.waitForTimeout(1000)
+      missing = await cropControls(false)
+    }
+    if (alt) {
+      await frame.locator(alt.within).getByText(alt.button, { exact: true }).first().click()
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(1500)
+      missing.push(...await cropControls(true, alt.shots))
+      await frame.locator(alt.within).getByText(alt.back, { exact: true }).first().click()
+      await page.waitForTimeout(300)
     }
 
     // Written after the browser closes: a file under src/ changing makes the dev

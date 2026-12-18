@@ -533,18 +533,31 @@ function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSec
 }
 
 /**
- * The timeline's loudest |sample| per column, for an overview drawn as bars
- * (Spectral Denoise's noise strip): `columns` equal slices of [0, totalDuration),
- * every channel, from the peak caches (the decoded buffer where a segment has
- * none or the cache is coarser than a column). Silence segments read 0.
+ * The timeline's loudest |sample| per column, for an overview drawn as bars:
+ * `columns` equal slices of [0, totalDuration), every channel. `waveColumns`'
+ * min / max folded to one magnitude, so the two can never disagree.
+ */
+export function peakColumns(segments, peakCacheMap, sampleRate, totalDuration, columns) {
+  const wave = waveColumns(segments, peakCacheMap, sampleRate, totalDuration, columns)
+  const out = new Float32Array(columns)
+  for (let c = 0; c < columns; c++) out[c] = Math.max(-wave[c * 2], wave[c * 2 + 1])
+  return out
+}
+
+/**
+ * The timeline's signed min / max per column, interleaved (`[min0, max0, min1,
+ * …]`), for a whole-file waveform (Spectral Denoise's noise strip): `columns`
+ * equal slices of [0, totalDuration), the lowest min and highest max over every
+ * channel, from the peak caches (the decoded buffer where a segment has none or
+ * the cache is coarser than a column). Silence and empty columns read 0 / 0.
  *
  * Each column reads exactly the source samples it covers, CLAMPED to its
  * segment: a segment starting mid-column must not read the audio before its
  * `sourceStart` (cut or trimmed away, but still in the buffer), and its first
  * samples belong to the column they fall in, not the next one.
  */
-export function peakColumns(segments, peakCacheMap, sampleRate, totalDuration, columns) {
-  const out = new Float32Array(columns)
+export function waveColumns(segments, peakCacheMap, sampleRate, totalDuration, columns) {
+  const out = new Float32Array(Math.max(0, columns) * 2)
   if (!(totalDuration > 0) || !sampleRate || columns <= 0) return out
   const colDur = totalDuration / columns
   for (const seg of segments) {
@@ -565,20 +578,21 @@ export function peakColumns(segments, peakCacheMap, sampleRate, totalDuration, c
       const s0 = Math.max(srcStart, srcStart + Math.floor((t0 - segStart) * sampleRate))
       const s1 = Math.min(srcEnd, srcStart + Math.ceil((t1 - segStart) * sampleRate))
       if (s1 <= s0) continue
-      const v = sourcePeak(buf, cache, s0, s1)
-      if (v > out[c]) out[c] = v
+      sourceRange(buf, cache, s0, s1, out, c * 2)
     }
   }
   return out
 }
 
-/** max |sample| of [s0, s1) in every channel of `buf`: the cache's buckets inside the range, raw samples at its ragged ends. */
-function sourcePeak(buf, cache, s0, s1) {
-  let m = 0
+/** min / max of [s0, s1) over every channel of `buf`, widened into out[at], out[at + 1]: the cache's buckets inside the range, raw samples at its ragged ends. */
+function sourceRange(buf, cache, s0, s1, out, at) {
+  let lo = out[at]
+  let hi = out[at + 1]
   const raw = (data, a, b) => {
     for (let j = a; j < b; j++) {
-      const v = data[j] < 0 ? -data[j] : data[j]
-      if (v > m) m = v
+      const v = data[j]
+      if (v < lo) lo = v
+      if (v > hi) hi = v
     }
   }
   for (let ch = 0; ch < buf.numberOfChannels; ch++) {
@@ -591,12 +605,11 @@ function sourcePeak(buf, cache, s0, s1) {
     const b1 = Math.floor(s1 / spp)
     raw(data, s0, Math.min(s1, Math.floor(b0 * spp)))
     for (let b = b0; b < b1 && b * 2 + 1 < peaks.length; b++) {
-      const lo = peaks[b * 2] < 0 ? -peaks[b * 2] : peaks[b * 2]
-      const hi = peaks[b * 2 + 1] < 0 ? -peaks[b * 2 + 1] : peaks[b * 2 + 1]
-      if (lo > m) m = lo
-      if (hi > m) m = hi
+      if (peaks[b * 2] < lo) lo = peaks[b * 2]
+      if (peaks[b * 2 + 1] > hi) hi = peaks[b * 2 + 1]
     }
     raw(data, Math.max(s0, Math.floor(b1 * spp)), s1)
   }
-  return m
+  out[at] = lo
+  out[at + 1] = hi
 }

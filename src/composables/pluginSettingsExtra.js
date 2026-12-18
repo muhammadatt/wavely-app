@@ -28,6 +28,7 @@ import { useSibilanceEditor } from './useSibilanceEditor.js'
 import { useVocalSaturation } from './useVocalSaturation.js'
 import { useVoiceRx } from './useVoiceRx.js'
 import { useDenoiser } from './useDenoiser.js'
+import { useDereverb } from './useDereverb.js'
 import { LIMITER_MODES } from '../audio/effects/softClipperParams.js'
 import { CEILING_PRESETS } from '../audio/ceilingPresets.js'
 import {
@@ -279,8 +280,9 @@ export function voiceRxSettings() {
 // ── Spectral Denoise ────────────────────────────────────────────────────────
 
 /**
- * Stored: NOISE (LEARNED / ADAPTIVE), Reduction, Threshold and Smoothing, in
- * the panel's travel.
+ * Stored: NOISE (LEARNED / ADAPTIVE), Reduction, Threshold, Smoothing and
+ * ROOM, in the panel's travel. The room's measured decay is not (a property of
+ * the file, like the profile).
  *
  * ⚠ THE NOISE PROFILE IS NOT STORED. It is a measurement of one recording —
  * and, in the chain, of what the slots ahead produced from it. A restored slot
@@ -292,6 +294,8 @@ export function denoiserSettings(api) {
       reduction: api.reduction.value,
       threshold: api.threshold.value,
       smoothing: api.smoothing.value,
+      reverb: api.reverb.value,
+      distance: api.distance.value,
       noiseMode: api.noiseMode.value,
       learnFrom: api.learnFrom.value,
     }),
@@ -300,10 +304,22 @@ export function denoiserSettings(api) {
         // Source before mode, so leaving ADAPTIVE lands on the stored profile.
         ['learnFrom', ['auto', 'selection'], api.setLearnFrom],
         ['noiseMode', ['learned', 'adaptive'], api.setNoiseMode],
-        ['reduction', [0, 40], api.setReduction],
+        ['reduction', [0, 60], api.setReduction],
         ['threshold', [-6, 12], api.setThreshold],
+        ['reverb', [0, 100], api.setReverb],
+        ['distance', [0, 100], api.setDistance],
         ['smoothing', [0, 100], api.setSmoothing],
       ])
+    },
+  }
+}
+
+/** Stored: Mix. The room the filter has learned is not (it re-learns as it plays). */
+export function dereverbSettings(api) {
+  return {
+    read: () => ({ mix: api.mix.value }),
+    write: (raw) => {
+      writeFields(asObject(raw), [['mix', [0, 100], api.setMix]])
     },
   }
 }
@@ -317,4 +333,5 @@ export const EXTRA_PLUGIN_SETTINGS = {
   'vocal-saturation': { use: useVocalSaturation, io: vocalSaturationSettings },
   'voicerx': { use: useVoiceRx, io: voiceRxSettings },
   'spectral-denoise': { use: useDenoiser, io: denoiserSettings },
+  'dereverb': { use: useDereverb, io: dereverbSettings },
 }

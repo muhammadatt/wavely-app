@@ -6,8 +6,10 @@ import { measureTopLossDb, autoAirDb } from '../../src/audio/deEsserAutoAir.js'
 import { HF_RESO_FRAME_SIZE, HF_RESO_LATENCY_SAMPLES } from '../../src/audio/deEsserResoStage.js'
 import { softenLatencySamples } from '../../src/audio/deEsserSoftenStage.js'
 import { renderChunk } from '../../src/audio/chunkRender.js'
+import { eventLatencySamples } from '../../src/audio/dsp/eventDeEsser.js'
 import {
   DE_ESSER_DEFAULTS, toKernelParams, resoOn, resoKernelParams, softenOn, softenStageKernelParams,
+  eventOn, eventKernelParams,
 } from '../../src/audio/deEsserParams.js'
 
 /**
@@ -20,7 +22,7 @@ import {
  * current params — which writes `air`.
  *
  * The render is the worklet graph applyWorkletRegion builds: the De-Esser
- * kernel, then the Reso post-stage (resoAmount > 0, off the panel) and the
+ * kernel, then (EVENT mode) the EVENT stage, then the Reso post-stage (resoAmount > 0, off the panel) and the
  * Soften post-stage on the HF Limiter kernel (soften > 0), each stage on the
  * previous one's stream, the chain's summed latency rendered long and trimmed.
  * renderChunk is that chain (the same kernels the worklets run). No pre-roll:
@@ -42,16 +44,18 @@ export default function render(channels, settings) {
     lossDb = measureTopLossDb(
       windowed, SR, toKernelParams(panel),
       resoOn(panel) ? resoKernelParams(panel) : null, HF_RESO_FRAME_SIZE,
+      eventOn(panel) ? eventKernelParams(panel) : null,
     )
     panel.air = autoAirDb(lossDb)
   }
 
   const stages = [
     { renderer: 'deEsser', kernelParams: toKernelParams(panel) },
+    ...(eventOn(panel) ? [{ renderer: 'eventDeEsser', kernelParams: eventKernelParams(panel) }] : []),
     ...(resoOn(panel) ? [{ renderer: 'resonance', kernelParams: resoKernelParams(panel), options: { frameSize: HF_RESO_FRAME_SIZE } }] : []),
     ...(softenOn(panel) ? [{ renderer: 'hfLimiter', kernelParams: softenStageKernelParams(panel) }] : []),
   ]
-  const latency = (resoOn(panel) ? HF_RESO_LATENCY_SAMPLES : 0) + (softenOn(panel) ? softenLatencySamples(SR) : 0)
+  const latency = (eventOn(panel) ? eventLatencySamples(SR) : 0) + (resoOn(panel) ? HF_RESO_LATENCY_SAMPLES : 0) + (softenOn(panel) ? softenLatencySamples(SR) : 0)
   const padded = channels.map((c) => { const q = new Float32Array(n + latency); q.set(c); return q })
   const out = renderChunk(padded, SR, { stages, latency, skip: 0, length: n })
   const air = lossDb === null ? `air ${panel.air} dB` : `top loss ${lossDb.toFixed(2)} dB → auto air ${panel.air} dB`

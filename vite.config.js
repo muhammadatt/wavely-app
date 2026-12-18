@@ -153,7 +153,7 @@ function marketingPages(devPanels, siteUrl) {
       if (!entry) return
       const { readFile } = await import('node:fs/promises')
       const {
-        MARKETING, publishedMarketingIds, marketingSlug, marketingUrl, marketingTitle, marketingPageTitle,
+        MARKETING, publishedMarketingIds, marketingSlugsFor, marketingUrl, marketingTitle, marketingPageTitle,
       } = await import('./src/content/marketing/index.js')
       const { requiredPlan } = await import('./src/auth/plans.js')
       const html = String(entry.source)
@@ -190,9 +190,10 @@ function marketingPages(devPanels, siteUrl) {
           `<meta name="twitter:card" content="${image && origin ? 'summary_large_image' : 'summary'}" />`,
           `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>`,
         ].join('\n    ')
-        this.emitFile({
+        // An old slug (a rename) gets a copy too, canonical on the new URL.
+        for (const slug of marketingSlugsFor(id)) this.emitFile({
           type: 'asset',
-          fileName: `effects/${marketingSlug(id)}/index.html`,
+          fileName: `effects/${slug}/index.html`,
           source: html
             .replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`)
             .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${esc(page.description)}" />`)
@@ -479,6 +480,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
+      port: 5174,
       proxy: {
         '/api': {
           target: 'http://127.0.0.1:3001',

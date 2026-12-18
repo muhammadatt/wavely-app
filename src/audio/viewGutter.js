@@ -35,15 +35,19 @@
 export const TOUCH_EDGE_GUTTER_PX = 44
 
 /**
- * The fitted ("whole file in view") zoom. Null when it cannot be known (no
- * file, no layout). If the canvas is too narrow for the margin to leave real
- * room (under 3× the margin), the margin is dropped rather than squeezing the
- * file into a sliver.
+ * The fitted ("whole file in view") zoom, any positive value (under 1 px/s
+ * for a long file). Null when it cannot be known (no file, no layout). If the
+ * canvas is too narrow for the margin to leave real room (under 3× the
+ * margin), the margin is dropped rather than squeezing the file into a sliver.
  */
 export function fitPixelsPerSecond({ duration, widthPx, gutterPx = 0 }) {
   if (!duration || !(widthPx > 0)) return null
   const room = widthPx - 2 * effectiveGutter(widthPx, gutterPx)
-  return Math.max(1, room / duration)
+  // No floor of 1 px/s: a file longer than the canvas is wide in pixels
+  // (~28 min on a 1700 px waveform) needs less than that to fit, and the old
+  // floor left the last minutes out of reach once the view was zoomed in —
+  // zoom-out, the slider and the overview handles all stopped at it.
+  return room / duration
 }
 
 /** The margin actually used at this canvas width (see fitPixelsPerSecond). */

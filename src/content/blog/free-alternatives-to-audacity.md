@@ -42,7 +42,7 @@ If any of those sound familiar, one of the tools below will probably fit you bet
 
 [crisp.fm](/) is a full audio editor that runs in your browser — for music, sound design, field recordings, podcasts, audiobooks and anything else you need to cut, clean up and save. You open a file, select the part you want to work on (or all of it), pick an effect and hear the result as you turn the knobs. When it sounds right, you apply it and save.
 
-What sets it apart is the sound of its effects. Instead of generic processors, crisp.fm gives you studio-style tools, and the suite is tailored for voice work — podcasts, audiobooks, voiceover and narration: the [LA Vintage 2A](/effects/la-vintage-2a/) opto compressor for smooth, warm leveling; the [LA Classic 76](/effects/la-classic-76/) for punch and presence; [PHATaSS](/effects/phatass/) tape saturation for weight and warmth; a [De-Esser](/effects/de-esser/) that tames harsh S sounds without leaving a lisp; and repair tools like [Hum Remover](/effects/hum-remover/), [Plosive Tamer](/help/plosive-tamer/) and [Spectral Denoise](/effects/spectral-denoise/) for hiss, fans and room tone.
+What sets it apart is the sound of its effects. Instead of generic processors, crisp.fm gives you studio-style tools, and the suite is tailored for voice work — podcasts, audiobooks, voiceover and narration: the [LA Vintage 2A](/effects/la-vintage-2a/) opto compressor for smooth, warm leveling; the [LA Classic 76](/effects/la-classic-76/) for punch and presence; [PHATaSS](/effects/phatass/) tape saturation for weight and warmth; a [De-Esser](/effects/de-esser/) that tames harsh S sounds without leaving a lisp; and repair tools like [Hum Remover](/effects/hum-remover/), [Plosive Tamer](/help/plosive-tamer/) and [Room Denoise](/effects/room-denoise/) for hiss, fans and room tone.
 
 Because every effect previews live, you learn what each control does by ear rather than by reading a manual. And because the compressors measure your file's level, a setting means the same thing on a quiet recording as on a loud one — you're not fighting the input gain before you start.
 
@@ -158,7 +158,7 @@ Start with what you actually need to do:
 - **"I just want my voice to sound better."** Use an editor whose effects are tuned for voice. In [crisp.fm](/) you can open a file and hear a compressor, de-esser or warmth effect on your own voice in under a minute.
 - **"I need to mix several tracks."** Pick a multitrack editor: Tenacity, GarageBand or Reaper.
 - **"I can't install software."** Use a browser editor: crisp.fm for full editing plus polish and repair, AudioMass for basic cuts.
-- **"My recording is noisy."** In crisp.fm, Spectral Denoise handles steady hiss and room tone for free, and AI Noise Reduction in Pro takes on tougher recordings.
+- **"My recording is noisy."** In crisp.fm, Room Denoise handles steady hiss and room tone for free, and AI Noise Reduction in Pro takes on tougher recordings.
 
 A common, effective workflow is to edit and fix the recording first — trim, remove hum, tame plosives and S sounds — then add compression and warmth last. The [Enhance audio](/tools/) guides walk through each of those fixes on its own.
 
@@ -174,7 +174,7 @@ It depends on your show. For a single voice track that needs to sound polished, 
 
 ### Can I remove background noise without Audacity?
 
-Yes. In crisp.fm, Spectral Denoise learns the steady noise in your recording — hiss, fans, room tone — and reduces it in your browser for free, and the Pro plan adds AI noise reduction for tougher recordings. Hum Remover deals with electrical hum separately.
+Yes. In crisp.fm, Room Denoise learns the steady noise in your recording — hiss, fans, room tone — and reduces it in your browser for free, and the Pro plan adds AI noise reduction for tougher recordings. Hum Remover deals with electrical hum separately.
 
 ### Do browser audio editors upload my files?
 

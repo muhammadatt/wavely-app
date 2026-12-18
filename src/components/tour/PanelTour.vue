@@ -10,7 +10,9 @@
  * of the image, so the overlay scales with it at any width.
  *
  * The tour is AMBER (`--pt-accent`, the editor's selected-thing colour), not the
- * page's cyan accent (owner, November 2026).
+ * page's cyan accent (owner, November 2026). A page may set `--tour-accent` /
+ * `--tour-accent-rgb` on an ancestor: the marketing pages make it their gold
+ * (owner, December 2026); the help pages keep the amber.
  *
  * Shared by the marketing pages and the help pages, so it imports nothing but
  * its own geometry and reads its surface colours from optional `--tour-*`
@@ -251,7 +253,8 @@ defineExpose({ focusSpot })
 <style scoped>
 .pt {
   /* Amber, the editor's own accent for a selected thing (#e8a33d). */
-  --pt-accent: #e8a33d;
+  --pt-accent: var(--tour-accent, #e8a33d);
+  --pt-accent-rgb: var(--tour-accent-rgb, 232, 163, 61);
   display: grid;
   grid-template-columns: 1fr 230px;
   gap: 20px;
@@ -285,7 +288,7 @@ defineExpose({ focusSpot })
 .pt-spot:focus { outline: none; }
 .pt-outline {
   position: absolute;
-  border: 1.5px solid rgba(232, 163, 61, 0.18);
+  border: 1.5px solid rgba(var(--pt-accent-rgb), 0.18);
   border-radius: 10px;
   pointer-events: none;
   transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
@@ -293,16 +296,16 @@ defineExpose({ focusSpot })
 /* Every hotspot is faintly visible, so the screenshot reads as explorable. */
 /* Hover only brightens the outline; the caption waits for a click. */
 .pt-spot:hover:not(.pt-spot--on) .pt-outline {
-  border-color: rgba(232, 163, 61, 0.6);
-  background: rgba(232, 163, 61, 0.05);
+  border-color: rgba(var(--pt-accent-rgb), 0.6);
+  background: rgba(var(--pt-accent-rgb), 0.05);
 }
 .pt-spot--on .pt-outline {
   border-color: var(--pt-accent);
-  background: rgba(232, 163, 61, 0.1);
-  box-shadow: 0 0 0 4px rgba(232, 163, 61, 0.15), 0 0 30px rgba(232, 163, 61, 0.25);
+  background: rgba(var(--pt-accent-rgb), 0.1);
+  box-shadow: 0 0 0 4px rgba(var(--pt-accent-rgb), 0.15), 0 0 30px rgba(var(--pt-accent-rgb), 0.25);
 }
 .pt-spot:focus-visible .pt-outline {
-  box-shadow: 0 0 0 2px #0b0e12, 0 0 0 4px var(--pt-accent), 0 0 30px rgba(232, 163, 61, 0.25);
+  box-shadow: 0 0 0 2px #0b0e12, 0 0 0 4px var(--pt-accent), 0 0 30px rgba(var(--pt-accent-rgb), 0.25);
 }
 /* Placed by `placeBadges` (see tourGeometry.js): outside its control where
    there is room, clear of every other control and number. */
@@ -315,7 +318,7 @@ defineExpose({ focusSpot })
   padding: 0 4px;
   border-radius: 9px;
   background: rgba(11, 14, 18, 0.9);
-  border: 1px solid rgba(232, 163, 61, 0.5);
+  border: 1px solid rgba(var(--pt-accent-rgb), 0.5);
   color: var(--pt-accent);
   font: 600 10px/16px 'JetBrains Mono', ui-monospace, monospace;
   text-align: center;
@@ -406,7 +409,7 @@ defineExpose({ focusSpot })
   cursor: pointer;
 }
 .pt-row:hover { background: rgba(255, 255, 255, 0.04); }
-.pt-row--on { background: rgba(232, 163, 61, 0.1); color: var(--tour-text, #eaf6f8); }
+.pt-row--on { background: rgba(var(--pt-accent-rgb), 0.1); color: var(--tour-text, #eaf6f8); }
 .pt-row:focus { outline: none; }
 .pt-row:focus-visible { box-shadow: inset 0 0 0 2px var(--pt-accent); }
 .pt-row-n {
@@ -428,7 +431,7 @@ defineExpose({ focusSpot })
 @media (max-width: 640px) {
   .pt-spot:not(.pt-spot--on) .pt-outline { border-color: transparent; background: transparent; }
   .pt-spot:not(.pt-spot--on) .pt-badge { display: none; }
-  .pt-spot--on .pt-outline { box-shadow: 0 0 0 3px rgba(232, 163, 61, 0.2); }
+  .pt-spot--on .pt-outline { box-shadow: 0 0 0 3px rgba(var(--pt-accent-rgb), 0.2); }
   .pt--solo .pt-list {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));

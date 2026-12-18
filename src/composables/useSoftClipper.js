@@ -2,7 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { createMeasureThrottle } from './measureThrottle.js'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
-import { registerChainPlugin } from './usePluginChain.js'
+import { hearsFile, registerChainPlugin } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import {
   applySoftClipperRegion, computePeakCache, computeSoftClipperCeiling,
@@ -767,6 +767,10 @@ const copies = pluginCopies((copy, life) => {
       })
     }
 
+    // Whether the scope's timeline waveform is what this copy hears: a chain slot
+    // with live slots ahead hears their output instead (usePluginChain.js).
+    const scopeHearsFile = computed(() => hearsFile(softClipperEffect.id))
+
     registerChainPlugin({
       id: softClipperEffect.id,
       windowId,
@@ -832,6 +836,7 @@ const copies = pluginCopies((copy, life) => {
     }))
 
     return {
+      scopeHearsFile,
       headroomDb,
       outputTrimDb,
       autoMakeup,

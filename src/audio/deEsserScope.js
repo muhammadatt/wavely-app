@@ -43,7 +43,16 @@ export function createScopeRing(sampleRate, seconds = HF_SCOPE_SECONDS) {
   const burst = new Float32Array(capacity)
   let head = 0
   let filled = 0
-  const view = { inPeak, outPeak, held, burst, capacity, head: 0, filled: 0 }
+  let total = 0
+  // `total` counts every point ever pushed (never reset), so a reader can tell
+  // which points arrived after a moment of its own (a seek). `latencyS` is how
+  // far behind the playhead a point lands: the ring records the stage's OUTPUT,
+  // and preview does not compensate latency (EVENT: 200 ms). `quantumS` is one
+  // point's length.
+  const view = {
+    inPeak, outPeak, held, burst, capacity, head: 0, filled: 0,
+    total: 0, latencyS: 0, quantumS: 128 / sampleRate,
+  }
   return {
     /** Append a batch of interleaved points from the kernel's meter message. */
     push(batch) {
@@ -55,12 +64,18 @@ export function createScopeRing(sampleRate, seconds = HF_SCOPE_SECONDS) {
         burst[head] = batch[i + 3]
         head = head + 1 === capacity ? 0 : head + 1
         if (filled < capacity) filled++
+        total++
       }
+    },
+    /** How far behind the playhead the points land, in seconds (see `latencyS`). */
+    setLatency(seconds) {
+      view.latencyS = Math.max(0, seconds || 0)
     },
     /** The live arrays — read them, do not retain them. */
     view() {
       view.head = head
       view.filled = filled
+      view.total = total
       return view
     },
     clear() {

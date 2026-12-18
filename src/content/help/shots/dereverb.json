@@ -1,0 +1,94 @@
+{
+  "panel": {
+    "src": "/help/shots/dereverb/panel.jpg",
+    "w": 460,
+    "h": 433,
+    "radius": 22
+  },
+  "controls": {
+    "in-meter": {
+      "src": "/help/shots/dereverb/in-meter.png",
+      "w": 68,
+      "h": 258,
+      "at": {
+        "x": 24,
+        "y": 84,
+        "w": 56,
+        "h": 246
+      }
+    },
+    "mix": {
+      "src": "/help/shots/dereverb/mix.png",
+      "w": 141,
+      "h": 203,
+      "at": {
+        "x": 166,
+        "y": 95,
+        "w": 129,
+        "h": 191
+      }
+    },
+    "out-meter": {
+      "src": "/help/shots/dereverb/out-meter.png",
+      "w": 68,
+      "h": 258,
+      "at": {
+        "x": 381,
+        "y": 84,
+        "w": 56,
+        "h": 246
+      }
+    },
+    "delta": {
+      "src": "/help/shots/dereverb/delta.png",
+      "w": 91,
+      "h": 42,
+      "at": {
+        "x": 200,
+        "y": 15,
+        "w": 79,
+        "h": 30
+      }
+    },
+    "bypass": {
+      "src": "/help/shots/dereverb/bypass.png",
+      "w": 71,
+      "h": 42,
+      "at": {
+        "x": 326,
+        "y": 15,
+        "w": 59,
+        "h": 30
+      }
+    },
+    "preview": {
+      "src": "/help/shots/dereverb/preview.png",
+      "w": 52,
+      "h": 44,
+      "at": {
+        "x": 277,
+        "y": 388,
+        "w": 40,
+        "h": 32
+      }
+    },
+    "apply": {
+      "src": "/help/shots/dereverb/apply.png",
+      "w": 131,
+      "h": 44,
+      "at": {
+        "x": 325,
+        "y": 388,
+        "w": 119,
+        "h": 32
+      }
+    }
+  },
+  "face": {
+    "src": "/help/shots/dereverb/face.jpg",
+    "w": 460,
+    "h": 315,
+    "x": 0,
+    "y": 58
+  }
+}

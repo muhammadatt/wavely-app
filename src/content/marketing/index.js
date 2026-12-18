@@ -35,7 +35,7 @@
  *                        line by line (owner, November 2026). Short:
  *                        what it is and what it is modelled on, then what it adds
  *   features   [{ title, text }]  The numbered list under it, two columns,
- *                        10–12 items (owner, November 2026): a title of a few words and a one-line
+ *                        8–12 items (owner, December 2026): a title of a few words and a one-line
  *                        description in lower case with no full stop
  *   samples    [sample]  The before / after clips (see below)
  *   hotspots   [{ shot, text? }]  Controls on the screenshot, by help `shot` id;
@@ -90,7 +90,8 @@ import hfLimiter from './hf-limiter.js'
 import resonanceSuppressor from './resonance-suppressor.js'
 import humRemover from './hum-remover.js'
 import spectralDenoise from './spectral-denoise.js'
-import { HELP_META, helpSlug } from '../help/meta.js'
+import dereverb from './dereverb.js'
+import { HELP_META, helpSlug, helpSlugsFor } from '../help/meta.js'
 
 export const MARKETING = {
   'opto-smooth': optoSmooth,
@@ -111,6 +112,7 @@ export const MARKETING = {
   'resonance-suppressor': resonanceSuppressor,
   'hum-remover': humRemover,
   'spectral-denoise': spectralDenoise,
+  'dereverb': dereverb,
 }
 
 /** A page's URL segment: the help page's, the product name. */
@@ -123,7 +125,17 @@ export function marketingUrl(windowId) {
   return `/effects/${marketingSlug(windowId)}/`
 }
 
-const ID_BY_SLUG = new Map(Object.keys(MARKETING).map(id => [marketingSlug(id), id]))
+/**
+ * Every URL segment a page answers to: its slug, then the help page's
+ * `oldSlugs` (a product rename, e.g. Spectral Denoise → Room Denoise), so old
+ * links and `?try=` / `?open=` links keep working. The build writes a copy of
+ * the page at each, its canonical link on the new one.
+ */
+export function marketingSlugsFor(windowId) {
+  return helpSlugsFor(windowId)
+}
+
+const ID_BY_SLUG = new Map(Object.keys(MARKETING).flatMap(id => marketingSlugsFor(id).map(slug => [slug, id])))
 
 /** The window id a URL segment names, or null. */
 export function marketingIdForSlug(slug) {
