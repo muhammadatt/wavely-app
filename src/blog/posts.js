@@ -150,8 +150,10 @@ export const postPageTitle = post => `${post.title} | crisp.fm`
 
 /* ---------- HTML: the post template and the index ---------- */
 
+const initial = name => esc((String(name || '').trim()[0] || '?').toUpperCase())
+
 const byline = post => [
-  `<span>${esc(post.author)}</span>`,
+  `<span class="bl-author"><span class="bl-avatar" aria-hidden="true">${initial(post.author)}</span>${esc(post.author)}</span>`,
   `<time datetime="${esc(post.date)}">${esc(formatDate(post.date))}</time>`,
   ...(post.updated ? [`<span>Updated <time datetime="${esc(post.updated)}">${esc(formatDate(post.updated))}</time></span>`] : []),
   `<span>${post.minutes} min read</span>`,
@@ -170,6 +172,7 @@ export const POST_CTA = {
   text: 'Open a file in your browser, pick an effect, hear the before and after, and save. No download, and no account needed to apply an effect.',
   primary: { label: 'Open the editor', href: '/' },
   secondary: { label: 'Browse the effects', href: '/effects/' },
+  note: 'Free to try · Runs in your browser',
 }
 
 /** A whole post page's `<main>` contents: header, contents, body, CTA, more posts. */
@@ -188,7 +191,7 @@ export function renderPostPage(post, others = []) {
     `</header>`,
     toc,
     `<div class="bl-body">${post.html}</div>`,
-    `<aside class="bl-cta"><h2>${esc(POST_CTA.title)}</h2><p>${esc(POST_CTA.text)}</p><p class="bl-cta-actions">`
+    `<aside class="bl-cta"><div class="bl-cta-text"><h2>${esc(POST_CTA.title)}</h2><p>${esc(POST_CTA.text)}</p><p class="bl-cta-note">${esc(POST_CTA.note)}</p></div><p class="bl-cta-actions">`
       + `<a class="bl-btn" href="${POST_CTA.primary.href}">${esc(POST_CTA.primary.label)}</a>`
       + `<a class="bl-btn bl-btn--ghost" href="${POST_CTA.secondary.href}">${esc(POST_CTA.secondary.label)}</a></p></aside>`,
     `</article>`,
