@@ -322,10 +322,11 @@ a { color: inherit; }
 }
 .mk-name {
   margin: 0;
-  font-size: 32px;
+  font-size: 30px;
   font-weight: 700;
   line-height: 1.1;
-  letter-spacing: -0.02em;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
   color: var(--mk-name, #ff6b57);
 }
 .mk-eyebrow {
