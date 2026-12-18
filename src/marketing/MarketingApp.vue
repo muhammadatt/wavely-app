@@ -252,6 +252,9 @@ html, body { margin: 0; background: #0b0e12; }
   /* The page's second accent (owner, December 2026): the effect name, the plan
      line's "Preview free" and the A/B player's lamp and picked clip. */
   --mk-gold: #f2c66d;
+  /* The tour takes it too (PanelTour reads these; the help pages keep amber). */
+  --tour-accent: var(--mk-gold);
+  --tour-accent-rgb: 242, 198, 109;
   --mk-mono: 'JetBrains Mono', ui-monospace, monospace;
   min-height: 100vh;
   background: var(--mk-bg);
