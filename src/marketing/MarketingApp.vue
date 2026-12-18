@@ -339,7 +339,7 @@ a { color: inherit; }
 }
 .mk-headline {
   margin: 24px 0 0;
-  font-size: clamp(36px, 4.2vw, 60px);
+  font-size: clamp(38px, 4.5vw, 64px);
   line-height: 0.96;
   font-weight: 800;
   letter-spacing: -0.045em;
