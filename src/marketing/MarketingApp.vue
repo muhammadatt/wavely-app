@@ -314,8 +314,9 @@ a { color: inherit; }
 
 .mk-hero {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 40px 64px;
+  /* The faceplate keeps the width it had before the draft's hero (5 : 6). */
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 40px 48px;
   align-items: center;
   padding: clamp(40px, 6vw, 80px) 0 48px;
 }
@@ -338,7 +339,7 @@ a { color: inherit; }
 }
 .mk-headline {
   margin: 24px 0 0;
-  font-size: clamp(40px, 5.4vw, 80px);
+  font-size: clamp(36px, 4.2vw, 60px);
   line-height: 0.96;
   font-weight: 800;
   letter-spacing: -0.045em;
