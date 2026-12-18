@@ -226,7 +226,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--mk-hairline);
   background: rgba(255, 255, 255, 0.02);
   color: var(--mk-text);
@@ -245,7 +245,7 @@ onBeforeUnmount(() => {
 .ab-deck {
   min-width: 0;
   border: 1px solid var(--mk-hairline);
-  border-radius: 16px;
+  border-radius: 8px;
   background: var(--mk-surface);
   padding: 20px;
   display: flex;
@@ -286,8 +286,8 @@ onBeforeUnmount(() => {
 
 .ab-switch {
   display: inline-flex;
-  padding: 4px;
-  border-radius: 12px;
+  padding: 3px;
+  border-radius: 8px;
   background: rgba(0, 0, 0, 0.35);
   border: 1px solid var(--mk-hairline);
 }
@@ -299,7 +299,7 @@ onBeforeUnmount(() => {
   font-size: 13px;
   font-weight: 600;
   padding: 8px 14px;
-  border-radius: 9px;
+  border-radius: 6px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -315,7 +315,6 @@ onBeforeUnmount(() => {
 }
 .ab-seg--fx.ab-seg--on .ab-lamp {
   background: var(--mk-accent);
-  box-shadow: 0 0 8px var(--mk-accent);
 }
 .ab-time {
   margin-left: auto;
@@ -327,7 +326,7 @@ onBeforeUnmount(() => {
 .ab-wave {
   position: relative;
   height: 120px;
-  border-radius: 10px;
+  border-radius: 6px;
   background: rgba(0, 0, 0, 0.3);
   cursor: pointer;
   outline: none;
@@ -353,7 +352,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   padding: 9px 14px;
-  border-radius: 10px;
+  border-radius: 6px;
   border: 1px solid rgba(53, 211, 230, 0.5);
   color: var(--mk-accent);
   font-weight: 700;

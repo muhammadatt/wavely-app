@@ -153,7 +153,7 @@ onMounted(() => {
         </div>
         <ol v-if="page.features?.length" class="mk-features">
           <li v-for="(f, i) in page.features" :key="f.title" class="mk-feature">
-            <span class="mk-feature-n" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
+            <span class="mk-feature-n" aria-hidden="true">{{ i + 1 }}.</span>
             <span class="mk-feature-body">
               <span class="mk-feature-title">{{ f.title }}</span>
               <span class="mk-feature-text">{{ f.text }}</span>
@@ -163,8 +163,7 @@ onMounted(() => {
       </section>
 
       <section v-if="spots.length" class="mk-section">
-        <h2 class="mk-h2">Take the tour</h2>
-        <p class="mk-lede">Click any control to see what it does.</p>
+        <h2 class="mk-h2 mk-h2--spaced">Take the tour</h2>
         <PanelTour :image="shot" :spots="spots" :alt="`The ${title} faceplate`" />
       </section>
 
@@ -233,9 +232,7 @@ html, body { margin: 0; background: #0b0e12; }
   --mk-muted: rgba(234, 246, 248, 0.45);
   --mk-accent: #35d3e6;
   min-height: 100vh;
-  background:
-    radial-gradient(1200px 600px at 75% -10%, rgba(53, 211, 230, 0.10), transparent 60%),
-    var(--mk-bg);
+  background: var(--mk-bg);
   color: var(--mk-text);
   font-family: Inter, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -262,7 +259,7 @@ a { color: inherit; }
   align-items: center;
   justify-content: center;
   padding: 12px 22px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--mk-accent);
   color: #06181b;
   font-weight: 700;
@@ -271,12 +268,12 @@ a { color: inherit; }
   transition: filter 0.15s ease;
 }
 .mk-cta:hover { filter: brightness(1.1); }
-.mk-cta--small { padding: 8px 14px; font-size: 13px; border-radius: 10px; }
+.mk-cta--small { padding: 8px 14px; font-size: 13px; border-radius: 6px; }
 .mk-ghost {
   display: inline-flex;
   align-items: center;
   padding: 12px 20px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   font-weight: 600;
   font-size: 15px;
@@ -295,29 +292,27 @@ a { color: inherit; }
 }
 .mk-eyebrow {
   margin: 0;
-  font: 600 12px 'JetBrains Mono', ui-monospace, monospace;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--mk-accent);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--mk-muted);
 }
-.mk-name { margin: 10px 0 0; font-size: 52px; line-height: 1.05; font-weight: 800; letter-spacing: -0.02em; }
+.mk-name { margin: 6px 0 0; font-size: 48px; line-height: 1.1; font-weight: 700; }
 .mk-headline { margin: 14px 0 0; font-size: 22px; line-height: 1.35; font-weight: 600; color: var(--mk-text); }
 .mk-pitch { margin: 14px 0 0; font-size: 16px; line-height: 1.6; color: var(--mk-soft); }
 .mk-actions { display: flex; gap: 12px; margin-top: 28px; flex-wrap: wrap; }
 .mk-plan { margin: 14px 0 0; font-size: 13px; color: var(--mk-muted); }
 .mk-plan--pro { color: #f2c66d; }
-.mk-hero-shot { perspective: 1600px; }
 .mk-hero-img {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 14px;
-  box-shadow: 0 40px 100px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--mk-hairline), 0 0 80px rgba(53, 211, 230, 0.08);
-  transform: rotateY(-6deg) rotateX(2deg);
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--mk-hairline), 0 12px 28px rgba(0, 0, 0, 0.45);
 }
 
 .mk-section { padding: 48px 0 8px; scroll-margin-top: 24px; }
-.mk-h2 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.01em; }
+.mk-h2 { margin: 0; font-size: 28px; font-weight: 650; }
+.mk-h2--spaced { margin-bottom: 24px; }
 .mk-lede { margin: 8px 0 24px; font-size: 15px; color: var(--mk-soft); }
 
 /* One centred 960 px block: heading, text and list share both edges; the heading
@@ -343,12 +338,12 @@ a { color: inherit; }
 }
 .mk-feature {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
   padding: 16px 0;
   border-bottom: 1px solid var(--mk-hairline);
 }
-.mk-feature-n { font: 600 13px/21px 'JetBrains Mono', ui-monospace, monospace; color: var(--mk-accent); }
+.mk-feature-n { font-size: 14px; line-height: 21px; color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 .mk-feature-body { display: flex; flex-direction: column; gap: 2px; }
 .mk-feature-title { font-size: 15px; font-weight: 600; line-height: 1.4; }
 .mk-feature-text { font-size: 14px; line-height: 1.5; color: var(--mk-soft); text-wrap: pretty; }
@@ -369,16 +364,16 @@ a { color: inherit; }
 .mk-specs dt { color: var(--mk-muted); padding-right: 28px; }
 .mk-band {
   margin-top: 24px;
-  padding: 28px;
-  border-radius: 18px;
-  background: linear-gradient(160deg, rgba(53, 211, 230, 0.14), rgba(53, 211, 230, 0.03));
-  border: 1px solid rgba(53, 211, 230, 0.3);
+  padding: 24px;
+  border-radius: 8px;
+  background: var(--mk-surface);
+  border: 1px solid var(--mk-hairline);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
 }
-.mk-band-title { margin: 0; font-size: 22px; font-weight: 800; }
+.mk-band-title { margin: 0; font-size: 20px; font-weight: 650; }
 .mk-band-text { margin: 0; font-size: 15px; line-height: 1.55; color: var(--mk-soft); }
 .mk-band-link { font-size: 14px; color: var(--mk-soft); }
 
@@ -391,17 +386,17 @@ a { color: inherit; }
 .mk-tile {
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
+  border-radius: 8px;
   overflow: hidden;
   background: var(--mk-surface);
   border: 1px solid var(--mk-hairline);
   text-decoration: none;
-  transition: border-color 0.15s ease, transform 0.15s ease;
+  transition: border-color 0.15s ease;
 }
-.mk-tile:hover { border-color: rgba(53, 211, 230, 0.45); transform: translateY(-2px); }
+.mk-tile:hover { border-color: rgba(255, 255, 255, 0.22); }
 .mk-tile-img { display: block; width: 100%; height: 190px; object-fit: cover; object-position: top; }
 .mk-tile-body { display: flex; flex-direction: column; gap: 6px; padding: 18px; }
-.mk-tile-title { font-size: 19px; font-weight: 700; }
+.mk-tile-title { font-size: 18px; font-weight: 650; }
 .mk-tile-text { font-size: 14px; color: var(--mk-soft); line-height: 1.5; }
 
 .mk-legal { margin-top: 8px; }
@@ -423,7 +418,6 @@ a { color: inherit; }
 @media (max-width: 900px) {
   .mk-hero, .mk-split { grid-template-columns: 1fr; }
   .mk-hero { padding-top: 40px; gap: 32px; }
-  .mk-hero-img { transform: none; }
   .mk-name { font-size: 40px; }
 }
 @media (max-width: 640px) {
