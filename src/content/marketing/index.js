@@ -35,7 +35,7 @@
  *                        line by line (owner, November 2026). Short:
  *                        what it is and what it is modelled on, then what it adds
  *   features   [{ title, text }]  The numbered list under it, two columns,
- *                        10–12 items (owner, November 2026): a title of a few words and a one-line
+ *                        8–12 items (owner, December 2026): a title of a few words and a one-line
  *                        description in lower case with no full stop
  *   samples    [sample]  The before / after clips (see below)
  *   hotspots   [{ shot, text? }]  Controls on the screenshot, by help `shot` id;
