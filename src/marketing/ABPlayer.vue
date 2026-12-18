@@ -231,8 +231,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .ab {
-  /* The player's one hue, as "r, g, b": the editor's amber "on" colour. */
-  --ab-fx: 232, 163, 61;
+  /* The player's accent, as "r, g, b": the page's gold (#f2c66d, the effect
+     name and "Preview free"; owner, December 2026 — it was the editor's amber). */
+  --ab-fx: 242, 198, 109;
   /* The waveform's hue for the processed take: a teal (owner's draft). */
   --ab-wave: 58, 166, 176;
   display: grid;

@@ -249,6 +249,9 @@ html, body { margin: 0; background: #0b0e12; }
   /* The draft's ink and red, read on the dark page: light buttons, a red name. */
   --mk-ink: #edf0f3;
   --mk-red: #e5604f;
+  /* The page's second accent (owner, December 2026): the effect name, the plan
+     line's "Preview free" and the A/B player's lamp and picked clip. */
+  --mk-gold: #f2c66d;
   --mk-mono: 'JetBrains Mono', ui-monospace, monospace;
   min-height: 100vh;
   background: var(--mk-bg);
@@ -327,7 +330,7 @@ a { color: inherit; }
   line-height: 1.1;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--mk-name, #ff6b57);
+  color: var(--mk-gold);
 }
 .mk-eyebrow {
   margin: 8px 0 0;
@@ -348,7 +351,7 @@ a { color: inherit; }
 .mk-pitch { margin: 24px 0 0; max-width: 600px; font-size: 19px; line-height: 1.55; color: var(--mk-soft); }
 .mk-actions { display: flex; gap: 12px; margin-top: 32px; flex-wrap: wrap; align-items: center; }
 .mk-plan { margin-left: 8px; font: 500 13px var(--mk-mono); text-transform: uppercase; color: var(--mk-muted); }
-.mk-plan--pro { color: #f2c66d; }
+.mk-plan--pro { color: var(--mk-gold); }
 .mk-hero-shot { margin: 0; align-self: center; }
 .mk-fig { margin-top: 10px; font: 500 12px var(--mk-mono); text-transform: uppercase; color: var(--mk-muted); }
 .mk-hero-img {
