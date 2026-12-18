@@ -78,35 +78,62 @@ function draw() {
   const g = el.getContext('2d')
   g.setTransform(dpr, 0, 0, dpr, 0, 0)
   g.clearRect(0, 0, w, h)
-  const cols = Math.max(1, Math.floor(w / 2))
+  // A smooth filled envelope (owner's draft, December 2026), not bars: one
+  // column per 2 px, eased over its neighbours, drawn as a single shape.
+  const cols = Math.max(2, Math.floor(w / 2))
   const pk = peaks(cols)
   if (!pk) return
-  const mid = h / 2, scale = h * 0.46
+  const mid = h / 2, scale = h * 0.48
   const played = duration.value ? position.value / duration.value : 0
-  const bars = (data, color, playedColor) => {
-    for (let x = 0; x < cols; x++) {
-      const lo = data[2 * x], hi = data[2 * x + 1]
-      const y0 = mid - hi * scale, y1 = mid - lo * scale
-      g.fillStyle = x / cols < played ? playedColor : color
-      g.fillRect(x * 2, y0, 1.4, Math.max(1, y1 - y0))
-    }
-  }
-  // The take you are hearing is drawn in front; the other sits behind as a ghost.
-  // Colour only where it means something (owner, December 2026: a fully cyan
-  // player was too loud, a fully grey one too dry): the processed take in the
-  // player's hue (`--ab-fx`, "r, g, b"), the bypassed one a cool grey.
-  const fx = getComputedStyle(el).getPropertyValue('--ab-fx').trim() || '232, 163, 61'
-  const ghost = 'rgba(234, 246, 248, 0.12)'
-  if (on.value) {
-    bars(pk.off, ghost, ghost)
-    bars(pk.on, `rgba(${fx}, 0.34)`, `rgb(${fx})`)
-  } else {
-    bars(pk.on, ghost, ghost)
-    bars(pk.off, 'rgba(200, 210, 218, 0.26)', 'rgba(200, 210, 218, 0.62)')
-  }
   const px = played * w
-  g.fillStyle = 'rgba(255, 255, 255, 0.85)'
-  g.fillRect(Math.round(px), 0, 1, h)
+  const ease = (data, k) => {
+    const out = new Float32Array(cols)
+    for (let x = 0; x < cols; x++) {
+      let sum = 0, n = 0
+      for (let d = -2; d <= 2; d++) {
+        const i = x + d
+        if (i < 0 || i >= cols) continue
+        const wgt = 3 - Math.abs(d)
+        sum += data[2 * i + k] * wgt; n += wgt
+      }
+      out[x] = sum / n
+    }
+    return out
+  }
+  const shape = (data) => {
+    const lo = ease(data, 0), hi = ease(data, 1)
+    const step = w / (cols - 1)
+    g.beginPath()
+    g.moveTo(0, mid - Math.max(hi[0], 0.004) * scale)
+    for (let x = 1; x < cols; x++) g.lineTo(x * step, mid - Math.max(hi[x], 0.004) * scale)
+    for (let x = cols - 1; x >= 0; x--) g.lineTo(x * step, mid - Math.min(lo[x], -0.004) * scale)
+    g.closePath()
+  }
+  // The take you hear in front, in colour: the processed one in the player's hue
+  // (`--ab-fx`, "r, g, b"), the bypassed one grey; the other take a faint shape
+  // behind. Past the playhead the front take is veiled, as in the draft.
+  const fx = getComputedStyle(el).getPropertyValue('--ab-fx').trim() || '58, 166, 176'
+  const front = on.value ? `rgb(${fx})` : 'rgb(168, 178, 188)'
+  shape(on.value ? pk.off : pk.on)
+  g.fillStyle = 'rgba(234, 246, 248, 0.08)'
+  g.fill()
+  const take = on.value ? pk.on : pk.off
+  const half = (x0, x1, alpha) => {
+    g.save()
+    g.beginPath(); g.rect(x0, 0, x1 - x0, h); g.clip()
+    shape(take) // after the clip: building the clip rect starts a new path
+    g.globalAlpha = alpha
+    g.fillStyle = front
+    g.fill()
+    g.restore()
+  }
+  half(0, px, 1)
+  half(px, w, 0.42)
+  // The playhead: a red line with a small marker on top.
+  const x0 = Math.round(px)
+  g.fillStyle = '#e5604f'
+  g.fillRect(x0 - 1, 4, 2, h - 4)
+  g.beginPath(); g.moveTo(x0 - 5, 0); g.lineTo(x0 + 5, 0); g.lineTo(x0, 7); g.closePath(); g.fill()
 }
 
 let ro = null
@@ -131,8 +158,11 @@ onBeforeUnmount(() => {
           :aria-pressed="i === index"
           @click="select(i)"
         >
-          <span class="ab-pick-title">{{ s.title }}</span>
-          <span class="ab-pick-setting">{{ s.setting }}</span>
+          <span class="ab-pick-n" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
+          <span class="ab-pick-body">
+            <span class="ab-pick-title">{{ s.title }}</span>
+            <span class="ab-pick-setting">{{ s.setting }}</span>
+          </span>
         </button>
       </li>
     </ol>
@@ -194,11 +224,10 @@ onBeforeUnmount(() => {
           <input v-model="matchLevels" type="checkbox" />
           <span>Match RMS</span>
         </label>
-        <span class="ab-foot-note">{{ matchLevels ? matchNote : 'Press B to switch, space to play. Headphones recommended.' }}</span>
+        <span class="ab-foot-note" :class="{ 'ab-foot-note--keys': !matchLevels }">{{ matchLevels ? matchNote : 'B switches · Space plays · Headphones recommended' }}</span>
         <!-- Into the editor with this clip loaded and the effect open on it. -->
         <a v-if="tryHref" :href="tryHref(sample)" class="ab-try">
-          {{ tryLabel }}
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          {{ tryLabel }} →
         </a>
       </div>
     </div>
@@ -206,16 +235,22 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* After the owner's light draft (December 2026), on the dark page: numbered
+   clips with the picked one filled, a bordered ON / BYPASS switch, a smooth
+   filled waveform with a red playhead, the editor link as a plain text link. */
 .ab {
-  /* The player's one hue, as "r, g, b": the editor's amber "on" colour. */
-  --ab-fx: 232, 163, 61;
-  display: grid;
-  grid-template-columns: minmax(200px, 260px) 1fr;
+  /* The processed take's hue, as "r, g, b": the draft's teal, lifted for dark. */
+  --ab-fx: 58, 166, 176;
+  --ab-ink: #edf0f3;
+  --ab-mono: 'JetBrains Mono', ui-monospace, monospace;
+  display: flex;
+  flex-wrap: wrap;
   gap: 16px;
   outline: none;
 }
-.ab--single { grid-template-columns: 1fr; }
 .ab-list {
+  flex: 1 1 240px;
+  max-width: 280px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -227,40 +262,38 @@ onBeforeUnmount(() => {
   width: 100%;
   text-align: left;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--mk-hairline);
-  background: rgba(255, 255, 255, 0.02);
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--mk-surface);
   color: var(--mk-text);
   cursor: pointer;
   font: inherit;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.ab-pick:hover { background: rgba(255, 255, 255, 0.05); }
-.ab-pick--on {
-  border-color: rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.07);
-  box-shadow: inset 3px 0 0 rgb(var(--ab-fx));
-}
-.ab-pick--on .ab-pick-setting { color: var(--mk-soft); }
-.ab-pick-title { font-weight: 600; font-size: 14px; }
-.ab-pick-setting { font-size: 12px; color: var(--mk-muted); }
+.ab-pick:hover { border-color: rgba(255, 255, 255, 0.28); }
+.ab-pick-n { flex: none; padding-top: 1px; font: 500 12px var(--ab-mono); color: var(--mk-muted); }
+.ab-pick-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ab-pick-title { font-size: 12px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
+.ab-pick-setting { font: 500 12px/1.45 var(--ab-mono); color: var(--mk-muted); }
+.ab-pick--on { background: var(--ab-ink); border-color: var(--ab-ink); color: #14171b; }
+.ab-pick--on .ab-pick-n, .ab-pick--on .ab-pick-setting { color: #56606b; }
 
 .ab-deck {
+  flex: 3 1 560px;
   min-width: 0;
-  border: 1px solid var(--mk-hairline);
-  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
   background: var(--mk-surface);
-  padding: 20px;
+  padding: 24px 28px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
 }
+.ab--single .ab-deck { flex-basis: 100%; }
 .ab-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
-.ab-title { margin: 0; font-size: 17px; font-weight: 700; }
-.ab-text { margin: 4px 0 0; font-size: 14px; color: var(--mk-soft); line-height: 1.5; }
+.ab-title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.ab-text { margin: 6px 0 0; font-size: 15px; color: var(--mk-soft); line-height: 1.5; }
 .ab-placeholder {
   flex: none;
   font-size: 11px;
@@ -274,69 +307,59 @@ onBeforeUnmount(() => {
   cursor: help;
 }
 
-.ab-controls { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.ab-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 22px; }
 .ab-play {
   width: 48px;
   height: 48px;
   border-radius: 50%;
   border: none;
-  background: #eceae4;
-  color: #12161b;
+  background: var(--ab-ink);
+  color: #14171b;
   display: grid;
   place-items: center;
   cursor: pointer;
   flex: none;
 }
-.ab-play svg { width: 22px; height: 22px; }
+.ab-play svg { width: 20px; height: 20px; }
 .ab-play:hover:not(:disabled) { background: #ffffff; }
 .ab-play:disabled { opacity: 0.4; cursor: default; }
 
 .ab-switch {
   display: inline-flex;
-  padding: 3px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid var(--mk-hairline);
+  border: 1px solid rgba(237, 240, 243, 0.5);
+  border-radius: 10px;
+  overflow: hidden;
 }
 .ab-seg {
   border: none;
   background: transparent;
   color: var(--mk-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 8px 14px;
-  border-radius: 6px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  height: 38px;
+  padding: 0 16px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
-.ab-seg--on { background: rgba(255, 255, 255, 0.1); color: var(--mk-text); }
-.ab-seg:hover:not(.ab-seg--on) { color: var(--mk-soft); }
-.ab-lamp {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.2);
-}
-/* The one coloured thing in the player: the editor's amber "on" lamp, unlit
-   while bypassed. No glow. */
-.ab-seg--fx.ab-seg--on .ab-lamp { background: rgb(var(--ab-fx)); }
-.ab-time {
-  margin-left: auto;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 12px;
-  color: var(--mk-muted);
-}
+.ab-seg:hover:not(.ab-seg--on) { color: var(--mk-text); }
+.ab-seg--on { background: var(--ab-ink); color: #14171b; }
+.ab-lamp { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.2); }
+.ab-seg--on .ab-lamp { background: rgba(20, 23, 27, 0.2); }
+.ab-seg--fx.ab-seg--on .ab-lamp { background: #e8a33d; box-shadow: 0 0 0 2px rgba(232, 163, 61, 0.25); }
+.ab-time { margin-left: auto; font: 500 13px var(--ab-mono); color: var(--mk-muted); }
 
 .ab-wave {
   position: relative;
-  height: 120px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.3);
+  height: 96px;
+  margin-top: 18px;
   cursor: pointer;
   outline: none;
+  border-radius: 4px;
 }
 .ab-wave:focus-visible { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55); }
 .ab-canvas { display: block; width: 100%; height: 100%; }
@@ -349,32 +372,26 @@ onBeforeUnmount(() => {
   color: var(--mk-muted);
 }
 
-.ab-foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 13px; }
+.ab-foot { display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; margin-top: 14px; font-size: 14px; }
 .ab-match { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--mk-soft); }
 .ab-match input { accent-color: #c9ced3; }
-.ab-foot-note { color: var(--mk-muted); }
+.ab-foot-note { color: var(--mk-muted); font-size: 13px; }
+.ab-foot-note--keys { font: 500 12px var(--ab-mono); text-transform: uppercase; }
 .ab-try {
   margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 14px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
   color: var(--mk-text);
   font-weight: 600;
-  font-size: 13px;
-  text-decoration: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
   white-space: nowrap;
 }
-.ab-try:hover { background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.28); }
-.ab-try svg { width: 15px; height: 15px; }
+.ab-try:hover { color: #ffffff; }
 
 @media (max-width: 720px) {
-  .ab { grid-template-columns: 1fr; }
-  .ab-list { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .ab-list { max-width: none; flex-basis: 100%; flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
   .ab-list li { flex: 0 0 auto; }
-  .ab-pick { width: 200px; }
+  .ab-pick { width: 220px; }
+  .ab-deck { padding: 20px; }
   .ab-time { margin-left: 0; }
 }
 </style>

@@ -14,7 +14,7 @@ import { computed, onMounted } from 'vue'
 import {
   MARKETING, marketingIdForSlug, marketingPageTitle, marketingTitle, marketingUrl, publishedMarketingIds, spotOnFace, tryOutUrl,
 } from '../content/marketing/index.js'
-import { HELP, helpUrl } from '../content/help/index.js'
+import { HELP, HELP_CATEGORIES, HELP_META, helpUrl } from '../content/help/index.js'
 import { isOffline, requiredPlan } from '../auth/plans.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
 import { marketingSlugFromPath } from './route.js'
@@ -38,6 +38,8 @@ const notFound = !!slug && !page
 const title = page ? marketingTitle(id) : ''
 const help = page ? HELP[id] : null
 const shots = page ? SHOTS[id] ?? null : null
+/** The breadcrumb's middle step: the effect's toolbar category. */
+const category = page ? HELP_CATEGORIES.find(c => c.id === HELP_META[id]?.category)?.label ?? null : null
 
 /** Free, or the plan that unlocks Apply (preview stays free for every real-time effect). */
 const plan = page?.feature ? requiredPlan(page.feature) : 'free'
@@ -114,56 +116,69 @@ onMounted(() => {
 
     <!-- ── One effect ───────────────────────────────────────────────────── -->
     <main v-if="page" class="mk-main">
+      <!-- Hero after the owner's light draft ("Crisp.fm marketing design direction",
+           Effect board, December 2026), kept dark: breadcrumb, the effect's name
+           small and letter-spaced, the headline as the big type, a captioned figure. -->
+      <nav class="mk-crumbs" aria-label="Breadcrumb">
+        <a href="/effects/">Effects</a>
+        <template v-if="category"> / <span>{{ category }}</span></template>
+        / <span class="mk-crumbs-here" aria-current="page">{{ title }}</span>
+      </nav>
       <section class="mk-hero">
         <div class="mk-hero-copy">
-          <p class="mk-eyebrow">{{ page.eyebrow }}</p>
           <h1 class="mk-name">{{ title }}</h1>
+          <p class="mk-eyebrow">{{ page.eyebrow }}</p>
           <p class="mk-headline">{{ page.headline }}</p>
           <p v-for="(p, i) in page.pitch" :key="i" class="mk-pitch">{{ p }}</p>
           <div class="mk-actions">
             <a :href="heroTry" class="mk-cta">{{ samples.length ? 'Try it on a sample' : 'Try it in your browser' }}</a>
             <a v-if="samples.length" href="#hear" class="mk-ghost">Hear it</a>
+            <span class="mk-plan" :class="{ 'mk-plan--pro': plan !== 'free' }">{{ planNote }}</span>
           </div>
-          <p class="mk-plan" :class="{ 'mk-plan--pro': plan !== 'free' }">{{ planNote }}</p>
         </div>
-        <div v-if="shot" class="mk-hero-shot">
+        <figure v-if="shot" class="mk-hero-shot">
           <img
             :src="shot.src" :width="shot.w" :height="shot.h"
             :alt="`The ${title} faceplate`" class="mk-hero-img" draggable="false"
           />
-        </div>
+          <figcaption class="mk-fig">Fig. 1 — {{ title }}</figcaption>
+        </figure>
       </section>
 
       <section v-if="samples.length" id="hear" class="mk-section">
-        <h2 class="mk-h2">Hear it</h2>
-        <p class="mk-lede">Real {{ title }} renders — the same processing Apply does in the editor. Switch it on and off while it plays.</p>
+        <div class="mk-head">
+          <h2 class="mk-h2">Hear it</h2>
+          <span class="mk-note">Real renders · same processing as Apply</span>
+        </div>
+        <p class="mk-lede">Pick a clip, press play, and switch the effect on and off while it plays.</p>
         <ABPlayer :samples="samples" :name="title" :try-href="tryHref" />
       </section>
 
-      <!-- Owner, November 2026: the heading, both paragraphs and the numbered list
-           share ONE centred 960 px block, the heading and paragraphs centred line by
-           line (3b's left-edge column read as too weird). The heading is the page's own line. -->
+      <!-- Two columns after the owner's draft (December 2026; it replaced the centred
+           960 px block): a label, the page's own heading and both paragraphs on the
+           left, the numbered features on the right, each title run into its text. -->
       <section v-if="page.overview?.length || page.features?.length" class="mk-section mk-overview">
         <div class="mk-overview-head">
-          <h2 class="mk-h2">{{ page.overviewTitle ?? 'Overview' }}</h2>
+          <p class="mk-note">Overview</p>
+          <h2 class="mk-h2 mk-overview-title">{{ page.overviewTitle ?? 'Overview' }}</h2>
           <p
             v-for="(p, i) in page.overview" :key="i"
-            class="mk-overview-text" 
+            class="mk-overview-text" :class="{ 'mk-overview-text--lead': i === 0 }"
           >{{ p }}</p>
         </div>
         <ol v-if="page.features?.length" class="mk-features">
           <li v-for="(f, i) in page.features" :key="f.title" class="mk-feature">
-            <span class="mk-feature-n" aria-hidden="true">{{ i + 1 }}.</span>
-            <span class="mk-feature-body">
-              <span class="mk-feature-title">{{ f.title }}</span>
-              <span class="mk-feature-text">{{ f.text }}</span>
-            </span>
+            <span class="mk-feature-n" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
+            <span class="mk-feature-text"><b class="mk-feature-title">{{ f.title }}</b> {{ f.text }}</span>
           </li>
         </ol>
       </section>
 
       <section v-if="spots.length" class="mk-section">
-        <h2 class="mk-h2 mk-h2--spaced">Take the tour</h2>
+        <div class="mk-head mk-head--spaced">
+          <h2 class="mk-h2">Take the tour</h2>
+          <span class="mk-note">Fig. 2 · click any control to see what it does</span>
+        </div>
         <PanelTour :image="shot" :spots="spots" :alt="`The ${title} faceplate`" />
       </section>
 
@@ -189,7 +204,7 @@ onMounted(() => {
 
     <!-- ── Not found ────────────────────────────────────────────────────── -->
     <main v-else-if="notFound" class="mk-main mk-empty">
-      <h1 class="mk-name">There is no page for that effect.</h1>
+      <h1 class="mk-headline">There is no page for that effect.</h1>
       <p class="mk-pitch"><a href="/effects/">See every effect</a>.</p>
     </main>
 
@@ -231,6 +246,10 @@ html, body { margin: 0; background: #0b0e12; }
   --mk-soft: rgba(234, 246, 248, 0.7);
   --mk-muted: rgba(234, 246, 248, 0.45);
   --mk-accent: #35d3e6;
+  /* The draft's ink and red, read on the dark page: light buttons, a red name. */
+  --mk-ink: #edf0f3;
+  --mk-red: #e5604f;
+  --mk-mono: 'JetBrains Mono', ui-monospace, monospace;
   min-height: 100vh;
   background: var(--mk-bg);
   color: var(--mk-text);
@@ -254,99 +273,117 @@ a { color: inherit; }
 .mk-toplink { font-size: 14px; color: var(--mk-soft); text-decoration: none; }
 .mk-toplink:hover { color: var(--mk-text); }
 
-.mk-cta {
+.mk-cta, .mk-ghost {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 12px 22px;
-  border-radius: 8px;
-  background: var(--mk-accent);
-  color: #06181b;
-  font-weight: 700;
-  font-size: 15px;
-  text-decoration: none;
-  transition: filter 0.15s ease;
-}
-.mk-cta:hover { filter: brightness(1.1); }
-.mk-cta--small { padding: 8px 14px; font-size: 13px; border-radius: 6px; }
-.mk-ghost {
-  display: inline-flex;
-  align-items: center;
-  padding: 12px 20px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  height: 52px;
+  padding: 0 24px;
+  border-radius: 10px;
+  font-size: 12px;
   font-weight: 600;
-  font-size: 15px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   text-decoration: none;
+  box-sizing: border-box;
 }
-.mk-ghost:hover { background: rgba(255, 255, 255, 0.05); }
+.mk-cta {
+  background: var(--mk-ink);
+  color: #14171b;
+  transition: background-color 0.15s ease;
+}
+.mk-cta:hover { background: #ffffff; }
+.mk-cta--small { height: 40px; padding: 0 18px; font-size: 11px; }
+.mk-ghost { border: 1px solid rgba(237, 240, 243, 0.45); color: var(--mk-ink); }
+.mk-ghost:hover { background: rgba(255, 255, 255, 0.05); border-color: var(--mk-ink); }
 
 .mk-main { max-width: 1180px; margin: 0 auto; padding: 0 32px 64px; }
 
-.mk-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: 48px;
-  align-items: center;
-  padding: 64px 0 40px;
-}
-.mk-eyebrow {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 500;
+.mk-crumbs {
+  padding: 20px 0 0;
+  font: 500 12px var(--mk-mono);
+  text-transform: uppercase;
   color: var(--mk-muted);
 }
-.mk-name { margin: 6px 0 0; font-size: 48px; line-height: 1.1; font-weight: 700; }
-.mk-headline { margin: 14px 0 0; font-size: 22px; line-height: 1.35; font-weight: 600; color: var(--mk-text); }
-.mk-pitch { margin: 14px 0 0; font-size: 16px; line-height: 1.6; color: var(--mk-soft); }
-.mk-actions { display: flex; gap: 12px; margin-top: 28px; flex-wrap: wrap; }
-.mk-plan { margin: 14px 0 0; font-size: 13px; color: var(--mk-muted); }
+.mk-crumbs a { text-decoration: none; }
+.mk-crumbs a:hover { color: var(--mk-text); }
+.mk-crumbs-here { color: var(--mk-text); }
+
+.mk-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 40px 64px;
+  align-items: center;
+  padding: clamp(40px, 6vw, 80px) 0 48px;
+}
+.mk-name {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--mk-red);
+}
+.mk-eyebrow {
+  margin: 8px 0 0;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--mk-muted);
+}
+.mk-headline {
+  margin: 24px 0 0;
+  font-size: clamp(40px, 5.4vw, 80px);
+  line-height: 0.96;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  color: var(--mk-text);
+  text-wrap: balance;
+}
+.mk-pitch { margin: 24px 0 0; max-width: 600px; font-size: 19px; line-height: 1.55; color: var(--mk-soft); }
+.mk-actions { display: flex; gap: 12px; margin-top: 32px; flex-wrap: wrap; align-items: center; }
+.mk-plan { margin-left: 8px; font: 500 13px var(--mk-mono); text-transform: uppercase; color: var(--mk-muted); }
 .mk-plan--pro { color: #f2c66d; }
+.mk-hero-shot { margin: 0; align-self: center; }
+.mk-fig { margin-top: 10px; font: 500 12px var(--mk-mono); text-transform: uppercase; color: var(--mk-muted); }
 .mk-hero-img {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 8px;
-  box-shadow: 0 0 0 1px var(--mk-hairline), 0 12px 28px rgba(0, 0, 0, 0.45);
+  border-radius: 6px;
 }
 
-.mk-section { padding: 48px 0 8px; scroll-margin-top: 24px; }
-.mk-h2 { margin: 0; font-size: 28px; font-weight: 650; }
-.mk-h2--spaced { margin-bottom: 24px; }
-.mk-lede { margin: 8px 0 24px; font-size: 15px; color: var(--mk-soft); }
+.mk-section { padding: clamp(48px, 6vw, 80px) 0 8px; scroll-margin-top: 24px; }
+.mk-h2 { margin: 0; font-size: clamp(28px, 3vw, 44px); line-height: 1.05; font-weight: 800; letter-spacing: -0.04em; }
+.mk-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; margin-bottom: 12px; }
+.mk-head--spaced { margin-bottom: 24px; }
+.mk-note { margin: 0; font: 500 13px var(--mk-mono); text-transform: uppercase; color: var(--mk-muted); }
+.mk-lede { margin: 0 0 28px; max-width: 640px; font-size: 17px; line-height: 1.5; color: var(--mk-soft); }
 
-/* One centred 960 px block: heading, text and list share both edges; the heading
-   and paragraphs are centred line by line (owner). */
-.mk-overview { --mk-col-gap: 48px; max-width: 960px; margin-left: auto; margin-right: auto; }
-.mk-overview-head {
-  margin-top: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  text-align: center;
-}
-.mk-overview-text { margin: 0; font-size: 18px; line-height: 1.6; color: var(--mk-text); text-wrap: pretty; }
+/* Two columns (owner's draft, December 2026): label, heading and text on the left,
+   the numbered features on the right. */
+.mk-overview { display: flex; flex-wrap: wrap; gap: 40px 64px; padding-top: clamp(56px, 7vw, 96px); }
+.mk-overview-head { flex: 1 1 380px; min-width: 0; }
+.mk-overview-title { margin: 20px 0 24px; font-size: clamp(30px, 3.2vw, 48px); line-height: 1; }
+.mk-overview-text { margin: 16px 0 0; font-size: 16px; line-height: 1.6; color: var(--mk-soft); text-wrap: pretty; }
+.mk-overview-text--lead { margin-top: 0; font-size: 19px; line-height: 1.55; color: var(--mk-text); }
 .mk-features {
+  flex: 1 1 520px;
+  min-width: 0;
   list-style: none;
-  /* The block's full width, so the list and the text share both edges. */
-  margin: 44px 0 0;
+  margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: var(--mk-col-gap);
-  border-top: 1px solid var(--mk-hairline);
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  column-gap: 32px;
+  align-content: start;
 }
-.mk-feature {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: 10px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--mk-hairline);
-}
-.mk-feature-n { font-size: 14px; line-height: 21px; color: var(--mk-muted); font-variant-numeric: tabular-nums; }
-.mk-feature-body { display: flex; flex-direction: column; gap: 2px; }
-.mk-feature-title { font-size: 15px; font-weight: 600; line-height: 1.4; }
-.mk-feature-text { font-size: 14px; line-height: 1.5; color: var(--mk-soft); text-wrap: pretty; }
+.mk-feature { display: flex; gap: 14px; padding: 16px 0; }
+.mk-feature-n { flex: none; font: 500 13px/21px var(--mk-mono); color: var(--mk-muted); }
+.mk-feature-title { font-weight: 700; color: var(--mk-text); }
+.mk-feature-text { font-size: 15px; line-height: 1.45; color: var(--mk-soft); text-wrap: pretty; }
 
 .mk-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 40px; align-items: start; }
 .mk-specs {
@@ -396,6 +433,7 @@ a { color: inherit; }
 .mk-tile:hover { border-color: rgba(255, 255, 255, 0.22); }
 .mk-tile-img { display: block; width: 100%; height: 190px; object-fit: cover; object-position: top; }
 .mk-tile-body { display: flex; flex-direction: column; gap: 6px; padding: 18px; }
+.mk-tile .mk-eyebrow { margin: 0; }
 .mk-tile-title { font-size: 18px; font-weight: 650; }
 .mk-tile-text { font-size: 14px; color: var(--mk-soft); line-height: 1.5; }
 
@@ -418,16 +456,14 @@ a { color: inherit; }
 @media (max-width: 900px) {
   .mk-hero, .mk-split { grid-template-columns: 1fr; }
   .mk-hero { padding-top: 40px; gap: 32px; }
-  .mk-name { font-size: 40px; }
 }
 @media (max-width: 640px) {
   .mk-top { padding: 12px 16px; }
   .mk-main { padding: 0 16px 48px; }
   .mk-footer { padding: 20px 16px 32px; }
   .mk-toplink { display: none; }
-  .mk-headline { font-size: 19px; }
+  .mk-pitch { font-size: 17px; }
   .mk-related { grid-template-columns: 1fr; }
-  .mk-features { grid-template-columns: 1fr; margin-top: 36px; }
   .mk-overview-text--lead { font-size: 17px; }
 }
 </style>
