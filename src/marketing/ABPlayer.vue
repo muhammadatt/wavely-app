@@ -91,19 +91,20 @@ function draw() {
       g.fillRect(x * 2, y0, 1.4, Math.max(1, y1 - y0))
     }
   }
-  // The take you are hearing is drawn in front, in colour; the other sits behind as a ghost.
-  const css = getComputedStyle(el)
-  const accent = css.getPropertyValue('--mk-accent').trim() || '#35d3e6'
-  const ghost = 'rgba(234, 246, 248, 0.16)'
+  // The take you are hearing is drawn in front; the other sits behind as a ghost.
+  // Neutral on purpose (owner, December 2026: the cyan player was the page's
+  // loudest thing): the processed take a warm off-white, the bypassed one a
+  // cooler, dimmer grey, so the switch still shows in the picture.
+  const ghost = 'rgba(234, 246, 248, 0.12)'
   if (on.value) {
     bars(pk.off, ghost, ghost)
-    bars(pk.on, `${accent}66`, accent)
+    bars(pk.on, 'rgba(242, 238, 230, 0.32)', 'rgba(242, 238, 230, 0.92)')
   } else {
     bars(pk.on, ghost, ghost)
-    bars(pk.off, 'rgba(234, 246, 248, 0.38)', 'rgba(234, 246, 248, 0.85)')
+    bars(pk.off, 'rgba(200, 210, 218, 0.26)', 'rgba(200, 210, 218, 0.62)')
   }
   const px = played * w
-  g.fillStyle = '#ffffff'
+  g.fillStyle = 'rgba(255, 255, 255, 0.85)'
   g.fillRect(Math.round(px), 0, 1, h)
 }
 
@@ -236,9 +237,10 @@ onBeforeUnmount(() => {
 }
 .ab-pick:hover { background: rgba(255, 255, 255, 0.05); }
 .ab-pick--on {
-  border-color: rgba(53, 211, 230, 0.55);
-  background: rgba(53, 211, 230, 0.08);
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.07);
 }
+.ab-pick--on .ab-pick-setting { color: var(--mk-soft); }
 .ab-pick-title { font-weight: 600; font-size: 14px; }
 .ab-pick-setting { font-size: 12px; color: var(--mk-muted); }
 
@@ -274,14 +276,15 @@ onBeforeUnmount(() => {
   height: 48px;
   border-radius: 50%;
   border: none;
-  background: var(--mk-accent);
-  color: #06181b;
+  background: #eceae4;
+  color: #12161b;
   display: grid;
   place-items: center;
   cursor: pointer;
   flex: none;
 }
 .ab-play svg { width: 22px; height: 22px; }
+.ab-play:hover:not(:disabled) { background: #ffffff; }
 .ab-play:disabled { opacity: 0.4; cursor: default; }
 
 .ab-switch {
@@ -306,16 +309,16 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .ab-seg--on { background: rgba(255, 255, 255, 0.1); color: var(--mk-text); }
-.ab-seg--fx.ab-seg--on { background: rgba(53, 211, 230, 0.16); color: var(--mk-accent); }
+.ab-seg:hover:not(.ab-seg--on) { color: var(--mk-soft); }
 .ab-lamp {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.2);
 }
-.ab-seg--fx.ab-seg--on .ab-lamp {
-  background: var(--mk-accent);
-}
+/* The one coloured thing in the player: the editor's amber "on" lamp, unlit
+   while bypassed. No glow. */
+.ab-seg--fx.ab-seg--on .ab-lamp { background: #e8a33d; }
 .ab-time {
   margin-left: auto;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -331,7 +334,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   outline: none;
 }
-.ab-wave:focus-visible { box-shadow: 0 0 0 2px var(--mk-accent); }
+.ab-wave:focus-visible { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55); }
 .ab-canvas { display: block; width: 100%; height: 100%; }
 .ab-status {
   position: absolute;
@@ -344,7 +347,7 @@ onBeforeUnmount(() => {
 
 .ab-foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 13px; }
 .ab-match { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--mk-soft); }
-.ab-match input { accent-color: var(--mk-accent); }
+.ab-match input { accent-color: #c9ced3; }
 .ab-foot-note { color: var(--mk-muted); }
 .ab-try {
   margin-left: auto;
@@ -353,14 +356,14 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 9px 14px;
   border-radius: 6px;
-  border: 1px solid rgba(53, 211, 230, 0.5);
-  color: var(--mk-accent);
-  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--mk-text);
+  font-weight: 600;
   font-size: 13px;
   text-decoration: none;
   white-space: nowrap;
 }
-.ab-try:hover { background: rgba(53, 211, 230, 0.1); }
+.ab-try:hover { background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.28); }
 .ab-try svg { width: 15px; height: 15px; }
 
 @media (max-width: 720px) {
