@@ -40,6 +40,8 @@ If any of those sound familiar, one of the tools below will probably fit you bet
 
 ## 1. crisp.fm — best for editing in your browser, with effects made for voice
 
+![The crisp.fm editor in a browser, with the LA Vintage 2A compressor open over a voice recording](/blog/free-alternatives-to-audacity/crisp-fm.jpg "crisp.fm: a voice recording in the editor, previewing the LA Vintage 2A compressor live")
+
 [crisp.fm](/) is a full-featured audio editor that runs in your browser — for music, sound design, podcasts, audiobooks and anything else you need to edit, clean up or enhance. Crisp.fm works directly in your browser, making it fast and versatile to use on any platform with nothing to install. 
 
 But what really sets it apart is its large suite of premium real-time effects. Instead of the generic effects typically found in basic audio editors, crisp.fm offers real studio-grade effects with the kind of advanced digital signal processing (DSP) typically associated with professional audio workstations and expensive VST plugins. 
@@ -72,6 +74,8 @@ Best of all, most of these effects are completely free to use without the need t
 
 ## 2. Tenacity — best if you like Audacity but want a fork
 
+![The Tenacity website, showing the Tenacity editor with a stereo track and a label track](/blog/free-alternatives-to-audacity/tenacity.jpg "Tenacity: the familiar Audacity layout, maintained by volunteers")
+
 Tenacity is a community-maintained, open-source version of Audacity that was created in response to concerns about telemetry (data-sharing) in version of Audacity created after 2001. It looks and works much like Audacity, with its own direction on features and development.
 
 **Pros**
@@ -88,6 +92,8 @@ Tenacity is a community-maintained, open-source version of Audacity that was cre
 **Best for:** You love Audacity and want to keep using it without telemetry concerns.
 
 ## 3. Ocenaudio — best for quick, simple edits
+
+![The Ocenaudio website, with a screenshot of the editor and its file list](/blog/free-alternatives-to-audacity/ocenaudio.jpg "Ocenaudio: a clean single-file editor for Windows, macOS and Linux")
 
 Ocenaudio is a free, cross-platform editor focused on single files. It is full featured, offers some real-time effects, and has a clean, uncluttered interface.
 
@@ -106,6 +112,8 @@ Ocenaudio is a free, cross-platform editor focused on single files. It is full f
 
 ## 4. GarageBand — best for Mac users mixing voice and music
 
+![GarageBand on a MacBook, showing several music tracks and a vocal track](/blog/free-alternatives-to-audacity/garageband.jpg "GarageBand: Apple's free multitrack studio (image: apple.com)")
+
 GarageBand comes free with Macs, iPhones and iPads. It's a music-first multitrack studio with good-sounding built-in instruments and effects, and it's perfectly capable of recording and editing a podcast with intro music.
 
 **Pros**
@@ -123,6 +131,8 @@ GarageBand comes free with Macs, iPhones and iPads. It's a music-first multitrac
 
 ## 5. AudioMass — best for basic edits in a browser
 
+![The AudioMass browser editor with a stereo music sample loaded and a selection made](/blog/free-alternatives-to-audacity/audiomass.jpg "AudioMass: a lightweight waveform editor that runs in the browser")
+
 AudioMass is a free, open-source waveform editor that runs in the browser. It covers the basics — cut, copy, paste, fades, gain, a few simple effects — and loads quickly.
 
 **Pros**
@@ -139,6 +149,8 @@ AudioMass is a free, open-source waveform editor that runs in the browser. It co
 **Best for:** quick trims and fixes when you're away from your usual computer.
 
 ## 6. Reaper — best for power users who want a full DAW
+
+![The Reaper website, showing a multitrack project and mixer](/blog/free-alternatives-to-audacity/reaper.jpg "Reaper: a full DAW with multitrack recording, routing and mixing")
 
 Reaper is a professional digital audio workstation with a famously generous model: you can download and evaluate the full program, then buy an inexpensive license. It's fast, light, endlessly customisable and supports virtually every plugin format.
 
