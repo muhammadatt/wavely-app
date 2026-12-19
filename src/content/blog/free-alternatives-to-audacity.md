@@ -40,35 +40,39 @@ If any of those sound familiar, one of the tools below will probably fit you bet
 
 ## 1. crisp.fm — best for editing in your browser, with effects made for voice
 
-[crisp.fm](/) is a full audio editor that runs in your browser — for music, sound design, field recordings, podcasts, audiobooks and anything else you need to cut, clean up and save. You open a file, select the part you want to work on (or all of it), pick an effect and hear the result as you turn the knobs. When it sounds right, you apply it and save.
+[crisp.fm](/) is a full-featured audio editor that runs in your browser — for music, sound design, podcasts, audiobooks and anything else you need to edit, clean up or enhance. Crisp.fm works directly in your browser, making it fast and versatile to use on any platform with nothing to install. 
 
-What sets it apart is the sound of its effects. Instead of generic processors, crisp.fm gives you studio-style tools, and the suite is tailored for voice work — podcasts, audiobooks, voiceover and narration: the [LA Vintage 2A](/effects/la-vintage-2a/) opto compressor for smooth, warm leveling; the [LA Classic 76](/effects/la-classic-76/) for punch and presence; [PHATaSS](/effects/phatass/) tape saturation for weight and warmth; a [De-Esser](/effects/de-esser/) that tames harsh S sounds without leaving a lisp; and repair tools like [Hum Remover](/effects/hum-remover/), [Plosive Tamer](/help/plosive-tamer/) and [Room Denoise](/effects/room-denoise/) for hiss, fans and room tone.
+But what really sets it apart is its large suite of premium real-time effects. Instead of the generic effects typically found in basic audio editors, crisp.fm offers real studio-grade effects with the kind of advanced digital signal processing (DSP) typically associated with professional audio workstations and expensive VST plugins. 
 
-Because every effect previews live, you learn what each control does by ear rather than by reading a manual. And because the compressors measure your file's level, a setting means the same thing on a quiet recording as on a loud one — you're not fighting the input gain before you start.
+It offers three different kind of compressors including the [LA Vintage 2A](/effects/la-vintage-2a/) opto-compressor for smooth, warm leveling; the [LA Classic 76](/effects/la-classic-76/) for punch and presence; and the all-in-one [VoxPressor](/effects/voxpressor/) (Pro plan required) which offers a full studio vocal chain in on.
+
+The [Cambridge Inflator](/effects/cambridge-inflator/) offers a bit-identical emulation of the famed Sony Oxford Inflator, while the appropriately named [PHATaSS](/effects/phatass/) (Pro-Harmonic Analog Tape and Soft Saturation) adds low-end weight and warmth to vocals and instruments. 
+ 
+Crispm.fm also includes an impressive collection of tools for vocal cleanup and vocal enhacement especially suited to dialogue and vocal content like podcasts, audiobooks, and video voiceovers. [Crisp De-Ess](/effects/de-esser/) in a unique deEsser that that tames harsh sibilance and with unique features like automatic high frequency restoration, and an innovative lisp guard to prevent over-processing artifacts. Crisp's [Room Denoise](/effects/room-denoise/) magically strips out room noise, echo and reverb and can make your cheap home recordings sound like they were recorded in a professional vocal booth.
+
+Best of all, most of these effects are completely free to use without the need to install a DAW, download VSTs, manage licenses, etc. 
 
 **Pros**
 
 - Nothing to install — works on Windows, Mac, Linux and Chromebooks in a modern browser
-- A general-purpose editor for any audio, with an effects suite tuned for voice and character inspired by classic studio hardware
+- A general-purpose audio editor with premium real-time effects character inspired by classic studio hardware
 - Live preview with an instant before/after (bypass) comparison
 - Non-destructive editing with full undo, and your unsaved work is kept if the tab closes
 - Saves WAV, FLAC or MP3, defaulting to your original file's format
-- Most effects are free to apply one at a time, with no account required
+- Most effects are free to use, with no account required
 
 **Cons**
 
-- A single-track editor, not a multitrack DAW — you can't mix several tracks together
 - No built-in recording; you bring a file you've already recorded
-- The Effect Chain (several effects at once), VoxPressor, AI Noise Reduction and Auto Leveler are part of the Pro plan
 - Very long files are limited by your device's memory, especially on phones
 
-**Best for:** anyone who wants to edit audio without installing software — and especially podcasters, narrators and voice actors who want their voice to sound better without learning audio engineering.
+**Best for:** anyone who wants to edit audio without installing software — especially podcasters, narrators and voice actors who want their voice to sound better without learning audio engineering.
 
 > Try it now: open a recording in the [crisp.fm editor](/), select all, and open the [LA Vintage 2A](/effects/la-vintage-2a/). Turn Peak Reduction up until the loudest words settle, then toggle bypass to hear the difference.
 
 ## 2. Tenacity — best if you like Audacity but want a fork
 
-Tenacity is a community-maintained, open-source fork of Audacity. It looks and works much like Audacity, with its own direction on features and development.
+Tenacity is a community-maintained, open-source version of Audacity that was created in response to concerns about telemetry (data-sharing) in version of Audacity created after 2001. It looks and works much like Audacity, with its own direction on features and development.
 
 **Pros**
 
@@ -78,14 +82,14 @@ Tenacity is a community-maintained, open-source fork of Audacity. It looks and w
 
 **Cons**
 
-- Shares Audacity's general-purpose workflow, so voice cleanup is just as manual
-- Smaller project, so releases and documentation can lag behind
+- Shares Audacity's general-purpose workflow, for good or bad
+- Not as up to date as newer versions of Audacity; releases and documentation can lag behind
 
-**Best for:** Audacity users who want something familiar from a different project.
+**Best for:** You love Audacity and want to keep using it without telemetry concerns.
 
 ## 3. Ocenaudio — best for quick, simple edits
 
-Ocenaudio is a free, cross-platform editor focused on single files. Its standout feature is real-time effect preview: you hear changes as you adjust them. It handles large files smoothly and has a clean, uncluttered interface.
+Ocenaudio is a free, cross-platform editor focused on single files. It is full featured, offers some real-time effects, and has a clean, uncluttered interface.
 
 **Pros**
 
@@ -182,7 +186,7 @@ Not necessarily. crisp.fm runs its effects in your browser, so applying an effec
 
 ### Is crisp.fm really free?
 
-Most effects — the compressors, EQ, De-Esser, saturation and repair tools — are free to apply one at a time, and saving your file is free, with no account needed. The Pro plan adds the Effect Chain for running several effects together, VoxPressor, AI Noise Reduction and Auto Leveler.
+Most effects — the compressors, EQ, De-Esser, saturation and repair tools — are free to apply one at a time, and saving your file is free, with no account needed. The Pro plan adds the Effect Chain for running several effects together, VoxPressor, and professional tools.
 
 ## The bottom line
 
