@@ -46,10 +46,6 @@ const FORMATS = SUPPORTED_FORMATS.map(f => f.toUpperCase()).join(', ')
 const OPTS = { audio: AUDIO, devBuild: DEV_TUNING_PANELS }
 
 const route = inviteFromPath(window.location.pathname)
-// Landing layout on a desktop: two columns (pitch beside the form, the
-// default) or ONE centred column (`?layout=single`: greeting, gift, form,
-// points). Below 960 px both are the same single column.
-const singleColumn = new URLSearchParams(window.location.search).get('layout') === 'single'
 const client = AUTH_ENABLED ? getSupabase(SUPABASE_URL, SUPABASE_KEY) : null
 const auth = createAuthStore({ client, fetchAccount: createAccountFetcher(API_BASE) })
 auth.start()
@@ -70,7 +66,7 @@ const getLabel = linked ? `Get ${linked.name}` : 'Get my gift'
 const headlineTail = linked ? `here’s ${linked.name}.` : 'your gift is ready.'
 const lead = linked
   ? `You asked for it in the comments. ${linked.headline}`
-  : 'You asked for it in the comments. Create a free account and open it in crisp.fm: studio effects for voice that run in your browser, with nothing to install.'
+  : 'You asked for it in the comments. Make a free account and it opens right in your browser.'
 
 // ── Sign-up ───────────────────────────────────────────────────────────────
 
@@ -257,13 +253,12 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
     </main>
 
     <!-- ── Landing (signed out) ────────────────────────────────────────── -->
-    <main v-else class="iv-landing" :class="{ 'iv-landing--single': singleColumn }">
+    <main v-else class="iv-landing">
       <section class="iv-pitch">
         <p class="iv-crumb">A gift for <span class="iv-hi">{{ handle }}</span></p>
         <h1 class="iv-h1"><span class="iv-hi">{{ handle }}</span>, {{ headlineTail }}</h1>
         <p class="iv-lead">{{ lead }}</p>
         <!-- One column (phones): the form is below the gift, so say where. -->
-        <a v-if="auth.state.status !== 'disabled'" href="#signup" class="iv-btn iv-jump">{{ getLabel }}</a>
 
         <article v-if="linked" class="iv-card iv-gift">
           <div class="iv-gift-head">
@@ -329,7 +324,6 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
 .iv-crumb { margin: 0; font: 500 12px/1.4 var(--iv-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--iv-muted); }
 .iv-hi { color: var(--iv-highlight); }
 .iv-crumb .iv-hi { text-transform: none; letter-spacing: .04em; }
-.iv-jump { display: none; align-self: flex-start; }
 .iv-h1 { margin: 0; font-size: clamp(36px, 5vw, 56px); line-height: 1; font-weight: 800; letter-spacing: -.045em; color: var(--iv-ink); overflow-wrap: anywhere; }
 .iv-h1--sm { font-size: 32px; }
 .iv-h2 { margin: 0; font-size: clamp(26px, 3vw, 32px); line-height: 1.05; font-weight: 800; letter-spacing: -.04em; color: var(--iv-ink); }
@@ -430,32 +424,16 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
 .iv-foot a { color: var(--iv-muted); text-decoration: none; }
 .iv-foot a:hover { color: var(--iv-ink); }
 
-/* ONE CENTRED COLUMN on a desktop (`?layout=single`): the greeting centred
-   over the gift, the form under it, the selling points last. */
-@media (min-width: 961px) {
-  .iv-landing--single { display: flex; flex-direction: column; align-items: center; gap: 28px; max-width: 720px; padding-top: 40px; }
-  .iv-landing--single .iv-pitch { display: contents; }
-  .iv-landing--single .iv-crumb,
-  .iv-landing--single .iv-h1,
-  .iv-landing--single .iv-lead { text-align: center; }
-  .iv-landing--single .iv-lead { margin-top: -10px; }
-  .iv-landing--single .iv-jump { display: inline-flex; align-self: center; }
-  .iv-landing--single .iv-gift { width: 100%; margin-top: 8px; }
-  .iv-landing--single .iv-signup { position: static; width: min(480px, 100%); scroll-margin-top: 24px; }
-  .iv-landing--single .iv-points { order: 1; width: 100%; margin-top: 12px; text-align: center; }
-  .iv-landing--single .iv-points li { align-items: center; }
-}
-
 @media (max-width: 960px) {
-  /* One column: greeting, gift, then the form, with the selling points last —
-     most visitors arrive on a phone from a social app, and the form must not
-     sit under them. */
+  /* One column, SIGN-UP FIRST: the greeting, the form straight under it, then
+     the gift and the selling points. Most visitors arrive on a phone from a
+     social app having asked for the gift, so the form must not sit screens
+     down under the faceplates. */
   .iv-landing { display: flex; flex-direction: column; gap: 22px; padding: 16px 20px 56px; }
   .iv-pitch { display: contents; }
-  .iv-signup { position: static; padding: 24px; margin-top: 6px; }
-  .iv-points { order: 1; margin-top: 10px; }
-  .iv-jump { display: inline-flex; }
-  .iv-signup { scroll-margin-top: 16px; }
+  .iv-signup { order: 1; position: static; padding: 24px; scroll-margin-top: 16px; }
+  .iv-gift { order: 2; margin-top: 10px; }
+  .iv-points { order: 3; margin-top: 10px; }
   .iv-top, .iv-foot { padding-left: 20px; padding-right: 20px; }
 }
 @media (max-width: 640px) {

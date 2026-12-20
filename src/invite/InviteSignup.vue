@@ -265,11 +265,6 @@ defineExpose({ setMode })
 
 <template>
   <div class="su">
-    <div v-if="isAccountMode && !sent" class="su-tabs" role="tablist" aria-label="Account">
-      <button type="button" role="tab" class="su-tab" :class="{ 'is-on': mode === 'signUp' }" :aria-selected="String(mode === 'signUp')" @click="setMode('signUp')">Create account</button>
-      <button type="button" role="tab" class="su-tab" :class="{ 'is-on': mode === 'signIn' }" :aria-selected="String(mode === 'signIn')" @click="setMode('signIn')">Log in</button>
-    </div>
-
     <!-- ── Sent ──────────────────────────────────────────────────────── -->
     <template v-if="sent">
       <h2 id="signup-title" class="su-h">Check your inbox</h2>
@@ -303,6 +298,8 @@ defineExpose({ setMode })
       </div>
       <div v-if="error" class="su-error" role="alert"><span>{{ error }}</span></div>
       <button type="button" class="su-link su-self-start" @click="setView('pw')">← Use a password instead</button>
+      <p v-if="mode === 'signUp'" class="su-switch">Already have an account? <button type="button" class="su-link" @click="setMode('signIn')">Log in</button></p>
+      <p v-else class="su-switch">New here? <button type="button" class="su-link" @click="setMode('signUp')">Create a free account</button></p>
       <p v-if="mode === 'signUp'" class="su-legal">By creating an account you agree to the <a href="/terms/" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy/" target="_blank" rel="noopener">Privacy Policy</a>.</p>
     </form>
 
@@ -312,6 +309,30 @@ defineExpose({ setMode })
         <h2 id="signup-title" class="su-h">{{ heading }}</h2>
         <p v-if="sub" class="su-sub">{{ sub }}</p>
       </div>
+
+      <!-- Invitees arrive from a social app on a phone, mostly already signed in
+           to Google: one tap first, email below (the editor's dialog puts
+           email first). -->
+      <template v-if="isAccountMode && AUTH_PROVIDERS.length">
+        <div class="su-alt">
+          <button v-for="p in AUTH_PROVIDERS" :key="p" type="button" class="su-btn su-btn--provider" :disabled="busy" @click="provider(p)">
+            <svg v-if="p === 'google'" viewBox="0 0 24 24" class="su-ico" aria-hidden="true">
+              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
+              <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+            </svg>
+            <svg v-else-if="p === 'apple'" viewBox="0 0 24 24" class="su-ico" fill="currentColor" aria-hidden="true">
+              <path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.77-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-2.99-.79-1.54.02-2.96.9-3.75 2.27-1.6 2.78-.41 6.89 1.15 9.14.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.77-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.39-.92-2.41-3.66zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.01.61-2.66 1.37-.58.67-1.09 1.76-.96 2.8 1.02.08 2.05-.52 2.68-1.28z"/>
+            </svg>
+            <svg v-else-if="p === 'github'" viewBox="0 0 24 24" class="su-ico" fill="currentColor" aria-hidden="true">
+              <path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2 0-.4-.5-1.6.2-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.6.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/>
+            </svg>
+            Continue with {{ PROVIDER_LABELS[p] }}
+          </button>
+        </div>
+        <div class="su-or" aria-hidden="true"><span>or use email</span></div>
+      </template>
 
       <label v-if="needsEmail" class="su-field">
         <span class="su-label">Email</span>
@@ -353,26 +374,11 @@ defineExpose({ setMode })
       </button>
 
       <template v-if="isAccountMode">
-        <div class="su-or" aria-hidden="true"><span>or</span></div>
-        <div class="su-alt">
-          <button v-for="p in AUTH_PROVIDERS" :key="p" type="button" class="su-btn su-btn--ghost" :disabled="busy" @click="provider(p)">
-            <svg v-if="p === 'google'" viewBox="0 0 24 24" class="su-ico" aria-hidden="true">
-              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
-              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
-              <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
-              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
-            </svg>
-            <svg v-else-if="p === 'apple'" viewBox="0 0 24 24" class="su-ico" fill="currentColor" aria-hidden="true">
-              <path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.77-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-2.99-.79-1.54.02-2.96.9-3.75 2.27-1.6 2.78-.41 6.89 1.15 9.14.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.77-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.39-.92-2.41-3.66zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.01.61-2.66 1.37-.58.67-1.09 1.76-.96 2.8 1.02.08 2.05-.52 2.68-1.28z"/>
-            </svg>
-            <svg v-else-if="p === 'github'" viewBox="0 0 24 24" class="su-ico" fill="currentColor" aria-hidden="true">
-              <path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2 0-.4-.5-1.6.2-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.6.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/>
-            </svg>
-            Continue with {{ PROVIDER_LABELS[p] }}
-          </button>
-          <button type="button" class="su-btn su-btn--ghost" :disabled="busy" @click="setView('link')">Email me a login link</button>
-        </div>
+        <button type="button" class="su-link su-self-start" :disabled="busy" @click="setView('link')">Email me a login link instead</button>
+        <p v-if="mode === 'signUp'" class="su-switch">Already have an account? <button type="button" class="su-link" @click="setMode('signIn')">Log in</button></p>
+        <p v-else class="su-switch">New here? <button type="button" class="su-link" @click="setMode('signUp')">Create a free account</button></p>
       </template>
+
 
       <p v-if="mode === 'reset'" class="su-switch">Remembered it? <button type="button" class="su-link" @click="setMode('signIn')">Back to log in</button></p>
 
@@ -388,12 +394,6 @@ defineExpose({ setMode })
 .su-h { margin: 0; font-size: clamp(24px, 2.6vw, 28px); line-height: 1.1; font-weight: 800; letter-spacing: -.035em; color: var(--iv-ink); }
 .su-sub { margin: 0; font-size: 15px; line-height: 1.5; color: var(--iv-soft); }
 
-/* A slim segmented pill: neutral, pill-ended and shorter than the button, so
-   it never reads as a second call to action (the dialog's rule). */
-.su-tabs { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 999px; background: var(--iv-chip); }
-.su-tab { height: 32px; border: 0; border-radius: 999px; background: none; cursor: pointer; font: 600 13.5px Inter, system-ui, sans-serif; color: var(--iv-muted); transition: background .15s, color .15s; }
-.su-tab:not(.is-on):hover { color: var(--iv-ink); }
-.su-tab.is-on { font-weight: 700; color: var(--iv-ink); background: #fff; box-shadow: 0 1px 3px rgba(20,23,27,.14); }
 
 .su-field { display: flex; flex-direction: column; gap: 6px; }
 .su-label { font-size: 13px; font-weight: 600; color: var(--iv-ink); }
@@ -429,6 +429,8 @@ defineExpose({ setMode })
 .su-btn--ghost:not(:disabled):hover { background: var(--iv-ground); }
 .su-ico { width: 17px; height: 17px; flex: none; }
 .su-alt { display: flex; flex-direction: column; gap: 10px; }
+.su-btn--provider { border: 0; height: 50px; background: #fff; color: var(--iv-ink); box-shadow: inset 0 0 0 1.5px rgba(20,23,27,.55); font-size: 16px; }
+.su-btn--provider:hover:not(:disabled) { background: var(--iv-ground); }
 .su-or { display: flex; align-items: center; gap: 12px; font: 500 12px var(--iv-mono); text-transform: uppercase; letter-spacing: .1em; color: var(--iv-muted); }
 .su-or::before, .su-or::after { content: ''; flex: 1; height: 1px; background: var(--iv-line); }
 
@@ -461,5 +463,5 @@ defineExpose({ setMode })
 .su-spinner { width: 14px; height: 14px; border-radius: 999px; border: 2px solid rgba(255,255,255,.3); border-top-color: #fff; animation: su-spin .7s linear infinite; }
 @keyframes su-spin { to { transform: rotate(360deg); } }
 
-.su-tab:focus-visible, .su-btn:focus-visible, .su-link:focus-visible, .su-reveal:focus-visible, .su-combo-btn:focus-visible { outline: 2px solid var(--iv-link); outline-offset: 2px; }
+.su-btn:focus-visible, .su-link:focus-visible, .su-reveal:focus-visible, .su-combo-btn:focus-visible { outline: 2px solid var(--iv-link); outline-offset: 2px; }
 </style>
