@@ -36,7 +36,6 @@
     "la2a:taper": "node scripts/la2a-ballistics.mjs --taper",
     "la2a:taper:selftest": "node scripts/la2a-ballistics.mjs --taper --selftest",
     "smoke": "node scripts/panel-smoke.mjs",
-    "invite": "node scripts/invite.mjs",
     "autosave:check": "node scripts/autosave-check.mjs",
     "help:shots": "node scripts/help-shots.mjs",
     "marketing:render": "node scripts/marketing-render.mjs",

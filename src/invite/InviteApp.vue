@@ -6,41 +6,35 @@
  * ink buttons, one orange highlight a screen — here the visitor's own handle —
  * teal for audio and links).
  *
- * Two halves, one page, so nothing is lost between them:
+ * ONE REUSABLE PAGE: personalised by the handle alone, so replying to a
+ * comment needs no setup — nothing is looked up. A link may add an effect's
+ * slug (`/hi/@x/room-denoise`) for a post about one plugin; the bare link
+ * shows a generic gift and onboarding asks which plugin it was.
  *
- *   LANDING (signed out)  the greeting with their handle, the gift (its name,
- *                         faceplate and the effect page's before / after, or
- *                         what a chain holds), and the sign-up form beside it.
- *                         The gift is what the account is FOR, so every button
- *                         names it ("Get Room Denoise").
- *   ONBOARDING (signed in) STEP 2 OF 3 "What are you working on?" (the
- *                         canvas's onboarding board; kept in the account's
- *                         user metadata as `use_case`, skippable), then STEP 3
- *                         "Where should it open?" — the effect page's demo
- *                         clip, their own recording (parked for the editor,
- *                         src/platform/fileHandoff.js) or the editor with no
- *                         audio yet — and the button that opens the editor with
- *                         the gift ready (src/invite/gift.js says how).
+ *   LANDING (signed out)   the greeting with their handle, the gift (the
+ *                          effect's faceplate and before / after, or a few
+ *                          faceplates), and the sign-up form beside it.
+ *   ONBOARDING (signed in) STEP 2 OF 3 "What are you working on?" (kept in
+ *                          the account's user metadata as `use_case`,
+ *                          skippable), then STEP 3 "Where should it open?" —
+ *                          with a "Which plugin was it?" picker when the link
+ *                          named none — and the button that opens the editor
+ *                          (src/invite/gift.js says how).
  *
- * The page is reusable: everything but the handle comes from the invite's gift
- * (supabase/migrations/…_invites.sql), and a handle with no invite still gets
- * a greeting and an account, just no particular gift. An email confirmation
- * link returns here (the auth store's redirect is this page's path), so the
- * onboarding picks up where the sign-up left off. Imports nothing from the
- * editor.
+ * An email confirmation link returns here (the auth store's redirect is this
+ * page's path), so onboarding picks up where the sign-up left off. Imports
+ * nothing from the editor.
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { AUTH_ENABLED, AUTH_PROVIDERS, SUPABASE_URL, SUPABASE_KEY, API_BASE } from '../auth/config.js'
 import { getSupabase } from '../auth/supabaseClient.js'
 import { createAuthStore, createAccountFetcher } from '../auth/authStore.js'
 import { MIN_PASSWORD } from '../auth/passwordStrength.js'
-import { createInviteApi, platformLabel } from '../api/invites.js'
-import { encodeShare } from '../audio/shareLink.js'
 import { putHandoffFile } from '../platform/fileHandoff.js'
 import { SUPPORTED_FORMATS, isSupportedFormat } from '../audio/loader.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
 import { inviteFromPath } from './route.js'
-import { describeGift, giftEditorHref, giftSharePayload } from './gift.js'
+import { describeEffect, effectChoices, effectForSlug, giftEditorHref, showcaseFaces } from './gift.js'
 import { USE_CASES } from './onboarding.js'
 import GiftPlayer from './GiftPlayer.vue'
 
@@ -50,47 +44,30 @@ const AUDIO = Object.fromEntries(
 )
 const PROVIDER_LABELS = { google: 'Google', apple: 'Apple', github: 'GitHub' }
 const FORMATS = SUPPORTED_FORMATS.map(f => f.toUpperCase()).join(', ')
+const OPTS = { audio: AUDIO, devBuild: DEV_TUNING_PANELS }
 
 const route = inviteFromPath(window.location.pathname)
 const client = AUTH_ENABLED ? getSupabase(SUPABASE_URL, SUPABASE_KEY) : null
 const auth = createAuthStore({ client, fetchAccount: createAccountFetcher(API_BASE) })
 auth.start()
-const api = createInviteApi(client)
 
-// ── The invite ────────────────────────────────────────────────────────────
+// ── The gift ──────────────────────────────────────────────────────────────
 
-const inviteStatus = ref(route ? 'loading' : 'none') // loading | ready | none
-const invite = ref(null)
-const gift = computed(() => describeGift(invite.value?.gift, { audio: AUDIO, devBuild: DEV_TUNING_PANELS }))
-const handle = computed(() => route?.display ?? '')
-const platform = computed(() => platformLabel(invite.value?.platform))
+/** Named by the link, or null (the bare link: a generic gift). */
+const linked = effectForSlug(route?.slug, OPTS)
+const CHOICES = effectChoices(DEV_TUNING_PANELS)
+const SHOWCASE = showcaseFaces(DEV_TUNING_PANELS)
+const handle = route?.display ?? ''
 
-const giftName = computed(() => {
-  if (!gift.value) return null
-  return gift.value.kind === 'plugin' ? gift.value.effect.name : gift.value.title
-})
-const getLabel = computed(() => {
-  if (!gift.value) return 'Create my free account'
-  return gift.value.kind === 'plugin' ? `Get ${gift.value.effect.name}` : 'Get the chain'
-})
-const headlineTail = computed(() => {
-  if (!gift.value) return 'you’re invited to crisp.fm.'
-  if (gift.value.kind === 'plugin') return `here’s ${gift.value.effect.name}.`
-  return 'here’s the exact chain.'
-})
-const lead = computed(() => {
-  const from = platform.value ? `You asked for it in the comments on ${platform.value}. ` : 'You asked for it in the comments. '
-  if (!gift.value) return 'crisp.fm is an audio editor that runs in your browser: studio effects for voice, before / after on your own recording, nothing to install.'
-  const what = gift.value.blurb || (gift.value.kind === 'plugin' ? gift.value.effect.headline : `${gift.value.plugins.length} effects, in order, at the settings from the post.`)
-  return `${from}${what}`
-})
+/** The effect onboarding opens: the link's, else the visitor's pick ('' = none). */
+const pickedId = ref(linked?.id ?? '')
+const effect = computed(() => linked ?? describeEffect(pickedId.value, OPTS))
 
-async function loadInvite() {
-  if (!route) return
-  const { invite: found } = await api.get(route.handle, route.code)
-  invite.value = found
-  inviteStatus.value = 'ready'
-}
+const getLabel = linked ? `Get ${linked.name}` : 'Get my gift'
+const headlineTail = linked ? `here’s ${linked.name}.` : 'your gift is ready.'
+const lead = linked
+  ? `You asked for it in the comments. ${linked.headline}`
+  : 'You asked for it in the comments. Create a free account and open it in crisp.fm: studio effects for voice that run in your browser, with nothing to install.'
 
 // ── Sign-up ───────────────────────────────────────────────────────────────
 
@@ -145,7 +122,6 @@ const audioChoice = ref(null) // demo | file | later
 const file = ref(null)
 const fileError = ref('')
 const opening = ref(false)
-let claimed = false
 
 const userEmail = computed(() => auth.user.value?.email ?? '')
 
@@ -153,22 +129,15 @@ watch(signedIn, (now) => {
   if (!now) return
   const saved = auth.user.value?.user_metadata?.use_case
   if (USE_CASES.some(u => u.id === saved)) useCase.value = saved
-  claimInvite()
 }, { immediate: true })
 
-watch(gift, (g) => {
-  // Not before the invite has loaded: the demo clip is the default when there is one.
-  if (audioChoice.value || inviteStatus.value === 'loading') return
-  audioChoice.value = g?.sample ? 'demo' : 'file'
+// The demo clip is the default when the effect has one; picking another
+// effect without one moves a demo choice to the visitor's own recording.
+watch(effect, (e) => {
+  if (audioChoice.value === 'demo' && !e?.sample) audioChoice.value = 'file'
+  else if (e?.sample && !file.value && audioChoice.value !== 'later') audioChoice.value = 'demo'
+  else if (!audioChoice.value) audioChoice.value = 'file'
 }, { immediate: true })
-
-/** Best effort: who signed up from which invite. Never blocks the gift. */
-async function claimInvite() {
-  if (claimed || !route || !signedIn.value) return
-  claimed = true
-  const { invite: found } = await api.claim(route.handle, route.code)
-  if (found) invite.value = found
-}
 
 async function continueFromWork() {
   step.value = 'audio'
@@ -199,10 +168,7 @@ function onDrop(e) {
   chooseFile(e.dataTransfer?.files?.[0])
 }
 
-const openLabel = computed(() => {
-  if (!gift.value) return 'Open crisp.fm'
-  return gift.value.kind === 'plugin' ? `Open ${gift.value.effect.name}` : 'Open the chain'
-})
+const openLabel = computed(() => (effect.value ? `Open ${effect.value.name}` : 'Open crisp.fm'))
 const canOpen = computed(() => audioChoice.value !== 'file' || !!file.value)
 
 async function openEditor() {
@@ -213,20 +179,13 @@ async function openEditor() {
     if (audioChoice.value === 'file' && file.value) {
       try { handoffKey = await putHandoffFile(file.value) } catch (err) { console.warn('Could not hand the file over:', err) }
     }
-    const payload = giftSharePayload(invite.value?.gift)
-    let shareCode = null
-    if (payload) {
-      try { shareCode = await encodeShare(payload) } catch (err) { console.warn('Could not encode the chain:', err) }
-    }
-    window.location.href = giftEditorHref(gift.value, audioChoice.value, { handoffKey, shareCode })
+    window.location.href = giftEditorHref(effect.value, audioChoice.value, { handoffKey })
   } finally {
     opening.value = false
   }
 }
 
 const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
-
-onMounted(loadInvite)
 </script>
 
 <template>
@@ -258,7 +217,7 @@ onMounted(loadInvite)
             <span class="on"></span><span class="on"></span><span :class="{ on: stepNumber === 3 }"></span>
           </div>
           <span class="iv-steplabel">Step {{ stepNumber }} of 3</span>
-          <span v-if="giftName" class="iv-giftchip"><span class="iv-dot" aria-hidden="true"></span>{{ giftName }} is yours</span>
+          <span v-if="linked" class="iv-giftchip"><span class="iv-dot" aria-hidden="true"></span>{{ linked.name }} is yours</span>
         </div>
 
         <template v-if="step === 'work'">
@@ -283,13 +242,20 @@ onMounted(loadInvite)
 
         <template v-else>
           <div class="iv-stephead">
-            <h1 class="iv-h2">{{ gift ? `Where should ${gift.kind === 'plugin' ? gift.effect.name : 'the chain'} open?` : 'Where should we start?' }}</h1>
-            <p class="iv-sub">{{ gift?.kind === 'chain' ? 'It opens in the chain window, every effect at the settings from the post.' : 'It opens in the editor in your browser. Turn it on and off to hear the difference.' }}</p>
+            <h1 class="iv-h2">{{ linked ? `Where should ${linked.name} open?` : 'Where should your gift open?' }}</h1>
+            <p class="iv-sub">It opens in the editor in your browser. Turn it on and off to hear the difference.</p>
           </div>
+          <label v-if="!linked" class="iv-field iv-pick">
+            <span>Which plugin was it?</span>
+            <select v-model="pickedId">
+              <option value="">Not sure — just open the editor</option>
+              <option v-for="c in CHOICES" :key="c.id" :value="c.id">{{ c.name }}</option>
+            </select>
+          </label>
           <div class="iv-tiles">
-            <button v-if="gift?.sample" type="button" class="iv-tile" :aria-pressed="String(audioChoice === 'demo')" @click="audioChoice = 'demo'">
+            <button v-if="effect?.sample" type="button" class="iv-tile" :aria-pressed="String(audioChoice === 'demo')" @click="audioChoice = 'demo'">
               <span class="iv-tile-title">On a demo clip</span>
-              <span class="iv-tile-text">{{ gift.sample.title }}, ready to play</span>
+              <span class="iv-tile-text">{{ effect.sample.title }}, ready to play</span>
             </button>
             <label
               class="iv-tile iv-drop" :class="{ 'iv-drop--over': dragging }" :aria-pressed="String(audioChoice === 'file')"
@@ -301,7 +267,7 @@ onMounted(loadInvite)
             </label>
             <button type="button" class="iv-tile" :aria-pressed="String(audioChoice === 'later')" @click="audioChoice = 'later'">
               <span class="iv-tile-title">I’ll choose a file there</span>
-              <span class="iv-tile-text">Open the editor with it ready</span>
+              <span class="iv-tile-text">{{ effect ? 'Open the editor with it ready' : 'Open the editor and pick a file' }}</span>
             </button>
           </div>
           <p v-if="fileError" class="iv-error" role="alert">{{ fileError }}</p>
@@ -326,19 +292,28 @@ onMounted(loadInvite)
         <!-- One column (phones): the form is below the gift, so say where. -->
         <a v-if="auth.state.status !== 'disabled'" href="#signup" class="iv-btn iv-jump">{{ getLabel }}</a>
 
-        <div v-if="inviteStatus === 'loading'" class="iv-card iv-gift iv-gift--loading" aria-busy="true">Finding your gift…</div>
-        <article v-else-if="gift" class="iv-card iv-gift">
+        <article v-if="linked" class="iv-card iv-gift">
           <div class="iv-gift-head">
-            <span class="iv-tag">{{ gift.kind === 'plugin' ? 'Plugin' : 'Plugin chain' }}</span>
-            <h2 class="iv-gift-title">{{ gift.kind === 'plugin' ? gift.effect.name : gift.title }}</h2>
-            <p v-if="gift.kind === 'plugin' && gift.effect.eyebrow" class="iv-gift-sub">{{ gift.effect.eyebrow }}</p>
+            <span class="iv-tag">Plugin</span>
+            <h2 class="iv-gift-title">{{ linked.name }}</h2>
+            <p v-if="linked.eyebrow" class="iv-gift-sub">{{ linked.eyebrow }}</p>
           </div>
-          <img v-if="gift.kind === 'plugin'" class="iv-face" :src="gift.effect.face" :alt="`${gift.effect.name}’s controls`" loading="eager" />
-          <ol v-else class="iv-chain">
-            <li v-for="(p, i) in gift.plugins" :key="i"><span class="iv-chain-n">{{ String(i + 1).padStart(2, '0') }}</span>{{ p }}</li>
-          </ol>
-          <GiftPlayer v-if="gift.sample" :sample="gift.sample" :effect-name="gift.effect.name" />
-          <a v-if="gift.kind === 'plugin'" :href="gift.effect.href" class="iv-more" target="_blank" rel="noopener">More about {{ gift.effect.name }}</a>
+          <img class="iv-face" :src="linked.face" :alt="`${linked.name}’s controls`" loading="eager" />
+          <GiftPlayer v-if="linked.sample" :sample="linked.sample" :effect-name="linked.name" />
+          <a :href="linked.href" class="iv-more" target="_blank" rel="noopener">More about {{ linked.name }}</a>
+        </article>
+        <article v-else class="iv-card iv-gift">
+          <div class="iv-gift-head">
+            <span class="iv-tag">Your gift</span>
+            <h2 class="iv-gift-title">The plugin from the post, ready to open</h2>
+            <p class="iv-gift-sub">It’s one of {{ CHOICES.length }} studio effects in crisp.fm. Sign up, tell us which one, and it opens on your own audio.</p>
+          </div>
+          <div class="iv-faces">
+            <figure v-for="f in SHOWCASE" :key="f.id">
+              <img :src="f.face" :alt="`${f.name}’s controls`" loading="eager" />
+              <figcaption>{{ f.name }}</figcaption>
+            </figure>
+          </div>
         </article>
 
         <ul class="iv-points">
@@ -353,12 +328,12 @@ onMounted(loadInvite)
         <template v-if="auth.state.status === 'disabled'">
           <h2 id="signup-title" class="iv-h2">Your gift is ready</h2>
           <p class="iv-sub">Open it in the editor.</p>
-          <a class="iv-btn iv-btn--wide" :href="giftEditorHref(gift, 'later')">{{ gift ? `Open ${giftName}` : 'Open crisp.fm' }}</a>
+          <a class="iv-btn iv-btn--wide" :href="giftEditorHref(linked, 'later')">{{ linked ? `Open ${linked.name}` : 'Open crisp.fm' }}</a>
         </template>
 
         <template v-else-if="mode === 'sent'">
           <h2 id="signup-title" class="iv-h2">Check your inbox</h2>
-          <p class="iv-sub">We sent a link to <strong>{{ email }}</strong>. Open it on this device and {{ giftName ? `${giftName} will be waiting` : 'you’ll land back here' }}.</p>
+          <p class="iv-sub">We sent a link to <strong>{{ email }}</strong>. Open it on this device and {{ linked ? `${linked.name} will be waiting` : 'your gift will be waiting' }}.</p>
           <button type="button" class="iv-btn iv-btn--ghost iv-btn--wide" :disabled="busy || resent" @click="resend">{{ resent ? 'Sent again' : 'Send it again' }}</button>
           <button type="button" class="iv-textbtn" @click="mode = 'signUp'; resent = false">Use a different email</button>
           <p v-if="formError" class="iv-error" role="alert">{{ formError }}</p>
@@ -366,7 +341,7 @@ onMounted(loadInvite)
 
         <template v-else>
           <h2 id="signup-title" class="iv-h2">{{ mode === 'signUp' ? 'Create a free account' : 'Log in' }}</h2>
-          <p class="iv-sub">{{ giftName ? `${giftName} opens right after.` : 'You’ll be in the editor right after.' }}{{ mode === 'signUp' ? ' No card needed.' : '' }}</p>
+          <p class="iv-sub">{{ linked ? `${linked.name} opens right after.` : 'Your gift opens right after.' }}{{ mode === 'signUp' ? ' No card needed.' : '' }}</p>
 
           <div v-if="AUTH_PROVIDERS.length" class="iv-providers">
             <button v-for="p in AUTH_PROVIDERS" :key="p" type="button" class="iv-btn iv-btn--ghost iv-btn--wide" @click="withProvider(p)">
@@ -460,6 +435,15 @@ onMounted(loadInvite)
 .iv-chain li { display: flex; gap: 14px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--iv-line); font-size: 16px; font-weight: 600; color: var(--iv-ink); }
 .iv-chain li:first-child { border-top: 0; }
 .iv-chain-n { font: 500 12px var(--iv-mono); color: var(--iv-muted); }
+.iv-faces { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.iv-faces figure { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.iv-faces img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; border-radius: 8px; background: #0b0e12; }
+.iv-faces figcaption { font-size: 13px; font-weight: 600; color: var(--iv-soft); }
+.iv-pick select {
+  height: 46px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(20,23,27,.2); background: #fff;
+  font: 400 16px Inter, system-ui, sans-serif; color: var(--iv-ink);
+}
+.iv-pick select:focus-visible { outline: 2px solid var(--iv-link); outline-offset: 2px; }
 .iv-more { font-size: 14px; font-weight: 600; align-self: flex-start; }
 .iv-points { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .iv-points li { display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.45; color: var(--iv-soft); }
