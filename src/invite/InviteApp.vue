@@ -258,9 +258,8 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
         <p class="iv-crumb">A gift for <span class="iv-hi">{{ handle }}</span></p>
         <h1 class="iv-h1"><span class="iv-hi">{{ handle }}</span>, {{ headlineTail }}</h1>
         <p class="iv-lead">{{ lead }}</p>
-        <!-- One column (phones): the form is below the gift, so say where. -->
 
-        <article v-if="linked" class="iv-card iv-gift">
+        <article v-if="linked" class="iv-gift">
           <div class="iv-gift-head">
             <span class="iv-tag">Plugin</span>
             <h2 class="iv-gift-title">{{ linked.name }}</h2>
@@ -270,7 +269,7 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
           <GiftPlayer v-if="linked.sample" :sample="linked.sample" :effect-name="linked.name" />
           <a :href="linked.href" class="iv-more" target="_blank" rel="noopener">More about {{ linked.name }}</a>
         </article>
-        <article v-else class="iv-card iv-gift">
+        <article v-else class="iv-gift">
           <div class="iv-gift-head">
             <span class="iv-tag">Your gift</span>
             <h2 class="iv-gift-title">The plugin from the post, ready to open</h2>
@@ -353,7 +352,7 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
   display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 48px; align-items: start;
 }
 .iv-pitch { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
-.iv-gift { padding: 24px; display: flex; flex-direction: column; gap: 18px; }
+.iv-gift { display: flex; flex-direction: column; gap: 18px; }
 .iv-gift--loading { color: var(--iv-muted); font-size: 15px; }
 .iv-gift-head { display: flex; flex-direction: column; gap: 6px; }
 .iv-tag { align-self: flex-start; font: 600 11px var(--iv-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--iv-highlight); }
