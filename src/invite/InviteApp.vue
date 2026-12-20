@@ -46,6 +46,10 @@ const FORMATS = SUPPORTED_FORMATS.map(f => f.toUpperCase()).join(', ')
 const OPTS = { audio: AUDIO, devBuild: DEV_TUNING_PANELS }
 
 const route = inviteFromPath(window.location.pathname)
+// Landing layout on a desktop: two columns (pitch beside the form, the
+// default) or ONE centred column (`?layout=single`: greeting, gift, form,
+// points). Below 960 px both are the same single column.
+const singleColumn = new URLSearchParams(window.location.search).get('layout') === 'single'
 const client = AUTH_ENABLED ? getSupabase(SUPABASE_URL, SUPABASE_KEY) : null
 const auth = createAuthStore({ client, fetchAccount: createAccountFetcher(API_BASE) })
 auth.start()
@@ -253,7 +257,7 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
     </main>
 
     <!-- ── Landing (signed out) ────────────────────────────────────────── -->
-    <main v-else class="iv-landing">
+    <main v-else class="iv-landing" :class="{ 'iv-landing--single': singleColumn }">
       <section class="iv-pitch">
         <p class="iv-crumb">A gift for <span class="iv-hi">{{ handle }}</span></p>
         <h1 class="iv-h1"><span class="iv-hi">{{ handle }}</span>, {{ headlineTail }}</h1>
@@ -425,6 +429,22 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
 .iv-foot nav { display: flex; gap: 18px; }
 .iv-foot a { color: var(--iv-muted); text-decoration: none; }
 .iv-foot a:hover { color: var(--iv-ink); }
+
+/* ONE CENTRED COLUMN on a desktop (`?layout=single`): the greeting centred
+   over the gift, the form under it, the selling points last. */
+@media (min-width: 961px) {
+  .iv-landing--single { display: flex; flex-direction: column; align-items: center; gap: 28px; max-width: 720px; padding-top: 40px; }
+  .iv-landing--single .iv-pitch { display: contents; }
+  .iv-landing--single .iv-crumb,
+  .iv-landing--single .iv-h1,
+  .iv-landing--single .iv-lead { text-align: center; }
+  .iv-landing--single .iv-lead { margin-top: -10px; }
+  .iv-landing--single .iv-jump { display: inline-flex; align-self: center; }
+  .iv-landing--single .iv-gift { width: 100%; margin-top: 8px; }
+  .iv-landing--single .iv-signup { position: static; width: min(480px, 100%); scroll-margin-top: 24px; }
+  .iv-landing--single .iv-points { order: 1; width: 100%; margin-top: 12px; text-align: center; }
+  .iv-landing--single .iv-points li { align-items: center; }
+}
 
 @media (max-width: 960px) {
   /* One column: greeting, gift, then the form, with the selling points last —
