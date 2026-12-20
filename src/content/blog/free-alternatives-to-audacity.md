@@ -94,7 +94,7 @@ Best of all, most of these effects are completely free to use without the need t
 
 ## 2. Tenacity — best if you like Audacity but want a fork
 
-![The Tenacity website, showing the Tenacity editor with a stereo track and a label track](/blog/free-alternatives-to-audacity/tenacity.jpg "Tenacity: the familiar Audacity layout, maintained by volunteers")
+![The Tenacity editor with two audio tracks, its toolbars and level meters](/blog/free-alternatives-to-audacity/tenacity.jpg "Tenacity: the familiar Audacity layout, maintained by volunteers")
 
 Tenacity is a community-maintained, open-source fork of Audacity, started in 2021 in response to the telemetry and privacy-policy controversy after Muse Group bought Audacity. It looks and works much like Audacity 3, with its own direction on features and development.
 
@@ -117,7 +117,7 @@ Tenacity is a community-maintained, open-source fork of Audacity, started in 202
 
 ## 3. Ocenaudio — best for quick, simple edits
 
-![The Ocenaudio website, with a screenshot of the editor and its file list](/blog/free-alternatives-to-audacity/ocenaudio.jpg "Ocenaudio: a clean single-file editor for Windows, macOS and Linux")
+![The Ocenaudio editor with a stereo FLAC file open, its file list and level meters](/blog/free-alternatives-to-audacity/ocenaudio.jpg "Ocenaudio: a clean single-file editor for Windows, macOS and Linux")
 
 Ocenaudio is a free, cross-platform editor focused on single files. It is full featured, offers real-time effects, and has a clean, uncluttered interface.
 
@@ -140,7 +140,7 @@ Ocenaudio is a free, cross-platform editor focused on single files. It is full f
 
 ## 4. GarageBand — best for Mac users mixing voice and music
 
-![GarageBand on a MacBook, showing several music tracks and a vocal track](/blog/free-alternatives-to-audacity/garageband.jpg "GarageBand: Apple's free multitrack studio (image: apple.com)")
+![GarageBand with several music tracks, a guitar track and a vocal track, and the on-screen keyboard open](/blog/free-alternatives-to-audacity/garageband.jpg "GarageBand: Apple's free multitrack studio")
 
 GarageBand comes free with Macs, iPhones and iPads. It's a music-first multitrack studio with good-sounding built-in instruments and effects, and it's perfectly capable of recording and editing a podcast with intro music.
 
@@ -186,7 +186,7 @@ AudioMass is a free, open-source waveform editor that runs in the browser. It co
 
 ## 6. Reaper — best for power users who want a full DAW
 
-![The Reaper website, showing a multitrack project and mixer](/blog/free-alternatives-to-audacity/reaper.jpg "Reaper: a full DAW with multitrack recording, routing and mixing")
+![Reaper with a multitrack project above its mixer](/blog/free-alternatives-to-audacity/reaper.jpg "Reaper: a full DAW with multitrack recording, routing and mixing")
 
 Reaper is a professional digital audio workstation with a famously generous model: you can download and evaluate the full program, then buy an inexpensive license. It's fast, light, endlessly customisable and supports virtually every plugin format.
 
