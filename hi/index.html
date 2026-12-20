@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f5f7f9" />
+    <title>Your invite — crisp.fm</title>
+    <meta name="description" content="The plugin you asked for, ready in your browser. Create a free crisp.fm account to get it." />
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="light" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="crisp.fm" />
+    <meta property="og:title" content="Your invite to crisp.fm" />
+    <meta property="og:description" content="The plugin you asked for, ready in your browser. Nothing to install." />
+    <meta name="twitter:card" content="summary" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+    <style>
+      /* The light web theme ("Ink + orange", the blog's): ink buttons, one
+         orange highlight, teal for audio and links. */
+      :root {
+        color-scheme: light;
+        --iv-ground: #f5f7f9; --iv-surface: #ffffff; --iv-ink: #14171b; --iv-soft: #3d4650; --iv-muted: #56606b;
+        --iv-line: rgba(20,23,27,.1); --iv-highlight: #b84a14; --iv-link: #0b6b78; --iv-audio: #2a8f99; --iv-chip: #dfe3e8;
+        --iv-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+      }
+      body { margin: 0; background: var(--iv-ground); color: var(--iv-soft); font: 16px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+      a { color: var(--iv-link); text-underline-offset: 3px; }
+      a:hover { color: var(--iv-ink); }
+    </style>
+  </head>
+  <body>
+    <div id="invite"></div>
+    <script type="module" src="/src/invite/main.js"></script>
+  </body>
+</html>
