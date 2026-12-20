@@ -26,10 +26,9 @@
  * nothing from the editor.
  */
 import { computed, ref, watch } from 'vue'
-import { AUTH_ENABLED, AUTH_PROVIDERS, SUPABASE_URL, SUPABASE_KEY, API_BASE } from '../auth/config.js'
+import { AUTH_ENABLED, SUPABASE_URL, SUPABASE_KEY, API_BASE } from '../auth/config.js'
 import { getSupabase } from '../auth/supabaseClient.js'
 import { createAuthStore, createAccountFetcher } from '../auth/authStore.js'
-import { MIN_PASSWORD } from '../auth/passwordStrength.js'
 import { putHandoffFile } from '../platform/fileHandoff.js'
 import { SUPPORTED_FORMATS, isSupportedFormat } from '../audio/loader.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
@@ -37,12 +36,12 @@ import { inviteFromPath } from './route.js'
 import { describeEffect, effectChoices, effectForSlug, giftEditorHref, showcaseFaces } from './gift.js'
 import { USE_CASES } from './onboarding.js'
 import GiftPlayer from './GiftPlayer.vue'
+import InviteSignup from './InviteSignup.vue'
 
 const AUDIO = Object.fromEntries(
   Object.entries(import.meta.glob('../content/marketing/audio/*.json', { eager: true, import: 'default' }))
     .map(([path, m]) => [path.replace(/^.*\/(.+)\.json$/, '$1'), m]),
 )
-const PROVIDER_LABELS = { google: 'Google', apple: 'Apple', github: 'GitHub' }
 const FORMATS = SUPPORTED_FORMATS.map(f => f.toUpperCase()).join(', ')
 const OPTS = { audio: AUDIO, devBuild: DEV_TUNING_PANELS }
 
@@ -71,46 +70,12 @@ const lead = linked
 
 // ── Sign-up ───────────────────────────────────────────────────────────────
 
-const mode = ref('signUp') // signUp | signIn | sent
-const email = ref('')
-const password = ref('')
-const busy = ref(false)
-const formError = ref('')
-const resent = ref(false)
-
-async function submit() {
-  formError.value = ''
-  if (mode.value === 'signUp' && password.value.length < MIN_PASSWORD) {
-    formError.value = `Use at least ${MIN_PASSWORD} characters for the password.`
-    return
-  }
-  busy.value = true
-  try {
-    if (mode.value === 'signUp') {
-      const r = await auth.signUp(email.value.trim(), password.value)
-      if (r.error) formError.value = r.error
-      else if (r.needsConfirmation) mode.value = 'sent'
-    } else {
-      const r = await auth.signInWithPassword(email.value.trim(), password.value)
-      if (r.error) formError.value = r.error
-    }
-  } finally {
-    busy.value = false
-  }
-}
-
-async function withProvider(p) {
-  formError.value = ''
-  const r = await auth.signInWithProvider(p)
-  if (r?.error) formError.value = r.error
-}
-
-async function resend() {
-  busy.value = true
-  const r = await auth.resendConfirmation(email.value.trim())
-  busy.value = false
-  if (r.error) formError.value = r.error
-  else resent.value = true
+/** The form (InviteSignup.vue, the editor's AuthDialog on this theme). */
+const signupForm = ref(null)
+const recovering = computed(() => auth.state.dialog === 'recovery')
+function showLogIn() {
+  signupForm.value?.setMode('signIn')
+  document.getElementById('signup')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 // ── Onboarding ────────────────────────────────────────────────────────────
@@ -192,11 +157,8 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
   <div class="iv">
     <header class="iv-top">
       <a href="/" class="iv-logo" aria-label="crisp.fm"><img src="/crisp-fm-logo-ink.svg" alt="crisp.fm" /></a>
-      <template v-if="!signedIn && auth.state.status !== 'disabled'">
-        <button v-if="mode !== 'signIn'" type="button" class="iv-toplink" @click="mode = 'signIn'; formError = ''">Log in</button>
-        <button v-else type="button" class="iv-toplink" @click="mode = 'signUp'; formError = ''">Create an account</button>
-      </template>
-      <a v-else-if="signedIn" href="/" class="iv-toplink">Skip for now</a>
+      <button v-if="!signedIn && !recovering && auth.state.status !== 'disabled'" type="button" class="iv-toplink" @click="showLogIn">Log in</button>
+      <a v-else-if="signedIn && !recovering" href="/" class="iv-toplink">Skip for now</a>
     </header>
 
     <!-- ── No handle in the link ───────────────────────────────────────── -->
@@ -206,6 +168,13 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
         <h1 class="iv-h1 iv-h1--sm">This invite link is not complete.</h1>
         <p class="iv-lead">Check the link in the reply you got: it looks like <span class="iv-mono">crisp.fm/hi/@yourname</span>.</p>
         <a href="/" class="iv-btn">Open crisp.fm</a>
+      </div>
+    </main>
+
+    <!-- ── A password reset link landed here ───────────────────────────── -->
+    <main v-else-if="recovering" class="iv-solo">
+      <div class="iv-card iv-card--narrow iv-card--form">
+        <InviteSignup :auth="auth" initial-mode="recovery" @done="auth.state.dialog = null" />
       </div>
     </main>
 
@@ -331,48 +300,10 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
           <a class="iv-btn iv-btn--wide" :href="giftEditorHref(linked, 'later')">{{ linked ? `Open ${linked.name}` : 'Open crisp.fm' }}</a>
         </template>
 
-        <template v-else-if="mode === 'sent'">
-          <h2 id="signup-title" class="iv-h2">Check your inbox</h2>
-          <p class="iv-sub">We sent a link to <strong>{{ email }}</strong>. Open it on this device and {{ linked ? `${linked.name} will be waiting` : 'your gift will be waiting' }}.</p>
-          <button type="button" class="iv-btn iv-btn--ghost iv-btn--wide" :disabled="busy || resent" @click="resend">{{ resent ? 'Sent again' : 'Send it again' }}</button>
-          <button type="button" class="iv-textbtn" @click="mode = 'signUp'; resent = false">Use a different email</button>
-          <p v-if="formError" class="iv-error" role="alert">{{ formError }}</p>
-        </template>
-
-        <template v-else>
-          <h2 id="signup-title" class="iv-h2">{{ mode === 'signUp' ? 'Create a free account' : 'Log in' }}</h2>
-          <p class="iv-sub">{{ linked ? `${linked.name} opens right after.` : 'Your gift opens right after.' }}{{ mode === 'signUp' ? ' No card needed.' : '' }}</p>
-
-          <div v-if="AUTH_PROVIDERS.length" class="iv-providers">
-            <button v-for="p in AUTH_PROVIDERS" :key="p" type="button" class="iv-btn iv-btn--ghost iv-btn--wide" @click="withProvider(p)">
-              Continue with {{ PROVIDER_LABELS[p] }}
-            </button>
-            <div class="iv-or" aria-hidden="true"><span>or</span></div>
-          </div>
-
-          <form class="iv-form" @submit.prevent="submit">
-            <label class="iv-field">
-              <span>Email</span>
-              <input v-model="email" type="email" required :autocomplete="mode === 'signIn' ? 'username' : 'email'" placeholder="you@example.com" />
-            </label>
-            <label class="iv-field">
-              <span>Password</span>
-              <input v-model="password" type="password" required :minlength="mode === 'signUp' ? MIN_PASSWORD : undefined" :autocomplete="mode === 'signIn' ? 'current-password' : 'new-password'" :placeholder="mode === 'signUp' ? `At least ${MIN_PASSWORD} characters` : ''" />
-            </label>
-            <p v-if="formError" class="iv-error" role="alert">{{ formError }}</p>
-            <button type="submit" class="iv-btn iv-btn--wide" :disabled="busy || auth.state.status === 'loading'">
-              {{ busy ? 'One moment…' : mode === 'signUp' ? getLabel : 'Log in' }}
-            </button>
-          </form>
-
-          <p v-if="mode === 'signUp'" class="iv-legal">
-            By creating an account you agree to the <a href="/terms/" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy/" target="_blank" rel="noopener">Privacy Policy</a>.
-          </p>
-          <p class="iv-switch">
-            <template v-if="mode === 'signUp'">Already have an account? <button type="button" class="iv-textbtn" @click="mode = 'signIn'; formError = ''">Log in</button></template>
-            <template v-else>New to crisp.fm? <button type="button" class="iv-textbtn" @click="mode = 'signUp'; formError = ''">Create a free account</button></template>
-          </p>
-        </template>
+        <InviteSignup
+          v-else ref="signupForm" :auth="auth" :get-label="getLabel"
+          :subtitle="`${linked ? `${linked.name} opens` : 'Your gift opens'} right after. No card needed.`"
+        />
       </aside>
     </main>
 
@@ -450,20 +381,14 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
 .iv-points strong { color: var(--iv-ink); }
 .iv-n { font: 500 12px var(--iv-mono); color: var(--iv-muted); }
 
-.iv-signup { position: sticky; top: 24px; padding: 32px; display: flex; flex-direction: column; gap: 18px; }
-.iv-providers { display: flex; flex-direction: column; gap: 10px; }
-.iv-or { display: flex; align-items: center; gap: 12px; font: 500 12px var(--iv-mono); text-transform: uppercase; letter-spacing: .1em; color: var(--iv-muted); }
-.iv-or::before, .iv-or::after { content: ''; flex: 1; height: 1px; background: var(--iv-line); }
-.iv-form { display: flex; flex-direction: column; gap: 14px; }
+.iv-signup { position: sticky; top: 24px; padding: 28px 32px 32px; display: flex; flex-direction: column; gap: 18px; }
+.iv-card--form { align-items: stretch; }
 .iv-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--iv-ink); }
 .iv-field input {
   height: 46px; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(20,23,27,.2); background: #fff;
   font: 400 16px Inter, system-ui, sans-serif; color: var(--iv-ink);
 }
 .iv-field input::placeholder { color: #8a939c; }
-.iv-legal { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--iv-muted); }
-.iv-switch { margin: 0; font-size: 14px; color: var(--iv-soft); }
-.iv-switch .iv-textbtn { padding: 0; font-size: 14px; color: var(--iv-link); }
 
 /* ── Onboarding ── */
 .iv-solo { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 40px 72px; }
