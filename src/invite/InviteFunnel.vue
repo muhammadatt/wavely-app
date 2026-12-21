@@ -262,7 +262,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
       <h1 class="fn-h1">{{ def.title }}</h1>
       <div class="fn-options" role="radiogroup" :aria-label="def.title">
         <button
-          v-for="o in optionsFor(current, answers)" :key="o.id" type="button" class="fn-option" role="radio"
+          v-for="o in def.options" :key="o.id" type="button" class="fn-option" role="radio"
           :aria-checked="String(answers[current] === o.id)" @click="pick(o.id)"
         >
           <span>{{ o.title }}</span>
