@@ -122,7 +122,7 @@ export const ACX = Object.freeze([
  * The screens, in order. `kind`:
  *   single  one answer, which moves on by itself
  *   multi   several, then Continue
- *   proof   the before / after for their top problem
+ *   proof   the before / after of the fix for their biggest problem
  *   build   the "building your setup" pause
  *   plan    the plan and the offer
  */
@@ -130,6 +130,9 @@ const SCREENS = [
   { id: 'making', kind: 'single', title: 'What are you making?', options: MAKING },
   { id: 'room', kind: 'single', title: 'Where do you record?', options: ROOMS },
   { id: 'pains', kind: 'multi', title: 'What gets in the way of a great sound?', sub: 'Pick all that apply.', options: PAINS },
+  // Several picked: which matters most. The proof plays its fix, and the plan
+  // always keeps its card (optionsFor narrows the list to what they picked).
+  { id: 'top', kind: 'single', title: 'Which one bothers you most?', options: PAINS, when: a => pickedPains(a).length > 1 },
   { id: 'proof', kind: 'proof' },
   { id: 'tool', kind: 'single', title: 'What do you use now?', options: TOOLS },
   { id: 'acx', kind: 'single', title: 'Has ACX ever sent a file back?', options: ACX, when: a => a.making === 'audiobook' },
@@ -173,6 +176,30 @@ export function screen(id) {
 
 const byId = (list, id) => list.find(x => x.id === id) ?? null
 
+/** The pains they picked, in the order the question lists them. */
+export function pickedPains(answers = {}) {
+  const picked = answers.pains ?? []
+  return PAINS.filter(p => picked.includes(p.id)).map(p => p.id)
+}
+
+/**
+ * The problem that matters most: the one picked on "Which one bothers you
+ * most?", or the only one picked; null with none (or before they have said).
+ */
+export function topPain(answers = {}) {
+  const picked = pickedPains(answers)
+  if (picked.length === 1) return picked[0]
+  return picked.includes(answers.top) ? answers.top : null
+}
+
+/** A screen's options for these answers: "Which one…" lists only what they picked. */
+export function optionsFor(screenId, answers = {}) {
+  const opts = screen(screenId)?.options ?? []
+  if (screenId !== 'top') return opts
+  const picked = pickedPains(answers)
+  return opts.filter(o => picked.includes(o.id))
+}
+
 /** The reply line under a single-choice answer, or ''. */
 export function replyFor(screenId, optionId) {
   const opt = byId(screen(screenId)?.options ?? [], optionId)
@@ -200,8 +227,10 @@ export function planLead(answers = {}) {
   const making = byId(MAKING, answers.making)
   const what = making ? `your ${making.noun}` : 'your recordings'
   if (!pains) return `Here’s where to start with ${what}, and what your free week of Pro unlocks.`
-  const many = (answers.pains ?? []).filter(id => PAINS.some(p => p.id === id)).length > 1
-  return `You said ${pains} ${many ? 'get' : 'gets'} in the way of ${what}. Here’s what fixes ${many ? 'them' : 'it'}, in the order to use ${many ? 'them' : 'it'}.`
+  const many = pickedPains(answers).length > 1
+  const top = many ? byId(PAINS, topPain(answers)) : null
+  const most = top ? `, ${top.short} most of all` : ''
+  return `You said ${pains} ${many ? 'get' : 'gets'} in the way of ${what}${most}. Here’s what fixes ${many ? 'them' : 'it'}, in the order to use ${many ? 'them' : 'it'}.`
 }
 
 /** The line comparing against what they use now, or ''. */
@@ -225,7 +254,9 @@ export const PRO_EFFECTS = Object.freeze({
  * Up to `max` plan cards for the answers, best first:
  *   { painId, effect (a window id or null for the chain), why, pro, sampleIds }
  * The linked gift (an effect named by the invite link) leads when given.
- * Effects are not repeated; with no pains, a sensible default per segment.
+ * The biggest problem (topPain) always gets a card, marked `top`, even when
+ * more were picked than fit; the cards are then listed in the order to use
+ * them. Effects are not repeated; with no pains, a sensible default per segment.
  */
 export function recommend(answers = {}, { gift = null, max = 3 } = {}) {
   const out = []
@@ -233,19 +264,29 @@ export function recommend(answers = {}, { gift = null, max = 3 } = {}) {
   const add = (card) => {
     if (out.length >= max) return
     const key = card.effect ?? 'chain'
-    if (seen.has(key)) return
+    if (seen.has(key)) {
+      // Already a card (the gift is their top problem's fix): it carries the mark.
+      if (card.top) out.find(c => (c.effect ?? 'chain') === key).top = true
+      return
+    }
     seen.add(key)
     out.push(card)
   }
   if (gift) add({ painId: null, effect: gift, why: null, pro: !!PRO_EFFECTS[gift], sampleIds: [], gift: true })
+  const top = topPain(answers)
   const pains = FIX_ORDER.filter(id => (answers.pains ?? []).includes(id)).map(id => byId(PAINS, id))
-  for (const p of pains) {
-    add({
-      painId: p.id, effect: p.effect, why: p.why,
-      pro: p.effect ? !!PRO_EFFECTS[p.effect] : true,
-      sampleIds: p.samples[answers.making] ?? p.samples['*'] ?? [],
-    })
-  }
+  const card = p => ({
+    painId: p.id, effect: p.effect, why: p.why,
+    pro: p.effect ? !!PRO_EFFECTS[p.effect] : true,
+    sampleIds: p.samples[answers.making] ?? p.samples['*'] ?? [],
+    ...(p.id === top ? { top: true } : {}),
+  })
+  // Choose with the biggest problem first, so it is never the one cut…
+  const start = out.length
+  for (const p of [...pains.filter(p => p.id === top), ...pains.filter(p => p.id !== top)]) add(card(p))
+  // …then list the chosen in the order to use them.
+  const chosen = out.splice(start).sort((a, b) => FIX_ORDER.indexOf(a.painId) - FIX_ORDER.indexOf(b.painId))
+  out.push(...chosen)
   if (!pains.length) {
     // Nothing picked: the fixes nearly every voice wants.
     for (const id of DEFAULT_PAINS[answers.making] ?? DEFAULT_PAINS['*']) {
@@ -273,8 +314,15 @@ const DEFAULT_PAINS = {
   '*': ['noise', 'levels', 'polish'],
 }
 
-/** The first effect a set of cards points at (for the proof and the editor), or null. */
+/**
+ * The effect the proof plays and the editor opens with, or null: the fix for
+ * their biggest problem when they named problems (null when that fix is the
+ * Effect Chain, which has no clip), else the plan's first effect (the gift, or
+ * the default).
+ */
 export function leadEffect(cards = []) {
+  const top = cards.find(c => c.top)
+  if (top) return top.effect
   return cards.find(c => c.effect)?.effect ?? null
 }
 
@@ -311,7 +359,7 @@ export function perItemLine(answers, perMonthMinor, currency, format) {
 /** The answers as stored in the account's user metadata (`onboarding`). */
 export function storedAnswers(answers = {}, { skipped = false, now = new Date() } = {}) {
   const keep = {}
-  for (const k of ['making', 'room', 'tool', 'acx', 'cadence']) {
+  for (const k of ['making', 'room', 'top', 'tool', 'acx', 'cadence']) {
     if (typeof answers[k] === 'string') keep[k] = answers[k]
   }
   if (Array.isArray(answers.pains)) keep.pains = answers.pains.filter(p => PAINS.some(x => x.id === p))

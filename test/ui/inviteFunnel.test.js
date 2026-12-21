@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  screensFor, nextScreen, previousScreen, questionCount, replyFor, recommend, leadEffect,
+  screensFor, nextScreen, previousScreen, optionsFor, topPain, pickedPains, questionCount, replyFor, recommend, leadEffect,
   planTitle, planLead, painPhrase, toolLine, buildSteps, perItemLine, storedAnswers,
   MAKING, ROOMS, PAINS, TOOLS, CADENCES, ACX, PRO_EFFECTS, FIX_ORDER, ACX_CARD,
 } from '../../src/invite/funnel.js'
@@ -20,6 +20,10 @@ test('the path: five questions, a sixth for audiobooks, and no proof without a c
   assert.deepEqual(ids(screensFor({})), ['making', 'room', 'pains', 'proof', 'tool', 'cadence', 'build', 'plan'])
   assert.deepEqual(ids(screensFor({ making: 'audiobook' })), ['making', 'room', 'pains', 'proof', 'tool', 'acx', 'cadence', 'build', 'plan'])
   assert.deepEqual(ids(screensFor({}, { hasProof: false })), ['making', 'room', 'pains', 'tool', 'cadence', 'build', 'plan'])
+  // Several problems: which matters most, before the proof.
+  assert.deepEqual(ids(screensFor({ pains: ['noise', 'hum'] })), ['making', 'room', 'pains', 'top', 'proof', 'tool', 'cadence', 'build', 'plan'])
+  assert.equal(ids(screensFor({ pains: ['noise'] })).includes('top'), false)
+  assert.equal(questionCount({ pains: ['noise', 'hum'] }), 6)
   assert.equal(questionCount({}), 5)
   assert.equal(questionCount({ making: 'audiobook' }), 6)
   assert.equal(nextScreen('tool', { making: 'audiobook' }), 'acx')
@@ -81,6 +85,34 @@ test('recommend: the gift leads, pains follow in order, no repeats, at most thre
   assert.equal(recommend({}).length, 3)
 })
 
+test('the biggest problem: asked only with several, and it leads the proof', () => {
+  const a = { pains: ['sibilance', 'noise', 'hum'] }
+  assert.deepEqual(pickedPains(a), ['noise', 'sibilance', 'hum'])
+  assert.deepEqual(optionsFor('top', a).map(o => o.id), ['noise', 'sibilance', 'hum'])
+  assert.equal(optionsFor('making', a).length > 0, true)
+  assert.equal(topPain(a), null)
+  assert.equal(topPain({ pains: ['hum'] }), 'hum')
+  assert.equal(topPain({ ...a, top: 'echo' }), null) // not one they picked
+  // Listed in the order to use them, but the proof plays the one that bothers them most.
+  const cards = recommend({ ...a, top: 'sibilance' })
+  assert.deepEqual(cards.map(c => c.effect), ['hum-remover', 'spectral-denoise', 'de-esser'])
+  assert.equal(leadEffect(cards), 'de-esser')
+  assert.equal(cards.find(c => c.top).painId, 'sibilance')
+  // More picked than fit: the biggest problem is never the one cut.
+  const many = recommend({ pains: ['echo', 'hum', 'noise', 'dull'], top: 'dull' })
+  assert.deepEqual(many.map(c => c.effect), ['dereverb', 'hum-remover', 'air-band'])
+  assert.equal(leadEffect(many), 'air-band')
+  // A gift leads the plan, but not the proof, once they have named a problem.
+  const gifted = recommend({ ...a, top: 'hum' }, { gift: 'opto-smooth' })
+  assert.equal(gifted[0].gift, true)
+  assert.equal(leadEffect(gifted), 'hum-remover')
+  // The gift IS their top problem's fix: it carries the mark.
+  assert.equal(leadEffect(recommend({ pains: ['noise', 'hum'], top: 'noise' }, { gift: 'spectral-denoise' })), 'spectral-denoise')
+  // Their biggest problem is slow editing: the chain, which has no clip.
+  assert.equal(leadEffect(recommend({ pains: ['slow', 'hum'], top: 'slow' })), null)
+  assert.match(planLead({ making: 'podcast', pains: ['noise', 'hum'], top: 'hum' }), /hum most of all\./)
+})
+
 test('an audiobook plan always ends on Loudness Normalize at the ACX target, a published free effect', () => {
   const cards = recommend({ making: 'audiobook', pains: ['sibilance', 'noise', 'echo'] })
   assert.deepEqual(cards.map(c => c.effect), ['dereverb', 'spectral-denoise', 'de-esser', 'loudness'])
@@ -120,6 +152,7 @@ test('storedAnswers keeps known keys and marks completed or skipped', () => {
     making: 'podcast', pains: ['noise'], completedAt: at.toISOString(),
   })
   assert.deepEqual(storedAnswers({}, { skipped: true, now: at }), { skippedAt: at.toISOString() })
+  assert.equal(storedAnswers({ pains: ['noise', 'hum'], top: 'hum' }, { now: at }).top, 'hum')
 })
 
 test('the funnel makes up nothing: no invented numbers on any screen', () => {

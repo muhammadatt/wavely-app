@@ -5,7 +5,7 @@
  *   questions  one a screen; a single answer moves on by itself unless it has
  *              a reply line to read first (then Continue); several-answer
  *              screens have Continue and "None of these"
- *   proof      the before / after of the effect their plan will lead with
+ *   proof      the before / after of the fix for their biggest problem
  *   build      a short pause listing what the plan does with the answers
  *   plan       the plan in their words, the trial they already have, and the
  *              trial's offer (50% off the first year until the trial ends)
@@ -24,8 +24,8 @@ import { SUPPORTED_FORMATS, isSupportedFormat } from '../audio/loader.js'
 import { openUrl, openFileUrl } from '../content/marketing/index.js'
 import { describeEffect, giftEditorHref } from './gift.js'
 import {
-  screen, screensFor, nextScreen, previousScreen, questionCount, replyFor, recommend, leadEffect,
-  planTitle, planLead, toolLine, buildSteps, perItemLine, storedAnswers, PAINS,
+  screen, screensFor, nextScreen, optionsFor, previousScreen, questionCount, replyFor, recommend, leadEffect,
+  planTitle, planLead, toolLine, buildSteps, perItemLine, storedAnswers, pickedPains, PAINS,
 } from './funnel.js'
 import GiftPlayer from './GiftPlayer.vue'
 
@@ -49,6 +49,7 @@ const answers = reactive({
   making: saved?.making ?? null,
   room: saved?.room ?? null,
   pains: Array.isArray(saved?.pains) ? [...saved.pains] : [],
+  top: saved?.top ?? null,
   tool: saved?.tool ?? null,
   acx: saved?.acx ?? null,
   cadence: saved?.cadence ?? null,
@@ -58,7 +59,8 @@ const current = ref(been ? 'plan' : 'making')
 /** The reply line shown under the answer just picked ('' = none). */
 const reply = ref('')
 
-// The plan's cards, and the effect the proof and the editor lead with.
+// The plan's cards, and the effect the proof and the editor lead with (the fix
+// for their biggest problem).
 const cards = computed(() => recommend(answers, { gift: props.linked?.id ?? null }))
 const leadId = computed(() => leadEffect(cards.value))
 function describe(card) {
@@ -219,6 +221,7 @@ async function onOwnFile(e) {
   if (key) leave(lead.value ? openUrl(lead.value.id, key) : openFileUrl(key))
 }
 
+const multiplePains = computed(() => pickedPains(answers).length > 1)
 const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 </script>
 
@@ -241,7 +244,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
       <h1 class="fn-h1">{{ def.title }}</h1>
       <div class="fn-options" role="radiogroup" :aria-label="def.title">
         <button
-          v-for="o in def.options" :key="o.id" type="button" class="fn-option" role="radio"
+          v-for="o in optionsFor(current, answers)" :key="o.id" type="button" class="fn-option" role="radio"
           :aria-checked="String(answers[current] === o.id)" @click="pick(o.id)"
         >
           <span>{{ o.title }}</span>
@@ -307,7 +310,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
               <span class="fn-tag" :class="{ 'fn-tag--pro': c.pro }">{{ c.gift ? 'Your gift' : c.pro ? 'Pro' : 'Free' }}</span>
             </div>
             <p class="fn-card-why">{{ c.why ?? c.info?.headline }}</p>
-            <p v-if="c.painId || c.forLine" class="fn-card-for">{{ c.forLine ?? `For ${painShort(c.painId)}` }}</p>
+            <p v-if="c.painId || c.forLine" class="fn-card-for">{{ c.forLine ?? `For ${painShort(c.painId)}` }}<template v-if="c.top && multiplePains">, your biggest problem</template></p>
           </div>
         </li>
       </ol>
