@@ -202,7 +202,21 @@ const planCards = computed(() => planSteps.value.map(c => ({
   info: describeEffect(c.effect, { ...props.effectOpts, preferSamples: c.sampleIds ?? [] }),
 })).filter(c => c.info))
 const chainCount = computed(() => planCards.value.filter(c => c.stage === 'chain').length)
-const stageTag = { before: 'Before the chain', after: 'After the chain' }
+// The plan in three groups; the chain's steps are numbered 1…n on its rail.
+const GROUP_TITLES = { before: 'First, on the whole recording', chain: 'Your chain', after: 'Then, on the finished file' }
+const planGroups = computed(() => {
+  let n = 0
+  return ['before', 'chain', 'after']
+    .map(stage => ({
+      stage,
+      title: GROUP_TITLES[stage],
+      cards: planCards.value.filter(c => c.stage === stage).map(c => ({ ...c, n: stage === 'chain' ? ++n : null })),
+    }))
+    .filter(g => g.cards.length)
+})
+// The player's processed-side button: "With De-Esser", or "Processed" when
+// the name would crowd the row (it wrapped on a phone).
+const onLabel = name => (name.length <= 10 ? `With ${name}` : 'Processed')
 const forLine = c => c.forLine ?? (c.painIds.length ? `For ${c.painIds.map(painShort).join(' and ')}` : '')
 
 // The chain as a link the editor loads (the shared-chain card): the code is
@@ -303,40 +317,57 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 
     <!-- ── The plan ────────────────────────────────────────────────── -->
     <section v-else-if="current === 'plan'" class="fn-screen fn-plan">
-      <p class="fn-eyebrow">Your plan</p>
-      <h1 class="fn-h1">{{ planTitle(answers) }}</h1>
-      <p class="fn-sub">{{ planLead(answers) }}</p>
+      <header class="fn-plan-head">
+        <p class="fn-eyebrow">Your plan</p>
+        <h1 class="fn-h1">{{ planTitle(answers) }}</h1>
+        <p class="fn-sub">{{ planLead(answers) }}</p>
+        <p v-if="toolLine(answers)" class="fn-tool">{{ toolLine(answers) }}</p>
+      </header>
 
-      <ol class="fn-cards">
-        <li v-for="(c, i) in planCards" :key="c.effect" class="fn-card" :class="{ 'fn-card--chain': c.stage === 'chain' }">
-          <img class="fn-face" :src="c.info.face" alt="" loading="lazy" />
-          <div class="fn-card-body">
-            <div class="fn-card-head">
-              <span class="fn-card-name"><span class="fn-n">{{ String(i + 1).padStart(2, '0') }}</span>{{ c.info.name }}</span>
-              <span v-if="c.gift" class="fn-tag fn-tag--gift">Your gift</span>
-              <span v-if="stageTag[c.stage]" class="fn-tag">{{ stageTag[c.stage] }}</span>
-            </div>
-            <p class="fn-card-why">{{ c.why ?? c.info.headline }}</p>
-            <p v-if="forLine(c)" class="fn-card-for">{{ forLine(c) }}</p>
-            <p v-if="c.info.firstStep === 'analyse'" class="fn-card-for">Press Analyse in its window once, so it can find the hum.</p>
-          </div>
-          <GiftPlayer v-if="c.info.sample" class="fn-card-player" compact :sample="c.info.sample" :effect-name="c.info.name" />
-        </li>
-      </ol>
-      <p v-if="chainCount" class="fn-chain-note">
-        <template v-if="chainCount > 1">The editor opens these {{ chainCount }} steps as one chain, in this order. Press Apply once to run them all.</template>
-        <template v-else>The editor opens it ready to use. Add more steps to the chain whenever you like.</template>
-        Turn any step off or change its settings while you listen.
-      </p>
-      <p v-if="toolLine(answers)" class="fn-tool">{{ toolLine(answers) }}</p>
+      <!-- The steps: anything that runs on the whole file first, the chain as
+           one numbered flow, then what runs on the finished file. -->
+      <div v-for="g in planGroups" :key="g.stage" class="fn-group" :class="`fn-group--${g.stage}`">
+        <p class="fn-group-title">{{ g.title }}</p>
+        <ol class="fn-cards">
+          <li v-for="c in g.cards" :key="c.effect" class="fn-step">
+            <span v-if="g.stage === 'chain'" class="fn-n" aria-hidden="true">{{ c.n }}</span>
+            <article class="fn-card">
+              <img class="fn-face" :src="c.info.face" alt="" loading="lazy" />
+              <div class="fn-card-body">
+                <div class="fn-card-head">
+                  <h2 class="fn-card-name">{{ c.info.name }}</h2>
+                  <span v-if="c.gift" class="fn-tag fn-tag--gift">Your gift</span>
+                </div>
+                <p class="fn-card-why">{{ c.why ?? c.info.headline }}</p>
+                <p v-if="forLine(c)" class="fn-card-for">{{ forLine(c) }}</p>
+                <p v-if="c.info.firstStep === 'analyse'" class="fn-card-for">Press Analyse in its window once, so it can find the hum.</p>
+              </div>
+              <GiftPlayer v-if="c.info.sample" class="fn-card-player" compact :sample="c.info.sample" :effect-name="c.info.name" :on-label="onLabel(c.info.name)" />
+            </article>
+          </li>
+        </ol>
+      </div>
+
+      <!-- The way in: the chain first, the offer after it (the trial is already on). -->
+      <div class="fn-start">
+        <a :href="startHref" class="iv-btn" @click.prevent="leave(startHref)">
+          {{ leaving ? 'Opening…' : startLabel }}
+        </a>
+        <label class="iv-btn iv-btn--ghost fn-own">
+          Open it on my own recording
+          <input type="file" class="iv-file" aria-label="Choose an audio file" :accept="SUPPORTED_FORMATS.map(f => `.${f}`).join(',')" @change="onOwnFile" />
+        </label>
+        <p v-if="chainCount" class="fn-chain-note">
+          <template v-if="chainCount > 1">Opens the {{ chainCount }} chain steps together, in order. Press Apply once to run them all, and turn any step off while you listen.</template>
+          <template v-else>Opens it ready to use. Add more steps to the chain whenever you like.</template>
+        </p>
+        <p v-if="fileError" class="iv-error" role="alert">{{ fileError }}</p>
+      </div>
 
       <!-- What they already have: the trial. -->
       <div v-if="trial" class="fn-trial">
         <span class="fn-trial-dot" aria-hidden="true"></span>
-        <div>
-          <strong>Your {{ INVITE_TRIAL_DAYS }} days of Pro have started.</strong>
-          Everything above is unlocked until {{ trialEnd }}. No card, nothing to cancel.
-        </div>
+        <div><strong>Pro is on until {{ trialEnd }}.</strong> No card, nothing to cancel.</div>
       </div>
 
       <!-- The offer: only with a real price and coupon behind it. -->
@@ -354,7 +385,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
           {{ formatPrice(offer.first, offer.currency) }} for the first year, then {{ formatPrice(offer.regular, offer.currency) }} a year. Cancel any time.
           <template v-if="perItem"> {{ perItem }}</template>
         </p>
-        <button type="button" class="iv-btn iv-btn--wide fn-offer-btn" :disabled="checkoutState === 'busy'" @click="buyOffer">
+        <button type="button" class="iv-btn iv-btn--ghost iv-btn--wide fn-offer-btn" :disabled="checkoutState === 'busy'" @click="buyOffer">
           {{ checkoutState === 'busy' ? 'Opening secure checkout…' : `Get ${offer.percentOff}% off` }}
         </button>
         <p v-if="checkoutState === 'open'" class="fn-offer-note" role="status">Checkout is open in a new tab. Pro stays on here the moment payment goes through.</p>
@@ -365,16 +396,6 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
         <div><strong>You’re on Pro.</strong> Thank you, everything is unlocked.</div>
       </div>
 
-      <div class="fn-start">
-        <a :href="startHref" class="iv-btn" :class="offer && !subscribed ? 'iv-btn--ghost' : ''" @click.prevent="leave(startHref)">
-          {{ leaving ? 'Opening…' : startLabel }}
-        </a>
-        <label class="fn-own">
-          or open it on my own recording
-          <input type="file" class="iv-file" aria-label="Choose an audio file" :accept="SUPPORTED_FORMATS.map(f => `.${f}`).join(',')" @change="onOwnFile" />
-        </label>
-      </div>
-      <p v-if="fileError" class="iv-error" role="alert">{{ fileError }}</p>
       <button type="button" class="iv-textbtn fn-redo" @click="go('making')">Change my answers</button>
     </section>
   </div>
@@ -427,26 +448,39 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-steps li.done .fn-tick { border: 0; background: var(--iv-highlight) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 13px no-repeat; }
 @keyframes fn-spin { to { transform: rotate(360deg); } }
 
+.fn-plan-head { display: flex; flex-direction: column; gap: 10px; }
+.fn-plan .fn-h1 { text-wrap: balance; }
+.fn-group { display: flex; flex-direction: column; gap: 10px; }
+.fn-group-title { margin: 0; font: 600 11.5px var(--iv-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--iv-muted); }
 .fn-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.fn-card { display: grid; grid-template-columns: 112px 1fr; gap: 16px; align-items: center; padding: 12px; border: 1px solid var(--iv-line); border-radius: 12px; background: #fff; }
-.fn-face { width: 112px; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: 8px; background: #0b0e12; display: block; }
-.fn-card-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.fn-card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.fn-n { margin-right: 10px; font: 500 12px var(--iv-mono); letter-spacing: 0; color: var(--iv-muted); }
-.fn-card-name { font-size: 17px; font-weight: 800; letter-spacing: -.02em; color: var(--iv-ink); }
+/* The chain's rail: a numbered circle per step on one line, so the steps read
+   as one flow. */
+.fn-group--chain .fn-step { position: relative; display: grid; grid-template-columns: 28px 1fr; gap: 12px; }
+.fn-group--chain .fn-step:not(:last-child)::before {
+  content: ''; position: absolute; left: 13px; top: 12px; bottom: -24px; width: 2px; background: var(--iv-line);
+}
+.fn-n {
+  position: relative; width: 28px; height: 28px; margin-top: 12px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--iv-ink); color: #fff; font: 700 13px Inter, system-ui, sans-serif;
+}
+.fn-card { display: grid; grid-template-columns: 88px 1fr; gap: 6px 14px; align-items: start; padding: 12px; border: 1px solid var(--iv-line); border-radius: 12px; background: #fff; min-width: 0; }
+.fn-face { width: 88px; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: 6px; background: #0b0e12; display: block; margin-top: 2px; }
+.fn-card-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.fn-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fn-card-name { margin: 0; font-size: 17px; line-height: 1.25; font-weight: 800; letter-spacing: -.02em; color: var(--iv-ink); }
 .fn-tag { font: 600 10.5px var(--iv-mono); letter-spacing: .08em; text-transform: uppercase; padding: 3px 7px; border-radius: 5px; background: var(--iv-chip); color: var(--iv-soft); }
 .fn-tag--gift { background: rgba(184,74,20,.1); color: var(--iv-highlight); }
-.fn-card-player { grid-column: 1 / -1; }
-.fn-chain-note { margin: 0; font-size: 14px; line-height: 1.5; color: var(--iv-soft); }
+.fn-card-player { grid-column: 1 / -1; margin-top: 6px; }
 .fn-card-why { margin: 0; font-size: 14px; line-height: 1.45; color: var(--iv-soft); }
 .fn-card-for { margin: 0; font-size: 12.5px; color: var(--iv-muted); }
-.fn-tool { margin: 0; font-size: 15px; line-height: 1.5; color: var(--iv-soft); }
+.fn-tool { margin: 0; font-size: 14px; line-height: 1.5; color: var(--iv-muted); }
+.fn-chain-note { margin: 0; font-size: 13px; line-height: 1.5; text-align: center; color: var(--iv-muted); }
 
 .fn-trial { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; background: rgba(11,107,120,.07); font-size: 15px; line-height: 1.5; color: var(--iv-soft); }
 .fn-trial strong { color: var(--iv-ink); }
 .fn-trial-dot { flex: none; width: 10px; height: 10px; margin-top: 6px; border-radius: 50%; background: var(--iv-link); }
 
-.fn-offer { display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 14px; border: 2px solid var(--iv-ink); background: #fff; }
+.fn-offer { display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 14px; border: 1px solid var(--iv-line); background: #fff; }
 .fn-offer-head { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .fn-offer-tag { font: 600 11px var(--iv-mono); letter-spacing: .1em; text-transform: uppercase; padding: 4px 8px; border-radius: 5px; background: var(--iv-highlight); color: #fff; }
 .fn-price { display: flex; align-items: baseline; gap: 4px; }
@@ -459,14 +493,18 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 
 .fn-start { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
 .fn-start .iv-btn { min-height: 50px; }
-.fn-own { position: relative; align-self: center; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--iv-link); text-decoration: underline; text-underline-offset: 3px; }
+.fn-own { position: relative; cursor: pointer; }
 .fn-own:focus-within { outline: 2px solid var(--iv-link); outline-offset: 2px; }
+.fn-start .fn-own { min-height: 44px; }
 .fn-redo { align-self: center; font-size: 14px; color: var(--iv-muted); }
 .iv-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 @media (max-width: 560px) {
-  .fn-card { grid-template-columns: 84px 1fr; gap: 12px; }
-  .fn-face { width: 84px; }
+  .fn-card { grid-template-columns: 56px 1fr; gap: 6px 12px; }
+  .fn-face { width: 56px; aspect-ratio: 1; }
+  .fn-group--chain .fn-step { grid-template-columns: 24px 1fr; gap: 8px; }
+  .fn-group--chain .fn-step:not(:last-child)::before { left: 11px; }
+  .fn-n { width: 24px; height: 24px; font-size: 12px; }
   .fn-price-now { font-size: 34px; }
 }
 </style>

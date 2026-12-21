@@ -25,6 +25,8 @@ const props = defineProps({
   sample: { type: Object, required: true },
   effectName: { type: String, required: true },
   compact: { type: Boolean, default: false },
+  /** The processed side's button; defaults to "With <effect>". */
+  onLabel: { type: String, default: '' },
 })
 
 const COLS = 96
@@ -45,6 +47,12 @@ function redraw() {
 }
 
 const pct = computed(() => (ab.duration.value > 0 ? (ab.position.value / ab.duration.value) * 100 : 0))
+// Before the first Play a compact player has no peaks to draw: name the clip
+// and its length there instead of an empty line.
+const idleLine = computed(() => {
+  const s = props.sample.audio?.seconds
+  return Number.isFinite(s) ? `${props.sample.title} · ${formatClock(s)}` : props.sample.title
+})
 const clock = computed(() => `${formatClock(ab.position.value)} / ${formatClock(ab.duration.value)}`)
 
 function pick(on) {
@@ -81,13 +89,13 @@ onMounted(() => { if (!props.compact) ab.ensureLoaded?.().then(redraw).catch(() 
       </button>
       <div class="gp-switch" role="group" aria-label="Which version you hear">
         <button type="button" :aria-pressed="String(!ab.on.value)" @click="pick(false)">Original</button>
-        <button type="button" :aria-pressed="String(ab.on.value)" @click="pick(true)">With {{ effectName }}</button>
+        <button type="button" :aria-pressed="String(ab.on.value)" @click="pick(true)">{{ onLabel || `With ${effectName}` }}</button>
       </div>
       <span class="gp-clock">{{ clock }}</span>
     </div>
     <button type="button" class="gp-wave" :aria-label="`Seek in ${sample.title}`" @click="seek">
       <span v-for="(h, i) in bars" :key="i" class="gp-bar" :class="{ 'gp-bar--past': (i + 0.5) / COLS * 100 <= pct, 'gp-bar--off': !ab.on.value }" :style="{ height: `${h * 100}%` }"></span>
-      <span v-if="!bars.length" class="gp-loading">{{ ab.failed.value ? 'The sample could not be loaded.' : compact && !ab.loading.value ? '' : 'Loading the sample…' }}</span>
+      <span v-if="!bars.length" class="gp-loading">{{ ab.failed.value ? 'The sample could not be loaded.' : compact && !ab.loading.value ? idleLine : 'Loading the sample…' }}</span>
     </button>
     <p v-if="!compact" class="gp-caption">{{ sample.title }}</p>
   </div>
@@ -97,10 +105,10 @@ onMounted(() => { if (!props.compact) ab.ensureLoaded?.().then(redraw).catch(() 
 .gp.gp--compact { flex-direction: row; align-items: center; gap: 12px; }
 .gp--compact .gp-row { flex: none; flex-wrap: nowrap; gap: 10px; }
 .gp--compact .gp-play { width: 36px; height: 36px; }
-.gp--compact .gp-switch button { height: 30px; padding: 0 10px; font-size: 12px; }
+.gp--compact .gp-switch button { height: 30px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
 .gp--compact .gp-clock { display: none; }
 .gp--compact .gp-wave { height: 32px; flex: 1 1 auto; min-width: 60px; }
-.gp--compact .gp-wave:not(:has(.gp-bar)) { background: linear-gradient(var(--iv-chip), var(--iv-chip)) center / 100% 2px no-repeat; }
+.gp--compact .gp-loading { display: block; line-height: 32px; text-align: left; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 560px) {
   .gp.gp--compact { flex-direction: column; align-items: stretch; gap: 8px; }
   .gp--compact .gp-wave { flex: none; }

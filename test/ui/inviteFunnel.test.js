@@ -126,9 +126,8 @@ test('the plan speaks their words', () => {
   assert.equal(planTitle({}), 'Your setup')
   assert.equal(painPhrase(['sibilance', 'noise']), 'background noise and harsh S sounds', 'listed in PAINS order')
   assert.equal(painPhrase(['noise', 'echo', 'hum']), 'background noise, room echo and hum')
-  assert.equal(planLead({ making: 'audiobook', pains: ['noise'] }), 'You said background noise gets in the way of your chapters. Here’s a chain that fixes it, in the order the audio goes through.')
-  assert.match(planLead({ pains: ['noise', 'hum'] }), /^You said background noise and hum get in the way of your recordings\. Here’s a chain that fixes them/)
-  assert.match(planLead({}), /your recordings/)
+  assert.equal(planLead({ making: 'audiobook', pains: ['noise'] }), 'Each step fixes something you picked, in the order your chapters go through them.')
+  assert.equal(planLead({}), 'Here’s a chain to start your recordings with, in the order the audio goes through.')
   assert.match(toolLine({ tool: 'rx' }), /RX/)
   assert.equal(toolLine({}), '')
   assert.deepEqual(buildSteps({ making: 'audiobook', room: 'home', pains: ['noise'] }), [

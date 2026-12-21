@@ -195,14 +195,15 @@ export function painPhrase(painIds = []) {
   return `${shorts.slice(0, -1).join(', ')} and ${shorts.at(-1)}`
 }
 
-/** The plan's lead paragraph. */
+/**
+ * The plan's lead line. The cards say which problem each step fixes, so the
+ * lead does not list them again.
+ */
 export function planLead(answers = {}) {
-  const pains = painPhrase(answers.pains)
   const making = byId(MAKING, answers.making)
   const what = making ? `your ${making.noun}` : 'your recordings'
-  if (!pains) return `Here’s a chain to start ${what} with, in the order the audio goes through.`
-  const many = pickedPains(answers).length > 1
-  return `You said ${pains} ${many ? 'get' : 'gets'} in the way of ${what}. Here’s a chain that fixes ${many ? 'them' : 'it'}, in the order the audio goes through.`
+  if (!pickedPains(answers).length) return `Here’s a chain to start ${what} with, in the order the audio goes through.`
+  return `Each step fixes something you picked, in the order ${what} go through them.`
 }
 
 /** The line comparing against what they use now, or ''. */
