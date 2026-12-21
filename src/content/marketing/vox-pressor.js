@@ -64,7 +64,7 @@ export default {
   ],
 
   hotspots: [
-    { shot: 'peak-reduction', text: 'How hard the LA Classic 76 stage catches the loudest peaks — its ring turns amber before it touches the voice.' },
+    { shot: 'peak-reduction', text: 'How hard the LA Classic 76 stage catches the loudest peaks — its ring turns amber as soon as it touches the voice.' },
     { shot: 'attack-release' },
     { shot: 'knee' },
     { shot: 'meter' },
