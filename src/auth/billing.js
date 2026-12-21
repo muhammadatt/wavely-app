@@ -52,18 +52,18 @@ export function createBillingClient({ apiBase, authHeaders, fetchImpl = (...a) =
   let pricesPromise = null
 
   return {
-    /** { enabled, prices: [{ plan, interval, amount, currency }] }, fetched once per page. */
+    /** { enabled, prices: [{ plan, interval, amount, currency }], offers: [{ id, … }] }, fetched once per page. */
     prices() {
       pricesPromise ??= fetchImpl(`${apiBase}/api/billing/prices`)
-        .then(r => (r.ok ? r.json() : { enabled: false, prices: [] }))
-        .catch(() => ({ enabled: false, prices: [] }))
+        .then(r => (r.ok ? r.json() : { enabled: false, prices: [], offers: [] }))
+        .catch(() => ({ enabled: false, prices: [], offers: [] }))
         .then(data => {
           if (!data.enabled) pricesPromise = null // try again next time the prompt opens
           return data
         })
       return pricesPromise
     },
-    checkoutUrl: (interval, returnUrl, plan = 'pro') => call('checkout', { plan, interval, returnUrl }).then(d => d.url),
+    checkoutUrl: (interval, returnUrl, plan = 'pro', offer = null) => call('checkout', { plan, interval, returnUrl, ...(offer ? { offer } : {}) }).then(d => d.url),
     portalUrl: (returnUrl) => call('portal', { returnUrl }).then(d => d.url),
     completeCheckout: (sessionId) => call('checkout/complete', { sessionId }),
   }

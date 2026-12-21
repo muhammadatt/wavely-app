@@ -9,40 +9,39 @@
  * ONE REUSABLE PAGE: personalised by the handle alone, so replying to a
  * comment needs no setup — nothing is looked up. A link may add an effect's
  * slug (`/hi/@x/room-denoise`) for a post about one plugin; the bare link
- * shows a generic gift and onboarding asks which plugin it was.
+ * shows a generic gift.
  *
  *   LANDING (signed out)   the greeting with their handle, the gift (the
  *                          effect's faceplate and before / after, or a few
  *                          faceplates), and the sign-up form beside it.
- *   ONBOARDING (signed in) STEP 2 OF 3 "What are you working on?" (kept in
- *                          the account's user metadata as `use_case`,
- *                          skippable), then STEP 3 "Where should it open?" —
- *                          with a "Which plugin was it?" picker when the link
- *                          named none — and the button that opens the editor
- *                          (src/invite/gift.js says how).
+ *   SIGNED IN              the invite TRIAL is claimed at once (a week of
+ *                          Pro, no card: `claim_invite_trial`, src/auth/
+ *                          offers.js) — before any question, so skipping
+ *                          loses nothing — then the SURVEY FUNNEL
+ *                          (InviteFunnel.vue, funnel.js): a few questions, a
+ *                          plan in their words and the trial's offer. Skip is
+ *                          on every screen. No question about the gift.
  *
  * An email confirmation link returns here (the auth store's redirect is this
  * page's path), so onboarding picks up where the sign-up left off. Imports
  * nothing from the editor.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { AUTH_ENABLED, SUPABASE_URL, SUPABASE_KEY, API_BASE } from '../auth/config.js'
 import { getSupabase } from '../auth/supabaseClient.js'
 import { createAuthStore, createAccountFetcher } from '../auth/authStore.js'
-import { putHandoffFile } from '../platform/fileHandoff.js'
-import { SUPPORTED_FORMATS, isSupportedFormat } from '../audio/loader.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
+import { INVITE_TRIAL_DAYS } from '../auth/offers.js'
 import { inviteFromPath } from './route.js'
-import { describeEffect, effectChoices, effectForSlug, giftEditorHref, showcaseFaces } from './gift.js'
-import { USE_CASES } from './onboarding.js'
+import { effectChoices, effectForSlug, giftEditorHref, showcaseFaces } from './gift.js'
 import GiftPlayer from './GiftPlayer.vue'
 import InviteSignup from './InviteSignup.vue'
+import InviteFunnel from './InviteFunnel.vue'
 
 const AUDIO = Object.fromEntries(
   Object.entries(import.meta.glob('../content/marketing/audio/*.json', { eager: true, import: 'default' }))
     .map(([path, m]) => [path.replace(/^.*\/(.+)\.json$/, '$1'), m]),
 )
-const FORMATS = SUPPORTED_FORMATS.map(f => f.toUpperCase()).join(', ')
 const OPTS = { audio: AUDIO, devBuild: DEV_TUNING_PANELS }
 
 const route = inviteFromPath(window.location.pathname)
@@ -57,10 +56,6 @@ const linked = effectForSlug(route?.slug, OPTS)
 const CHOICES = effectChoices(DEV_TUNING_PANELS)
 const SHOWCASE = showcaseFaces(DEV_TUNING_PANELS)
 const handle = route?.display ?? ''
-
-/** The effect onboarding opens: the link's, else the visitor's pick ('' = none). */
-const pickedId = ref(linked?.id ?? '')
-const effect = computed(() => linked ?? describeEffect(pickedId.value, OPTS))
 
 const getLabel = linked ? `Get ${linked.name}` : 'Get my gift'
 const headlineTail = linked ? `here’s ${linked.name}.` : 'your gift is ready.'
@@ -78,79 +73,28 @@ function showLogIn() {
   document.getElementById('signup')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
-// ── Onboarding ────────────────────────────────────────────────────────────
+// ── Signed in: the trial, then the funnel ─────────────────────────────────
 
 const signedIn = computed(() => auth.state.status === 'signedIn')
-const step = ref('work') // work | audio
-const useCase = ref(null)
-const audioChoice = ref(null) // demo | file | later
-const file = ref(null)
-const fileError = ref('')
-const opening = ref(false)
-
 const userEmail = computed(() => auth.user.value?.email ?? '')
 
-watch(signedIn, (now) => {
-  if (!now) return
-  const saved = auth.user.value?.user_metadata?.use_case
-  if (USE_CASES.some(u => u.id === saved)) useCase.value = saved
-}, { immediate: true })
-
-// The demo clip is the default when the effect has one; picking another
-// effect without one moves a demo choice to the visitor's own recording.
-watch(effect, (e) => {
-  if (audioChoice.value === 'demo' && !e?.sample) audioChoice.value = 'file'
-  else if (e?.sample && !file.value && audioChoice.value !== 'later') audioChoice.value = 'demo'
-  else if (!audioChoice.value) audioChoice.value = 'file'
-}, { immediate: true })
-
-async function continueFromWork() {
-  step.value = 'audio'
-  if (useCase.value && client) {
-    // Kept with the account for later (which effects to show first); a
-    // failure here costs nothing the visitor can see.
-    client.auth.updateUser({ data: { use_case: useCase.value } }).catch(() => {})
-  }
+/**
+ * Claim the invite trial once per page, the moment there is a session. The
+ * database decides who qualifies (a new account with no subscription); the
+ * account is then reloaded so /api/me carries the trial and its offer.
+ * Settles either way — a failure costs the visitor nothing they can see.
+ */
+const claiming = shallowRef(null)
+function claimTrial() {
+  if (claiming.value || !client) return claiming.value
+  claiming.value = client.rpc('claim_invite_trial', { p_handle: handle || null })
+    .then(({ error }) => { if (error) console.warn('Invite trial not claimed:', error.message) })
+    .catch(err => console.warn('Invite trial not claimed:', err))
+    .then(() => auth.loadAccount())
+    .catch(() => {})
+  return claiming.value
 }
-
-function chooseFile(f) {
-  if (!f) return
-  if (!isSupportedFormat(f)) {
-    fileError.value = `${f.name} is not a format the editor opens. Use ${FORMATS}.`
-    return
-  }
-  fileError.value = ''
-  file.value = f
-  audioChoice.value = 'file'
-}
-function onChosen(e) {
-  chooseFile(e.target.files?.[0])
-  e.target.value = ''
-}
-const dragging = ref(false)
-function onDrop(e) {
-  dragging.value = false
-  chooseFile(e.dataTransfer?.files?.[0])
-}
-
-const openLabel = computed(() => (effect.value ? `Open ${effect.value.name}` : 'Open crisp.fm'))
-const canOpen = computed(() => audioChoice.value !== 'file' || !!file.value)
-
-async function openEditor() {
-  if (!canOpen.value || opening.value) return
-  opening.value = true
-  try {
-    let handoffKey = null
-    if (audioChoice.value === 'file' && file.value) {
-      try { handoffKey = await putHandoffFile(file.value) } catch (err) { console.warn('Could not hand the file over:', err) }
-    }
-    window.location.href = giftEditorHref(effect.value, audioChoice.value, { handoffKey })
-  } finally {
-    opening.value = false
-  }
-}
-
-const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
+watch(signedIn, (now) => { if (now) claimTrial() }, { immediate: true })
 </script>
 
 <template>
@@ -158,7 +102,6 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
     <header class="iv-top">
       <a href="/" class="iv-logo" aria-label="crisp.fm"><img src="/crisp-fm-logo-ink.svg" alt="crisp.fm" /></a>
       <button v-if="!signedIn && !recovering && auth.state.status !== 'disabled'" type="button" class="iv-toplink" @click="showLogIn">Log in</button>
-      <a v-else-if="signedIn && !recovering" href="/" class="iv-toplink">Skip for now</a>
     </header>
 
     <!-- ── No handle in the link ───────────────────────────────────────── -->
@@ -178,76 +121,10 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
       </div>
     </main>
 
-    <!-- ── Onboarding (signed in) ──────────────────────────────────────── -->
+    <!-- ── Signed in: the survey funnel ────────────────────────────── -->
     <main v-else-if="signedIn" class="iv-solo">
       <div class="iv-card iv-card--step">
-        <div class="iv-progress">
-          <div class="iv-bars" aria-hidden="true">
-            <span class="on"></span><span class="on"></span><span :class="{ on: stepNumber === 3 }"></span>
-          </div>
-          <span class="iv-steplabel">Step {{ stepNumber }} of 3</span>
-          <span v-if="linked" class="iv-giftchip"><span class="iv-dot" aria-hidden="true"></span>{{ linked.name }} is yours</span>
-        </div>
-
-        <template v-if="step === 'work'">
-          <div class="iv-stephead">
-            <h1 class="iv-h2">What are you working on?</h1>
-            <p class="iv-sub">We’ll open the effects that suit it first. You can change this later.</p>
-          </div>
-          <div class="iv-tiles">
-            <button
-              v-for="u in USE_CASES" :key="u.id" type="button" class="iv-tile"
-              :aria-pressed="String(useCase === u.id)" @click="useCase = u.id"
-            >
-              <span class="iv-tile-title">{{ u.title }}</span>
-              <span class="iv-tile-text">{{ u.text }}</span>
-            </button>
-          </div>
-          <div class="iv-stepfoot">
-            <button type="button" class="iv-textbtn" @click="useCase = null; step = 'audio'">Skip</button>
-            <button type="button" class="iv-btn" @click="continueFromWork">Continue</button>
-          </div>
-        </template>
-
-        <template v-else>
-          <div class="iv-stephead">
-            <h1 class="iv-h2">{{ linked ? `Where should ${linked.name} open?` : 'Where should your gift open?' }}</h1>
-            <p class="iv-sub">It opens in the editor in your browser. Turn it on and off to hear the difference.</p>
-          </div>
-          <label v-if="!linked" class="iv-field iv-pick">
-            <span>Which plugin was it?</span>
-            <select v-model="pickedId">
-              <option value="">Not sure — just open the editor</option>
-              <option v-for="c in CHOICES" :key="c.id" :value="c.id">{{ c.name }}</option>
-            </select>
-          </label>
-          <div class="iv-tiles">
-            <button v-if="effect?.sample" type="button" class="iv-tile" :aria-pressed="String(audioChoice === 'demo')" @click="audioChoice = 'demo'">
-              <span class="iv-tile-title">On a demo clip</span>
-              <span class="iv-tile-text">{{ effect.sample.title }}, ready to play</span>
-            </button>
-            <label
-              class="iv-tile iv-drop" :class="{ 'iv-drop--over': dragging }" :aria-pressed="String(audioChoice === 'file')"
-              @click="audioChoice = 'file'" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="onDrop"
-            >
-              <span class="iv-tile-title">On my own recording</span>
-              <span class="iv-tile-text">{{ file ? file.name : 'Drop an audio file here, or click to choose one. It stays on your device.' }}</span>
-              <input type="file" class="iv-file" aria-label="Choose an audio file" :accept="SUPPORTED_FORMATS.map(f => `.${f}`).join(',')" @change="onChosen" />
-            </label>
-            <button type="button" class="iv-tile" :aria-pressed="String(audioChoice === 'later')" @click="audioChoice = 'later'">
-              <span class="iv-tile-title">I’ll choose a file there</span>
-              <span class="iv-tile-text">{{ effect ? 'Open the editor with it ready' : 'Open the editor and pick a file' }}</span>
-            </button>
-          </div>
-          <p v-if="fileError" class="iv-error" role="alert">{{ fileError }}</p>
-          <div class="iv-stepfoot">
-            <button type="button" class="iv-textbtn" @click="step = 'work'">Back</button>
-            <button type="button" class="iv-btn" :disabled="!canOpen || opening" @click="openEditor">
-              {{ opening ? 'Opening…' : openLabel }}
-            </button>
-          </div>
-        </template>
-
+        <InviteFunnel :auth="auth" :client="client" :linked="linked" :effect-opts="OPTS" :claiming="claiming" />
         <p class="iv-who">Signed in as {{ userEmail }} · <button type="button" class="iv-textbtn iv-textbtn--small" @click="auth.signOut()">Not you?</button></p>
       </div>
     </main>
@@ -273,7 +150,7 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
           <div class="iv-gift-head">
             <span class="iv-tag">Your gift</span>
             <h2 class="iv-gift-title">The plugin from the post, ready to open</h2>
-            <p class="iv-gift-sub">It’s one of {{ CHOICES.length }} studio effects in crisp.fm. Sign up, tell us which one, and it opens on your own audio.</p>
+            <p class="iv-gift-sub">It’s one of {{ CHOICES.length }} studio effects in crisp.fm. Sign up, answer a few quick questions, and we’ll open the ones that fit your sound.</p>
           </div>
           <div class="iv-faces">
             <figure v-for="f in SHOWCASE" :key="f.id">
@@ -285,7 +162,7 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
 
         <ul class="iv-points">
           <li><span class="iv-n">01</span><span><strong>Runs in your browser.</strong> Nothing to download or install.</span></li>
-          <li><span class="iv-n">02</span><span><strong>Free account.</strong> No card needed.</span></li>
+          <li><span class="iv-n">02</span><span><strong>{{ INVITE_TRIAL_DAYS }} days of Pro, free.</strong> No card, nothing to cancel.</span></li>
           <li><span class="iv-n">03</span><span><strong>Hear it on your own audio.</strong> Before and after, one click apart.</span></li>
         </ul>
       </section>
@@ -330,21 +207,8 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
 .iv-sub { margin: 0; font-size: 16px; line-height: 1.5; color: var(--iv-soft); }
 .iv-mono { font-family: var(--iv-mono); font-size: .9em; }
 
-.iv-btn {
-  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 22px; box-sizing: border-box;
-  border: 0; border-radius: 8px; background: var(--iv-ink); color: #fff; cursor: pointer;
-  font: 700 15px Inter, system-ui, sans-serif; text-decoration: none;
-}
-.iv-btn:hover { background: #2a3038; color: #fff; }
-.iv-btn:disabled { opacity: .45; cursor: default; }
-.iv-btn--wide { width: 100%; }
-.iv-btn--ghost { background: #fff; color: var(--iv-ink); box-shadow: inset 0 0 0 1px rgba(20,23,27,.2); }
-.iv-btn--ghost:hover { background: var(--iv-ground); color: var(--iv-ink); }
-.iv-btn:focus-visible, .iv-textbtn:focus-visible, .iv-tile:focus-visible, .iv-toplink:focus-visible, .iv-field input:focus-visible { outline: 2px solid var(--iv-link); outline-offset: 2px; }
-.iv-textbtn { border: 0; background: none; padding: 10px 0; cursor: pointer; font: 600 15px Inter, system-ui, sans-serif; color: var(--iv-soft); }
-.iv-textbtn:hover { color: var(--iv-ink); }
-.iv-textbtn--small { font-size: inherit; padding: 0; color: var(--iv-link); }
-.iv-error { margin: 0; font-size: 14px; line-height: 1.45; color: #a3271d; }
+/* .iv-btn, .iv-textbtn and .iv-error are global (hi/index.html): InviteFunnel uses them too. */
+.iv-toplink:focus-visible, .iv-field input:focus-visible { outline: 2px solid var(--iv-link); outline-offset: 2px; }
 
 /* ── Landing ── */
 .iv-landing {
@@ -367,11 +231,6 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
 .iv-faces figure { margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .iv-faces img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; border-radius: 8px; background: #0b0e12; }
 .iv-faces figcaption { font-size: 13px; font-weight: 600; color: var(--iv-soft); }
-.iv-pick select {
-  height: 46px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(20,23,27,.2); background: #fff;
-  font: 400 16px Inter, system-ui, sans-serif; color: var(--iv-ink);
-}
-.iv-pick select:focus-visible { outline: 2px solid var(--iv-link); outline-offset: 2px; }
 .iv-more { font-size: 14px; font-weight: 600; align-self: flex-start; }
 .iv-points { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .iv-points li { display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.45; color: var(--iv-soft); }
@@ -391,28 +250,6 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
 .iv-solo { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 40px 72px; }
 .iv-card--narrow { width: min(560px, 100%); padding: 40px; display: flex; flex-direction: column; gap: 18px; align-items: flex-start; }
 .iv-card--step { width: min(680px, 100%); padding: 40px; display: flex; flex-direction: column; gap: 24px; }
-.iv-progress { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.iv-bars { display: flex; gap: 6px; }
-.iv-bars span { width: 28px; height: 4px; border-radius: 2px; background: var(--iv-chip); }
-.iv-bars span.on { background: var(--iv-highlight); }
-.iv-steplabel { font: 500 12px var(--iv-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--iv-muted); }
-.iv-giftchip { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--iv-ink); }
-.iv-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--iv-highlight); }
-.iv-stephead { display: flex; flex-direction: column; gap: 10px; }
-.iv-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.iv-tile {
-  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left;
-  min-height: 92px; padding: 18px; margin: 1px; border-radius: 12px; box-sizing: border-box;
-  border: 1px solid rgba(20,23,27,.14); background: #fff; cursor: pointer; font-family: Inter, system-ui, sans-serif;
-}
-.iv-tile:hover { border-color: rgba(20,23,27,.3); }
-.iv-tile[aria-pressed="true"] { margin: 0; border: 2px solid var(--iv-highlight); background: rgba(184,74,20,.06); }
-.iv-tile-title { font-size: 16px; font-weight: 700; color: var(--iv-ink); }
-.iv-tile-text { font-size: 13px; line-height: 1.45; color: var(--iv-muted); overflow-wrap: anywhere; }
-.iv-drop--over { border-style: dashed; border-color: var(--iv-highlight); }
-.iv-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.iv-drop:focus-within { outline: 2px solid var(--iv-link); outline-offset: 2px; }
-.iv-stepfoot { display: flex; justify-content: space-between; align-items: center; padding-top: 4px; }
 .iv-who { margin: 0; padding-top: 16px; border-top: 1px solid var(--iv-line); font-size: 13px; color: var(--iv-muted); }
 
 .iv-foot {
@@ -437,9 +274,7 @@ const stepNumber = computed(() => (step.value === 'work' ? 2 : 3))
 }
 @media (max-width: 640px) {
   .iv-points { grid-template-columns: minmax(0, 1fr); }
-  .iv-tiles { grid-template-columns: minmax(0, 1fr); }
   .iv-solo { padding: 8px 16px 48px; align-items: flex-start; }
   .iv-card--step, .iv-card--narrow { padding: 24px; }
-  .iv-giftchip { margin-left: 0; width: 100%; }
 }
 </style>

@@ -29,6 +29,22 @@
       body { margin: 0; background: var(--iv-ground); color: var(--iv-soft); font: 16px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
       a { color: var(--iv-link); text-underline-offset: 3px; }
       a:hover { color: var(--iv-ink); }
+      /* Shared by InviteApp.vue and InviteFunnel.vue (both scoped). */
+      .iv-btn {
+        display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 22px; box-sizing: border-box;
+        border: 0; border-radius: 8px; background: var(--iv-ink); color: #fff; cursor: pointer;
+        font: 700 15px Inter, system-ui, sans-serif; text-decoration: none;
+      }
+      .iv-btn:hover { background: #2a3038; color: #fff; }
+      .iv-btn:disabled { opacity: .45; cursor: default; }
+      .iv-btn--wide { width: 100%; }
+      .iv-btn--ghost { background: #fff; color: var(--iv-ink); box-shadow: inset 0 0 0 1px rgba(20,23,27,.2); }
+      .iv-btn--ghost:hover { background: var(--iv-ground); color: var(--iv-ink); }
+      .iv-btn:focus-visible, .iv-textbtn:focus-visible { outline: 2px solid var(--iv-link); outline-offset: 2px; }
+      .iv-textbtn { border: 0; background: none; padding: 10px 0; cursor: pointer; font: 600 15px Inter, system-ui, sans-serif; color: var(--iv-soft); }
+      .iv-textbtn:hover { color: var(--iv-ink); }
+      .iv-textbtn--small { font-size: inherit; padding: 0; color: var(--iv-link); }
+      .iv-error { margin: 0; font-size: 14px; line-height: 1.45; color: #a3271d; }
     </style>
   </head>
   <body>

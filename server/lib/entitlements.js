@@ -19,6 +19,7 @@ import { unlink } from 'fs/promises'
 import { hasFeature, allowsPreview, requiredPlan, FEATURES, FREE_PREVIEW_SECONDS } from '../../src/auth/plans.js'
 import { probeFile } from './ffmpeg.js'
 import { resolvePlan, FREE_PLAN } from './plans.js'
+import { isMissingTable } from './supabaseAdmin.js'
 
 /** Slack on the preview limit: encoders pad, and 30.02 s is not a whole file. */
 const PREVIEW_TOLERANCE_S = 0.5
@@ -54,7 +55,16 @@ export function createPlanResolver(admin, { ttlMs = 60_000, now = Date.now } = {
       .select('plan, status')
       .eq('user_id', userId)
     if (error) throw new Error(`plan lookup failed: ${error.message}`)
-    const { plan } = resolvePlan(data ?? [])
+    let { plan } = resolvePlan(data ?? [])
+    if (plan === FREE_PLAN) {
+      // No subscription grants anything: a plan grant (the invite trial) may.
+      const grants = await admin
+        .from('plan_grants')
+        .select('plan, starts_at, ends_at')
+        .eq('user_id', userId)
+      if (grants.error && !isMissingTable(grants.error)) throw new Error(`plan lookup failed: ${grants.error.message}`)
+      ;({ plan } = resolvePlan([], grants.data ?? [], now()))
+    }
     cache.set(userId, { plan, at: now() })
     if (cache.size > 10_000) cache.delete(cache.keys().next().value)
     return plan

@@ -209,10 +209,33 @@ test('the plan resolver caches per user for its TTL', async () => {
   assert.equal(await planFor('u-pro'), 'pro')
   assert.equal(await planFor('u-pro'), 'pro')
   assert.equal(await planFor('u-free'), 'free')
-  assert.equal(reads, 2)
+  assert.equal(reads, 3, 'a free user costs a second read: their plan grants')
   clock = 1500
   await planFor('u-pro')
-  assert.equal(reads, 3)
+  assert.equal(reads, 4)
+})
+
+test('the plan resolver: an invite trial grant gives Pro while it lasts', async () => {
+  let clock = Date.parse('2026-12-21T00:00:00Z')
+  const tables = {
+    subscriptions: [],
+    plan_grants: [{ user_id: 'u1', plan: 'pro', starts_at: '2026-12-20T00:00:00Z', ends_at: '2026-12-27T00:00:00Z' }],
+  }
+  const admin = {
+    from: (t) => ({ select: () => ({ eq: async (_c, id) => ({ data: tables[t].filter(r => r.user_id === id), error: null }) }) }),
+  }
+  const planFor = createPlanResolver(admin, { ttlMs: 0, now: () => clock })
+  assert.equal(await planFor('u1'), 'pro')
+  assert.equal(await planFor('u2'), 'free')
+  clock = Date.parse('2026-12-27T00:00:01Z')
+  assert.equal(await planFor('u1'), 'free', 'the trial simply ends')
+})
+
+test('the plan resolver treats a missing plan_grants table as no grants', async () => {
+  const admin = {
+    from: (t) => ({ select: () => ({ eq: async () => (t === 'plan_grants' ? { data: null, error: { code: '42P01', message: 'relation does not exist' } } : { data: [], error: null }) }) }),
+  }
+  assert.equal(await createPlanResolver(admin)('u1'), 'free')
 })
 
 test('invalidate drops one user’s cached plan so an upgrade lands at once', async () => {
@@ -227,7 +250,7 @@ test('invalidate drops one user’s cached plan so an upgrade lands at once', as
   assert.equal(await planFor('u1'), 'free', 'cached')
   planFor.invalidate('u1')
   assert.equal(await planFor('u1'), 'pro')
-  assert.equal(reads, 2)
+  assert.equal(reads, 3, 'the free lookups also read grants; the pro one does not')
 })
 
 test('a blocked account is refused with 403 before and after the upload, whatever its plan', async () => {

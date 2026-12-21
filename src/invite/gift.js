@@ -2,10 +2,10 @@
  * The invite page's gift, in THIS build, and the editor link that delivers it.
  *
  * The page is reusable (no per-commenter setup), so the gift is one of:
- *   an effect   named by the link's optional slug (`/hi/@x/room-denoise`) or
- *               picked by the visitor in onboarding ("Which plugin was it?") —
+ *   an effect   named by the link's optional slug (`/hi/@x/room-denoise`) —
  *               the page shows its name, faceplate and the effect page's own
- *               before / after;
+ *               before / after — or, after the survey (funnel.js), the effect
+ *               the visitor's plan leads with;
  *   nothing     the bare link: a generic gift card, and the editor opens with
  *               the visitor's recording (or nothing) and no effect.
  *
@@ -22,8 +22,11 @@
 import { MARKETING, marketingIdForSlug, marketingTitle, marketingUrl, openUrl, openFileUrl, publishedMarketingIds, tryOutUrl, TRY_OUT_FIRST_STEP } from '../content/marketing/index.js'
 import { helpSlug } from '../content/help/meta.js'
 
-function sampleFor(windowId, audio) {
-  for (const s of MARKETING[windowId]?.samples ?? []) {
+function sampleFor(windowId, audio, prefer = []) {
+  const all = MARKETING[windowId]?.samples ?? []
+  // Preferred clips first (the survey's pick for this visitor), then the rest.
+  const ordered = [...prefer.map(id => all.find(s => s.id === id)).filter(Boolean), ...all]
+  for (const s of ordered) {
     const a = audio?.[windowId]?.samples?.[s.id]
     if (a) return { id: s.id, title: s.title, text: s.text ?? '', audio: a }
   }
@@ -36,7 +39,7 @@ const faceOf = id => `/help/shots/${helpSlug(id)}/face.jpg`
  * An effect as the page draws it, or null when this build has no page for it:
  *   { id, name, href, eyebrow, headline, face, firstStep, sample }
  */
-export function describeEffect(windowId, { audio = {}, devBuild = false } = {}) {
+export function describeEffect(windowId, { audio = {}, devBuild = false, preferSamples = [] } = {}) {
   if (!windowId || !publishedMarketingIds(devBuild).includes(windowId)) return null
   const m = MARKETING[windowId]
   return {
@@ -48,7 +51,7 @@ export function describeEffect(windowId, { audio = {}, devBuild = false } = {}) 
     face: faceOf(windowId),
     // Normalize, Loudness and Hum Remover are heard after a button press.
     firstStep: TRY_OUT_FIRST_STEP[windowId] ?? null,
-    sample: sampleFor(windowId, audio),
+    sample: sampleFor(windowId, audio, preferSamples),
   }
 }
 

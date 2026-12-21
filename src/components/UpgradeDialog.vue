@@ -7,6 +7,7 @@ import { useModalFocus } from '../composables/useModalFocus.js'
 import { FEATURES, PLAN_LABELS } from '../auth/plans.js'
 import { formatPrice } from '../auth/billing.js'
 import { offerFraming, PRO_BENEFITS } from '../auth/pitch.js'
+import { activeTrial, pricedOffer, deadlineLabel } from '../auth/offers.js'
 
 /**
  * "This needs Pro" — or, opened from the account menu with no feature,
@@ -43,17 +44,27 @@ const billing = useBilling()
 const featureId = computed(() => state.upgradeFor)
 const feature = computed(() => FEATURES[featureId.value] ?? null)
 const planLabel = computed(() => PLAN_LABELS[feature.value?.requires ?? 'pro'] ?? 'Pro')
-const isPro = computed(() => plan.value === 'pro')
+// The invite trial is Pro for a week with nothing paid: the dialog still sells
+// (keeping Pro), it does not say "you already have it".
+const trial = computed(() => activeTrial(state.account))
+const isPro = computed(() => plan.value === 'pro' && !trial.value)
 
 const view = ref(isPro.value ? 'success' : 'offer')
 // Opened by an account that already has Pro (a stale prompt): say so plainly.
 const alreadyPro = ref(isPro.value)
 
-const title = computed(() => (feature.value
-  ? `Unlock ${feature.value.label} with ${planLabel.value}`
-  : `Upgrade to ${planLabel.value}`))
+const title = computed(() => {
+  if (trial.value && !feature.value) return `Keep ${planLabel.value} after your trial`
+  return feature.value
+    ? `Unlock ${feature.value.label} with ${planLabel.value}`
+    : `Upgrade to ${planLabel.value}`
+})
 
 const lead = computed(() => {
+  if (trial.value) {
+    const left = trial.value.daysLeft === 1 ? '1 day' : `${trial.value.daysLeft} days`
+    return `Your free ${planLabel.value} trial has ${left} left. After that you’re on the free plan, and your saved work stays.`
+  }
   if (!feature.value) return 'Get Pro tools and streamline your workflow.'
   if (featureId.value === 'pluginChainApply') return 'Upgrade to Pro to render your whole effect chain.'
   return `${feature.value.label} and everything else in ${planLabel.value}.`
@@ -65,10 +76,25 @@ const lead = computed(() => {
 // Resumed after the account dialog: the period picked before it, not the default.
 const interval = ref(state.upgradeInterval ?? 'yearly')
 const framing = computed(() => offerFraming(billing.state.prices))
+// The invite trial's first-year offer, priced — null unless the account holds
+// it open AND the server advertises its coupon (src/auth/offers.js).
+const special = computed(() => pricedOffer(billing.state.prices, billing.state.offers, state.account))
 const offers = computed(() => {
   const f = framing.value
   const out = []
-  if (f.yearly) {
+  const sp = special.value
+  if (sp && sp.interval === 'yearly' && f.yearly) {
+    out.push({
+      interval: 'yearly',
+      label: 'Yearly',
+      price: formatPrice(sp.firstPerMonth, sp.currency),
+      per: '/mo',
+      was: formatPrice(sp.regularPerMonth, sp.currency),
+      note: `${formatPrice(sp.first, sp.currency)} for your first year, then ${formatPrice(sp.regular, sp.currency)}/yr`,
+      badge: `${sp.percentOff}% off · until ${deadlineLabel(sp.endsAt)}`,
+      offer: sp.id,
+    })
+  } else if (f.yearly) {
     // Quoted per month, the SaaS convention (owner, November 2026), so the two
     // rows compare like for like; what is actually charged stays on the row.
     out.push({
@@ -110,7 +136,7 @@ onMounted(async () => {
 // ── Actions ───────────────────────────────────────────────────────────────
 
 async function checkout() {
-  const { error } = await billing.upgrade(interval.value)
+  const { error } = await billing.upgrade(interval.value, chosen.value?.offer ?? null)
   // Checkout runs in its own tab; this one waits for the plan to change.
   if (!error) view.value = 'waiting'
 }
@@ -271,7 +297,7 @@ function onKeydown(e) {
                   </span>
                   <span class="up-offer-note">{{ o.note }}</span>
                 </span>
-                <span class="up-offer-price">{{ o.price }}<span class="up-offer-per">{{ o.per }}</span></span>
+                <span class="up-offer-price"><s v-if="o.was" class="up-offer-was">{{ o.was }}</s>{{ o.price }}<span class="up-offer-per">{{ o.per }}</span></span>
               </button>
             </div>
 
@@ -498,6 +524,12 @@ function onKeydown(e) {
   color: #fff;
   letter-spacing: -0.01em;
   white-space: nowrap;
+}
+.up-offer-was {
+  margin-right: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.4);
 }
 .up-offer-per {
   font-size: 12px;
