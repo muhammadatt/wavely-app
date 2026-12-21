@@ -1,7 +1,7 @@
 export default {
   feature: 'dereverb',
   eyebrow: 'Reverb reduction',
-  headline: 'Take the room off the voice, so it sounds closer to the mic.',
+  headline: 'Make an echoey recording sound closer to the mic',
   pitch: [
     'For a voice recorded in an untreated room, a kitchen or a live space: it turns down the reverb that rings around every word and leaves the voice itself alone.',
   ],

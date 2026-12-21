@@ -16,12 +16,12 @@ export default {
   result: 'Hum removed',
   steps: [
     { title: 'Drop in your recording', text: 'It opens in the editor with the Hum Remover ready.' },
-    { title: 'Press Analyse', text: 'It finds the hum’s exact frequency and the harmonics that make it buzz.' },
+    { title: 'Pick 50 or 60 Hz, then press Analyse', text: 'It finds which harmonics are humming. Use 60 Hz for North America, 50 Hz for most other places.' },
     { title: 'Listen, apply, save', text: 'Play to hear the hum go, then apply it to the file and save.' },
   ],
   faq: [
     { q: 'What causes hum in a recording?', a: 'Mains electricity runs at 50 Hz (most of the world) or 60 Hz (the Americas), and it leaks into audio through ground loops, cables and nearby equipment as a low drone and its harmonics.' },
-    { q: 'Do I need to know if it is 50 or 60 Hz?', a: 'No. Analyse measures the recording and finds the frequency and its harmonics for you.' },
+    { q: 'Do I need to know if it is 50 or 60 Hz?', a: 'Yes, and it depends on where the recording was made: 60 Hz in North America, 50 Hz across most of the rest of the world. Pick one, and Analyse finds which harmonics are humming.' },
     { q: 'Will it affect the voice?', a: 'It cuts narrow notches at the hum and its harmonics, so the rest of the spectrum is left alone.' },
     { q: 'Is it free?', a: 'Yes, free with no account, and it runs in your browser.' },
   ],

@@ -1,10 +1,10 @@
 export default {
   eyebrow: 'Peak clipper',
-  headline: 'More level, without the peaks that hold it back.',
+  headline: 'Get a louder recording by rounding off the few peaks holding it back',
   pitch: [
     'One shout or plosive can force a whole take to sit low. Soft Clipper rounds those few peaks off smoothly and gives the room back as level.',
   ],
-  description: 'Round off stray peaks with a smooth soft clipper in your browser and turn the room they took into level — plosives, clicks and shouts tamed. Free.',
+  description: 'Round off stray peaks with a smooth soft clipper in your browser and turn the room they took into level, so one shout or plosive stops holding it back. Free.',
   overviewTitle: 'The headroom you were missing',
   overview: [
     'Most recordings are held back by a handful of moments: a plosive, a laugh, a click that stands far above everything else. Normalize the take and those few peaks decide how loud it can be. Round them off and the whole recording can come up — louder, denser and more present, with nothing you would notice taken away.',
@@ -15,7 +15,7 @@ export default {
     { title: 'Smooth, musical rounding', text: 'a soft curve, not a hard clip' },
     { title: 'Only the outliers', text: 'the ceiling comes from your recording, so the body is untouched' },
     { title: 'Clip or Limit', text: 'soft clipping, or a lookahead limiter for hard peaks' },
-    { title: 'Plosives and clicks tamed', text: 'single spikes stop setting your level' },
+    { title: 'No more stray spikes', text: 'plosives and clicks stop setting your level' },
     { title: 'Before the compressor', text: 'so it is not chasing isolated transients' },
     { title: 'Kind to sibilance', text: 'high-frequency compensation keeps S sounds from crunching' },
     { title: 'Automatic makeup', text: 'the freed headroom handed back as level' },

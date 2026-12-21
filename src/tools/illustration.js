@@ -7,12 +7,13 @@
  *
  * Ported from the design's `wavePath` (a seeded, mirrored waveform as one SVG
  * path over a 1000 × 100 viewBox; before and after share the same random
- * sequence, so only the effect differs) with three more kinds for the pages the
+ * sequence, so only the effect differs) with four more kinds for the pages the
  * design did not cover: `level` (a compressor evens the words), `louder` (the
- * whole thing comes up) and `harsh` (sharp top-end spikes, the Hi-Freq Limiter's).
+ * whole thing comes up), `echo` (each word rings on into the gap after it) and
+ * `harsh` (sharp top-end spikes, the Hi-Freq Limiter's).
  */
 
-export const DEMO_KINDS = ['clicks', 'noise', 'sibilance', 'hum', 'clarity', 'level', 'louder', 'harsh']
+export const DEMO_KINDS = ['clicks', 'noise', 'sibilance', 'hum', 'clarity', 'level', 'louder', 'harsh', 'echo']
 
 /** One filled path: `N` columns, `after` = the processed version. */
 export function wavePath(kind, after, N) {
@@ -20,6 +21,9 @@ export function wavePath(kind, after, N) {
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
   const P = N / 4
   const clicks = [0.083, 0.213, 0.313, 0.463, 0.563, 0.719, 0.833, 0.958].map(f => Math.round(f * N))
+  // The room's ring: about 16 dB down by the end of the gap between words.
+  const ringFall = Math.exp(-1.9 / (0.2 * P))
+  let ring = 0
   const top = []
   const bot = []
   for (let i = 0; i < N; i++) {
@@ -37,6 +41,10 @@ export function wavePath(kind, after, N) {
     // A compressor: the quiet words come up toward the loud ones.
     if (kind === 'level' && word) amp = after ? 0.32 + 0.45 * amp ** 0.55 * (0.8 + 0.2 * r2) : amp * (i % (2 * P) < P ? 1 : 0.45)
     if (kind === 'louder') amp = after ? amp : amp * 0.42
+    if (kind === 'echo' && !after) {
+      ring = Math.max(amp, ring * ringFall)
+      amp = Math.max(amp, ring * (0.7 + 0.3 * r2))
+    }
     amp = Math.min(0.97, amp)
     top.push(50 - amp * 48 * (0.88 + 0.12 * r3))
     bot.push(50 + amp * 48 * (0.88 + 0.12 * r4))

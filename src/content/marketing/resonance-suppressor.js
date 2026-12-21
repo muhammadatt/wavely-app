@@ -1,6 +1,6 @@
 export default {
   eyebrow: 'Dynamic resonance suppressor',
-  headline: 'Smooth away harsh, ringing frequencies — automatically.',
+  headline: 'Turn down harsh, nasal and boxy tones only when they ring',
   pitch: [
     'Nasal honks, boxy tones and harsh edges turned down only while they ring, so the voice comes out smooth, balanced and natural.',
   ],
