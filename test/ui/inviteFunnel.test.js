@@ -107,13 +107,17 @@ test('the chain link: the chain steps alone, in order, at their defaults, and it
   const answers = { making: 'audiobook', pains: ['sibilance', 'echo'] }
   const payload = chainPayload(recommend(answers), answers)
   assert.deepEqual(payload, {
-    v: 1, kind: 'chain', name: 'Setup for audiobooks',
+    v: 1, kind: 'chain', from: 'setup', name: 'Setup for audiobooks',
     params: { slots: [{ plugin: 'dereverb', active: true, settings: {} }, { plugin: 'de-esser', active: true, settings: {} }] },
   })
   assert.equal(chainName({}), 'My crisp.fm setup')
   assert.equal(chainPayload([], {}), null)
   assert.equal(chainPayload(recommend({ pains: ['slow'] }), {}), null)
   assert.deepEqual(await decodeShare(await encodeShare(payload)), payload)
+  // The "Your setup" label survives the link; any other value is dropped.
+  assert.equal(payload.from, 'setup')
+  const forged = await decodeShare(await encodeShare({ ...payload, from: '<b>x</b>' }))
+  assert.equal(forged.from, undefined)
 })
 
 test('the plan speaks their words', () => {

@@ -323,7 +323,7 @@ export function chainName(answers = {}) {
 export function chainPayload(steps = [], answers = {}) {
   const slots = chainSteps(steps).map(s => ({ plugin: s.effect, active: true, settings: {} }))
   if (!slots.length) return null
-  return { v: 1, kind: 'chain', name: chainName(answers), params: { slots } }
+  return { v: 1, kind: 'chain', from: 'setup', name: chainName(answers), params: { slots } }
 }
 
 /**
