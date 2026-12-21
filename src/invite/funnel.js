@@ -26,24 +26,12 @@ export const MAKING = Object.freeze([
   { id: 'other', title: 'Something else', noun: 'recordings', one: 'recording', setup: 'recordings' },
 ])
 
-/** Where they record: how much rescue the sound needs. */
+/** Where they record: names the plan (no reply line: the answer moves on by itself). */
 export const ROOMS = Object.freeze([
-  {
-    id: 'booth', title: 'A treated booth', where: 'recorded in a treated booth',
-    reply: 'Nice. A treated booth means the processing can stay light: polish, not rescue.',
-  },
-  {
-    id: 'home', title: 'A home studio or closet', where: 'recorded at home',
-    reply: 'That’s where most people record. Foam and blankets do a lot; the fan, the hiss and the last of the echo are what’s left.',
-  },
-  {
-    id: 'room', title: 'A regular room', where: 'recorded in a regular room',
-    reply: 'A regular room adds echo and background noise. Both can be turned down a long way.',
-  },
-  {
-    id: 'anywhere', title: 'Wherever I can', where: 'recorded on the go',
-    reply: 'A different place means different noise each time. Room Denoise can follow the noise as it changes.',
-  },
+  { id: 'booth', title: 'A treated booth', where: 'recorded in a treated booth' },
+  { id: 'home', title: 'A home studio or closet', where: 'recorded at home' },
+  { id: 'room', title: 'A regular room', where: 'recorded in a regular room' },
+  { id: 'anywhere', title: 'Wherever I can', where: 'recorded on the go' },
 ])
 
 /**

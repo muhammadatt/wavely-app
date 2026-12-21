@@ -35,7 +35,7 @@ test('every answer list has unique ids, and the reply lines are where they shoul
   for (const list of [MAKING, ROOMS, PAINS, TOOLS, CADENCES, ACX]) {
     assert.equal(new Set(list.map(o => o.id)).size, list.length)
   }
-  for (const r of ROOMS) assert.ok(replyFor('room', r.id).length > 20, r.id)
+  for (const r of ROOMS) assert.equal(replyFor('room', r.id), '', r.id)
   for (const a of ACX) assert.ok(replyFor('acx', a.id), a.id)
   assert.equal(replyFor('making', 'podcast'), '', 'a plain answer moves on by itself')
 })
