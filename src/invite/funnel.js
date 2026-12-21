@@ -2,8 +2,9 @@
  * The invite onboarding's SURVEY FUNNEL: a few intent and segmentation
  * questions, then a plan written back in the visitor's own terms and the
  * trial's offer. Modelled on the survey funnels of consumer apps — one
- * question a screen, a line that answers each answer, a proof screen, a short
- * "building your setup" pause and a personal plan — kept short, and with a
+ * question a screen, a reply to some answers, a short "building your setup"
+ * pause and a personal plan (a chain, with a before / after on every step,
+ * that opens in the editor) — kept short, and with a
  * Skip on every screen (skipping costs nothing: the invite trial is granted
  * at sign-up, src/auth/offers.js).
  *
@@ -84,14 +85,6 @@ export const PAINS = Object.freeze([
   },
 ])
 
-/**
- * The order the plan lists fixes in — the order to USE them, which is not the
- * order the question shows them: DeReverb models a fixed room and goes before
- * a denoiser's moving gains, cleanup before tone, the chain last
- * (CLAUDE.md, DeReverb: "run it before Spectral Denoise and compression").
- */
-export const FIX_ORDER = Object.freeze(['echo', 'hum', 'noise', 'sibilance', 'levels', 'polish', 'dull', 'slow'])
-
 /** What they use now: the plan compares against it. */
 export const TOOLS = Object.freeze([
   { id: 'audacity', title: 'Audacity', line: 'Coming from Audacity? Same idea: open, fix, export, with a switch to hear the before and after of every effect.' },
@@ -122,18 +115,17 @@ export const ACX = Object.freeze([
  * The screens, in order. `kind`:
  *   single  one answer, which moves on by itself
  *   multi   several, then Continue
- *   proof   the before / after of the fix for their biggest problem
  *   build   the "building your setup" pause
- *   plan    the plan and the offer
+ *   plan    their chain (a before / after on every step) and the offer
+ *
+ * ⚠ NO BEFORE / AFTER IN THE MIDDLE (owner, December 2026): one screen of it
+ * had to pick ONE effect for several problems, and the clip is a demo, not
+ * their audio — so every step of the plan carries its own player instead.
  */
 const SCREENS = [
   { id: 'making', kind: 'single', title: 'What are you making?', options: MAKING },
   { id: 'room', kind: 'single', title: 'Where do you record?', options: ROOMS },
   { id: 'pains', kind: 'multi', title: 'What gets in the way of a great sound?', sub: 'Pick all that apply.', options: PAINS },
-  // Several picked: which matters most. The proof plays its fix, and the plan
-  // always keeps its card (optionsFor narrows the list to what they picked).
-  { id: 'top', kind: 'single', title: 'Which one bothers you most?', options: PAINS, when: a => pickedPains(a).length > 1 },
-  { id: 'proof', kind: 'proof' },
   { id: 'tool', kind: 'single', title: 'What do you use now?', options: TOOLS },
   { id: 'acx', kind: 'single', title: 'Has ACX ever sent a file back?', options: ACX, when: a => a.making === 'audiobook' },
   { id: 'cadence', kind: 'single', title: 'How often do you publish?', options: CADENCES },
@@ -142,8 +134,8 @@ const SCREENS = [
 ]
 
 /** The screens this visitor sees, given their answers so far. */
-export function screensFor(answers = {}, { hasProof = true } = {}) {
-  return SCREENS.filter(s => (s.when ? s.when(answers) : true) && (s.id !== 'proof' || hasProof))
+export function screensFor(answers = {}) {
+  return SCREENS.filter(s => (s.when ? s.when(answers) : true))
 }
 
 /** The question screens among them (for the progress bar). */
@@ -152,15 +144,15 @@ export function questionCount(answers = {}) {
 }
 
 /** The screen after `id` (null at the end). */
-export function nextScreen(id, answers = {}, opts = {}) {
-  const list = screensFor(answers, opts)
+export function nextScreen(id, answers = {}) {
+  const list = screensFor(answers)
   const i = list.findIndex(s => s.id === id)
   return i >= 0 && i + 1 < list.length ? list[i + 1].id : null
 }
 
-/** The screen before `id` that can be gone back to (questions and the proof only). */
-export function previousScreen(id, answers = {}, opts = {}) {
-  const list = screensFor(answers, opts)
+/** The screen before `id` that can be gone back to (questions only). */
+export function previousScreen(id, answers = {}) {
+  const list = screensFor(answers)
   for (let i = list.findIndex(s => s.id === id) - 1; i >= 0; i--) {
     if (list[i].kind !== 'build') return list[i].id
   }
@@ -180,24 +172,6 @@ const byId = (list, id) => list.find(x => x.id === id) ?? null
 export function pickedPains(answers = {}) {
   const picked = answers.pains ?? []
   return PAINS.filter(p => picked.includes(p.id)).map(p => p.id)
-}
-
-/**
- * The problem that matters most: the one picked on "Which one bothers you
- * most?", or the only one picked; null with none (or before they have said).
- */
-export function topPain(answers = {}) {
-  const picked = pickedPains(answers)
-  if (picked.length === 1) return picked[0]
-  return picked.includes(answers.top) ? answers.top : null
-}
-
-/** A screen's options for these answers: "Which one…" lists only what they picked. */
-export function optionsFor(screenId, answers = {}) {
-  const opts = screen(screenId)?.options ?? []
-  if (screenId !== 'top') return opts
-  const picked = pickedPains(answers)
-  return opts.filter(o => picked.includes(o.id))
 }
 
 /** The reply line under a single-choice answer, or ''. */
@@ -226,11 +200,9 @@ export function planLead(answers = {}) {
   const pains = painPhrase(answers.pains)
   const making = byId(MAKING, answers.making)
   const what = making ? `your ${making.noun}` : 'your recordings'
-  if (!pains) return `Here’s where to start with ${what}, and what your free week of Pro unlocks.`
+  if (!pains) return `Here’s a chain to start ${what} with, in the order the audio goes through.`
   const many = pickedPains(answers).length > 1
-  const top = many ? byId(PAINS, topPain(answers)) : null
-  const most = top ? `, ${top.short} most of all` : ''
-  return `You said ${pains} ${many ? 'get' : 'gets'} in the way of ${what}${most}. Here’s what fixes ${many ? 'them' : 'it'}, in the order to use ${many ? 'them' : 'it'}.`
+  return `You said ${pains} ${many ? 'get' : 'gets'} in the way of ${what}. Here’s a chain that fixes ${many ? 'them' : 'it'}, in the order the audio goes through.`
 }
 
 /** The line comparing against what they use now, or ''. */
@@ -239,71 +211,88 @@ export function toolLine(answers = {}) {
 }
 
 /**
- * Which windows are Pro to APPLY (src/auth/plans.js features). Kept here as a
- * table — the registry imports every faceplate, which this page must not —
- * and pinned to plans.js by test/ui/inviteFunnel.test.js.
+ * Where an effect sits in the chain the plan builds: cleanup first (DeReverb
+ * before the denoiser — it models a fixed room, which a denoiser's moving
+ * gains are not — CLAUDE.md, DeReverb), then de-essing, then dynamics, then
+ * tone, peak control last. An effect not listed sits with the tone stage.
  */
-export const PRO_EFFECTS = Object.freeze({
-  'vox-pressor': 'voxPressor',
-  dereverb: 'dereverb',
-  'noise-reduction': 'noiseReduction',
-  'auto-leveler': 'autoLevel',
-})
+export const CHAIN_ORDER = Object.freeze([
+  'dereverb', 'hum-remover', 'spectral-denoise', 'plosive', 'de-esser', 'hf-limiter', 'resonance-suppressor',
+  'vox-pressor', 'opto-smooth', 'fet-punch', 'scheps-parallel', 'inflator',
+  'manual-eq', 'air-band', 'phatass', 'vocal-saturation', 'saturation-bench', 'soft-clipper',
+])
 
 /**
- * Up to `max` plan cards for the answers, best first:
- *   { painId, effect (a window id or null for the chain), why, pro, sampleIds }
- * The linked gift (an effect named by the invite link) leads when given.
- * The biggest problem (topPain) always gets a card, marked `top`, even when
- * more were picked than fit; the cards are then listed in the order to use
- * them. Effects are not repeated; with no pains, a sensible default per segment.
+ * The effects that can take a chain slot (registry `chain: true`). Kept here
+ * because the registry imports every faceplate, which this page must not;
+ * pinned to the registry by test/ui/inviteFunnel.test.js.
  */
-export function recommend(answers = {}, { gift = null, max = 3 } = {}) {
-  const out = []
-  const seen = new Set()
-  const add = (card) => {
-    if (out.length >= max) return
-    const key = card.effect ?? 'chain'
-    if (seen.has(key)) {
-      // Already a card (the gift is their top problem's fix): it carries the mark.
-      if (card.top) out.find(c => (c.effect ?? 'chain') === key).top = true
-      return
-    }
-    seen.add(key)
-    out.push(card)
-  }
-  if (gift) add({ painId: null, effect: gift, why: null, pro: !!PRO_EFFECTS[gift], sampleIds: [], gift: true })
-  const top = topPain(answers)
-  const pains = FIX_ORDER.filter(id => (answers.pains ?? []).includes(id)).map(id => byId(PAINS, id))
-  const card = p => ({
-    painId: p.id, effect: p.effect, why: p.why,
-    pro: p.effect ? !!PRO_EFFECTS[p.effect] : true,
-    sampleIds: p.samples[answers.making] ?? p.samples['*'] ?? [],
-    ...(p.id === top ? { top: true } : {}),
-  })
-  // Choose with the biggest problem first, so it is never the one cut…
-  const start = out.length
-  for (const p of [...pains.filter(p => p.id === top), ...pains.filter(p => p.id !== top)]) add(card(p))
-  // …then list the chosen in the order to use them.
-  const chosen = out.splice(start).sort((a, b) => FIX_ORDER.indexOf(a.painId) - FIX_ORDER.indexOf(b.painId))
-  out.push(...chosen)
-  if (!pains.length) {
-    // Nothing picked: the fixes nearly every voice wants.
-    for (const id of DEFAULT_PAINS[answers.making] ?? DEFAULT_PAINS['*']) {
-      const p = byId(PAINS, id)
-      add({ painId: p.id, effect: p.effect, why: p.why, pro: !!PRO_EFFECTS[p.effect], sampleIds: p.samples[answers.making] ?? p.samples['*'] ?? [] })
-    }
-  }
-  // Audiobooks always end on the ACX level: the step the reply to "Has ACX
-  // ever sent a file back?" and the building screen promise. It comes last
-  // (the order to use them) and on top of `max`.
-  if (answers.making === 'audiobook' && !seen.has(ACX_CARD.effect)) out.push({ ...ACX_CARD })
-  return out
+export const CHAINABLE = Object.freeze(new Set([
+  'soft-clipper', 'opto-smooth', 'fet-punch', 'vox-pressor', 'scheps-parallel', 'inflator', 'manual-eq',
+  'voicerx', 'air-band', 'resonance-suppressor', 'phatass', 'vocal-saturation', 'saturation-bench',
+  'spectral-denoise', 'dereverb', 'de-esser', 'clip-gain-deesser', 'hf-limiter', 'plosive', 'hum-remover',
+]))
+
+/** Effects that run before a chain when they cannot be in one (an offline process). */
+const BEFORE_CHAIN = new Set(['noise-reduction', 'auto-leveler'])
+
+const orderOf = (effect) => {
+  const i = CHAIN_ORDER.indexOf(effect)
+  return i >= 0 ? i : CHAIN_ORDER.indexOf('manual-eq')
 }
 
-/** The audiobook plan's last card: Loudness Normalize on the ACX target. */
-export const ACX_CARD = Object.freeze({
-  painId: null, effect: 'loudness', pro: false, sampleIds: ['audiobook'], forLine: 'For ACX',
+/**
+ * The plan: the steps their audio goes through, in order —
+ *   { effect, painIds, why, sampleIds, stage, gift?, forLine? }
+ * `stage` is 'chain' for a chain slot, or 'before' / 'after' for an effect
+ * that cannot be one (Noise Reduction and the Auto Leveler are offline
+ * processes; Loudness Normalize is applied, not played live).
+ *
+ * The linked gift is in it wherever it belongs. Every problem they picked
+ * gets its fix, once (two problems with one fix share a step); a smooth-
+ * leveling step is left out when VoxPressor is already in (it holds the same
+ * LA-2A stage). "Editing takes too long" adds no step: the chain IS its fix.
+ * With no problems picked, the fixes nearly every voice wants.
+ */
+export function recommend(answers = {}, { gift = null } = {}) {
+  const out = []
+  const byEffect = new Map()
+  const add = (step) => {
+    const had = byEffect.get(step.effect)
+    if (had) {
+      for (const id of step.painIds) if (!had.painIds.includes(id)) had.painIds.push(id)
+      return
+    }
+    byEffect.set(step.effect, step)
+    out.push(step)
+  }
+  const sampleIdsFor = p => p.samples[answers.making] ?? p.samples['*'] ?? []
+  const stageOf = effect => (CHAINABLE.has(effect) ? 'chain' : BEFORE_CHAIN.has(effect) ? 'before' : 'after')
+  if (gift) add({ effect: gift, painIds: [], why: null, sampleIds: [], stage: stageOf(gift), gift: true })
+  let pains = pickedPains(answers).map(id => byId(PAINS, id)).filter(p => p.effect)
+  if (!pickedPains(answers).length) pains = (DEFAULT_PAINS[answers.making] ?? DEFAULT_PAINS['*']).map(id => byId(PAINS, id))
+  // VoxPressor's Body IS an LA-2A: with uneven levels picked it covers the
+  // smooth studio leveling too, rather than a second compressor after it.
+  const vox = pains.some(p => p.effect === 'vox-pressor')
+  for (const p of pains) {
+    const effect = vox && p.effect === 'opto-smooth' ? 'vox-pressor' : p.effect
+    add({ effect, painIds: [p.id], why: p.why, sampleIds: sampleIdsFor(p), stage: stageOf(effect) })
+  }
+  // Audiobooks always end on the ACX level, after the chain: the step the reply
+  // to "Has ACX ever sent a file back?" and the building screen promise.
+  if (answers.making === 'audiobook' && !byEffect.has(ACX_STEP.effect)) out.push({ ...ACX_STEP, painIds: [] })
+  const rank = { before: 0, chain: 1, after: 2 }
+  return out
+    .map((step, i) => ({ step, i }))
+    .sort((a, b) => rank[a.step.stage] - rank[b.step.stage]
+      || (a.step.stage === 'chain' ? orderOf(a.step.effect) - orderOf(b.step.effect) : 0)
+      || a.i - b.i)
+    .map(({ step }) => step)
+}
+
+/** The audiobook plan's last step: Loudness Normalize on the ACX target. */
+export const ACX_STEP = Object.freeze({
+  effect: 'loudness', stage: 'after', sampleIds: ['audiobook'], forLine: 'For ACX',
   why: 'Sets each chapter to ACX’s loudness and keeps the peaks under its ceiling, measured the way ACX measures them.',
 })
 
@@ -311,19 +300,30 @@ const DEFAULT_PAINS = {
   audiobook: ['noise', 'levels', 'sibilance'],
   podcast: ['levels', 'noise', 'sibilance'],
   music: ['polish', 'sibilance', 'dull'],
-  '*': ['noise', 'levels', 'polish'],
+  '*': ['noise', 'levels', 'sibilance'],
+}
+
+/** The plan's chain slots, in order. */
+export function chainSteps(steps = []) {
+  return steps.filter(s => s.stage === 'chain')
+}
+
+/** The chain's name in the editor ("Setup for audiobooks"). */
+export function chainName(answers = {}) {
+  const making = byId(MAKING, answers.making)
+  return making ? `Setup for ${making.setup}` : 'My crisp.fm setup'
 }
 
 /**
- * The effect the proof plays and the editor opens with, or null: the fix for
- * their biggest problem when they named problems (null when that fix is the
- * Effect Chain, which has no clip), else the plan's first effect (the gift, or
- * the default).
+ * The plan's chain as a share-link payload (src/audio/shareLink.js), which the
+ * editor loads into the rack with the shared-chain card: each slot on, at its
+ * plugin's defaults (a demo clip's settings were tuned to that clip, not to
+ * their recording). Null with nothing to chain.
  */
-export function leadEffect(cards = []) {
-  const top = cards.find(c => c.top)
-  if (top) return top.effect
-  return cards.find(c => c.effect)?.effect ?? null
+export function chainPayload(steps = [], answers = {}) {
+  const slots = chainSteps(steps).map(s => ({ plugin: s.effect, active: true, settings: {} }))
+  if (!slots.length) return null
+  return { v: 1, kind: 'chain', name: chainName(answers), params: { slots } }
 }
 
 /**
@@ -331,12 +331,11 @@ export function leadEffect(cards = []) {
  */
 export function buildSteps(answers = {}) {
   const making = byId(MAKING, answers.making)
-  const room = byId(ROOMS, answers.room)
   const pains = painPhrase(answers.pains)
   return [
     pains ? `Matching fixes for ${pains}` : 'Picking the fixes most voices need',
-    room ? 'Noting where you record' : 'Setting up the effects',
-    making?.id === 'audiobook' ? 'Adding the ACX loudness target' : `Lining them up for your ${making?.noun ?? 'recordings'}`,
+    'Putting them in order as one chain',
+    making?.id === 'audiobook' ? 'Adding the ACX loudness target' : `Setting it up for your ${making?.noun ?? 'recordings'}`,
     'Unlocking your week of Pro',
   ]
 }
@@ -359,7 +358,7 @@ export function perItemLine(answers, perMonthMinor, currency, format) {
 /** The answers as stored in the account's user metadata (`onboarding`). */
 export function storedAnswers(answers = {}, { skipped = false, now = new Date() } = {}) {
   const keep = {}
-  for (const k of ['making', 'room', 'top', 'tool', 'acx', 'cadence']) {
+  for (const k of ['making', 'room', 'tool', 'acx', 'cadence']) {
     if (typeof answers[k] === 'string') keep[k] = answers[k]
   }
   if (Array.isArray(answers.pains)) keep.pains = answers.pains.filter(p => PAINS.some(x => x.id === p))

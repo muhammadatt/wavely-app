@@ -1,3 +1,8 @@
+<script>
+/** The player playing now, page-wide: starting another stops it. */
+const shared = { playing: null }
+</script>
+
 <script setup>
 /**
  * The invite page's before / after, on the light theme: the effect page's own
@@ -7,14 +12,19 @@
  * The audio is the effect pages' engine (`useABPlayback`, src/marketing/
  * abPlayback.js): both takes decoded up front, started together, the switch a
  * 25 ms crossfade, the realtime AudioContext made on the first Play.
+ *
+ * `compact` (the plan's steps, several on one page): a slimmer row, and the
+ * takes are fetched on the first Play rather than at mount. Whatever the size,
+ * starting one player stops any other on the page.
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useABPlayback, formatClock } from '../marketing/abPlayback.js'
 
 const props = defineProps({
   /** { id, title, text, audio: { on, off, levelDb } } */
   sample: { type: Object, required: true },
   effectName: { type: String, required: true },
+  compact: { type: Boolean, default: false },
 })
 
 const COLS = 96
@@ -49,11 +59,21 @@ function seek(e) {
 }
 
 watch(() => ab.on.value, redraw)
-onMounted(() => { ab.ensureLoaded?.().then(redraw).catch(() => {}) })
+const me = { stop: () => ab.stop() }
+watch(() => ab.playing.value, (on) => {
+  if (on) {
+    if (shared.playing && shared.playing !== me) shared.playing.stop()
+    shared.playing = me
+  } else if (shared.playing === me) {
+    shared.playing = null
+  }
+})
+onUnmounted(() => { if (shared.playing === me) shared.playing = null })
+onMounted(() => { if (!props.compact) ab.ensureLoaded?.().then(redraw).catch(() => {}) })
 </script>
 
 <template>
-  <div class="gp">
+  <div class="gp" :class="{ 'gp--compact': compact }">
     <div class="gp-row">
       <button type="button" class="gp-play" :aria-label="ab.playing.value ? 'Pause' : 'Play the before and after'" :disabled="ab.failed.value" @click="ab.toggle()">
         <svg v-if="ab.playing.value" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" /></svg>
@@ -67,13 +87,25 @@ onMounted(() => { ab.ensureLoaded?.().then(redraw).catch(() => {}) })
     </div>
     <button type="button" class="gp-wave" :aria-label="`Seek in ${sample.title}`" @click="seek">
       <span v-for="(h, i) in bars" :key="i" class="gp-bar" :class="{ 'gp-bar--past': (i + 0.5) / COLS * 100 <= pct, 'gp-bar--off': !ab.on.value }" :style="{ height: `${h * 100}%` }"></span>
-      <span v-if="!bars.length" class="gp-loading">{{ ab.failed.value ? 'The sample could not be loaded.' : 'Loading the sample…' }}</span>
+      <span v-if="!bars.length" class="gp-loading">{{ ab.failed.value ? 'The sample could not be loaded.' : compact && !ab.loading.value ? '' : 'Loading the sample…' }}</span>
     </button>
-    <p class="gp-caption">{{ sample.title }}</p>
+    <p v-if="!compact" class="gp-caption">{{ sample.title }}</p>
   </div>
 </template>
 
 <style scoped>
+.gp.gp--compact { flex-direction: row; align-items: center; gap: 12px; }
+.gp--compact .gp-row { flex: none; flex-wrap: nowrap; gap: 10px; }
+.gp--compact .gp-play { width: 36px; height: 36px; }
+.gp--compact .gp-switch button { height: 30px; padding: 0 10px; font-size: 12px; }
+.gp--compact .gp-clock { display: none; }
+.gp--compact .gp-wave { height: 32px; flex: 1 1 auto; min-width: 60px; }
+.gp--compact .gp-wave:not(:has(.gp-bar)) { background: linear-gradient(var(--iv-chip), var(--iv-chip)) center / 100% 2px no-repeat; }
+@media (max-width: 560px) {
+  .gp.gp--compact { flex-direction: column; align-items: stretch; gap: 8px; }
+  .gp--compact .gp-wave { flex: none; }
+}
+
 .gp { display: flex; flex-direction: column; gap: 12px; }
 .gp-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .gp-play {

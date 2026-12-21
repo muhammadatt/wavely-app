@@ -7,28 +7,24 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  screensFor, nextScreen, previousScreen, optionsFor, topPain, pickedPains, questionCount, replyFor, recommend, leadEffect,
+  screensFor, nextScreen, previousScreen, questionCount, replyFor, recommend, chainPayload, chainName,
   planTitle, planLead, painPhrase, toolLine, buildSteps, perItemLine, storedAnswers,
-  MAKING, ROOMS, PAINS, TOOLS, CADENCES, ACX, PRO_EFFECTS, FIX_ORDER, ACX_CARD,
+  MAKING, ROOMS, PAINS, TOOLS, CADENCES, ACX, CHAINABLE, ACX_STEP,
 } from '../../src/invite/funnel.js'
-import { FEATURES, requiredPlan } from '../../src/auth/plans.js'
+import { encodeShare, decodeShare } from '../../src/audio/shareLink.js'
 import { MARKETING, publishedMarketingIds } from '../../src/content/marketing/index.js'
 
 const ids = screens => screens.map(s => s.id)
 
-test('the path: five questions, a sixth for audiobooks, and no proof without a clip', () => {
-  assert.deepEqual(ids(screensFor({})), ['making', 'room', 'pains', 'proof', 'tool', 'cadence', 'build', 'plan'])
-  assert.deepEqual(ids(screensFor({ making: 'audiobook' })), ['making', 'room', 'pains', 'proof', 'tool', 'acx', 'cadence', 'build', 'plan'])
-  assert.deepEqual(ids(screensFor({}, { hasProof: false })), ['making', 'room', 'pains', 'tool', 'cadence', 'build', 'plan'])
-  // Several problems: which matters most, before the proof.
-  assert.deepEqual(ids(screensFor({ pains: ['noise', 'hum'] })), ['making', 'room', 'pains', 'top', 'proof', 'tool', 'cadence', 'build', 'plan'])
-  assert.equal(ids(screensFor({ pains: ['noise'] })).includes('top'), false)
-  assert.equal(questionCount({ pains: ['noise', 'hum'] }), 6)
+test('the path: five questions, a sixth for audiobooks, and no before / after in the middle', () => {
+  assert.deepEqual(ids(screensFor({})), ['making', 'room', 'pains', 'tool', 'cadence', 'build', 'plan'])
+  assert.deepEqual(ids(screensFor({ making: 'audiobook' })), ['making', 'room', 'pains', 'tool', 'acx', 'cadence', 'build', 'plan'])
+  assert.deepEqual(ids(screensFor({ pains: ['noise', 'hum'] })), ids(screensFor({})))
   assert.equal(questionCount({}), 5)
   assert.equal(questionCount({ making: 'audiobook' }), 6)
+  assert.equal(nextScreen('pains', {}), 'tool')
   assert.equal(nextScreen('tool', { making: 'audiobook' }), 'acx')
   assert.equal(nextScreen('tool', { making: 'podcast' }), 'cadence')
-  assert.equal(nextScreen('pains', {}, { hasProof: false }), 'tool')
   assert.equal(nextScreen('plan', {}), null)
   // Back skips the building pause and never goes before the first question.
   assert.equal(previousScreen('plan', {}), 'cadence')
@@ -54,72 +50,70 @@ test('every pain points at an effect that ships, and at clips that page has', ()
   }
 })
 
-test('PRO_EFFECTS agrees with plans.js', () => {
-  for (const [windowId, feature] of Object.entries(PRO_EFFECTS)) {
-    assert.ok(FEATURES[feature], `${windowId}: ${feature}`)
-    assert.equal(requiredPlan(feature), 'pro')
-  }
-  // The other pains' effects are free to apply (no plan feature names them).
-  const named = new Set(Object.keys(PRO_EFFECTS))
-  for (const p of PAINS) if (p.effect && !named.has(p.effect)) assert.ok(!['vox-pressor', 'dereverb'].includes(p.effect))
+test('CHAINABLE is the registry\'s chain: true list', () => {
+  // The registry imports every faceplate, so read it as text: each entry's id,
+  // and whether a `chain: true` comes before the next entry.
+  const src = readFileSync(new URL('../../src/ui/registry.js', import.meta.url), 'utf8')
+  const found = new Set()
+  const re = /\n    id: '([^']+)'([\s\S]*?)(?=\n    id: '|$)/g
+  for (const m of src.matchAll(re)) if (/\n    chain: true,/.test(m[2])) found.add(m[1])
+  assert.deepEqual([...CHAINABLE].sort(), [...found].sort())
 })
 
-test('FIX_ORDER names every pain once', () => {
-  assert.deepEqual([...FIX_ORDER].sort(), PAINS.map(p => p.id).sort())
-})
-
-test('recommend: the gift leads, pains follow in order, no repeats, at most three', () => {
-  const cards = recommend({ making: 'podcast', pains: ['sibilance', 'noise', 'echo', 'levels'] }, { gift: 'spectral-denoise' })
-  // Gift first, then the order to use them: DeReverb before the denoiser and de-esser.
-  assert.deepEqual(cards.map(c => c.effect), ['spectral-denoise', 'dereverb', 'de-esser'])
-  assert.deepEqual(recommend({ pains: ['dull', 'noise', 'echo'] }).map(c => c.effect), ['dereverb', 'spectral-denoise', 'air-band'])
-  assert.equal(cards[0].gift, true)
-  assert.equal(cards.find(c => c.effect === 'dereverb').pro, true)
-  assert.equal(cards.find(c => c.effect === 'de-esser').pro, false)
+test('the plan is a chain: each problem’s fix once, in the order the audio goes through', () => {
+  // DeReverb before the denoiser, cleanup before de-essing, dynamics, then tone.
+  assert.deepEqual(recommend({ pains: ['dull', 'sibilance', 'noise', 'echo', 'levels'] }).map(c => c.effect),
+    ['dereverb', 'spectral-denoise', 'de-esser', 'vox-pressor', 'air-band'])
+  assert.ok(recommend({ pains: ['noise', 'hum'] }).every(c => c.stage === 'chain'))
   assert.deepEqual(recommend({ making: 'audiobook', pains: ['noise'] })[0].sampleIds, ['female', 'viking'])
-  // The chain is a card of its own.
-  assert.deepEqual(recommend({ pains: ['slow'] }).map(c => [c.effect, c.pro]), [[null, true]])
-  assert.equal(leadEffect(recommend({ pains: ['slow', 'hum'] })), 'hum-remover')
-  // Nothing picked: a default per segment.
-  assert.equal(recommend({ making: 'podcast', pains: [] })[0].effect, 'vox-pressor')
+  // No cap: every problem picked gets its fix.
+  assert.equal(recommend({ pains: PAINS.map(p => p.id) }).length, 6)
+  // VoxPressor holds an LA-2A: with uneven levels it covers the studio leveling too.
+  const both = recommend({ pains: ['levels', 'polish'] })
+  assert.deepEqual(both.map(c => c.effect), ['vox-pressor'])
+  assert.deepEqual(both[0].painIds, ['levels', 'polish'])
+  assert.deepEqual(recommend({ pains: ['polish'] }).map(c => c.effect), ['opto-smooth'])
+  // "Editing takes too long" is what the chain itself fixes: no step of its own.
+  assert.deepEqual(recommend({ pains: ['slow', 'hum'] }).map(c => c.effect), ['hum-remover'])
+  assert.deepEqual(recommend({ pains: ['slow'] }), [])
+  // Nothing picked: a default per segment, in chain order.
+  assert.deepEqual(recommend({ making: 'podcast', pains: [] }).map(c => c.effect), ['spectral-denoise', 'de-esser', 'vox-pressor'])
   assert.equal(recommend({}).length, 3)
 })
 
-test('the biggest problem: asked only with several, and it leads the proof', () => {
-  const a = { pains: ['sibilance', 'noise', 'hum'] }
-  assert.deepEqual(pickedPains(a), ['noise', 'sibilance', 'hum'])
-  assert.deepEqual(optionsFor('top', a).map(o => o.id), ['noise', 'sibilance', 'hum'])
-  assert.equal(optionsFor('making', a).length > 0, true)
-  assert.equal(topPain(a), null)
-  assert.equal(topPain({ pains: ['hum'] }), 'hum')
-  assert.equal(topPain({ ...a, top: 'echo' }), null) // not one they picked
-  // Listed in the order to use them, but the proof plays the one that bothers them most.
-  const cards = recommend({ ...a, top: 'sibilance' })
-  assert.deepEqual(cards.map(c => c.effect), ['hum-remover', 'spectral-denoise', 'de-esser'])
-  assert.equal(leadEffect(cards), 'de-esser')
-  assert.equal(cards.find(c => c.top).painId, 'sibilance')
-  // More picked than fit: the biggest problem is never the one cut.
-  const many = recommend({ pains: ['echo', 'hum', 'noise', 'dull'], top: 'dull' })
-  assert.deepEqual(many.map(c => c.effect), ['dereverb', 'hum-remover', 'air-band'])
-  assert.equal(leadEffect(many), 'air-band')
-  // A gift leads the plan, but not the proof, once they have named a problem.
-  const gifted = recommend({ ...a, top: 'hum' }, { gift: 'opto-smooth' })
-  assert.equal(gifted[0].gift, true)
-  assert.equal(leadEffect(gifted), 'hum-remover')
-  // The gift IS their top problem's fix: it carries the mark.
-  assert.equal(leadEffect(recommend({ pains: ['noise', 'hum'], top: 'noise' }, { gift: 'spectral-denoise' })), 'spectral-denoise')
-  // Their biggest problem is slow editing: the chain, which has no clip.
-  assert.equal(leadEffect(recommend({ pains: ['slow', 'hum'], top: 'slow' })), null)
-  assert.match(planLead({ making: 'podcast', pains: ['noise', 'hum'], top: 'hum' }), /hum most of all\./)
+test('the gift takes its place in the chain, or a step outside it', () => {
+  const steps = recommend({ making: 'podcast', pains: ['sibilance', 'echo'] }, { gift: 'air-band' })
+  assert.deepEqual(steps.map(c => c.effect), ['dereverb', 'de-esser', 'air-band'])
+  assert.equal(steps.at(-1).gift, true)
+  // The gift IS one of their fixes: one step, still the gift, now for that problem.
+  const same = recommend({ pains: ['noise', 'hum'] }, { gift: 'spectral-denoise' })
+  assert.deepEqual(same.map(c => [c.effect, !!c.gift, c.painIds]), [['hum-remover', false, ['hum']], ['spectral-denoise', true, ['noise']]])
+  // An offline process cannot be a slot: it runs before the chain.
+  const nr = recommend({ pains: ['sibilance'] }, { gift: 'noise-reduction' })
+  assert.deepEqual(nr.map(c => [c.effect, c.stage]), [['noise-reduction', 'before'], ['de-esser', 'chain']])
 })
 
-test('an audiobook plan always ends on Loudness Normalize at the ACX target, a published free effect', () => {
-  const cards = recommend({ making: 'audiobook', pains: ['sibilance', 'noise', 'echo'] })
-  assert.deepEqual(cards.map(c => c.effect), ['dereverb', 'spectral-denoise', 'de-esser', 'loudness'])
-  assert.equal(cards.at(-1).forLine, 'For ACX')
-  assert.ok(publishedMarketingIds(false).includes(ACX_CARD.effect))
-  assert.ok(MARKETING[ACX_CARD.effect].samples.some(s => s.id === 'audiobook'))
+test('an audiobook plan always ends on Loudness Normalize at the ACX target, after the chain', () => {
+  const steps = recommend({ making: 'audiobook', pains: ['sibilance', 'noise', 'echo'] })
+  assert.deepEqual(steps.map(c => [c.effect, c.stage]), [['dereverb', 'chain'], ['spectral-denoise', 'chain'], ['de-esser', 'chain'], ['loudness', 'after']])
+  assert.equal(steps.at(-1).forLine, 'For ACX')
+  assert.ok(publishedMarketingIds(false).includes(ACX_STEP.effect))
+  assert.ok(MARKETING[ACX_STEP.effect].samples.some(s => s.id === 'audiobook'))
+  assert.equal(CHAINABLE.has(ACX_STEP.effect), false)
   assert.equal(recommend({ making: 'podcast', pains: ['noise'] }).some(c => c.effect === 'loudness'), false)
+})
+
+test('the chain link: the chain steps alone, in order, at their defaults, and it encodes', async () => {
+  const answers = { making: 'audiobook', pains: ['sibilance', 'echo'] }
+  const payload = chainPayload(recommend(answers), answers)
+  assert.deepEqual(payload, {
+    v: 1, kind: 'chain', name: 'Setup for audiobooks',
+    params: { slots: [{ plugin: 'dereverb', active: true, settings: {} }, { plugin: 'de-esser', active: true, settings: {} }] },
+  })
+  assert.equal(chainName({}), 'My crisp.fm setup')
+  assert.equal(chainPayload([], {}), null)
+  assert.equal(chainPayload(recommend({ pains: ['slow'] }), {}), null)
+  assert.deepEqual(await decodeShare(await encodeShare(payload)), payload)
 })
 
 test('the plan speaks their words', () => {
@@ -128,13 +122,13 @@ test('the plan speaks their words', () => {
   assert.equal(planTitle({}), 'Your setup')
   assert.equal(painPhrase(['sibilance', 'noise']), 'background noise and harsh S sounds', 'listed in PAINS order')
   assert.equal(painPhrase(['noise', 'echo', 'hum']), 'background noise, room echo and hum')
-  assert.equal(planLead({ making: 'audiobook', pains: ['noise'] }), 'You said background noise gets in the way of your chapters. Here’s what fixes it, in the order to use it.')
-  assert.match(planLead({ pains: ['noise', 'hum'] }), /^You said background noise and hum get in the way of your recordings\. Here’s what fixes them/)
+  assert.equal(planLead({ making: 'audiobook', pains: ['noise'] }), 'You said background noise gets in the way of your chapters. Here’s a chain that fixes it, in the order the audio goes through.')
+  assert.match(planLead({ pains: ['noise', 'hum'] }), /^You said background noise and hum get in the way of your recordings\. Here’s a chain that fixes them/)
   assert.match(planLead({}), /your recordings/)
   assert.match(toolLine({ tool: 'rx' }), /RX/)
   assert.equal(toolLine({}), '')
   assert.deepEqual(buildSteps({ making: 'audiobook', room: 'home', pains: ['noise'] }), [
-    'Matching fixes for background noise', 'Noting where you record', 'Adding the ACX loudness target', 'Unlocking your week of Pro',
+    'Matching fixes for background noise', 'Putting them in order as one chain', 'Adding the ACX loudness target', 'Unlocking your week of Pro',
   ])
 })
 
@@ -152,7 +146,6 @@ test('storedAnswers keeps known keys and marks completed or skipped', () => {
     making: 'podcast', pains: ['noise'], completedAt: at.toISOString(),
   })
   assert.deepEqual(storedAnswers({}, { skipped: true, now: at }), { skippedAt: at.toISOString() })
-  assert.equal(storedAnswers({ pains: ['noise', 'hum'], top: 'hum' }, { now: at }).top, 'hum')
 })
 
 test('the funnel makes up nothing: no invented numbers on any screen', () => {

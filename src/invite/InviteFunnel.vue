@@ -5,10 +5,12 @@
  *   questions  one a screen; a single answer moves on by itself unless it has
  *              a reply line to read first (then Continue); several-answer
  *              screens have Continue and "None of these"
- *   proof      the before / after of the fix for their biggest problem
  *   build      a short pause listing what the plan does with the answers
- *   plan       the plan in their words, the trial they already have, and the
- *              trial's offer (50% off the first year until the trial ends)
+ *   plan       the plan in their words — a CHAIN, each step with its own
+ *              before / after, opened in the editor as one (a `#share=`
+ *              chain link, src/audio/shareLink.js) — the trial they already
+ *              have, and the trial's offer (50% off the first year until the
+ *              trial ends)
  *
  * Skip is on every screen and costs nothing: the trial is claimed at sign-up
  * (InviteApp.vue). The answers are kept in the account's user metadata
@@ -24,9 +26,10 @@ import { SUPPORTED_FORMATS, isSupportedFormat } from '../audio/loader.js'
 import { openUrl, openFileUrl } from '../content/marketing/index.js'
 import { describeEffect, giftEditorHref } from './gift.js'
 import {
-  screen, screensFor, nextScreen, optionsFor, previousScreen, questionCount, replyFor, recommend, leadEffect,
-  planTitle, planLead, toolLine, buildSteps, perItemLine, storedAnswers, pickedPains, PAINS,
+  screen, screensFor, nextScreen, previousScreen, questionCount, replyFor, recommend, chainPayload,
+  planTitle, planLead, toolLine, buildSteps, perItemLine, storedAnswers, PAINS,
 } from './funnel.js'
+import { encodeShare, SHARE_PARAM } from '../audio/shareLink.js'
 import GiftPlayer from './GiftPlayer.vue'
 
 const props = defineProps({
@@ -49,7 +52,6 @@ const answers = reactive({
   making: saved?.making ?? null,
   room: saved?.room ?? null,
   pains: Array.isArray(saved?.pains) ? [...saved.pains] : [],
-  top: saved?.top ?? null,
   tool: saved?.tool ?? null,
   acx: saved?.acx ?? null,
   cadence: saved?.cadence ?? null,
@@ -59,39 +61,30 @@ const current = ref(been ? 'plan' : 'making')
 /** The reply line shown under the answer just picked ('' = none). */
 const reply = ref('')
 
-// The plan's cards, and the effect the proof and the editor lead with (the fix
-// for their biggest problem).
-const cards = computed(() => recommend(answers, { gift: props.linked?.id ?? null }))
-const leadId = computed(() => leadEffect(cards.value))
-function describe(card) {
-  return card?.effect ? describeEffect(card.effect, { ...props.effectOpts, preferSamples: card.sampleIds ?? [] }) : null
-}
-const leadCard = computed(() => cards.value.find(c => c.effect === leadId.value) ?? null)
-const lead = computed(() => describe(leadCard.value))
-// No clip to play: the proof screen is left out.
-const flowOpts = computed(() => ({ hasProof: !!lead.value?.sample }))
+// The plan: the steps their audio goes through, the chain among them.
+const planSteps = computed(() => recommend(answers, { gift: props.linked?.id ?? null }))
 
 const def = computed(() => screen(current.value))
 const questions = computed(() => questionCount(answers))
 const questionIndex = computed(() => {
-  const list = screensFor(answers, flowOpts.value).filter(s => s.kind === 'single' || s.kind === 'multi')
+  const list = screensFor(answers).filter(s => s.kind === 'single' || s.kind === 'multi')
   const i = list.findIndex(s => s.id === current.value)
   if (i >= 0) return i
-  // Past the questions (proof, build, plan): the bar is full or nearly.
-  const order = screensFor(answers, flowOpts.value).map(s => s.id)
+  // Past the questions (build, plan): the bar is full.
+  const order = screensFor(answers).map(s => s.id)
   return list.filter(s => order.indexOf(s.id) < order.indexOf(current.value)).length
 })
-const canBack = computed(() => current.value !== 'plan' && !!previousScreen(current.value, answers, flowOpts.value))
+const canBack = computed(() => current.value !== 'plan' && !!previousScreen(current.value, answers))
 
 function go(id) {
   reply.value = ''
   current.value = id ?? 'plan'
 }
 function next() {
-  go(nextScreen(current.value, answers, flowOpts.value))
+  go(nextScreen(current.value, answers))
 }
 function back() {
-  const prev = previousScreen(current.value, answers, flowOpts.value)
+  const prev = previousScreen(current.value, answers)
   if (prev) go(prev)
 }
 
@@ -204,9 +197,33 @@ let stopListening = () => {}
 onMounted(() => { stopListening = onAccountChangedElsewhere(() => props.auth.loadAccount()) })
 onUnmounted(() => stopListening())
 
-const planCards = computed(() => cards.value.map(c => ({ ...c, info: describe(c) })))
-const startHref = computed(() => (lead.value ? giftEditorHref(lead.value, lead.value.sample ? 'demo' : 'later') : '/'))
-const startLabel = computed(() => (lead.value ? `Start with ${lead.value.name}` : 'Open the editor'))
+const planCards = computed(() => planSteps.value.map(c => ({
+  ...c,
+  info: describeEffect(c.effect, { ...props.effectOpts, preferSamples: c.sampleIds ?? [] }),
+})).filter(c => c.info))
+const chainCount = computed(() => planCards.value.filter(c => c.stage === 'chain').length)
+const stageTag = { before: 'Before the chain', after: 'After the chain' }
+const forLine = c => c.forLine ?? (c.painIds.length ? `For ${c.painIds.map(painShort).join(' and ')}` : '')
+
+// The chain as a link the editor loads (the shared-chain card): the code is
+// made asynchronously (CompressionStream), so the door waits for it.
+const chainCode = ref('')
+let chainKey = ''
+watch(planCards, async (cards) => {
+  const payload = chainPayload(cards, answers)
+  const key = chainKey = JSON.stringify(payload)
+  if (!payload) { chainCode.value = ''; return }
+  try {
+    const code = await encodeShare(payload)
+    if (key === chainKey) chainCode.value = code // not overtaken by a later plan
+  } catch (err) {
+    console.warn('Could not make the chain link:', err)
+    if (key === chainKey) chainCode.value = ''
+  }
+}, { immediate: true })
+const chainHash = computed(() => (chainCode.value ? `#${SHARE_PARAM}=${chainCode.value}` : ''))
+const startHref = computed(() => (chainHash.value ? `/${chainHash.value}` : props.linked ? giftEditorHref(props.linked, props.linked.sample ? 'demo' : 'later') : '/'))
+const startLabel = computed(() => (chainHash.value ? 'Open my chain in the editor' : 'Open the editor'))
 
 // Their own recording instead of the demo clip.
 const fileError = ref('')
@@ -218,10 +235,11 @@ async function onOwnFile(e) {
   fileError.value = ''
   let key = null
   try { key = await putHandoffFile(f) } catch (err) { console.warn('Could not hand the file over:', err) }
-  if (key) leave(lead.value ? openUrl(lead.value.id, key) : openFileUrl(key))
+  if (!key) return
+  if (chainHash.value) leave(`${openFileUrl(key)}${chainHash.value}`)
+  else leave(props.linked ? openUrl(props.linked.id, key) : openFileUrl(key))
 }
 
-const multiplePains = computed(() => pickedPains(answers).length > 1)
 const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 </script>
 
@@ -273,15 +291,6 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
       </div>
     </section>
 
-    <!-- ── The proof ───────────────────────────────────────────────── -->
-    <section v-else-if="current === 'proof' && lead?.sample" class="fn-screen">
-      <p class="fn-eyebrow">{{ leadCard?.painId ? `For ${painShort(leadCard.painId)}` : 'Your gift' }}</p>
-      <h1 class="fn-h1">Hear what {{ lead.name }} does</h1>
-      <p class="fn-sub">{{ leadCard?.why ?? lead.headline }} Switch between Original and {{ lead.name }} while it plays.</p>
-      <GiftPlayer :sample="lead.sample" :effect-name="lead.name" />
-      <button type="button" class="iv-btn fn-continue" @click="next">Continue</button>
-    </section>
-
     <!-- ── Building ────────────────────────────────────────────────── -->
     <section v-else-if="current === 'build'" class="fn-screen fn-build" aria-live="polite">
       <h1 class="fn-h1">Building your setup…</h1>
@@ -299,21 +308,26 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
       <p class="fn-sub">{{ planLead(answers) }}</p>
 
       <ol class="fn-cards">
-        <li v-for="(c, i) in planCards" :key="c.effect ?? 'chain'" class="fn-card">
-          <img v-if="c.info" class="fn-face" :src="c.info.face" alt="" loading="lazy" />
-          <span v-else class="fn-face fn-face--chain" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
-          </span>
+        <li v-for="(c, i) in planCards" :key="c.effect" class="fn-card" :class="{ 'fn-card--chain': c.stage === 'chain' }">
+          <img class="fn-face" :src="c.info.face" alt="" loading="lazy" />
           <div class="fn-card-body">
             <div class="fn-card-head">
-              <span class="fn-card-name"><span class="fn-n">{{ String(i + 1).padStart(2, '0') }}</span>{{ c.info?.name ?? 'Effect Chain' }}</span>
-              <span class="fn-tag" :class="{ 'fn-tag--pro': c.pro }">{{ c.gift ? 'Your gift' : c.pro ? 'Pro' : 'Free' }}</span>
+              <span class="fn-card-name"><span class="fn-n">{{ String(i + 1).padStart(2, '0') }}</span>{{ c.info.name }}</span>
+              <span v-if="c.gift" class="fn-tag fn-tag--gift">Your gift</span>
+              <span v-if="stageTag[c.stage]" class="fn-tag">{{ stageTag[c.stage] }}</span>
             </div>
-            <p class="fn-card-why">{{ c.why ?? c.info?.headline }}</p>
-            <p v-if="c.painId || c.forLine" class="fn-card-for">{{ c.forLine ?? `For ${painShort(c.painId)}` }}<template v-if="c.top && multiplePains">, your biggest problem</template></p>
+            <p class="fn-card-why">{{ c.why ?? c.info.headline }}</p>
+            <p v-if="forLine(c)" class="fn-card-for">{{ forLine(c) }}</p>
+            <p v-if="c.info.firstStep === 'analyse'" class="fn-card-for">Press Analyse in its window once, so it can find the hum.</p>
           </div>
+          <GiftPlayer v-if="c.info.sample" class="fn-card-player" compact :sample="c.info.sample" :effect-name="c.info.name" />
         </li>
       </ol>
+      <p v-if="chainCount" class="fn-chain-note">
+        <template v-if="chainCount > 1">The editor opens these {{ chainCount }} steps as one chain, in this order. Press Apply once to run them all.</template>
+        <template v-else>The editor opens it ready to use. Add more steps to the chain whenever you like.</template>
+        Turn any step off or change its settings while you listen.
+      </p>
       <p v-if="toolLine(answers)" class="fn-tool">{{ toolLine(answers) }}</p>
 
       <!-- What they already have: the trial. -->
@@ -353,7 +367,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 
       <div class="fn-start">
         <a :href="startHref" class="iv-btn" :class="offer && !subscribed ? 'iv-btn--ghost' : ''" @click.prevent="leave(startHref)">
-          {{ leaving ? 'Opening…' : offer && !subscribed ? 'Start my free week' : startLabel }}
+          {{ leaving ? 'Opening…' : startLabel }}
         </a>
         <label class="fn-own">
           or open it on my own recording
@@ -416,14 +430,14 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .fn-card { display: grid; grid-template-columns: 112px 1fr; gap: 16px; align-items: center; padding: 12px; border: 1px solid var(--iv-line); border-radius: 12px; background: #fff; }
 .fn-face { width: 112px; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: 8px; background: #0b0e12; display: block; }
-.fn-face--chain { display: grid; place-items: center; background: #0b0e12; }
-.fn-face--chain svg { width: 32px; height: 32px; fill: none; stroke: #35d3e6; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .fn-card-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .fn-card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .fn-n { margin-right: 10px; font: 500 12px var(--iv-mono); letter-spacing: 0; color: var(--iv-muted); }
 .fn-card-name { font-size: 17px; font-weight: 800; letter-spacing: -.02em; color: var(--iv-ink); }
 .fn-tag { font: 600 10.5px var(--iv-mono); letter-spacing: .08em; text-transform: uppercase; padding: 3px 7px; border-radius: 5px; background: var(--iv-chip); color: var(--iv-soft); }
-.fn-tag--pro { background: rgba(184,74,20,.1); color: var(--iv-highlight); }
+.fn-tag--gift { background: rgba(184,74,20,.1); color: var(--iv-highlight); }
+.fn-card-player { grid-column: 1 / -1; }
+.fn-chain-note { margin: 0; font-size: 14px; line-height: 1.5; color: var(--iv-soft); }
 .fn-card-why { margin: 0; font-size: 14px; line-height: 1.45; color: var(--iv-soft); }
 .fn-card-for { margin: 0; font-size: 12.5px; color: var(--iv-muted); }
 .fn-tool { margin: 0; font-size: 15px; line-height: 1.5; color: var(--iv-soft); }
