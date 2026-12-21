@@ -115,6 +115,10 @@ A phrase being common is not a reason to avoid it. Common often means it works. 
 
 **Effect page (`/effects/`).** A rule of thumb, not a hard rule: tool pages start from the problem, because that's what people search for, and effect pages often work better starting from the result. Say what they get, where they record and who it's for: "Studio-quality sound from the room you already have", then "Record in a spare bedroom, a closet or at the kitchen table." Use judgment. When what sets ours apart is the reason to choose it, as with the De-Esser and the lisp, lead with that instead. Either way, keep the place honest: "record anywhere" would oversell Room Denoise, which is made for home noise.
 
+Effect pages sell the product. Leave out usage tips and possible weaknesses; those belong on the help page. Mention a worry only when one of our features answers it.
+- Before: "Background noise comes up too, so run Room Denoise first."
+- After: "Protects your voice: leaves a frequency alone when it looks like part of your voice."
+
 Lead with what ours does that others don't. Order features by how directly they answer a worry. Give each one a short benefit title, then a sentence naming the feature: "No lisp", then "Lisp Guard stops any S from being cut so far that it sounds like a TH".
 
 **Vintage compressor page.** Tone words are welcome (warm, smooth, gentle; punch, presence for the 1176 style), plus what it does to a spoken read: "Smooth, gentle leveling that evens out a read without sounding squashed".
