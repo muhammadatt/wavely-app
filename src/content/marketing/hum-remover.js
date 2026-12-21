@@ -8,11 +8,11 @@ export default {
   overviewTitle: 'Buzz gone, voice intact',
   overview: [
     'A low electrical buzz under a recording — a ground loop, lighting, a nearby cable — makes an otherwise good take sound amateur, and general noise reduction often thins the voice before it removes it. Hum is a fundamental at 50 or 60 Hz plus its harmonics, so the cleanest fix is a narrow notch on each one.',
-    'Pick 50 or 60 Hz, and Hum Remover finds which harmonics are humming and cuts each with its own narrow notch. When one looks like part of your voice, it leaves it alone. Width and Depth let you trade thoroughness for transparency.',
+    'Pick 50 or 60 Hz, and Hum Remover finds which harmonics are humming and cuts each with its own narrow notch. It also checks that what it found is hum and not the pitch of your voice. Width and Depth let you trade thoroughness for transparency.',
   ],
   features: [
     { title: 'Buzz-free recordings', text: 'electrical hum and its harmonics taken away' },
-    { title: 'Protects your voice', text: 'leaves a frequency alone when it looks like part of your voice' },
+    { title: 'Protects your voice', text: 'checks that what it found is hum, not the pitch of your voice' },
     { title: 'Finds the hum for you', text: 'pick 50 or 60 Hz, and it finds which harmonics are humming' },
     { title: 'Narrow notches', text: 'each one cuts the hum and leaves the sound around it alone' },
     { title: 'Width and depth', text: 'trade thoroughness for transparency' },
@@ -43,7 +43,7 @@ export default {
     { shot: 'depth' },
   ],
   specs: [
-    { label: 'Detection', value: 'Harmonics of 50 or 60 Hz, checked against the voice' },
+    { label: 'Detection', value: 'Harmonics of 50 or 60 Hz, checked against the pitch of the voice' },
     { label: 'Filters', value: 'One narrow notch per harmonic' },
     { label: 'Controls', value: '50 or 60 Hz, Width, Depth' },
     { label: 'Preview', value: 'Real time, while you play' },

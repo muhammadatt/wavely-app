@@ -117,7 +117,7 @@ A phrase being common is not a reason to avoid it. Common often means it works. 
 
 Effect pages sell the product. Leave out usage tips and possible weaknesses; those belong on the help page. Mention a worry only when one of our features answers it.
 - Before: "Background noise comes up too, so run Room Denoise first."
-- After: "Protects your voice: leaves a frequency alone when it looks like part of your voice."
+- After: "Protects your voice: checks that what it found is hum, not the pitch of your voice."
 
 Lead with what ours does that others don't. Order features by how directly they answer a worry. Give each one a short benefit title, then a sentence naming the feature: "No lisp", then "Lisp Guard stops any S from being cut so far that it sounds like a TH".
 
