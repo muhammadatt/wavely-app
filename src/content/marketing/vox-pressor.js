@@ -1,28 +1,28 @@
 export default {
   feature: 'voxPressor',
   eyebrow: 'Vocal dynamics chain',
-  headline: 'Broadcast-ready vocals, no engineer required.',
+  headline: 'A full, polished, up-front voice from one window.',
   pitch: [
-    'The dense, polished, up-front vocals — for music, podcasts, audiobooks and more.',
+    'Dense, polished, up-front vocals for music, podcasts, audiobooks and more.',
   ],
-  description: 'Dense, polished, broadcast-ready vocals in your browser: a classic 1176-into-LA-2A chain with de-essing and parallel density, tuned for voice.',
+  description: 'Dense, polished, broadcast-ready vocals in your browser: LA Classic 76 into LA Vintage 2A, with de-essing and parallel density, tuned for voice.',
 
   overviewTitle: 'The pro vocal sound, already wired',
   overview: [
-    'The voice on a great  — a fast 1176 to grab the peaks, an LA-2A to smooth the body, a de-esser, and a parallel copy for density. VoxPressor is that chain, in the order and at the settings a voice needs.',
-    'You get the grip of the FET and the smooth, warm leveling of the opto in one window, with readouts that show what each stage is doing and guide colours that turn amber before you overdo it. The result is the kind of finished, dense vocal you hear on the shows you admire, ready for mastering or delivery.',
+    'A great vocal usually goes through several processors: a fast compressor to catch the peaks, a smooth one to level the voice, a de-esser, and a parallel copy for density. VoxPressor is that chain, in the order and at the settings a voice needs.',
+    'You get the grip of LA Classic 76 and the smooth, warm leveling of LA Vintage 2A in one window, with readouts that show what each stage is doing and guide colors that turn amber before you overdo it. The result is the kind of finished, dense vocal you hear on the shows you admire, ready for mastering or delivery.',
   ],
 
   features: [
     { title: 'Broadcast-ready density', text: 'a full, polished voice with every word up front' },
     { title: 'Rock-steady level', text: 'loud moments come down and quiet ones come up, so listeners never reach for the volume' },
-    { title: '1176 peak control', text: 'the fast FET grab that tames shouts and laughs' },
-    { title: 'Smooth LA-2A body', text: 'opto leveling with tube warmth that evens out whole phrases' },
+    { title: 'LA Classic 76 peak control', text: 'the fast grab that tames shouts and laughs' },
+    { title: 'LA Vintage 2A smoothness', text: 'opto leveling with tube warmth that evens out whole phrases' },
     { title: 'Parallel weight', text: 'a compressed copy underneath that thickens the voice without squashing it' },
     { title: 'Smooth S sounds', text: 'a de-esser after the compressors keeps sibilance in check' },
     { title: 'Enhance Detail', text: 'extra presence and density without raising the peak' },
     { title: 'A pro chain, prewired', text: 'four processors in the order a voice needs' },
-    { title: 'Know when to stop', text: 'guide colours turn amber before a stage starts to squash the voice' },
+    { title: 'Know when to stop', text: 'guide colors turn amber before a stage starts to squash the voice' },
     { title: 'Tuned to your voice', text: 'release timed from your voice’s own pitch, so low voices stay smooth' },
     { title: 'Delivery-ready output', text: 'source peak, −1 dB for streaming or −3 dB for ACX' },
     { title: 'Real-time preview', text: 'free in your browser; Apply with Pro' },
@@ -64,13 +64,13 @@ export default {
   ],
 
   hotspots: [
-    { shot: 'peak-reduction', text: 'How hard the 1176 stage catches the loudest peaks — its ring turns amber before it touches the voice.' },
+    { shot: 'peak-reduction', text: 'How hard the LA Classic 76 stage catches the loudest peaks — its ring turns amber before it touches the voice.' },
     { shot: 'attack-release' },
     { shot: 'knee' },
     { shot: 'meter' },
     { shot: 'meter-select' },
     { shot: 'readout' },
-    { shot: 'body-leveler', text: 'How hard the LA-2A stage levels the voice, with its own amber and red guide.' },
+    { shot: 'body-leveler', text: 'How hard the LA Vintage 2A stage levels the voice, with its own amber and red guide.' },
     { shot: 'enhance-detail' },
     { shot: 'de-ess-amount' },
     { shot: 'de-ess-band' },
@@ -82,7 +82,7 @@ export default {
   ],
 
   specs: [
-    { label: 'Stages', value: '1176 peaks → LA-2A body → de-esser → parallel density → enhance' },
+    { label: 'Stages', value: 'LA Classic 76 peaks → LA Vintage 2A body → de-esser → parallel density → enhance' },
     { label: 'Peaks', value: 'Soft knee 4:1 or hard knee 12:1, release from the voice’s pitch' },
     { label: 'Output level', value: 'Source peak, −1 dB or −3 dB' },
     { label: 'Readouts', value: 'Measured dB per stage, on your selection' },

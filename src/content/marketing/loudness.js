@@ -1,18 +1,18 @@
 export default {
   eyebrow: 'Loudness normalizer',
-  headline: 'Hit ACX and streaming loudness on the first try.',
+  headline: 'Get your audiobook or podcast to the right loudness',
   pitch: [
     'Your recording lands on the loudness the platform asks for, with its peaks held under the limit — measured the way the platform measures.',
   ],
   description: 'Normalize audio to ACX, podcast and broadcast loudness in your browser, measured the way each platform measures, with the peak ceiling held. Free.',
   overviewTitle: 'Delivery-ready loudness',
   overview: [
-    'Every platform has a loudness it expects: ACX wants audiobooks between −23 and −18 dB RMS with peaks under −3 dB, podcasts sit around −16 LUFS, broadcast at −23. Land on the target and your listeners never reach for the volume; miss it and a file can be turned down, squashed or rejected.',
-    'Loudness Normalize moves your recording to the target you pick and holds the peak ceiling, measuring the way the platform does — unweighted RMS for ACX, K-weighted LUFS for streaming and broadcast. Every number it shows after Apply is read from the result, so what you see is what the platform will find.',
+    'Every platform has a loudness it expects: ACX wants audiobooks at an average loudness (RMS) between −23 and −18 dB, with peaks under −3 dB, podcasts sit around −16 LUFS, broadcast at −23. Land on the target and your listeners never reach for the volume; miss it and a file can be turned down, squashed or rejected.',
+    'Loudness Normalize moves your recording to the target you pick and holds the peak ceiling, measuring the way the platform does — average loudness (RMS) for ACX, K-weighted LUFS for streaming and broadcast. Every number it shows after Apply is read from the result, so you know where your file stands before you upload.',
   ],
   features: [
-    { title: 'On target first time', text: 'the loudness the platform asks for, without guesswork' },
-    { title: 'ACX measured like ACX', text: 'unweighted RMS against the sample peak' },
+    { title: 'On target', text: 'the loudness the platform asks for, without guesswork' },
+    { title: 'ACX measured like ACX', text: 'average loudness (RMS) against the sample peak' },
     { title: 'Streaming and broadcast', text: 'K-weighted LUFS against true peak' },
     { title: 'Peaks held', text: 'the ceiling the spec allows is never crossed' },
     { title: 'Limit or Safe', text: 'reach the target with a limiter, or one clean gain change' },
