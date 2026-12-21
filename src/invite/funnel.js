@@ -21,7 +21,7 @@ export const MAKING = Object.freeze([
   { id: 'audiobook', title: 'Audiobooks', noun: 'chapters', one: 'chapter', setup: 'audiobooks' },
   { id: 'podcast', title: 'Podcasts', noun: 'episodes', one: 'episode', setup: 'podcasts' },
   { id: 'voiceover', title: 'Voice-over', noun: 'takes', one: 'take', setup: 'voice-over' },
-  { id: 'video', title: 'YouTube and video', noun: 'videos', one: 'video', setup: 'video voice' },
+  { id: 'video', title: 'YouTube and video', noun: 'videos', one: 'video', setup: 'videos' },
   { id: 'music', title: 'Music and vocals', noun: 'songs', one: 'song', setup: 'vocals' },
   { id: 'other', title: 'Something else', noun: 'recordings', one: 'recording', setup: 'recordings' },
 ])
@@ -29,20 +29,20 @@ export const MAKING = Object.freeze([
 /** Where they record: how much rescue the sound needs. */
 export const ROOMS = Object.freeze([
   {
-    id: 'booth', title: 'A treated booth', adjective: 'booth-recorded', build: 'Keeping the processing light for a treated booth',
+    id: 'booth', title: 'A treated booth', where: 'recorded in a treated booth',
     reply: 'Nice. A treated booth means the processing can stay light: polish, not rescue.',
   },
   {
-    id: 'home', title: 'A home studio or closet', adjective: 'home-studio', build: 'Tuning them for a home studio',
-    reply: 'Most of the voices we hear from record there. Foam and blankets get you most of the way; the last bit is what crisp.fm is for.',
+    id: 'home', title: 'A home studio or closet', where: 'recorded at home',
+    reply: 'That’s where most people record. Foam and blankets do a lot; the fan, the hiss and the last of the echo are what’s left.',
   },
   {
-    id: 'room', title: 'A regular room', adjective: 'everyday-room', build: 'Adding what an untreated room needs',
-    reply: 'A plain room puts echo and background noise on everything. It’s also the most fixable thing on this list.',
+    id: 'room', title: 'A regular room', where: 'recorded in a regular room',
+    reply: 'A regular room adds echo and background noise. Both can be turned down a long way.',
   },
   {
-    id: 'anywhere', title: 'Wherever I can', adjective: 'on-the-go', build: 'Choosing fixes that adapt to changing noise',
-    reply: 'A different place means different noise every time, so you want fixes that adapt to it rather than one preset.',
+    id: 'anywhere', title: 'Wherever I can', where: 'recorded on the go',
+    reply: 'A different place means different noise each time. Room Denoise can follow the noise as it changes.',
   },
 ])
 
@@ -62,37 +62,37 @@ export const PAINS = Object.freeze([
   {
     id: 'echo', title: 'Room echo', short: 'room echo',
     effect: 'dereverb', samples: { '*': ['echo'] },
-    why: 'Pulls the room off the voice so it sounds close to the mic, not across the room.',
+    why: 'Makes an echoey recording sound closer to the mic, turning the room down under the words as well as between them.',
   },
   {
     id: 'sibilance', title: 'Harsh S sounds', short: 'harsh S sounds',
     effect: 'de-esser', samples: { '*': ['narration', 'male'] },
-    why: 'Softens each S on its own and leaves the rest of the word alone.',
+    why: 'Turns harsh S sounds down hard and leaves softer ones alone. Lisp Guard keeps any S from sounding like a TH.',
   },
   {
     id: 'hum', title: 'Hum or buzz', short: 'hum',
     effect: 'hum-remover', samples: { '*': ['voice'] },
-    why: 'Finds the mains hum and its harmonics and notches them out.',
+    why: 'Finds the electrical hum and the buzz above it and takes them out.',
   },
   {
     id: 'levels', title: 'Quiet and loud bits', short: 'uneven levels',
     effect: 'vox-pressor', samples: { audiobook: ['audiobook', 'audiobook-male'], podcast: ['podcast-female'], music: ['vocal'], '*': ['audiobook', 'podcast-female'] },
-    why: 'Catches the peaks, levels the body and keeps the voice up front: a vocal chain in one window.',
+    why: 'Evens out a read that drifts loud and quiet, without sounding squashed.',
   },
   {
-    id: 'dull', title: 'Sounds thin or dull', short: 'a dull sound',
+    id: 'dull', title: 'Sounds dull or muffled', short: 'a dull sound',
     effect: 'air-band', samples: { music: ['acapella', 'acapella-male'], '*': ['female'] },
     why: 'Opens up the top end so the voice sounds clear without getting harsh.',
   },
   {
-    id: 'polish', title: 'Doesn’t sound “pro”', short: 'a sound that isn’t pro yet',
+    id: 'polish', title: 'Doesn’t sound studio quality yet', short: 'a sound that isn’t studio quality yet',
     effect: 'opto-smooth', samples: { music: ['acapella', 'music'], '*': ['soft', 'parallel'] },
     why: 'The smooth, even leveling studios put on voices, with a warm character of its own.',
   },
   {
     id: 'slow', title: 'Editing takes too long', short: 'slow editing',
     effect: null, samples: {},
-    why: 'Stack your fixes once in the Effect Chain and run the whole chain on every file in one go.',
+    why: 'Set up your fixes once in the Effect Chain, then apply them all in one go.',
   },
 ])
 
@@ -106,9 +106,9 @@ export const FIX_ORDER = Object.freeze(['echo', 'hum', 'noise', 'sibilance', 'le
 
 /** What they use now: the plan compares against it. */
 export const TOOLS = Object.freeze([
-  { id: 'audacity', title: 'Audacity', line: 'Coming from Audacity? Same idea: open, fix, export. But every effect plays live while you turn the knob, so you hear it before you commit.' },
+  { id: 'audacity', title: 'Audacity', line: 'Coming from Audacity? Same idea: open, fix, export, with a switch to hear the before and after of every effect.' },
   { id: 'daw', title: 'A DAW (Reaper, Logic, Audition…)', line: 'Keep your DAW for the edit. Use crisp.fm for the cleanup and the voice chain, then take the file back.' },
-  { id: 'rx', title: 'iZotope RX', line: 'If you know RX, Room Denoise and DeReverb will feel familiar, in a browser tab and at a fraction of the price.' },
+  { id: 'rx', title: 'iZotope RX', line: 'If you know RX, Room Denoise and DeReverb will feel familiar, in a browser tab.' },
   { id: 'online', title: 'An online enhancer', line: 'Unlike one-click enhancers, you choose each fix and how much of it, and you hear the before and after of every one.' },
   { id: 'nothing', title: 'Nothing yet', line: 'Starting fresh is the easy case: every fix is one effect, with a switch to hear the before and after.' },
 ])
@@ -124,10 +124,10 @@ export const CADENCES = Object.freeze([
 export const ACX = Object.freeze([
   {
     id: 'yes', title: 'Yes, at least once',
-    reply: 'That’s common. Most rejections come down to background noise and the level, and your setup below covers the level for ACX.',
+    reply: 'That’s common. The last step in your setup aims each chapter at ACX’s loudness range.',
   },
   { id: 'no', title: 'No, all passed', reply: 'Good. Then this is about sounding better, not just passing.' },
-  { id: 'notyet', title: 'Not submitted yet', reply: 'Then you can get it right before the first upload.' },
+  { id: 'notyet', title: 'Not submitted yet', reply: 'Then you can check your levels before the first upload.' },
 ])
 
 /**
@@ -191,12 +191,12 @@ export function replyFor(screenId, optionId) {
   return opt?.reply ?? ''
 }
 
-/** "Your setup for home-studio audiobooks" — the plan's headline. */
+/** "Your setup for audiobooks recorded at home" — the plan's headline. */
 export function planTitle(answers = {}) {
   const making = byId(MAKING, answers.making)
   const room = byId(ROOMS, answers.room)
   if (!making && !room) return 'Your setup'
-  return `Your setup for ${[room?.adjective, making?.setup ?? 'recordings'].filter(Boolean).join(' ')}`
+  return `Your setup for ${[making?.setup ?? 'recordings', room?.where].filter(Boolean).join(' ')}`
 }
 
 /** "hiss and harsh S sounds", in the order they were listed. */
@@ -299,7 +299,7 @@ export function buildSteps(answers = {}) {
   const pains = painPhrase(answers.pains)
   return [
     pains ? `Matching fixes for ${pains}` : 'Picking the fixes most voices need',
-    room?.build ?? 'Setting up the effects',
+    room ? 'Noting where you record' : 'Setting up the effects',
     making?.id === 'audiobook' ? 'Adding the ACX loudness target' : `Lining them up for your ${making?.noun ?? 'recordings'}`,
     'Unlocking your week of Pro',
   ]

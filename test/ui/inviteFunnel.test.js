@@ -91,7 +91,7 @@ test('an audiobook plan always ends on Loudness Normalize at the ACX target, a p
 })
 
 test('the plan speaks their words', () => {
-  assert.equal(planTitle({ making: 'audiobook', room: 'home' }), 'Your setup for home-studio audiobooks')
+  assert.equal(planTitle({ making: 'audiobook', room: 'home' }), 'Your setup for audiobooks recorded at home')
   assert.equal(planTitle({ making: 'podcast' }), 'Your setup for podcasts')
   assert.equal(planTitle({}), 'Your setup')
   assert.equal(painPhrase(['sibilance', 'noise']), 'background noise and harsh S sounds', 'listed in PAINS order')
@@ -102,7 +102,7 @@ test('the plan speaks their words', () => {
   assert.match(toolLine({ tool: 'rx' }), /RX/)
   assert.equal(toolLine({}), '')
   assert.deepEqual(buildSteps({ making: 'audiobook', room: 'home', pains: ['noise'] }), [
-    'Matching fixes for background noise', 'Tuning them for a home studio', 'Adding the ACX loudness target', 'Unlocking your week of Pro',
+    'Matching fixes for background noise', 'Noting where you record', 'Adding the ACX loudness target', 'Unlocking your week of Pro',
   ])
 })
 

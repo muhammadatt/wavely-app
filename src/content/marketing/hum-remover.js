@@ -1,6 +1,6 @@
 export default {
   eyebrow: 'Hum remover',
-  headline: 'Clear away mains hum and buzz — keep the voice.',
+  headline: 'Clear away electrical hum and buzz — keep the voice.',
   pitch: [
     'Finds the 50 or 60 Hz buzz and every harmonic it rings on, and cuts each one with its own narrow notch, leaving the voice around them alone.',
   ],

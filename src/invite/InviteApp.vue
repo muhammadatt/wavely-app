@@ -150,7 +150,7 @@ watch(signedIn, (now) => { if (now) claimTrial() }, { immediate: true })
           <div class="iv-gift-head">
             <span class="iv-tag">Your gift</span>
             <h2 class="iv-gift-title">The plugin from the post, ready to open</h2>
-            <p class="iv-gift-sub">It’s one of {{ CHOICES.length }} studio effects in crisp.fm. Sign up, answer a few quick questions, and we’ll open the ones that fit your sound.</p>
+            <p class="iv-gift-sub">It’s one of {{ CHOICES.length }} studio effects in crisp.fm. Sign up, answer a few quick questions, and we’ll suggest the ones that fit your recordings.</p>
           </div>
           <div class="iv-faces">
             <figure v-for="f in SHOWCASE" :key="f.id">
