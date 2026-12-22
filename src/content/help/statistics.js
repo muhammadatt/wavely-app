@@ -2,24 +2,36 @@ export default {
   summary: 'Measures loudness, peaks, background noise and clipping in the selection or the whole file, without changing the audio.',
 
   intro: [
-    'Statistics measures the selection, or the whole file when nothing is selected: how loud it is on average, how high it peaks, how much background noise sits in the pauses, and whether anything may be clipped.',
-    'Use it to see why a file was rejected for its levels, to check a chapter before you submit it, or to compare two recordings. For the whole file it sets the readings beside the levels ACX asks for.',
+    'Statistics measures the selection, or the whole file when nothing is selected: how loud it is, how high it peaks, how much background noise sits in the pauses, and whether anything may be clipped.',
+    'Use it to check a recording before you edit it, to compare two takes, or to see how a finished file sits next to the level a podcast, a music service or an audiobook platform asks for.',
   ],
 
   quickStart: [
     'Clear the selection to measure the whole file, or select the part you want to check.',
-    'Read the four figures at the top. The line under each one says whether it is in ACX’s range, and by how much it misses.',
+    'Read the four figures at the top. They update after every edit.',
     'Press Go to on Peak or Noise floor to put the playhead on that moment, then play it.',
-    'Fix what is out, then read it again: the figures update after every edit.',
+    'If the file is going somewhere with a target, choose it under Compare with.',
   ],
 
   controls: [
     {
-      label: 'Average loudness',
-      shot: 'average',
-      text: 'The average level of everything measured, pauses included (RMS).',
+      label: 'Compare with',
+      shot: 'compare',
+      text: 'Sets the figures beside a delivery target. Off shows the measurements alone.',
       details: [
-        'This is the figure ACX asks to be between −23 and −18. Loudness Normalize moves it there.',
+        'Podcast, Spotify / YouTube and Broadcast show how far the file is from the usual loudness, and whether its true peak is over the limit. These are norms, not tests: most players turn a file up or down to match.',
+        'ACX is for audiobooks. It does check files against fixed limits, so here each figure says whether it is in range. The comparison needs the whole file, so clear the selection first.',
+        'The window remembers your choice.',
+      ],
+      range: 'Off, Podcast, Spotify / YouTube, Broadcast, ACX',
+      default: 'Off',
+    },
+    {
+      label: 'Loudness',
+      shot: 'lufs',
+      text: 'How loud it sounds overall, in LUFS, the way podcast, music and video services measure it.',
+      details: [
+        'It leaves out the pauses, so it reads differently from Average level on the same file. Loudness Normalize moves it to a target.',
       ],
     },
     {
@@ -27,7 +39,7 @@ export default {
       shot: 'peak',
       text: 'The loudest single moment.',
       details: [
-        'ACX asks for −3 dBFS or lower. Go to moves the playhead to it, which often turns out to be a pop, a click or a laugh.',
+        'Go to moves the playhead to it, which often turns out to be a pop, a click or a laugh.',
       ],
     },
     {
@@ -35,17 +47,17 @@ export default {
       shot: 'noise',
       text: 'Your background noise: the level of the quietest half second.',
       details: [
-        'ACX asks for −60 dBFS or lower. Go to moves the playhead there. Listen to it: you should hear the room, not a word or a breath.',
+        'Lower is quieter. Go to moves the playhead there. Listen to it: you should hear the room, not a word or a breath.',
         'Stretches of digital silence, such as pauses you muted, are left out, because they would hide the real noise. A line at the bottom says how much was left out.',
-        'When the quietest half second is less than 12 dB under the average loudness, it may be your voice rather than a pause, so the window says so and gives no verdict. A very noisy recording reads the same way.',
+        'When the quietest half second is less than 12 dB under the average level, it may be your voice or the music rather than a pause, and the window says so. A very noisy recording reads the same way.',
       ],
     },
     {
-      label: 'Integrated loudness',
-      shot: 'lufs',
-      text: 'Loudness in LUFS, the way podcast and streaming platforms measure it.',
+      label: 'Average level',
+      shot: 'average',
+      text: 'The average level of everything measured, pauses included (RMS).',
       details: [
-        'It leaves out the pauses, so it reads differently from Average loudness on the same file.',
+        'Useful for comparing takes, and it is the figure ACX uses for audiobooks.',
       ],
     },
     {
@@ -70,8 +82,8 @@ export default {
 
   notes: [
     'It measures the file, not what an effect is previewing. Apply the effect first, then read the result.',
-    'Levels in range don’t guarantee that ACX accepts a file: it checks the format too, and listens to the recording. Its meters can also read a little differently from these.',
     'If the noise floor is too high, try Room Denoise for a steady hiss or fan, then check it again.',
     'Making a recording louder raises its background noise by the same amount, so check the noise floor after you set the loudness.',
+    'Making audiobooks? Levels in range don’t guarantee that ACX accepts a file: it checks the format too, and listens to the recording. Its meters can also read a little differently from these.',
   ],
 }

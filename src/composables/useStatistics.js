@@ -1,10 +1,19 @@
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { useRegionMeasurement } from './useRegionMeasurement.js'
 import { useTransport } from './useTransport.js'
 import { measureRegionStatistics } from '../audio/processing.js'
-import { acxVerdicts, ACX_LEVELS } from '../audio/acxLevels.js'
+import { COMPARE_OPTIONS, compareStatistics } from '../audio/statisticsCompare.js'
 import { NOISE_WINDOW_S } from '../audio/dsp/statistics.js'
+
+/** What the figures are set beside; Off until the user picks one, then kept per browser. */
+const COMPARE_KEY = 'wavely:statistics-compare'
+function storedCompare() {
+  try {
+    const v = localStorage.getItem(COMPARE_KEY)
+    return COMPARE_OPTIONS.some(o => o.value === v) ? v : 'off'
+  } catch { return 'off' }
+}
 
 /** `-20.1`, or `—` when there is no level to give. */
 const db = v => (Number.isFinite(v) ? v.toFixed(1) : '—')
@@ -20,7 +29,7 @@ export function noiseNote(m) {
   if (m.noiseFloorDb === null) {
     return m.durationS < NOISE_WINDOW_S ? 'Needs at least half a second' : 'No pause with room noise in it'
   }
-  return m.noiseFloorUnclear ? 'No clear pause, so this may be the voice' : ''
+  return m.noiseFloorUnclear ? 'No clear pause, so this may not be noise' : ''
 }
 
 /** The per-channel table: `[{ label, unit, cells: string[], warn? }]`. */
@@ -30,7 +39,7 @@ export function statisticsRows(m) {
   return [
     row('Peak', 'dBFS', c => db(c.peakDb)),
     row('True peak', 'dBTP', c => db(c.truePeakDb)),
-    row('Average loudness (RMS)', 'dBFS', c => db(c.rmsDb)),
+    row('Average level (RMS)', 'dBFS', c => db(c.rmsDb)),
     row('Loudest 50 ms (RMS)', 'dBFS', c => db(c.loudestDb)),
     row('Quietest 50 ms (RMS)', 'dBFS', c => db(c.quietestDb)),
     row('DC offset', '%', c => percent(c.dcOffset)),
@@ -54,35 +63,44 @@ export function useStatistics() {
   const { measurement, measuring, region } =
     useRegionMeasurement(measureRegionStatistics, 'Statistics')
 
-  /** ACX measures the file, so a selection is never judged against it. */
-  const verdicts = computed(() => acxVerdicts(hasSelection.value ? null : measurement.value))
+  const compareWith = ref(storedCompare())
+  function setCompareWith(id) {
+    compareWith.value = id
+    try { localStorage.setItem(COMPARE_KEY, id) } catch { /* private mode: not kept */ }
+  }
 
   const headline = computed(() => {
     const m = measurement.value
-    const v = verdicts.value
+    const against = compareStatistics(compareWith.value, m, !hasSelection.value)
+    const card = (id, fields) => ({
+      ...fields, limit: against[id]?.limit ?? '', verdict: against[id]?.result ?? null,
+    })
     return {
-      average: {
-        label: 'Average loudness', unit: 'dBFS RMS', value: db(m?.rmsDb),
-        limit: `ACX: ${ACX_LEVELS.rmsMinDb} to ${ACX_LEVELS.rmsMaxDb}`, verdict: v.rms,
-        title: 'The average level of everything measured, pauses included, as ACX measures it',
-      },
-      peak: {
-        label: 'Peak', unit: 'dBFS', value: db(m?.peakDb),
-        limit: `ACX: ${ACX_LEVELS.peakMaxDb} or lower`, verdict: v.peak, atS: m?.peakAtS ?? null,
+      lufs: card('lufs', {
+        label: 'Loudness', unit: 'LUFS', value: db(m?.lufs),
+        title: 'How loud it sounds overall, as podcast, music and video services measure it',
+      }),
+      peak: card('peak', {
+        label: 'Peak', unit: 'dBFS', value: db(m?.peakDb), atS: m?.peakAtS ?? null,
         title: 'The loudest single moment',
-      },
-      noise: {
+      }),
+      noise: card('noise', {
         label: 'Noise floor', unit: 'dBFS RMS', value: db(m?.noiseFloorDb),
-        limit: `ACX: ${ACX_LEVELS.noiseMaxDb} or lower`, verdict: v.noise, atS: m?.noiseFloorAtS ?? null,
-        note: noiseNote(m),
+        atS: m?.noiseFloorAtS ?? null, note: noiseNote(m),
         title: 'Your background noise: the level of the quietest half second',
-      },
-      lufs: {
-        label: 'Integrated loudness', unit: 'LUFS', value: db(m?.lufs),
-        limit: 'For podcasts and streaming', verdict: null,
-        title: 'Loudness as podcast and streaming platforms measure it',
-      },
+      }),
+      average: card('rms', {
+        label: 'Average level', unit: 'dBFS RMS', value: db(m?.rmsDb),
+        title: 'The average level of everything measured, pauses included',
+      }),
     }
+  })
+
+  const compareNote = computed(() => {
+    if (compareWith.value !== 'acx') return ''
+    return hasSelection.value
+      ? 'ACX checks the whole file. Clear the selection to compare.'
+      : 'ACX also listens to every file, so levels in range don’t guarantee acceptance.'
   })
 
   const rows = computed(() => statisticsRows(measurement.value))
@@ -112,6 +130,7 @@ export function useStatistics() {
 
   return {
     hasSelection, measurement, measuring,
+    compareWith, setCompareWith, compareNote,
     headline, rows, channels, clipped, silenceNote, goTo,
   }
 }

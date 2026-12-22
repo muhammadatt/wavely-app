@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { measureStatistics } from '../../src/audio/dsp/statistics.js'
-import { acxVerdicts, ACX_LEVELS } from '../../src/audio/acxLevels.js'
+import { ACX_LEVELS, COMPARE_OPTIONS, compareStatistics } from '../../src/audio/statisticsCompare.js'
+import { targetById } from '../../src/audio/loudnessTargets.js'
 
 const SR = 44100
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what ?? ''} ${a} vs ${b}`)
@@ -58,7 +59,7 @@ test('a muted pause does not read as a quiet room', () => {
 test('with every pause muted the quietest stretch is flagged, not judged', () => {
   const m = measureStatistics([voiceWithPause({ muted: true })], SR)
   assert.equal(m.noiseFloorUnclear, true)
-  assert.equal(acxVerdicts(m).noise, null)
+  assert.equal(compareStatistics('acx', m, true).noise.result, null)
 })
 
 test('one silent channel is not digital silence', () => {
@@ -73,7 +74,9 @@ test('a file of digital silence, a very short one and an empty one', () => {
   assert.equal(silent.noiseFloorDb, null)
   assert.equal(silent.noiseFloorUnclear, false)
   assert.equal(silent.peakAtS, null)
-  assert.deepEqual(acxVerdicts(silent), { rms: null, peak: null, noise: null })
+  for (const { value } of COMPARE_OPTIONS) {
+    for (const c of Object.values(compareStatistics(value, silent, true))) assert.equal(c.result, null)
+  }
   const short = measureStatistics([tone(1000, 0.1)], SR)
   assert.equal(short.noiseFloorDb, null)
   near(short.channels[0].loudestDb, short.rmsDb, 0.01, 'one block is the region')
@@ -101,12 +104,34 @@ test('DC offset is signed, and loudest / quietest 50 ms bracket the average', ()
 
 test('ACX verdicts: limits inclusive, judged on the printed figure', () => {
   assert.deepEqual(ACX_LEVELS, { rmsMinDb: -23, rmsMaxDb: -18, peakMaxDb: -3, noiseMaxDb: -60 })
-  const v = (rmsDb, peakDb, noiseFloorDb) => acxVerdicts({ rmsDb, peakDb, noiseFloorDb, noiseFloorUnclear: false })
+  const v = (rmsDb, peakDb, noiseFloorDb, whole = true) =>
+    compareStatistics('acx', { rmsDb, peakDb, noiseFloorDb, noiseFloorUnclear: false }, whole)
   const good = v(-18.04, -3, -59.96)
-  assert.ok(good.rms.ok && good.peak.ok && good.noise.ok)
+  assert.ok(good.rms.result.ok && good.peak.result.ok && good.noise.result.ok)
   const bad = v(-25.1, -0.5, -52)
-  assert.equal(bad.rms.text, '2.1 dB too quiet')
-  assert.equal(bad.peak.text, '2.5 dB too high')
-  assert.equal(bad.noise.text, '8.0 dB too loud')
-  assert.equal(v(-16, -4, -70).rms.text, '2.0 dB too loud')
+  assert.equal(bad.rms.result.text, '2.1 dB too quiet')
+  assert.equal(bad.peak.result.text, '2.5 dB too high')
+  assert.equal(bad.noise.result.text, '8.0 dB too loud')
+  assert.equal(v(-16, -4, -70).rms.result.text, '2.0 dB too loud')
+  assert.equal(v(-16, -4, -70, false).rms.result, null, 'a selection is never judged')
+})
+
+test('Off comes first and says nothing', () => {
+  assert.equal(COMPARE_OPTIONS[0].value, 'off')
+  assert.deepEqual(compareStatistics('off', { lufs: -16 }, true), {})
+  for (const o of COMPARE_OPTIONS.slice(1)) assert.ok(targetById(o.value), o.value)
+})
+
+test('the other targets state a distance, never a pass or a fail', () => {
+  const at = (id, lufs, truePeakDb) => compareStatistics(id, { lufs, truePeakDb }, true)
+  const p = at('podcast', -21.9, 0.1)
+  assert.equal(p.lufs.result.text, '5.9 dB quieter')
+  assert.equal(p.peak.result.text, 'True peak is 1.1 dB over')
+  assert.equal(at('podcast', -16.4, -1).lufs.result.text, 'On target')
+  assert.equal(at('podcast', -16.4, -1).peak.result.text, 'True peak is under it')
+  assert.equal(at('spotify', -10, -2).lufs.result.text, '4.0 dB louder')
+  for (const o of COMPARE_OPTIONS) {
+    if (o.value === 'acx') continue
+    for (const c of Object.values(at(o.value, -5, 1))) assert.equal(c.result.ok, null)
+  }
 })

@@ -2,52 +2,63 @@
   "panel": {
     "src": "/help/shots/statistics/panel.jpg",
     "w": 700,
-    "h": 493,
+    "h": 455,
     "radius": 22
   },
   "controls": {
-    "average": {
-      "src": "/help/shots/statistics/average.png",
-      "w": 173,
-      "h": 134,
+    "compare": {
+      "src": "/help/shots/statistics/compare.png",
+      "w": 473,
+      "h": 39,
       "at": {
-        "x": 14,
-        "y": 96,
-        "w": 161,
-        "h": 122
-      }
-    },
-    "peak": {
-      "src": "/help/shots/statistics/peak.png",
-      "w": 173,
-      "h": 134,
-      "at": {
-        "x": 185,
-        "y": 96,
-        "w": 161,
-        "h": 122
-      }
-    },
-    "noise": {
-      "src": "/help/shots/statistics/noise.png",
-      "w": 173,
-      "h": 134,
-      "at": {
-        "x": 355,
-        "y": 96,
-        "w": 161,
-        "h": 122
+        "x": 225,
+        "y": 72,
+        "w": 461,
+        "h": 27
       }
     },
     "lufs": {
       "src": "/help/shots/statistics/lufs.png",
       "w": 173,
-      "h": 134,
+      "h": 108,
+      "at": {
+        "x": 14,
+        "y": 111,
+        "w": 161,
+        "h": 96
+      }
+    },
+    "peak": {
+      "src": "/help/shots/statistics/peak.png",
+      "w": 173,
+      "h": 108,
+      "at": {
+        "x": 185,
+        "y": 111,
+        "w": 161,
+        "h": 96
+      }
+    },
+    "noise": {
+      "src": "/help/shots/statistics/noise.png",
+      "w": 173,
+      "h": 108,
+      "at": {
+        "x": 355,
+        "y": 111,
+        "w": 161,
+        "h": 96
+      }
+    },
+    "average": {
+      "src": "/help/shots/statistics/average.png",
+      "w": 173,
+      "h": 108,
       "at": {
         "x": 526,
-        "y": 96,
+        "y": 111,
         "w": 161,
-        "h": 122
+        "h": 96
       }
     },
     "channels": {
@@ -56,7 +67,7 @@
       "h": 234,
       "at": {
         "x": 14,
-        "y": 257,
+        "y": 219,
         "w": 672,
         "h": 222
       }
@@ -67,7 +78,7 @@
       "h": 38,
       "at": {
         "x": 28,
-        "y": 445,
+        "y": 407,
         "w": 644,
         "h": 26
       }
@@ -76,7 +87,7 @@
   "face": {
     "src": "/help/shots/statistics/face.jpg",
     "w": 700,
-    "h": 435,
+    "h": 397,
     "x": 0,
     "y": 58
   }

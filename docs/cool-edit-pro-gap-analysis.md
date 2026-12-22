@@ -52,7 +52,7 @@ Priorities, not commitments. Move IDs between steps as plans change.
 | ID | Feature in Cool Edit Pro | crisp.fm today | Value | Size | Status | Notes |
 |---|---|---|---|---|---|---|
 | A1 | Spectral View: a spectrogram of the whole file | None | High | L | Not started | Makes clicks, hum, breaths and plosives visible. `src/audio/dsp/fft.js` and `stft.js` exist |
-| A2 | Statistics: peak, clipped-sample count, DC offset, min / max / average RMS | **Statistics** window: all of these per channel, plus noise floor, true peak, LUFS and a comparison with ACX's levels | High | S | Shipped | Registry `statistics` (Fix → Analysis), December 2026; on the branch until merged. DSP in `src/audio/dsp/statistics.js` |
+| A2 | Statistics: peak, clipped-sample count, DC offset, min / max / average RMS | **Statistics** window: all of these per channel, plus noise floor, true peak, LUFS and an optional comparison with podcast, music, broadcast or ACX levels | High | S | Shipped | Registry `statistics` (Fix → Analysis), December 2026; on the branch until merged. DSP in `src/audio/dsp/statistics.js` |
 | A3 | Frequency Analysis at the cursor or selection, without playing | Spectrum Analyzer reads only what is playing | Medium–high | M | Not started | |
 | A4 | Phase Analysis for stereo | None | Low–medium | M | Not started | `ModulaCorrelation.vue` is built, used only in the dev gallery |
 | A5 | RMS histogram | None | Low | S | Not started | Could sit inside the Statistics window (A2) |

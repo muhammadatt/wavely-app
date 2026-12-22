@@ -1,5 +1,7 @@
 <script setup>
 import { useStatistics } from '../../../composables/useStatistics.js'
+import { COMPARE_OPTIONS } from '../../../audio/statisticsCompare.js'
+import ModulaSegmented from '../../modula/ModulaSegmented.vue'
 import FloatingWindow from '../FloatingWindow.vue'
 import StatisticsCard from './StatisticsCard.vue'
 import StatisticsGoTo from './StatisticsGoTo.vue'
@@ -15,6 +17,7 @@ defineProps({ z: { type: Number, default: 500 } })
 
 const {
   hasSelection, measurement, measuring,
+  compareWith, setCompareWith, compareNote,
   headline, rows, channels, clipped, silenceNote, goTo,
 } = useStatistics()
 </script>
@@ -33,18 +36,23 @@ const {
       <div class="st-head">
         <span class="m-caption">{{ hasSelection ? 'Selection' : 'Whole file' }}</span>
         <span class="st-status" role="status">{{ measuring ? 'Measuring…' : !measurement ? 'No audio to measure' : '' }}</span>
+        <div class="st-compare" data-help="compare">
+          <span class="m-caption">Compare with</span>
+          <ModulaSegmented
+            :model-value="compareWith" :options="COMPARE_OPTIONS"
+            aria-label="Compare with" @update:model-value="setCompareWith"
+          />
+        </div>
       </div>
 
       <div class="st-cards" :class="{ 'is-stale': measuring }">
-        <StatisticsCard v-bind="headline.average" data-help="average" />
+        <StatisticsCard v-bind="headline.lufs" data-help="lufs" />
         <StatisticsCard v-bind="headline.peak" data-help="peak" :busy="measuring" @go-to="goTo" />
         <StatisticsCard v-bind="headline.noise" data-help="noise" :busy="measuring" @go-to="goTo" />
-        <StatisticsCard v-bind="headline.lufs" data-help="lufs" />
+        <StatisticsCard v-bind="headline.average" data-help="average" />
       </div>
 
-      <p class="st-note">
-        {{ hasSelection ? 'ACX checks the whole file. Clear the selection to compare.' : 'ACX also listens to every file, so levels in range don’t guarantee acceptance.' }}
-      </p>
+      <p v-if="compareNote" class="st-note">{{ compareNote }}</p>
 
       <div v-if="measurement" class="st-well" :class="{ 'is-stale': measuring }" data-help="channels">
         <table class="st-table">
@@ -91,12 +99,17 @@ const {
 .st-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  min-height: 12px;
+  gap: 12px;
 }
 .st-status {
   font: 600 10px/1 var(--m-font-ui);
   color: var(--m-ink-3);
+}
+.st-compare {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
 }
 .is-stale { opacity: .5; }
 
