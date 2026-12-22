@@ -14,7 +14,9 @@ const shared = { playing: null }
  * 25 ms crossfade, the realtime AudioContext made on the first Play.
  *
  * `compact` (the plan's steps, several on one page): a slimmer row, and the
- * takes are fetched on the first Play rather than at mount. Whatever the size,
+ * takes are fetched on the first Play rather than at mount — the waveform
+ * draws before that from the outline saved in the clip's manifest
+ * (savedPeaks.js). Whatever the size,
  * starting one player stops any other on the page.
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -109,8 +111,9 @@ function redraw() {
   }
 }
 
-// Before the first Play a compact player has no peaks to draw: name the clip
-// and its length there instead of an empty line.
+// The clip's name and length: the waveform's tooltip, and drawn in its place
+// when the manifest has no saved outline (savedPeaks.js) and nothing is
+// decoded yet.
 const idleLine = computed(() => {
   const s = props.sample.audio?.seconds
   return Number.isFinite(s) ? `${props.sample.title} · ${formatClock(s)}` : props.sample.title
@@ -162,7 +165,7 @@ onUnmounted(() => {
       </div>
       <span class="gp-clock">{{ clock }}</span>
     </div>
-    <button type="button" class="gp-wave" :aria-label="`Seek in ${sample.title}`" @click="seek">
+    <button type="button" class="gp-wave" :aria-label="`Seek in ${sample.title}`" :title="idleLine" @click="seek">
       <canvas ref="canvas" class="gp-canvas" aria-hidden="true"></canvas>
       <span v-if="!loaded" class="gp-loading">{{ ab.failed.value ? 'The sample could not be loaded.' : compact && !ab.loading.value ? idleLine : 'Loading the sample…' }}</span>
     </button>

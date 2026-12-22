@@ -182,3 +182,25 @@ test('a try-out never auto-plays the dry take of an effect that cannot be heard 
     assert.ok(TRY_OUT_FIRST_STEP[id], `${id}: no live preview, so its try-out needs a first step`)
   }
 })
+
+test('every rendered clip carries a saved waveform outline that decodes', async () => {
+  const { decodeSavedPeaks, encodeSavedPeaks, SAVED_PEAK_COLS } = await import('../../src/marketing/savedPeaks.js')
+  for (const id of Object.keys(MARKETING)) {
+    const path = `src/content/marketing/audio/${id}.json`
+    if (!existsSync(join(ROOT, path))) continue
+    for (const [sid, a] of Object.entries(json(path).samples)) {
+      assert.ok(a.peaks, `${id}/${sid}: no saved outline — run npm run marketing:peaks`)
+      const p = decodeSavedPeaks(a.peaks, 120)
+      assert.ok(p && p.off.length === 240 && p.on.length === 240, `${id}/${sid}: outline does not decode`)
+      assert.ok(Math.max(...p.off, ...p.on) > 0, `${id}/${sid}: outline is empty`)
+    }
+  }
+  // Round trip: a louder half draws louder, one scale for both takes.
+  const n = 44100, quiet = new Float32Array(n).map((_, i) => 0.1 * Math.sin(i / 7)), loud = quiet.map(v => v * 5)
+  const saved = encodeSavedPeaks([quiet], [loud])
+  assert.equal(saved.cols, SAVED_PEAK_COLS)
+  const p = decodeSavedPeaks(saved, SAVED_PEAK_COLS)
+  assert.ok(Math.abs(p.on[1] - 0.5) < 0.01 && Math.abs(p.off[1] - 0.1) < 0.01)
+  assert.equal(p.on[0], -p.on[1])
+  assert.equal(decodeSavedPeaks({ scale: 1, off: '%%', on: '' }, 10), null)
+})

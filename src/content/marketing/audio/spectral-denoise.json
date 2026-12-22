@@ -12,6 +12,12 @@
       "peakDb": {
         "off": -3.09,
         "on": -3.02
+      },
+      "peaks": {
+        "cols": 200,
+        "scale": 0.68463,
+        "off": "YnF8H7qQjhWEHUtINlciPUgxMRYHBiZpWKe3gD4tExfWrDYYf240TE9VRyStnSM4LkM8MzQ9Dw4JBwYHBlTyhBpoQld9Io2nfTUxXk0Lg3c1CwcGCAhJ5f18SQ1aXnaMT201SsLqHzceBwcGBwZ5gi/y7Xl3oYU8QU1JQTojBwZNF4OFbmUxJd9fFy8TdXdyTC0xRmKHGhOGbT4KBgYHBlyC6qlsloaUjChpVS1payiLnTQcDSBUtc13WEE2IzQnPk1SNUA6Iwc=",
+        "on": "X3F8ILyPjBSEGkpGMlcYO0IvMBQBARpnV6W4fjsoDRLSrTMUgG41SEtZRxuqoBsyLEI6KzM3DAsDAQEBAVDygRdlQFF6H46lfDAuWkgIgHYsCAEBAQFH5/97SwpXXnaJUGwxSMHrHzAcAQEBAQF5gDDw7HV1oYM5QE5JPzkhAQFHEoKHbGIuJOBcESkReHhwSSolQ1+FGRF/azgFAQEBAV+A6qpplIKUiidkUypqbSmKoDMbChpQtctzWT82HjIaPUxQNT4yDwE="
       }
     },
     "drums": {
@@ -26,6 +32,12 @@
       "peakDb": {
         "off": -1.63,
         "on": -1.85
+      },
+      "peaks": {
+        "cols": 200,
+        "scale": 0.79939,
+        "off": "3SES1T8T+7wNXxTJeBzmzrYY+ucmWVjO9N0iEtY/E/y8DV8Ux3kb5s20GPrlJ1lZz/beIhLVPxP/vA1fFMl3G+fOtRj76SZYWc723SES1j8T/7sNXxTIeBvmzrQY++knWFjO9t0hEtY/E/28DWAUyHgb5820GPrpJ1hYzvbdIRLVQBP8uw1fFMl4GufOtBj75iZYWc313SIS1T8T/LwNXxTIdxvmzrUY++UmWVfN9d0hEtY/E/27DWAUx3Qc5s21GP3pJlhYzvU=",
+        "on": "2RQL0i4M9qAEWhLCdhvgx6IM9+MZSVLF7dQNC9AtC/SZBFgRvXQY38egC/TeF0hQwujRDArOLwvwmARWEbxwGN7Gngvw3hdFT8Po0QsKzDIL8pYEVRG6axncxp4M7t4WRU/E5dALCsgtC/CVBFURu2wX2sShDO/gFkZPxOPOCwrMKwrvlARVEbtvF9nEogvy3hVHT8TlzgwJzSoK8JEEVRC6bhbZxJ4L7tsVR0/A5M4OCsssCfKSBFUQuXAX28aeCu7bFUZQwuQ="
       }
     },
     "viking": {
@@ -40,6 +52,12 @@
       "peakDb": {
         "off": -4.44,
         "on": -4.75
+      },
+      "peaks": {
+        "cols": 200,
+        "scale": 0.58193,
+        "off": "CgUGBQQFBAQEBAoSCAoHJ7fIxa06ic6mXZnBcClUZpgal4d+foAcCQgHCAhZodmQSGtxQlhuYlBLXlVgfmIvBgUHfVLFv41+v5Fyb0M/PV/Df1VZuIqIOD0PCAcFBWKEJYMrDqZ+Olg5CwUHBAS1qHRYvLNRpmNsNnBTTkpfTp6CQnaOQi0RBgYGCAaXfKx7S7OrW2VukmsTCQawtlaPdJ6b1IiTphMJBQhggF0JusSF/9JjeH2qtG7YEKQnGQUJBQUGBgQEBAM=",
+        "on": "CgAAAAAAAAAAAAgQAgUEJbG/racyh76LVoOzYClIWIsSjnt5cm8WAgEAAABJm85wQFplPkRtVUdMUlBbcU4qAAABeU+6pW53soNuYzg6Nle0ckhNqHl8NDYHAQAAAGJ7GHYhCKRpOFAsAwABAQCqm2lRtKpRmVZeL21JRUVXQJNyMmhyMhsIAQAAAACPZaJuPKSWRF5lf2IKAwGpqVCIbYyMuYCInw4BAAFbe1UCs7569s5ZcnOepWbHC5cdFAABAQIAAAAAAAA="
       }
     },
     "female": {
@@ -54,6 +72,12 @@
       "peakDb": {
         "off": -3.95,
         "on": -4.83
+      },
+      "peaks": {
+        "cols": 200,
+        "scale": 0.62053,
+        "off": "AQIBAQQSCQoETsVXml3SmFZeO1+jjtWnbmxhT0JSQWJjPEKDg8KwiiSHczY6NjZJPlVfYtJ3STsqGBIKBQQC2fJTQ4JCOUPc/y6Fv4DJfXl0U7WfRXFWIxoHBwcGAgIBRz7mtIhRzMK4jkhfhljerXg6WWZVRYpehzOq59Skhm4uTEd8jYeBhzo1XJNMHAICLmSSs7kwMUKYXXg8YV3AuE1hHwUEAwIEO1C+z39CnD9zNNjwiIW3lCxCV2AeAQICAgIDAgQCAgI=",
+        "on": "AAAAAAEOCAkDTLpUllfIjFRQOlWdhsOYZWRgSj1QP11eMz9/erulcyOBby83MzZDOlBZXcZxRDgnFAcIBAMB0eVIOXc7NT/X2B2DuXbBcm5rSauXNm5PHRYFBgUEAQAART3jqHdNyryqgkRdgU7Xo3E2Vl9NPYZchC2n2saXbWcsRkV7hoV6fDA0WIQxGQAAK2GMqqwqLUKTVGg2WFW2p0hcGwQDAgEANEy0xnFBlj1vMNHifn+ugik/Vl0YAAAAAAAAAAAAAAA="
       }
     }
   }
