@@ -461,12 +461,6 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 12'%3E%3Cpath d='M1 6h30M26 1l5 5-5 5' fill='none' stroke='%2356606b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .fn-flow-n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--iv-ink); color: #fff; font-size: 12px; }
-/* Between chain rows: an arrow down the middle, the audio passing on. */
-.fn-group--chain .fn-show { position: relative; }
-.fn-group--chain .fn-show:not(:last-child)::after {
-  content: ''; position: absolute; left: 50%; bottom: -40px; width: 14px; height: 32px; margin-left: -7px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 32'%3E%3Cpath d='M7 1v28M2 24l5 5 5-5' fill='none' stroke='%23b0b6bd' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-}
 .fn-show-stage { flex: 1.15 1 320px; min-width: 0; }
 /* Every faceplate at one shape, cropped (from the top centre, or the
    effect's own focus, gift.js), so the rows read as one size. */
@@ -530,7 +524,6 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
     flex-basis: 100%; width: auto; height: 18px; margin: 4px 0;
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 18'%3E%3Cpath d='M6 1v15M2 12l4 4 4-4' fill='none' stroke='%2356606b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 6px center / 12px 18px no-repeat;
   }
-  .fn-group--chain .fn-show:not(:last-child)::after { bottom: -32px; height: 26px; }
   .fn-shows { gap: 36px; }
   .fn-show { gap: 16px; }
   .fn-show-name { font-size: 24px; }
