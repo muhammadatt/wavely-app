@@ -30,6 +30,7 @@ import LoudnessWindow from '../components/panels/windows/LoudnessWindow.vue'
 import VocalSaturationWindow from '../components/panels/windows/VocalSaturationWindow.vue'
 import InflatorWindow from '../components/panels/windows/InflatorWindow.vue'
 import SpectrumAnalyzerWindow from '../components/panels/windows/SpectrumAnalyzerWindow.vue'
+import StatisticsWindow from '../components/panels/windows/StatisticsWindow.vue'
 import PluginChainWindow from '../components/panels/windows/PluginChainWindow.vue'
 import ModulaGalleryWindow from '../components/modula/ModulaGalleryWindow.vue'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
@@ -681,10 +682,10 @@ const ALL_OPERATIONS = [
     surface: 'window',
     component: HumRemoverModal,
   },
-  // Its own group because it is the one entry here that measures rather than
-  // changes: it needs a file and a transport, not a selection, and it has no
-  // Apply. Filed under Fix because finding a problem is what it is mostly
-  // used for, and last so a row that alters nothing sits apart from the rest.
+  // Their own group because these two measure rather than change: they need a
+  // file, not a selection, and have no Apply. Filed under Fix because finding a
+  // problem is what they are mostly used for, and last so rows that alter
+  // nothing sit apart from the rest.
   {
     id: 'spectrum-analyzer',
     label: 'Spectrum Analyzer',
@@ -699,6 +700,21 @@ const ALL_OPERATIONS = [
     requires: 'file',
     surface: 'window',
     component: SpectrumAnalyzerWindow,
+  },
+  {
+    id: 'statistics',
+    label: 'Statistics',
+    desc: 'Loudness, peaks, noise',
+    category: 'clean',
+    group: 'Analysis',
+    icon: 'statistics',
+    keywords: [
+      'measure', 'stats', 'analysis', 'acx', 'acx check', 'noise floor', 'background noise',
+      'rms', 'peak', 'true peak', 'lufs', 'loudness', 'clipping', 'clipped', 'dc offset',
+    ],
+    requires: 'file',
+    surface: 'window',
+    component: StatisticsWindow,
   },
   // DEV ONLY: every Modula control on one page, for review against the kit
   // (docs/design/modula). Stubbed out of production builds (vite.config.js).

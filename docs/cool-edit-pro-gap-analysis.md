@@ -16,7 +16,7 @@ First written December 2026 against the features crisp.fm ships in production.
 
 Priorities, not commitments. Move IDs between steps as plans change.
 
-1. **Quick wins:** A2 statistics with noise floor, E5 insert silence, E6 zero-crossing snap with short crossfades at cuts, E10 mono conversion
+1. **Quick wins:** ~~A2 statistics with noise floor~~ (shipped), E5 insert silence, E6 zero-crossing snap with short crossfades at cuts, E10 mono conversion
 2. **Markers and silence:** E1, E2, E3 and E15. One silence detector can drive all of them
 3. **Spectral view:** A1 as display only, then E8 selection by frequency
 4. **Repair and mixing:** X1 click removal, X2 clip restoration, E4 Mix Paste
@@ -52,10 +52,10 @@ Priorities, not commitments. Move IDs between steps as plans change.
 | ID | Feature in Cool Edit Pro | crisp.fm today | Value | Size | Status | Notes |
 |---|---|---|---|---|---|---|
 | A1 | Spectral View: a spectrogram of the whole file | None | High | L | Not started | Makes clicks, hum, breaths and plosives visible. `src/audio/dsp/fft.js` and `stft.js` exist |
-| A2 | Statistics: peak, clipped-sample count, DC offset, min / max / average RMS | Loudness Normalize shows only loudness (or RMS) and peak | High | S | Not started | Add noise floor: ACX checks RMS, peak and noise floor, and we show only the first two. `src/audio/dsp/loudness.js` has the RMS, peak, true-peak and LUFS measurements |
+| A2 | Statistics: peak, clipped-sample count, DC offset, min / max / average RMS | **Statistics** window: all of these per channel, plus noise floor, true peak, LUFS and a comparison with ACX's levels | High | S | Shipped | Registry `statistics` (Fix → Analysis), December 2026; on the branch until merged. DSP in `src/audio/dsp/statistics.js` |
 | A3 | Frequency Analysis at the cursor or selection, without playing | Spectrum Analyzer reads only what is playing | Medium–high | M | Not started | |
 | A4 | Phase Analysis for stereo | None | Low–medium | M | Not started | `ModulaCorrelation.vue` is built, used only in the dev gallery |
-| A5 | RMS histogram | None | Low | S | Not started | Could sit inside A2 |
+| A5 | RMS histogram | None | Low | S | Not started | Could sit inside the Statistics window (A2) |
 
 ## Major effects
 

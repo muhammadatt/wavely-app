@@ -665,6 +665,16 @@ function handleScrollSet(e) {
   drawAll()
 }
 
+// Bring a moment into view (the Statistics window's "Go to"): centred when it
+// is off screen, left alone when it already shows.
+function handleRevealTime(e) {
+  const { time } = e.detail
+  const visible = containerWidth.value / pixelsPerSecond.value
+  if (time >= scrollLeft.value && time <= scrollLeft.value + visible) return
+  scrollLeft.value = clampedScroll(time - visible / 2)
+  drawAll()
+}
+
 // Sets pan + zoom together (from the overview strip's drag/resize handles) so
 // the two never briefly disagree — e.g. a stale scrollLeft clamped against
 // the old pixelsPerSecond for one frame. setZoom has already run, so
@@ -813,6 +823,7 @@ onMounted(() => {
   window.addEventListener('wavely:zoom-set', handleZoomSet)
   window.addEventListener('wavely:view-set', handleViewSet)
   window.addEventListener('wavely:scroll-set', handleScrollSet)
+  window.addEventListener('wavely:reveal-time', handleRevealTime)
 })
 
 onUnmounted(() => {
@@ -825,6 +836,7 @@ onUnmounted(() => {
   window.removeEventListener('wavely:zoom-set', handleZoomSet)
   window.removeEventListener('wavely:view-set', handleViewSet)
   window.removeEventListener('wavely:scroll-set', handleScrollSet)
+  window.removeEventListener('wavely:reveal-time', handleRevealTime)
 })
 </script>
 

@@ -545,6 +545,13 @@ export function measureRegionLoudness(segments, start, end, sampleRate, channels
   ).then(d => d.loudness)
 }
 
+/** Every figure of the Statistics window for a region: `measureStatistics` in dsp/statistics.js. */
+export function measureRegionStatistics(segments, start, end, sampleRate, channels) {
+  return measureWholeRegionInWorker(
+    'measureStatistics', segments, start, end, {}, sampleRate, channels,
+  ).then(d => d.statistics)
+}
+
 /**
  * Normalize a region to a loudness target and resolve `{ buffer, report }`.
  *

@@ -4,7 +4,7 @@
  * Handles CPU-intensive audio processing tasks off the main thread.
  * Supports: normalize, loudnessNormalize, adjustVolume, fade, la2aAutoMakeup,
  * fet1176AutoMakeup, softClipperAutoMakeup, schepsAutoTrim, softClipperCeiling,
- * voiceProfile, measureLoudness, deEsserAutoAir, phatassWarmthReadout, phatassTapeMakeup,
+ * voiceProfile, measureLoudness, measureStatistics, deEsserAutoAir, phatassWarmthReadout, phatassTapeMakeup,
  * phatassOutputMakeup, renderChunk
  */
 import { computeAutoMakeupPlan } from '../audio/la2aProcessor.js'
@@ -15,6 +15,7 @@ import { computeSoftClipperAutoMakeupDb } from '../audio/softClipperProcessor.js
 import { measurePeakCeilingDb } from '../audio/ceilingPresets.js'
 import { measureVoiceProfile } from '../audio/voiceProfile.js'
 import { measureLoudness as measureLoudnessOf } from '../audio/dsp/loudness.js'
+import { measureStatistics as measureStatisticsOf } from '../audio/dsp/statistics.js'
 import { renderLoudnessNormalize } from '../audio/dsp/loudnessNormalize.js'
 import { measureTopLossDb, autoAirDb } from '../audio/deEsserAutoAir.js'
 import { measureWarmthReadout, measureWarmthBandsSampled } from '../audio/phatassWarmthReadout.js'
@@ -72,6 +73,9 @@ self.onmessage = function (e) {
       break
     case 'measureLoudness':
       measureLoudness(channelData, sampleRate)
+      break
+    case 'measureStatistics':
+      measureStatistics(channelData, sampleRate)
       break
     case 'loudnessNormalize':
       loudnessNormalize(channelData, sampleRate, params)
@@ -320,6 +324,15 @@ function voiceProfile(channelData, sampleRate) {
 function measureLoudness(channelData, sampleRate) {
   try {
     postDone({ loudness: measureLoudnessOf(channelData, sampleRate) })
+  } catch (err) {
+    postReply({ type: 'error', message: err.message })
+  }
+}
+
+/** The Statistics window's figures. Whole region, never capped, as measureLoudness is. */
+function measureStatistics(channelData, sampleRate) {
+  try {
+    postDone({ statistics: measureStatisticsOf(channelData, sampleRate) })
   } catch (err) {
     postReply({ type: 'error', message: err.message })
   }

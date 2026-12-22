@@ -1,0 +1,83 @@
+{
+  "panel": {
+    "src": "/help/shots/statistics/panel.jpg",
+    "w": 700,
+    "h": 493,
+    "radius": 22
+  },
+  "controls": {
+    "average": {
+      "src": "/help/shots/statistics/average.png",
+      "w": 173,
+      "h": 134,
+      "at": {
+        "x": 14,
+        "y": 96,
+        "w": 161,
+        "h": 122
+      }
+    },
+    "peak": {
+      "src": "/help/shots/statistics/peak.png",
+      "w": 173,
+      "h": 134,
+      "at": {
+        "x": 185,
+        "y": 96,
+        "w": 161,
+        "h": 122
+      }
+    },
+    "noise": {
+      "src": "/help/shots/statistics/noise.png",
+      "w": 173,
+      "h": 134,
+      "at": {
+        "x": 355,
+        "y": 96,
+        "w": 161,
+        "h": 122
+      }
+    },
+    "lufs": {
+      "src": "/help/shots/statistics/lufs.png",
+      "w": 173,
+      "h": 134,
+      "at": {
+        "x": 526,
+        "y": 96,
+        "w": 161,
+        "h": 122
+      }
+    },
+    "channels": {
+      "src": "/help/shots/statistics/channels.png",
+      "w": 684,
+      "h": 234,
+      "at": {
+        "x": 14,
+        "y": 257,
+        "w": 672,
+        "h": 222
+      }
+    },
+    "clipped": {
+      "src": "/help/shots/statistics/clipped.png",
+      "w": 656,
+      "h": 38,
+      "at": {
+        "x": 28,
+        "y": 445,
+        "w": 644,
+        "h": 26
+      }
+    }
+  },
+  "face": {
+    "src": "/help/shots/statistics/face.jpg",
+    "w": 700,
+    "h": 435,
+    "x": 0,
+    "y": 58
+  }
+}
