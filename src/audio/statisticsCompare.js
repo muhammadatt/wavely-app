@@ -1,6 +1,6 @@
 /**
  * Setting a file's statistics beside a delivery target — the Statistics
- * window's "Compare with" switch.
+ * window's "Compare with" menu.
  *
  * ⚠ OFF IS THE DEFAULT (owner, December 2026): most people measuring a file are
  * not making an audiobook, so the window states figures and names no platform
@@ -18,13 +18,13 @@
 import { OUTPUT_PROFILES } from './presets.js'
 import { targetById } from './loudnessTargets.js'
 
-/** The switch, in order. `id` is a loudness target's (loudnessTargets.js). */
+/** The menu, in order. `id` is a loudness target's (loudnessTargets.js). */
 export const COMPARE_OPTIONS = [
-  { value: 'off', label: 'Off', title: 'Only show the measurements' },
-  { value: 'podcast', label: 'Podcast', title: 'Compare with the usual podcast loudness' },
-  { value: 'spotify', label: 'Spotify / YouTube', title: 'Compare with the level music and video services play at' },
-  { value: 'broadcast', label: 'Broadcast', title: 'Compare with the European broadcast standard, EBU R128' },
-  { value: 'acx', label: 'ACX', title: 'Compare with the levels ACX asks audiobooks to meet' },
+  { value: 'off', label: 'Off' },
+  { value: 'podcast', label: 'Podcast' },
+  { value: 'spotify', label: 'Spotify / YouTube' },
+  { value: 'broadcast', label: 'Broadcast' },
+  { value: 'acx', label: 'ACX' },
 ]
 
 const { loudnessRange, truePeakCeiling, noiseFloorCeiling } = OUTPUT_PROFILES.acx

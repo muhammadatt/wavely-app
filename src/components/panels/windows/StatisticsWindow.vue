@@ -1,7 +1,6 @@
 <script setup>
 import { useStatistics } from '../../../composables/useStatistics.js'
 import { COMPARE_OPTIONS } from '../../../audio/statisticsCompare.js'
-import ModulaSegmented from '../../modula/ModulaSegmented.vue'
 import FloatingWindow from '../FloatingWindow.vue'
 import StatisticsCard from './StatisticsCard.vue'
 import StatisticsGoTo from './StatisticsGoTo.vue'
@@ -36,13 +35,16 @@ const {
       <div class="st-head">
         <span class="m-caption">{{ hasSelection ? 'Selection' : 'Whole file' }}</span>
         <span class="st-status" role="status">{{ measuring ? 'Measuring…' : !measurement ? 'No audio to measure' : '' }}</span>
-        <div class="st-compare" data-help="compare">
-          <span class="m-caption">Compare with</span>
-          <ModulaSegmented
-            :model-value="compareWith" :options="COMPARE_OPTIONS"
-            aria-label="Compare with" @update:model-value="setCompareWith"
-          />
-        </div>
+        <!-- Secondary on purpose: the window measures, whoever it is for. -->
+        <label class="st-compare" data-help="compare" title="Set the figures beside a delivery target">
+          <span>Compare with</span>
+          <select
+            class="st-select" :class="{ 'is-on': compareWith !== 'off' }"
+            :value="compareWith" @change="setCompareWith($event.target.value)"
+          >
+            <option v-for="o in COMPARE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+          </select>
+        </label>
       </div>
 
       <div class="st-cards" :class="{ 'is-stale': measuring }">
@@ -108,9 +110,28 @@ const {
 .st-compare {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   margin-left: auto;
+  font: 500 10.5px/1 var(--m-font-ui);
+  color: var(--m-ink-4);
 }
+.st-select {
+  height: 24px;
+  padding: 0 22px 0 8px;
+  border: 0;
+  border-radius: 6px;
+  appearance: none;
+  background: rgba(0, 0, 0, .22)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='%23a0a8b0' stroke-width='1.3'/%3E%3C/svg%3E")
+    no-repeat right 8px center / 8px 5px;
+  font: 600 10.5px/1 var(--m-font-ui);
+  color: var(--m-ink-3);
+  cursor: pointer;
+}
+.st-select:hover { color: var(--m-ink); }
+.st-select.is-on { color: var(--m-second); }
+.st-select:focus-visible { outline: 2px solid var(--m-second); outline-offset: 1px; }
+.st-select option { background: #1a1c20; color: #eaf6f8; }
 .is-stale { opacity: .5; }
 
 /* ── The four headline figures ── */
