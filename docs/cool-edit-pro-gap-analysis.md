@@ -10,7 +10,7 @@ First written December 2026 against the features crisp.fm ships in production.
 - Put the branch, PR, registry id or the reason for a "won't do" in **Notes**.
 - Keep each **ID** for good. New ideas take the next free number.
 - **Value** and **Size** are judgements, not measurements. Size: S = small, M = medium, L = large. No usage or demand data was checked.
-- **†** = the Cool Edit side comes from general knowledge, not from a source below. Check it before quoting it publicly, and drop the mark once it is confirmed.
+- **†** = the Cool Edit side comes from general knowledge, not from a source below. Check it before quoting it publicly, and drop the mark once it is confirmed. None are left: the last ones were checked against the manual in December 2026.
 
 ## Suggested order
 
@@ -29,19 +29,19 @@ Priorities, not commitments. Move IDs between steps as plans change.
 | E1 | Cue List: unlimited named markers and ranges | None | High | M | Not started | Also under Marker/Regions in `Crisp.fm To Do List.txt` |
 | E2 | Auto-Cue: finds non-silent phrases and marks them | None | High | M | Not started | Needs E1. The beat-finding half is low value for speech |
 | E3 | Delete Silence: shortens pauses, by threshold and duration | Silence only mutes a selection | High | M | Not started | Also a search phrase in `seo-tool-pages.md` ("remove silence from audio") |
-| E4 | Mix Paste: overlap or modulate the clipboard onto existing audio, with level control† | Paste only inserts | High | M | Not started | Music or room tone under a voice |
-| E5 | Generate silence of a set length† | Only by silencing existing audio | High | S | Not started | The timeline already has `SilenceSegment` |
+| E4 | Mix Paste: overlap or modulate the clipboard onto existing audio, with level control | Paste only inserts | High | M | Not started | Music or room tone under a voice |
+| E5 | Generate silence of a set length | Only by silencing existing audio | High | S | Not started | The timeline already has `SilenceSegment` |
 | E6 | Zero Crossings: move selection edges in or out, or automatically on every edit | None, and no smoothing at cuts, so cuts can click | High | S | Not started | Pair with a short crossfade at joins |
 | E7 | Batch processing and scripts | Bulk export only | High | L | Not started | Sprint 5 in `CLAUDE.md` |
 | E8 | Marquee selection in the spectral view: edit a time and frequency range | None | Medium–high | L | Not started | Needs A1 |
-| E9 | Recording, including timed record† | None | Medium–high | L | Not started | |
-| E10 | Mono/stereo conversion† | None; Save has no mono option | Medium | S | Not started | ACX wants consistent mono or stereo |
-| E11 | Editing the left or right channel alone† | Edits always hit every channel | Medium | L | Not started | |
-| E12 | Sample-level zoom, with samples that can be dragged† | Zoom stops at 2000 px/s, about 22 samples per pixel at 44.1 kHz | Medium | M | Not started | `MAX_PIXELS_PER_SECOND` in `src/audio/zoom.js`. The zoom alone is the smaller half |
+| E9 | Recording, including timed record | None | Medium–high | L | Not started | |
+| E10 | Mono/stereo conversion | None; Save has no mono option | Medium | S | Not started | ACX wants consistent mono or stereo |
+| E11 | Editing the left or right channel alone | Edits always hit every channel | Medium | L | Not started | |
+| E12 | Sample-level zoom, with samples that can be dragged | Zoom stops at 2000 px/s, about 22 samples per pixel at 44.1 kHz | Medium | M | Not started | `MAX_PIXELS_PER_SECOND` in `src/audio/zoom.js`. The zoom alone is the smaller half |
 | E13 | Reverse, Invert, Channel Mixer | None | Low–medium | S | Not started | |
 | E14 | Snapping, five clipboards, Paste to New, Copy to New | One clipboard, no snapping | Low–medium | M | Not started | Copy to New is the most useful of these |
 | E15 | Splitting a file into pieces | Split is built, hidden from production | High | M | In progress | Registry `split`, `release: 'dev'`; waits on the regions and markers work |
-| E16 | Vertical zoom† and choice of time formats† | Neither | Low–medium | S | Not started | |
+| E16 | Vertical zoom and choice of time formats | Neither | Low–medium | S | Not started | |
 | E17 | Play List of looped cue ranges | Loop plays one selection | Low | M | Not started | Needs E1 |
 | E18 | Tone, noise and DTMF generators | None | Low | S | Not started | |
 | E19 | Import audio from CD | None | Low | — | Won't do | Not possible from a browser |
@@ -56,6 +56,7 @@ Priorities, not commitments. Move IDs between steps as plans change.
 | A3 | Frequency Analysis at the cursor or selection, without playing | Spectrum Analyzer reads only what is playing | Medium–high | M | Not started | |
 | A4 | Phase Analysis for stereo | None | Low–medium | M | Not started | `ModulaCorrelation.vue` is built, used only in the dev gallery |
 | A5 | RMS histogram | None | Low | S | Not started | Could sit inside the Statistics window (A2) |
+| A6 | Statistics extras: copy the figures as text, adjustable RMS window, leave DC offset out of RMS, choice of sine or square 0 dB reference, actual bit depth | None of these in the Statistics window | Low–medium | S | Not started | Manual pp. 205–207. Copy as text is the most useful of these |
 
 ## Major effects
 
@@ -73,8 +74,9 @@ Non-destructive editing; LUFS and true-peak targets; AI noise reduction and dere
 
 ## Sources
 
-The crisp.fm side was read from the code. The Cool Edit side comes from search excerpts of the manual and reviews; the manual itself has not been read end to end.
+The crisp.fm side was read from the code. The Cool Edit side comes from the manual and reviews; the manual was searched for the features listed, not read end to end.
 
+- [Cool Edit Pro 2 manual, full text (Internet Archive)](https://archive.org/details/cool-edit-pro-2-manual). Statistics is on pages 205–207
 - [Cool Edit Pro 2 manual (Scribd)](https://www.scribd.com/document/52610880/Cool-Edit-Pro-2-Manual)
 - [Cool Edit Pro 2 manual (PDFCoffee)](https://pdfcoffee.com/cool-edit-pro-2-manual-pdf-free.html)
 - [Cool Edit Pro 1.2 addendum](https://www.inventati.org/akusmatik/base/tutorials/manual/cep12add.pdf)
