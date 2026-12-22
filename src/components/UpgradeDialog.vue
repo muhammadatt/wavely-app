@@ -7,7 +7,7 @@ import { useModalFocus } from '../composables/useModalFocus.js'
 import { FEATURES, PLAN_LABELS } from '../auth/plans.js'
 import { formatPrice } from '../auth/billing.js'
 import { offerFraming, PRO_BENEFITS } from '../auth/pitch.js'
-import { activeTrial, pricedOffer, deadlineLabel, offerOptionText, guaranteeLine } from '../auth/offers.js'
+import { activeTrial, pricedOffer, deadlineLabel, offerOptionText, guaranteeLine, guaranteeDays } from '../auth/offers.js'
 
 /**
  * "This needs Pro" — or, opened from the account menu with no feature,
@@ -126,8 +126,10 @@ const offers = computed(() => {
   return out
 })
 const chosen = computed(() => offers.value.find(o => o.interval === interval.value) ?? null)
-// A purchase with the offer can be refunded within its window (offers.js).
-const guarantee = computed(() => (chosen.value?.offer ? guaranteeLine(special.value) : ''))
+// Every first payment can be refunded within the guarantee's window (offers.js),
+// the offer's own if the chosen row carries it.
+const guaranteeOffer = computed(() => (chosen.value?.offer ? special.value : null))
+const guarantee = computed(() => (chosen.value ? guaranteeLine(guaranteeOffer.value) : ''))
 const canCheckout = computed(() => billing.state.enabled && offers.value.length > 0)
 
 const closeBtn = ref(null)
@@ -330,7 +332,7 @@ function onKeydown(e) {
               {{ billing.state.busy ? 'Opening secure checkout…' : `Get ${planLabel}${chosen ? ` — ${chosen.price}${chosen.per}` : ''}` }}
             </button>
             <button v-else class="up-btn up-btn--gold" data-autofocus @click="createAccount('signUp')">Create account &amp; continue</button>
-            <p v-if="guarantee" class="up-guarantee">Offer ends {{ deadlineLabel(special.endsAt) }}. {{ guarantee }}: not for you? Ask within {{ special.refundDays }} days for a full refund.</p>
+            <p v-if="guarantee" class="up-guarantee"><template v-if="guaranteeOffer">Offer ends {{ deadlineLabel(guaranteeOffer.endsAt) }}. </template>{{ guarantee }}: not for you? Ask within {{ guaranteeDays(guaranteeOffer) }} days for a full refund.</p>
           </template>
 
           <template v-else>

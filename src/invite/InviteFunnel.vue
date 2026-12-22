@@ -20,7 +20,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { API_BASE } from '../auth/config.js'
 import { createBillingClient, formatPrice, openInBillingTab, onAccountChangedElsewhere } from '../auth/billing.js'
-import { activeTrial, deadlineLabel, pricedOffer, offerOptionText, guaranteeLine, INVITE_TRIAL_DAYS } from '../auth/offers.js'
+import { activeTrial, deadlineLabel, pricedOffer, offerOptionText, guaranteeLine, guaranteeDays, INVITE_TRIAL_DAYS } from '../auth/offers.js'
 import { describeEffect, giftEditorHref } from './gift.js'
 import {
   screen, screensFor, nextScreen, previousScreen, questionCount, replyFor, recommend, chainPayload,
@@ -415,7 +415,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
         <button type="button" class="iv-btn iv-btn--ghost iv-btn--wide fn-offer-btn" :disabled="checkoutState === 'busy'" @click="buyOffer">
           {{ checkoutState === 'busy' ? 'Opening secure checkout…' : pitch.chain > 1 ? `Keep my chain for ${offer.percentOff}% off` : `Get ${offer.percentOff}% off` }}
         </button>
-        <p class="fn-guarantee">{{ guaranteeLine(offer) }}. If Pro isn’t for you, ask within {{ offer.refundDays }} days for a full refund.</p>
+        <p class="fn-guarantee">{{ guaranteeLine(offer) }}. If Pro isn’t for you, ask within {{ guaranteeDays(offer) }} days for a full refund.</p>
         <p v-if="checkoutState === 'open'" class="fn-offer-note" role="status">Checkout is open in a new tab. Pro stays on here the moment payment goes through.</p>
         <p v-if="checkoutState === 'error'" class="iv-error" role="alert">{{ checkoutError }}</p>
       </div>

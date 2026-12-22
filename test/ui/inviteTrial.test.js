@@ -133,3 +133,11 @@ test('offer moments: after the first chain Apply, then in the last two days, eac
   assert.equal(t.title, 'Your Pro trial ends Friday')
   assert.match(t.body, /50% off your first year, from \$3\/mo/)
 })
+
+test('money-back guarantee: every first payment, offer or not', async () => {
+  const { guaranteeLine, guaranteeDays, REFUND_DAYS } = await import('../../src/auth/offers.js')
+  assert.equal(REFUND_DAYS, 30)
+  assert.equal(guaranteeLine(null), '30-day money-back guarantee')
+  assert.equal(guaranteeDays(undefined), 30)
+  assert.equal(guaranteeLine({ refundDays: 14 }), '14-day money-back guarantee')
+})

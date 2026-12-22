@@ -49,9 +49,9 @@ You are responsible for activity under your account. You can delete your account
 
 **Price changes.** We will give you at least [30] days' notice of a price increase, which applies from your next renewal after the notice period. If you do not agree, cancel before it takes effect.
 
-**Refunds.** [Except where required by law, payments are non-refundable and we do not give refunds or credits for partial periods.] [If you are a consumer in the EU or UK, you may have a 14-day right of withdrawal; by starting to use paid features immediately you ask us to begin the service within that period and acknowledge that you lose the right of withdrawal once the service has been fully provided.]
+**Refunds.** [Except under the money-back guarantee below or where required by law, payments are non-refundable and we do not give refunds or credits for partial periods.] [If you are a consumer in the EU or UK, you may have a 14-day right of withdrawal; by starting to use paid features immediately you ask us to begin the service within that period and acknowledge that you lose the right of withdrawal once the service has been fully provided.]
 
-**Trial offer guarantee.** If you subscribe with an offer that names a money-back guarantee (for example, the discount offered during an invite trial), you can ask for a full refund of your first payment within the number of days the offer states — 30 days for the invite trial offer — counted from that payment. Write to us at the address in section 19; we refund the payment in full and end the subscription, and you return to the free plan. No reason is needed. This is in addition to any rights you have by law, and applies once per account.
+**Money-back guarantee.** If you are not happy with a paid plan, you can ask for a full refund of your first payment within 30 days of that payment, whether or not you subscribed with an offer. Write to us at the address in section 19; we refund the payment in full and end the subscription, and you return to the free plan. No reason is needed. This applies once per account, to the first payment only (not to renewals or later subscriptions), and is in addition to any rights you have by law.
 
 **Failed payments.** If a payment fails, we may suspend paid features until it succeeds.
 

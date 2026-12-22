@@ -183,7 +183,17 @@ export function offerOptionText(option, format) {
   }
 }
 
-/** "30-day money-back guarantee" for an offer that carries one, else ''. */
+/**
+ * Every account's FIRST paid payment can be refunded in full within this many
+ * days, with or without an offer (owner, December 2026; terms §4 "Money-back
+ * guarantee"). Refunds are done by hand in Stripe.
+ */
+export const REFUND_DAYS = 30
+
+/** "30-day money-back guarantee": an offer's own window if it names one, else REFUND_DAYS. */
+export function guaranteeDays(offer) {
+  return offer?.refundDays || REFUND_DAYS
+}
 export function guaranteeLine(offer) {
-  return offer?.refundDays ? `${offer.refundDays}-day money-back guarantee` : ''
+  return `${guaranteeDays(offer)}-day money-back guarantee`
 }
