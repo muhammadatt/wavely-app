@@ -21,9 +21,6 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { API_BASE } from '../auth/config.js'
 import { createBillingClient, formatPrice, openInBillingTab, onAccountChangedElsewhere } from '../auth/billing.js'
 import { activeTrial, deadlineLabel, pricedOffer, INVITE_TRIAL_DAYS } from '../auth/offers.js'
-import { putHandoffFile } from '../platform/fileHandoff.js'
-import { SUPPORTED_FORMATS, isSupportedFormat } from '../audio/loader.js'
-import { openUrl, openFileUrl } from '../content/marketing/index.js'
 import { describeEffect, giftEditorHref } from './gift.js'
 import {
   screen, screensFor, nextScreen, previousScreen, questionCount, replyFor, recommend, chainPayload,
@@ -43,7 +40,6 @@ const props = defineProps({
   claiming: { type: Object, default: null },
 })
 
-const FORMATS = SUPPORTED_FORMATS.map(f => f.toUpperCase()).join(', ')
 
 // ── Answers and where we are ──────────────────────────────────────────────
 
@@ -239,21 +235,6 @@ const chainHash = computed(() => (chainCode.value ? `#${SHARE_PARAM}=${chainCode
 const startHref = computed(() => (chainHash.value ? `/${chainHash.value}` : props.linked ? giftEditorHref(props.linked, props.linked.sample ? 'demo' : 'later') : '/'))
 const startLabel = computed(() => (chainHash.value ? 'Open my chain in the editor' : 'Open the editor'))
 
-// Their own recording instead of the demo clip.
-const fileError = ref('')
-async function onOwnFile(e) {
-  const f = e.target.files?.[0]
-  e.target.value = ''
-  if (!f) return
-  if (!isSupportedFormat(f)) { fileError.value = `${f.name} is not a format the editor opens. Use ${FORMATS}.`; return }
-  fileError.value = ''
-  let key = null
-  try { key = await putHandoffFile(f) } catch (err) { console.warn('Could not hand the file over:', err) }
-  if (!key) return
-  if (chainHash.value) leave(`${openFileUrl(key)}${chainHash.value}`)
-  else leave(props.linked ? openUrl(props.linked.id, key) : openFileUrl(key))
-}
-
 const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 </script>
 
@@ -353,15 +334,10 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
         <a :href="startHref" class="iv-btn" @click.prevent="leave(startHref)">
           {{ leaving ? 'Opening…' : startLabel }}
         </a>
-        <label class="iv-btn iv-btn--ghost fn-own">
-          Open it on my own recording
-          <input type="file" class="iv-file" aria-label="Choose an audio file" :accept="SUPPORTED_FORMATS.map(f => `.${f}`).join(',')" @change="onOwnFile" />
-        </label>
         <p v-if="chainCount" class="fn-chain-note">
-          <template v-if="chainCount > 1">Opens the {{ chainCount }} chain steps together, in order. Press Apply once to run them all, and turn any step off while you listen.</template>
-          <template v-else>Opens it ready to use. Add more steps to the chain whenever you like.</template>
+          <template v-if="chainCount > 1">Your {{ chainCount }} steps, set up in order. Add a recording and hear the whole chain at once.</template>
+          <template v-else>Your step, set up and ready. Add a recording and hear it.</template>
         </p>
-        <p v-if="fileError" class="iv-error" role="alert">{{ fileError }}</p>
       </div>
 
       <!-- What they already have: the trial. -->
@@ -493,11 +469,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 
 .fn-start { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
 .fn-start .iv-btn { min-height: 50px; }
-.fn-own { position: relative; cursor: pointer; }
-.fn-own:focus-within { outline: 2px solid var(--iv-link); outline-offset: 2px; }
-.fn-start .fn-own { min-height: 44px; }
 .fn-redo { align-self: center; font-size: 14px; color: var(--iv-muted); }
-.iv-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 @media (max-width: 560px) {
   .fn-card { grid-template-columns: 56px 1fr; gap: 6px 12px; }
