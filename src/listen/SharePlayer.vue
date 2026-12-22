@@ -10,14 +10,13 @@
  * The engine is the effect pages' lock-step `useABPlayback`. The bars are the
  * take you are hearing — Processed teal, Original white — up to the playhead,
  * and a faint white after it; both takes share one height scale, so a louder
- * processed take reads taller. Until the takes are decoded the bars come from
- * the outline saved with the share (`shares.peaks`, savedPeaks.js), when it has one.
+ * processed take reads taller.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useABPlayback, formatClock } from '../marketing/abPlayback.js'
 
 const props = defineProps({
-  /** { id, seconds?, audio: { off, on, levelDb, peaks? } } — `peaks` the saved outline (savedPeaks.js) */
+  /** { id, audio: { off, on, levelDb } } */
   clip: { type: Object, required: true },
 })
 
@@ -28,10 +27,6 @@ const {
   ensureLoaded, toggle, seekTo, peaks: peaksAt,
 } = useABPlayback(sample, () => draw())
 
-// The length to show before the decode measures it, and whether the saved
-// outline is drawing (then "Loading…" is not laid over it).
-const total = computed(() => duration.value || props.clip.seconds || 0)
-const hasOutline = computed(() => !!props.clip.audio?.peaks)
 const played = computed(() => (duration.value ? position.value / duration.value : 0))
 
 function onWaveClick(e) {
@@ -117,11 +112,11 @@ onBeforeUnmount(() => ro?.disconnect())
         @click="onWaveClick" @keydown="onWaveKey"
       >
         <canvas ref="canvas" class="sp-canvas"></canvas>
-        <span v-if="loading && !hasOutline" class="sp-status">Loading…</span>
+        <span v-if="loading" class="sp-status">Loading…</span>
         <span v-else-if="failed" class="sp-status">The audio couldn’t be loaded.</span>
       </div>
-      <span class="sp-time">{{ formatClock(position) }} / {{ formatClock(total) }}</span>
-      <span class="sp-ends" aria-hidden="true"><span>{{ formatClock(position) }}</span><span>{{ formatClock(total) }}</span></span>
+      <span class="sp-time">{{ formatClock(position) }} / {{ formatClock(duration) }}</span>
+      <span class="sp-ends" aria-hidden="true"><span>{{ formatClock(position) }}</span><span>{{ formatClock(duration) }}</span></span>
     </div>
 
     <div class="sp-pill" role="group" aria-label="Choose version">

@@ -7,7 +7,6 @@ import { useAuth } from './useAuth.js'
 import { AUTH_ENABLED, SUPABASE_URL, SUPABASE_KEY } from '../auth/config.js'
 import { getSupabase } from '../auth/supabaseClient.js'
 import { createShareApi } from '../api/shares.js'
-import { encodeSavedPeaks } from '../marketing/savedPeaks.js'
 import { renderRegionToBuffer } from '../audio/processing.js'
 import { getTimelineDuration } from '../audio/operations.js'
 import { encodeInWorker } from '../audio/export.js'
@@ -156,8 +155,6 @@ export function useShareListen() {
         chain: chainParams,
         seconds: n / rate,
         levelDb,
-        // The waveform's outline, so the listen page draws before the takes load.
-        peaks: encodeSavedPeaks(off, on),
         off: new Blob([offMp3.bytes], { type: 'audio/mpeg' }),
         on: new Blob([onMp3.bytes], { type: 'audio/mpeg' }),
       }, { onStage: (s) => { state.stage = s } })
