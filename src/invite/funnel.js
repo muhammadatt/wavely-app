@@ -76,7 +76,7 @@ export const PAINS = Object.freeze([
   {
     id: 'polish', title: 'Doesn’t sound studio quality yet', short: 'a studio sound',
     effect: 'vox-pressor', samples: { audiobook: ['audiobook', 'audiobook-male'], podcast: ['podcast-female'], music: ['vocal'], '*': ['audiobook', 'podcast-female'] },
-    why: 'A classic studio vocal chain: LA Classic 76, a fast FET compressor, feeds LA Vintage 2A, a warm opto compressor, to make your voice full and upfront. Built-in de-essing, parallel compression and saturation add detail and polish.',
+    why: 'A classic studio vocal chain: a fast FET compressor feeds a warm opto compressor to make your voice full and upfront. Built-in de-essing, parallel compression and saturation add detail and polish.',
   },
   {
     id: 'slow', title: 'Editing takes too long', short: 'slow editing',
