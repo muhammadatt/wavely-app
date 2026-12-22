@@ -444,11 +444,10 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-shows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 48px; }
 .fn-show { display: flex; flex-wrap: wrap; align-items: center; gap: 24px 44px; }
 .fn-show--flip { flex-direction: row-reverse; }
-.fn-show-stage {
-  flex: 1.15 1 320px; min-width: 0; aspect-ratio: 16 / 10; box-sizing: border-box; padding: 18px;
-  border-radius: 14px; background: #0b0e12; display: grid; place-items: center;
-}
-.fn-show-face { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; border-radius: 6px; }
+.fn-show-stage { flex: 1.15 1 320px; min-width: 0; display: flex; justify-content: center; }
+/* The faceplate on its own, no frame: capped in height so a square one
+   (the EQ) does not tower over its text. */
+.fn-show-face { display: block; max-width: 100%; max-height: 340px; width: auto; height: auto; border-radius: 10px; box-shadow: 0 10px 30px rgba(20,23,27,.16); }
 .fn-show-body { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .fn-show-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .fn-n {
@@ -489,7 +488,6 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 @media (max-width: 560px) {
   .fn-shows { gap: 36px; }
   .fn-show { gap: 16px; }
-  .fn-show-stage { padding: 12px; }
   .fn-show-name { font-size: 24px; }
   .fn-show-why { font-size: 15px; }
   .fn-price-now { font-size: 34px; }
