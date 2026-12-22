@@ -41,40 +41,42 @@ export const ROOMS = Object.freeze([
  *   samples   which of that page's clips to play, best first, per MAKING id
  *             ('*' for everyone else)
  *   why       the plan card's line, in their words
+ *   with      how the plan's lead names it: "recordings with …" (none for
+ *             slow editing, which is not a sound)
  */
 export const PAINS = Object.freeze([
   {
-    id: 'noise', title: 'Hiss, fans or room noise', short: 'background noise',
+    id: 'noise', title: 'Hiss, fans or room noise', short: 'background noise', with: 'background noise',
     effect: 'spectral-denoise', samples: { audiobook: ['female', 'viking'], music: ['drums'], '*': ['fan', 'female'] },
     why: 'Removes background noise, reverb and echo for clean, clear sound, even in an untreated room.',
   },
   {
-    id: 'echo', title: 'Echo, sounds like a bathroom or empty room', short: 'room echo',
+    id: 'echo', title: 'Echo, sounds like a bathroom or empty room', short: 'room echo', with: 'room echo',
     effect: 'dereverb', samples: { '*': ['echo'] },
     why: 'Makes an echoey recording sound closer to the mic, turning the room down under the words as well as between them.',
   },
   {
-    id: 'sibilance', title: 'Harsh S sounds', short: 'harsh S sounds',
+    id: 'sibilance', title: 'Harsh S sounds', short: 'harsh S sounds', with: 'harsh S sounds',
     effect: 'de-esser', samples: { '*': ['narration', 'male'] },
     why: 'Turns harsh S sounds down hard and leaves softer ones alone. Lisp Guard keeps any S from sounding like a TH.',
   },
   {
-    id: 'hum', title: 'Hum or buzz', short: 'hum',
+    id: 'hum', title: 'Hum or buzz', short: 'hum', with: 'hum',
     effect: 'hum-remover', samples: { '*': ['voice'] },
     why: 'Finds the electrical hum and the buzz above it and takes them out.',
   },
   {
-    id: 'levels', title: 'Some parts too loud, others too quiet', short: 'uneven loudness',
+    id: 'levels', title: 'Some parts too loud, others too quiet', short: 'uneven loudness', with: 'uneven loudness',
     effect: 'vox-pressor', samples: { audiobook: ['audiobook', 'audiobook-male'], podcast: ['podcast-female'], music: ['vocal'], '*': ['audiobook', 'podcast-female'] },
     why: 'Evens out a voice that drifts loud and quiet, without sounding squashed.',
   },
   {
-    id: 'dull', title: 'Sounds dull or muffled', short: 'a dull sound',
+    id: 'dull', title: 'Sounds dull or muffled', short: 'a dull sound', with: 'a dull, muffled sound',
     effect: 'air-band', samples: { music: ['acapella', 'acapella-male'], '*': ['female'] },
     why: 'Adds brightness and clarity to a dull voice, without making it harsh.',
   },
   {
-    id: 'polish', title: 'Doesn’t sound studio quality yet', short: 'a studio sound',
+    id: 'polish', title: 'Doesn’t sound studio quality yet', short: 'a studio sound', with: 'a sound that isn’t studio quality yet',
     effect: 'vox-pressor', samples: { audiobook: ['audiobook', 'audiobook-male'], podcast: ['podcast-female'], music: ['vocal'], '*': ['audiobook', 'podcast-female'] },
     why: 'A classic studio vocal chain: a fast FET compressor feeds a warm opto compressor to make your voice full and upfront. Built-in de-essing, parallel compression and saturation add detail and polish.',
   },
@@ -201,9 +203,11 @@ export function painPhrase(painIds = []) {
  */
 export function planLead(answers = {}) {
   const making = byId(MAKING, answers.making)
-  const what = making ? `your ${making.noun}` : 'your recordings'
-  if (!pickedPains(answers).length) return `Effects that suit most ${what.replace('your ', '')}. Your audio goes through them from top to bottom.`
-  return 'Each effect below fixes a problem you picked. Your audio goes through them from top to bottom.'
+  const what = making?.setup ?? 'recordings'
+  const order = 'Your audio goes through its effects from top to bottom.'
+  const withs = PAINS.filter(p => p.with && (answers.pains ?? []).includes(p.id)).map(p => p.with)
+  if (!withs.length) return `We’ve built you a custom audio chain for ${what}. ${order}`
+  return `We’ve built you a custom audio chain for treating ${what} with ${listNames(withs)}. ${order}`
 }
 
 /** The line comparing against what they use now, or ''. */
