@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   INVITE_TRIAL_DAYS, INVITE_OFFER_ID, INVITE_GRANT_SOURCE, OFFERS,
-  activeTrial, activeOffer, pricedOffer, discountedAmount, deadlineLabel,
+  activeTrial, activeOffer, pricedOffer, couponMatches, discountedAmount, deadlineLabel,
 } from '../../src/auth/offers.js'
 import { planSummary, trialLine } from '../../src/auth/accountSummary.js'
 import { ENTITLED_STATUSES, PAID_PLANS, activeGrant } from '../../server/lib/plans.js'
@@ -27,6 +27,9 @@ test('the migration grants exactly what offers.js says', () => {
   assert.match(SQL, new RegExp(`'pro', '${INVITE_GRANT_SOURCE}', trial_end, '${INVITE_OFFER_ID}', trial_end`))
   // The offer ends with the trial, and the trial is Pro.
   assert.equal(OFFERS[INVITE_OFFER_ID].plan, 'pro')
+  assert.equal(couponMatches({ percent_off: 50, duration: 'once' }, INVITE_OFFER_ID, 'yearly'), true)
+  assert.equal(couponMatches({ percent_off: 50, duration: 'repeating', duration_in_months: 12 }, INVITE_OFFER_ID, 'monthly'), true)
+  assert.equal(couponMatches({ percent_off: 50, duration: 'once' }, INVITE_OFFER_ID, 'monthly'), false)
   // Only new accounts, never anonymous callers, one grant per source.
   assert.match(SQL, /created < now\(\) - interval '3 days'/)
   assert.match(SQL, /revoke all on function public\.claim_invite_trial\(text\) from public, anon/)
@@ -61,16 +64,28 @@ test('activeOffer and pricedOffer: only a real, advertised, priced offer', () =>
   assert.equal(activeOffer(account({ subscription: { status: 'active' } }), NOW), null)
 
   const prices = [{ plan: 'pro', interval: 'monthly', amount: 900, currency: 'usd' }, { plan: 'pro', interval: 'yearly', amount: 7200, currency: 'usd' }]
-  const available = [{ id: INVITE_OFFER_ID, plan: 'pro', interval: 'yearly', percentOff: 50 }]
-  const p = pricedOffer(prices, available, account(), NOW)
-  assert.equal(p.regular, 7200)
-  assert.equal(p.first, 3600)
-  assert.equal(p.firstPerMonth, 300)
-  assert.equal(p.regularPerMonth, 600)
+  const yearlyOnly = [{ id: INVITE_OFFER_ID, plan: 'pro', interval: 'yearly', percentOff: 50 }]
+  const p = pricedOffer(prices, yearlyOnly, account(), NOW)
+  assert.equal(p.yearly.regular, 7200)
+  assert.equal(p.yearly.first, 3600)
+  assert.equal(p.yearly.firstPerMonth, 300)
+  assert.equal(p.yearly.regularPerMonth, 600)
+  assert.equal(p.yearly.firstYear, 3600)
+  assert.equal(p.monthly, null, 'monthly not advertised: not offered')
   assert.equal(p.currency, 'usd')
+  assert.equal(p.refundDays, 30)
+
+  const both = pricedOffer(prices, [...yearlyOnly, { id: INVITE_OFFER_ID, plan: 'pro', interval: 'monthly', percentOff: 50 }], account(), NOW)
+  assert.deepEqual(both.options.map(o => o.interval), ['yearly', 'monthly'])
+  assert.equal(both.monthly.first, 450)
+  assert.equal(both.monthly.firstPerMonth, 450)
+  assert.equal(both.monthly.regularPerMonth, 900)
+  assert.equal(both.monthly.discountMonths, 12)
+  assert.equal(both.monthly.firstYear, 5400)
+
   assert.equal(pricedOffer(prices, [], account(), NOW), null, 'not advertised by the server: no promise')
-  assert.equal(pricedOffer(prices.slice(0, 1), available, account(), NOW), null, 'no yearly price')
-  assert.equal(pricedOffer(prices, available, account({ offer: null }), NOW), null)
+  assert.equal(pricedOffer(prices.slice(0, 1), yearlyOnly, account(), NOW), null, 'no yearly price')
+  assert.equal(pricedOffer(prices, yearlyOnly, account({ offer: null }), NOW), null)
   assert.equal(discountedAmount(999, 50), 500)
 })
 
@@ -93,4 +108,28 @@ test('the account card and menu line describe the trial plainly', () => {
   assert.match(s.detail, /nothing to cancel/)
   // Without a trial a Pro plan with no subscription still reads as free (unchanged).
   assert.equal(planSummary('pro', null, 'en-GB').state, 'free')
+})
+
+test('offer moments: after the first chain Apply, then in the last two days, each once', async () => {
+  const { offerMoment, offerMomentText, readSeen, markSeen, ENDING_WINDOW_MS } = await import('../../src/auth/offerMoments.js')
+  const early = activeOffer(account(), NOW)
+  assert.equal(offerMoment(early, 'chainApplied', {}, NOW), 'chain')
+  assert.equal(offerMoment(early, 'chainApplied', { chain: true }, NOW), null, 'once')
+  assert.equal(offerMoment(early, 'check', {}, NOW), null, 'six days left: not yet')
+  const late = activeOffer(account({ offer: { id: INVITE_OFFER_ID, endsAt: new Date(NOW + ENDING_WINDOW_MS - 1).toISOString() } }), NOW)
+  assert.equal(offerMoment(late, 'check', {}, NOW), 'ending')
+  assert.equal(offerMoment(late, 'chainApplied', { chain: true }, NOW), 'ending', 'a chain Apply near the end still reaches it')
+  assert.equal(offerMoment(late, 'check', { ending: true }, NOW), null)
+  assert.equal(offerMoment(null, 'chainApplied', {}, NOW), null, 'nothing open, nothing shown')
+
+  const mem = new Map()
+  const storage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }
+  markSeen(storage, 'u1', 'chain')
+  assert.deepEqual(readSeen(storage, 'u1'), { chain: true })
+  assert.deepEqual(readSeen(storage, 'u2'), {}, 'per account')
+  assert.deepEqual(readSeen({ getItem: () => '{oops' }, 'u1'), {})
+
+  const t = offerMomentText('ending', { percentOff: 50, cheapest: '$3', deadline: 'Friday' })
+  assert.equal(t.title, 'Your Pro trial ends Friday')
+  assert.match(t.body, /50% off your first year, from \$3\/mo/)
 })

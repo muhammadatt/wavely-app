@@ -22,7 +22,7 @@
  */
 
 import { ENTITLED_STATUSES, PAID_PLANS, openOffer } from './plans.js'
-import { OFFERS } from '../../src/auth/offers.js'
+import { OFFERS, couponMatches } from '../../src/auth/offers.js'
 import { isMissingTable } from './supabaseAdmin.js'
 
 export const UNKNOWN_PLAN = 'unknown'
@@ -43,9 +43,11 @@ export const SUBSCRIPTION_EVENTS = new Set([
  *   STRIPE_PRICE_PRO_MONTHLY=price_…
  *   STRIPE_PRICE_PRO_YEARLY=price_…
  *
- * and an offer's coupon by the variable its OFFERS entry names:
+ * and an offer's coupons, one per billing period, by the variables its OFFERS
+ * entry names:
  *
- *   STRIPE_COUPON_INVITE_YEAR_50=…   (percent_off 50, duration once)
+ *   STRIPE_COUPON_INVITE_YEAR_50=…    (percent_off 50, duration once)
+ *   STRIPE_COUPON_INVITE_MONTH_50=…   (percent_off 50, duration repeating, 12 months)
  */
 export function readBillingConfig(env = process.env) {
   const prices = []
@@ -55,11 +57,14 @@ export function readBillingConfig(env = process.env) {
       if (id) prices.push({ id, plan, interval })
     }
   }
-  // Offers (src/auth/offers.js): each names the variable holding its coupon.
+  // Offers (src/auth/offers.js): each billing period names the variable
+  // holding its coupon. coupons = { offerId: { yearly?, monthly? } }
   const coupons = {}
   for (const [id, offer] of Object.entries(OFFERS)) {
-    const coupon = (env[offer.couponEnv] ?? '').trim()
-    if (coupon) coupons[id] = coupon
+    for (const [interval, terms] of Object.entries(offer.intervals)) {
+      const coupon = (env[terms.couponEnv] ?? '').trim()
+      if (coupon) (coupons[id] ??= {})[interval] = coupon
+    }
   }
   return {
     secretKey: (env.STRIPE_SECRET_KEY ?? '').trim() || null,
@@ -285,10 +290,10 @@ export function createBilling({ stripe, admin, prices, coupons = {}, onPlanChang
    */
   async function couponFor(userId, offerId, { plan, interval }) {
     const terms = OFFERS[offerId]
-    const coupon = coupons[offerId]
-    if (!terms || !coupon) throw new BillingError('That offer is not available', 400, 'unknown_offer')
-    if (terms.plan !== plan || terms.interval !== interval) {
-      throw new BillingError(`That offer is for ${terms.interval} ${terms.plan} only`, 400, 'offer_mismatch')
+    if (!terms || !coupons[offerId]) throw new BillingError('That offer is not available', 400, 'unknown_offer')
+    const coupon = coupons[offerId][interval]
+    if (terms.plan !== plan || !terms.intervals[interval] || !coupon) {
+      throw new BillingError(`That offer is not available for ${interval} ${plan}`, 400, 'offer_mismatch')
     }
     const { data, error } = await admin
       .from('plan_grants')
@@ -301,25 +306,29 @@ export function createBilling({ stripe, admin, prices, coupons = {}, onPlanChang
   }
 
   /**
-   * Offers this server can apply, for the page to show: only those whose
-   * Stripe coupon really takes off what OFFERS says (percent_off, once). A
-   * coupon that drifted from the table is left out, not advertised wrongly.
+   * Offers this server can apply, for the page to show, one entry per billing
+   * period: only those whose Stripe coupon really takes off what OFFERS says
+   * (percent_off and duration). A coupon that drifted from the table is left
+   * out, not advertised wrongly.
    */
   let offerCache = null
   async function listOffers({ ttlMs = 10 * 60_000 } = {}) {
     if (offerCache && now() - offerCache.at < ttlMs) return offerCache.list
     const list = []
-    for (const [id, coupon] of Object.entries(coupons)) {
+    for (const [id, byInterval] of Object.entries(coupons)) {
       const terms = OFFERS[id]
-      try {
-        const c = await stripe.coupons.retrieve(coupon)
-        if (c?.valid !== false && c?.percent_off === terms.percentOff && c?.duration === 'once') {
-          list.push({ id, plan: terms.plan, interval: terms.interval, percentOff: terms.percentOff })
-        } else {
-          console.warn(`[billing] coupon for ${id} does not match OFFERS (${terms.percentOff}% once); offer not shown`)
+      if (!terms) continue
+      for (const [interval, coupon] of Object.entries(byInterval)) {
+        try {
+          const c = await stripe.coupons.retrieve(coupon)
+          if (couponMatches(c, id, interval)) {
+            list.push({ id, plan: terms.plan, interval, percentOff: terms.percentOff })
+          } else {
+            console.warn(`[billing] ${interval} coupon for ${id} does not match OFFERS; not shown`)
+          }
+        } catch (err) {
+          console.warn(`[billing] ${interval} coupon for ${id} could not be read: ${err?.message ?? err}`)
         }
-      } catch (err) {
-        console.warn(`[billing] coupon for ${id} could not be read: ${err?.message ?? err}`)
       }
     }
     offerCache = { list, at: now() }

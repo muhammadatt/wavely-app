@@ -20,7 +20,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { API_BASE } from '../auth/config.js'
 import { createBillingClient, formatPrice, openInBillingTab, onAccountChangedElsewhere } from '../auth/billing.js'
-import { activeTrial, deadlineLabel, pricedOffer, INVITE_TRIAL_DAYS } from '../auth/offers.js'
+import { activeTrial, deadlineLabel, pricedOffer, offerOptionText, guaranteeLine, INVITE_TRIAL_DAYS } from '../auth/offers.js'
 import { describeEffect, giftEditorHref } from './gift.js'
 import {
   screen, screensFor, nextScreen, previousScreen, questionCount, replyFor, recommend, chainPayload,
@@ -177,7 +177,11 @@ onMounted(async () => {
 const offer = computed(() => pricedOffer(prices.value, available.value, account.value))
 const offerDeadline = computed(() => (offer.value ? deadlineLabel(offer.value.endsAt) : ''))
 const trialEnd = computed(() => (trial.value ? trial.value.endsAt.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }) : ''))
-const perItem = computed(() => (offer.value ? perItemLine(answers, offer.value.firstPerMonth, offer.value.currency, formatPrice) : ''))
+// Yearly or monthly, both discounted for the first year (owner, December 2026).
+const billingPeriod = ref('yearly')
+const chosenOption = computed(() => offer.value?.[billingPeriod.value] ?? offer.value?.options[0] ?? null)
+const optionRows = computed(() => (offer.value?.options ?? []).map(o => ({ interval: o.interval, ...offerOptionText(o, formatPrice) })))
+const perItem = computed(() => (chosenOption.value ? perItemLine(answers, chosenOption.value.firstPerMonth, chosenOption.value.currency, formatPrice) : ''))
 
 const checkoutState = ref('idle') // idle | busy | open | error
 const checkoutError = ref('')
@@ -188,7 +192,7 @@ async function buyOffer() {
   // Stripe sends the tab back to the editor, which confirms the purchase and
   // tells this page (a BroadcastChannel) to refresh the account.
   const returnUrl = `${window.location.origin}/`
-  const { error } = await openInBillingTab(() => billing.checkoutUrl(offer.value.interval, returnUrl, offer.value.plan, offer.value.id))
+  const { error } = await openInBillingTab(() => billing.checkoutUrl(chosenOption.value.interval, returnUrl, offer.value.plan, offer.value.id))
   checkoutState.value = error ? 'error' : 'open'
   checkoutError.value = error ?? ''
 }
@@ -388,18 +392,30 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
             <ul><li v-for="line in pitch.pro" :key="line">{{ line }}</li></ul>
           </div>
         </div>
-        <div class="fn-price">
-          <span class="fn-price-now">{{ formatPrice(offer.firstPerMonth, offer.currency) }}</span>
-          <span class="fn-price-per">/mo</span>
-          <s class="fn-price-was">{{ formatPrice(offer.regularPerMonth, offer.currency) }}</s>
+        <!-- Both billing periods at the offer's price; the per-month figure
+             first, what is charged and what it renews at under it. -->
+        <div class="fn-periods" role="radiogroup" aria-label="Billing period">
+          <button
+            v-for="o in optionRows" :key="o.interval" type="button" class="fn-period"
+            :class="{ on: chosenOption?.interval === o.interval }" role="radio"
+            :aria-checked="String(chosenOption?.interval === o.interval)"
+            @click="billingPeriod = o.interval"
+          >
+            <span class="fn-period-radio" aria-hidden="true"></span>
+            <span class="fn-period-text">
+              <span class="fn-period-label">{{ o.label }}</span>
+              <span class="fn-period-note">{{ o.note }}</span>
+            </span>
+            <span class="fn-period-price"><s>{{ o.was }}</s> <strong>{{ o.price }}</strong>/mo</span>
+          </button>
         </div>
         <p class="fn-offer-fine">
-          {{ formatPrice(offer.first, offer.currency) }} for the first year, then {{ formatPrice(offer.regular, offer.currency) }} a year. Cancel any time.
-          <template v-if="perItem"> {{ perItem }}</template>
+          {{ perItem ? `Cancel any time. ${perItem}` : 'Cancel any time.' }}
         </p>
         <button type="button" class="iv-btn iv-btn--ghost iv-btn--wide fn-offer-btn" :disabled="checkoutState === 'busy'" @click="buyOffer">
           {{ checkoutState === 'busy' ? 'Opening secure checkout…' : pitch.chain > 1 ? `Keep my chain for ${offer.percentOff}% off` : `Get ${offer.percentOff}% off` }}
         </button>
+        <p class="fn-guarantee">{{ guaranteeLine(offer) }}. If Pro isn’t for you, ask within {{ offer.refundDays }} days for a full refund.</p>
         <p v-if="checkoutState === 'open'" class="fn-offer-note" role="status">Checkout is open in a new tab. Pro stays on here the moment payment goes through.</p>
         <p v-if="checkoutState === 'error'" class="iv-error" role="alert">{{ checkoutError }}</p>
       </div>
@@ -523,10 +539,18 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-offer { display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 14px; border: 1px solid var(--iv-line); background: #fff; }
 .fn-offer-head { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .fn-offer-tag { font: 600 11px var(--iv-mono); letter-spacing: .1em; text-transform: uppercase; padding: 4px 8px; border-radius: 5px; background: var(--iv-highlight); color: #fff; }
-.fn-price { display: flex; align-items: baseline; gap: 4px; }
-.fn-price-now { font-size: 40px; font-weight: 800; letter-spacing: -.04em; color: var(--iv-ink); }
-.fn-price-per { font-size: 15px; font-weight: 600; color: var(--iv-muted); }
-.fn-price-was { margin-left: 10px; font-size: 18px; font-weight: 600; color: var(--iv-muted); }
+.fn-periods { display: flex; flex-direction: column; gap: 8px; }
+.fn-period { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; border-radius: 10px; border: 1px solid var(--iv-line); background: #fff; cursor: pointer; text-align: left; font: inherit; color: var(--iv-ink); }
+.fn-period.on { border-color: var(--iv-ink); box-shadow: inset 0 0 0 1px var(--iv-ink); }
+.fn-period-radio { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid #b8bfc7; }
+.fn-period.on .fn-period-radio { border-color: var(--iv-ink); box-shadow: inset 0 0 0 4px #fff; background: var(--iv-ink); }
+.fn-period-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fn-period-label { font-size: 16px; font-weight: 700; }
+.fn-period-note { font-size: 13.5px; line-height: 1.4; color: var(--iv-muted); }
+.fn-period-price { margin-left: auto; white-space: nowrap; font-size: 14px; color: var(--iv-muted); }
+.fn-period-price s { font-size: 14px; }
+.fn-period-price strong { font-size: 24px; font-weight: 800; letter-spacing: -.03em; color: var(--iv-ink); }
+.fn-guarantee { margin: 0; text-align: center; font-size: 14px; line-height: 1.45; color: var(--iv-soft); }
 .fn-offer-fine { margin: 0; font-size: 14px; line-height: 1.5; color: var(--iv-soft); }
 .fn-offer-btn { min-height: 50px; font-size: 16px; }
 .fn-offer-note { margin: 0; font-size: 14px; color: var(--iv-soft); }
@@ -562,6 +586,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
   .fn-show { gap: 16px; }
   .fn-show-name { font-size: 24px; }
   .fn-show-why { font-size: 15px; }
-  .fn-price-now { font-size: 34px; }
+  .fn-period { padding: 12px; gap: 10px; }
+  .fn-period-price strong { font-size: 20px; }
 }
 </style>

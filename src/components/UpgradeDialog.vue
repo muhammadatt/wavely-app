@@ -7,7 +7,7 @@ import { useModalFocus } from '../composables/useModalFocus.js'
 import { FEATURES, PLAN_LABELS } from '../auth/plans.js'
 import { formatPrice } from '../auth/billing.js'
 import { offerFraming, PRO_BENEFITS } from '../auth/pitch.js'
-import { activeTrial, pricedOffer, deadlineLabel } from '../auth/offers.js'
+import { activeTrial, pricedOffer, deadlineLabel, offerOptionText, guaranteeLine } from '../auth/offers.js'
 
 /**
  * "This needs Pro" — or, opened from the account menu with no feature,
@@ -83,18 +83,23 @@ const offers = computed(() => {
   const f = framing.value
   const out = []
   const sp = special.value
-  if (sp && sp.interval === 'yearly' && f.yearly) {
-    out.push({
-      interval: 'yearly',
-      label: 'Yearly',
-      price: formatPrice(sp.firstPerMonth, sp.currency),
+  // The invite offer on each billing period it is open for; the rest at list price.
+  const offered = (interval) => {
+    const o = sp?.[interval]
+    if (!o) return null
+    return {
+      interval,
+      ...offerOptionText(o, formatPrice),
       per: '/mo',
-      was: formatPrice(sp.regularPerMonth, sp.currency),
-      note: `${formatPrice(sp.first, sp.currency)} for your first year, then ${formatPrice(sp.regular, sp.currency)}/yr`,
-      badge: `${sp.percentOff}% off · until ${deadlineLabel(sp.endsAt)}`,
+      // Both rows carry it, so the deadline goes once, in the guarantee line's
+      // place below; here it would wrap on the monthly row.
+      badge: `${sp.percentOff}% off`,
       offer: sp.id,
-    })
-  } else if (f.yearly) {
+    }
+  }
+  const yearly = offered('yearly')
+  if (yearly) out.push(yearly)
+  else if (f.yearly) {
     // Quoted per month, the SaaS convention (owner, November 2026), so the two
     // rows compare like for like; what is actually charged stays on the row.
     out.push({
@@ -106,7 +111,9 @@ const offers = computed(() => {
       badge: f.savePercent ? `Save ${f.savePercent}%` : null,
     })
   }
-  if (f.monthly) {
+  const monthly = offered('monthly')
+  if (monthly) out.push(monthly)
+  else if (f.monthly) {
     out.push({
       interval: 'monthly',
       label: 'Monthly',
@@ -119,6 +126,8 @@ const offers = computed(() => {
   return out
 })
 const chosen = computed(() => offers.value.find(o => o.interval === interval.value) ?? null)
+// A purchase with the offer can be refunded within its window (offers.js).
+const guarantee = computed(() => (chosen.value?.offer ? guaranteeLine(special.value) : ''))
 const canCheckout = computed(() => billing.state.enabled && offers.value.length > 0)
 
 const closeBtn = ref(null)
@@ -321,6 +330,7 @@ function onKeydown(e) {
               {{ billing.state.busy ? 'Opening secure checkout…' : `Get ${planLabel}${chosen ? ` — ${chosen.price}${chosen.per}` : ''}` }}
             </button>
             <button v-else class="up-btn up-btn--gold" data-autofocus @click="createAccount('signUp')">Create account &amp; continue</button>
+            <p v-if="guarantee" class="up-guarantee">Offer ends {{ deadlineLabel(special.endsAt) }}. {{ guarantee }}: not for you? Ask within {{ special.refundDays }} days for a full refund.</p>
           </template>
 
           <template v-else>
@@ -516,6 +526,13 @@ function onKeydown(e) {
 .up-offer-note {
   font-size: 11.5px;
   color: rgba(255, 255, 255, 0.5);
+}
+.up-guarantee {
+  margin: -6px 0 0;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.6);
 }
 .up-offer-price {
   margin-left: auto;

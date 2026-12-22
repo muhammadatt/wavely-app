@@ -7,11 +7,17 @@
  *            in `plan_grants` that simply runs out. Granted by the database
  *            (`claim_invite_trial`, supabase/migrations/…_invite_trial.sql),
  *            whether or not they finish the survey funnel.
- *   OFFER    while that trial runs, the first year of Pro is OFFER_PERCENT
- *            off. The deadline is the trial's own end — a real one, never a
- *            countdown that resets. In Stripe it is ONE coupon (`couponEnv`),
- *            applied at checkout by the server only while the user's grant
- *            says the offer is still open, so the discount cannot be shared.
+ *   OFFER    while that trial runs, Pro is OFFER_PERCENT off for its first
+ *            year, billed yearly OR monthly (owner, December 2026: the
+ *            monthly plan too, so a narrator need not pay a year up front).
+ *            The deadline is the trial's own end — a real one, never a
+ *            countdown that resets. In Stripe it is one coupon PER BILLING
+ *            PERIOD (`intervals[…].couponEnv`), applied at checkout by the
+ *            server only while the user's grant says the offer is still open,
+ *            so the discount cannot be shared.
+ *   REFUND   a purchase made with the offer can be refunded in full within
+ *            `refundDays` of its first payment, no questions (owner, December
+ *            2026; the terms say so). Done by hand in Stripe's dashboard.
  *
  * ⚠ The SQL function hard-codes the trial length and the offer id; a test
  * pins them to these constants (test/ui/inviteTrial.test.js).
@@ -27,25 +33,37 @@ export const INVITE_GRANT_SOURCE = 'invite'
 export const INVITE_OFFER_ID = 'invite_year_50'
 
 /**
- * id -> { plan, interval, percentOff, couponEnv, label }
+ * id -> { plan, percentOff, label, refundDays, intervals }
  *
- *   interval    the only billing period it applies to
- *   percentOff  what the Stripe coupon must take off; the server refuses to
- *               apply (and does not advertise) a coupon whose percent_off
- *               differs, so the page can never promise one number and charge
- *               another
- *   couponEnv   the environment variable naming the Stripe coupon (duration
- *               `once`: the first invoice — a year — only)
+ *   percentOff  what each Stripe coupon must take off; the server refuses to
+ *               apply (and does not advertise) a coupon that differs, so the
+ *               page can never promise one number and charge another
+ *   intervals   billing period -> { couponEnv, duration, months? }: the
+ *               environment variable naming that period's coupon and the
+ *               Stripe duration it must have — yearly `once` (the first
+ *               invoice IS the first year), monthly `repeating` for 12 months
  */
 export const OFFERS = Object.freeze({
   [INVITE_OFFER_ID]: Object.freeze({
     plan: 'pro',
-    interval: 'yearly',
     percentOff: 50,
-    couponEnv: 'STRIPE_COUPON_INVITE_YEAR_50',
     label: '50% off your first year',
+    refundDays: 30,
+    intervals: Object.freeze({
+      yearly: Object.freeze({ couponEnv: 'STRIPE_COUPON_INVITE_YEAR_50', duration: 'once' }),
+      monthly: Object.freeze({ couponEnv: 'STRIPE_COUPON_INVITE_MONTH_50', duration: 'repeating', months: 12 }),
+    }),
   }),
 })
+
+/** Whether a Stripe coupon takes off exactly what the offer promises for `interval`. */
+export function couponMatches(coupon, offerId, interval) {
+  const terms = OFFERS[offerId]
+  const want = terms?.intervals?.[interval]
+  if (!want || !coupon || coupon.valid === false) return false
+  if (coupon.percent_off !== terms.percentOff || coupon.duration !== want.duration) return false
+  return want.duration !== 'repeating' || coupon.duration_in_months === want.months
+}
 
 /** Milliseconds in a day. */
 const DAY_MS = 86_400_000
@@ -67,7 +85,7 @@ export function activeTrial(account, now = Date.now()) {
 
 /**
  * The offer an /api/me account can still take, with its terms, or null:
- *   { id, endsAt: Date, daysLeft, plan, interval, percentOff, label }
+ *   { id, endsAt: Date, daysLeft, plan, percentOff, label, refundDays, intervals }
  */
 export function activeOffer(account, now = Date.now()) {
   const o = account?.offer
@@ -96,26 +114,76 @@ export function deadlineLabel(date, now = Date.now(), locale = undefined) {
 
 /**
  * The open offer priced, for a page to show — or null when there is nothing
- * honest to show: no open offer on the account, the server not advertising it
- * (`available`, /api/billing/prices' `offers`: its Stripe coupon is missing or
- * does not match), or no price for its plan and interval.
+ * honest to show: no open offer on the account, or no billing period the
+ * server advertises it for (/api/billing/prices' `offers`: a coupon missing or
+ * not matching) with a price behind it.
  *
- *   { ...activeOffer(), currency, regular, first, firstPerMonth, regularPerMonth }
- *   amounts in minor units; `first` is what the first year costs.
+ *   { ...activeOffer(), currency, options: [option…], yearly?, monthly? }
+ *   option = { interval, regular, first, firstPerMonth, regularPerMonth,
+ *              firstYear, discountMonths }
+ *     regular / first      what one invoice costs at full price / with the offer
+ *     firstPerMonth        the first year's price per month (yearly: first / 12)
+ *     firstYear            the first year in all
+ *     discountMonths       monthly: how many invoices the discount covers
+ *   amounts in minor units; options yearly first. `yearly` / `monthly` name
+ *   the same objects.
  */
 export function pricedOffer(prices, available, account, now = Date.now()) {
   const offer = activeOffer(account, now)
-  if (!offer || !(available ?? []).some(a => a.id === offer.id)) return null
-  const price = (prices ?? []).find(p => p.plan === offer.plan && p.interval === offer.interval)
-  if (!price || !Number.isFinite(price.amount)) return null
-  const first = discountedAmount(price.amount, offer.percentOff)
-  const months = offer.interval === 'yearly' ? 12 : 1
+  if (!offer) return null
+  const options = []
+  for (const interval of ['yearly', 'monthly']) {
+    const terms = offer.intervals[interval]
+    if (!terms || !(available ?? []).some(a => a.id === offer.id && (a.interval ?? 'yearly') === interval)) continue
+    const price = (prices ?? []).find(p => p.plan === offer.plan && p.interval === interval)
+    if (!price || !Number.isFinite(price.amount)) continue
+    const first = discountedAmount(price.amount, offer.percentOff)
+    const yearly = interval === 'yearly'
+    options.push({
+      interval,
+      currency: price.currency,
+      regular: price.amount,
+      first,
+      firstPerMonth: yearly ? Math.round(first / 12) : first,
+      regularPerMonth: yearly ? Math.round(price.amount / 12) : price.amount,
+      firstYear: yearly ? first : first * terms.months,
+      discountMonths: yearly ? null : terms.months,
+    })
+  }
+  if (!options.length) return null
   return {
     ...offer,
-    currency: price.currency,
-    regular: price.amount,
-    first,
-    firstPerMonth: Math.round(first / months),
-    regularPerMonth: Math.round(price.amount / months),
+    currency: options[0].currency,
+    options,
+    yearly: options.find(o => o.interval === 'yearly') ?? null,
+    monthly: options.find(o => o.interval === 'monthly') ?? null,
   }
+}
+
+/**
+ * One priced option as the pages show it, quoted per month (the SaaS
+ * convention) with what is actually charged spelled out under it:
+ *   { label, price, was, note }   `format(minor, currency)` makes "$4.50"
+ */
+export function offerOptionText(option, format) {
+  const f = amount => format(amount, option.currency)
+  if (option.interval === 'yearly') {
+    return {
+      label: 'Yearly',
+      price: f(option.firstPerMonth),
+      was: f(option.regularPerMonth),
+      note: `${f(option.first)} for your first year, then ${f(option.regular)} a year`,
+    }
+  }
+  return {
+    label: 'Monthly',
+    price: f(option.first),
+    was: f(option.regular),
+    note: `For your first ${option.discountMonths} months, then ${f(option.regular)} a month`,
+  }
+}
+
+/** "30-day money-back guarantee" for an offer that carries one, else ''. */
+export function guaranteeLine(offer) {
+  return offer?.refundDays ? `${offer.refundDays}-day money-back guarantee` : ''
 }

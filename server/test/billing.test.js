@@ -213,7 +213,8 @@ test('createCheckout: the right price, owner metadata and return URLs; refuses a
 })
 
 test('readBillingConfig reads each offer’s coupon from the variable OFFERS names', () => {
-  assert.deepEqual(readBillingConfig({ STRIPE_COUPON_INVITE_YEAR_50: ' coup_50 ' }).coupons, { invite_year_50: 'coup_50' })
+  assert.deepEqual(readBillingConfig({ STRIPE_COUPON_INVITE_YEAR_50: ' coup_50 ' }).coupons, { invite_year_50: { yearly: 'coup_50' } })
+  assert.deepEqual(readBillingConfig({ STRIPE_COUPON_INVITE_YEAR_50: 'y', STRIPE_COUPON_INVITE_MONTH_50: 'm' }).coupons, { invite_year_50: { yearly: 'y', monthly: 'm' } })
   assert.deepEqual(readBillingConfig({}).coupons, {})
 })
 
@@ -222,7 +223,7 @@ test('createCheckout with the invite offer: the coupon only while the user’s g
   const grant = { user_id: USER.id, plan: 'pro', source: 'invite', starts_at: '2026-12-20T00:00:00Z', ends_at: '2026-12-27T00:00:00Z', offer: 'invite_year_50', offer_ends_at: '2026-12-27T00:00:00Z' }
   const args = { interval: 'yearly', returnUrl: 'https://app.example/', offer: 'invite_year_50' }
 
-  const ok = setup({ grants: [grant], coupons: { invite_year_50: 'coup_50' }, now })
+  const ok = setup({ grants: [grant], coupons: { invite_year_50: { yearly: 'coup_50' } }, now })
   await ok.billing.createCheckout(USER, args)
   const [, params] = ok.stripe.calls.find(c => c[0] === 'checkout.create')
   assert.deepEqual(params.discounts, [{ coupon: 'coup_50' }])
@@ -230,18 +231,22 @@ test('createCheckout with the invite offer: the coupon only while the user’s g
   assert.equal(params.subscription_data.metadata.offer, 'invite_year_50')
 
   // Without an offer nothing changes.
-  const plain = setup({ grants: [grant], coupons: { invite_year_50: 'coup_50' }, now })
+  const plain = setup({ grants: [grant], coupons: { invite_year_50: { yearly: 'coup_50' } }, now })
   await plain.billing.createCheckout(USER, { ...args, offer: null })
   const [, p2] = plain.stripe.calls.find(c => c[0] === 'checkout.create')
   assert.equal(p2.discounts, undefined)
   assert.equal(p2.allow_promotion_codes, false)
 
-  const expired = setup({ grants: [grant], coupons: { invite_year_50: 'coup_50' }, now: () => Date.parse('2026-12-28T00:00:00Z') })
+  const expired = setup({ grants: [grant], coupons: { invite_year_50: { yearly: 'coup_50' } }, now: () => Date.parse('2026-12-28T00:00:00Z') })
   await assert.rejects(expired.billing.createCheckout(USER, args), e => e.status === 403 && e.code === 'offer_expired')
-  const stranger = setup({ grants: [], coupons: { invite_year_50: 'coup_50' }, now })
+  const stranger = setup({ grants: [], coupons: { invite_year_50: { yearly: 'coup_50' } }, now })
   await assert.rejects(stranger.billing.createCheckout(USER, args), e => e.code === 'offer_expired', 'no grant, no discount')
-  const monthly = setup({ grants: [grant], coupons: { invite_year_50: 'coup_50' }, now })
+  const monthly = setup({ grants: [grant], coupons: { invite_year_50: { yearly: 'coup_50' } }, now })
   await assert.rejects(monthly.billing.createCheckout(USER, { ...args, interval: 'monthly' }), e => e.code === 'offer_mismatch')
+  // With a monthly coupon too, the monthly plan takes ITS coupon.
+  const both = setup({ grants: [grant], coupons: { invite_year_50: { yearly: 'coup_50', monthly: 'coup_m50' } }, now })
+  await both.billing.createCheckout(USER, { ...args, interval: 'monthly' })
+  assert.deepEqual(both.stripe.calls.find(c => c[0] === 'checkout.create')[1].discounts, [{ coupon: 'coup_m50' }])
   const noCoupon = setup({ grants: [grant], now })
   await assert.rejects(noCoupon.billing.createCheckout(USER, args), e => e.code === 'unknown_offer')
   for (const s of [expired, stranger, monthly, noCoupon]) {
@@ -251,21 +256,28 @@ test('createCheckout with the invite offer: the coupon only while the user’s g
 
 test('listOffers advertises an offer only when its coupon matches OFFERS', async () => {
   const good = setup({
-    coupons: { invite_year_50: 'coup_50' },
+    coupons: { invite_year_50: { yearly: 'coup_50' } },
     stripe: fakeStripe({ coupons: { coup_50: { id: 'coup_50', percent_off: 50, duration: 'once', valid: true } } }),
   })
   assert.deepEqual(await good.billing.listOffers(), [{ id: 'invite_year_50', plan: 'pro', interval: 'yearly', percentOff: 50 }])
   const drifted = setup({
-    coupons: { invite_year_50: 'coup_50' },
+    coupons: { invite_year_50: { yearly: 'coup_50' } },
     stripe: fakeStripe({ coupons: { coup_50: { id: 'coup_50', percent_off: 40, duration: 'once', valid: true } } }),
   })
   assert.deepEqual(await drifted.billing.listOffers(), [])
   const forever = setup({
-    coupons: { invite_year_50: 'coup_50' },
+    coupons: { invite_year_50: { yearly: 'coup_50' } },
     stripe: fakeStripe({ coupons: { coup_50: { id: 'coup_50', percent_off: 50, duration: 'forever', valid: true } } }),
   })
   assert.deepEqual(await forever.billing.listOffers(), [], 'a forever coupon is not a first-year offer')
-  assert.deepEqual(await setup({ coupons: { invite_year_50: 'missing' } }).billing.listOffers(), [])
+  const monthly = (c) => setup({
+    coupons: { invite_year_50: { monthly: 'coup_m' } },
+    stripe: fakeStripe({ coupons: { coup_m: { id: 'coup_m', percent_off: 50, valid: true, ...c } } }),
+  }).billing.listOffers()
+  assert.deepEqual(await monthly({ duration: 'repeating', duration_in_months: 12 }), [{ id: 'invite_year_50', plan: 'pro', interval: 'monthly', percentOff: 50 }])
+  assert.deepEqual(await monthly({ duration: 'repeating', duration_in_months: 3 }), [], 'a monthly coupon must cover the whole first year')
+  assert.deepEqual(await monthly({ duration: 'once' }), [], 'once on a monthly plan is one month, not a year')
+  assert.deepEqual(await setup({ coupons: { invite_year_50: { yearly: 'missing' } } }).billing.listOffers(), [])
 })
 
 test('completeCheckout syncs at once, but only for the session’s own user', async () => {

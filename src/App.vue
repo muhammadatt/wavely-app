@@ -20,6 +20,7 @@ import { useSessionAutosave } from './composables/useSessionAutosave.js'
 import { useServerJobs } from './composables/useServerJobs.js'
 import ServerJobsNotice from './components/ServerJobsNotice.vue'
 import SharedLinkNotice from './components/SharedLinkNotice.vue'
+import OfferNotice from './components/OfferNotice.vue'
 import ShareDialog from './components/ShareDialog.vue'
 import { useSharedLink } from './composables/useSharedLink.js'
 import { createWakeLock } from './platform/wakeLock.js'
@@ -121,6 +122,7 @@ useBilling().start().then(result => {
   <AuthDialog v-if="authState.dialog" />
   <ServerJobsNotice />
   <SharedLinkNotice />
+  <OfferNotice />
   <ShareDialog />
   <ToastNotification />
 </template>
