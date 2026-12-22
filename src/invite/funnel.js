@@ -75,8 +75,8 @@ export const PAINS = Object.freeze([
   },
   {
     id: 'polish', title: 'Doesn’t sound studio quality yet', short: 'a studio sound',
-    effect: 'opto-smooth', samples: { music: ['acapella', 'music'], '*': ['soft', 'parallel'] },
-    why: 'Smooth, warm leveling, the kind studios put on voices, so a read sounds finished without sounding squashed.',
+    effect: 'vox-pressor', samples: { audiobook: ['audiobook', 'audiobook-male'], podcast: ['podcast-female'], music: ['vocal'], '*': ['audiobook', 'podcast-female'] },
+    why: 'A studio vocal chain in one plugin: LA Classic 76 catches the loudest peaks, LA Vintage 2A smooths and warms the leveling, then it de-esses and adds fullness, so your voice sounds finished.',
   },
   {
     id: 'slow', title: 'Editing takes too long', short: 'slow editing',
@@ -250,9 +250,8 @@ const orderOf = (effect) => {
  * processes; Loudness Normalize is applied, not played live).
  *
  * The linked gift is in it wherever it belongs. Every problem they picked
- * gets its fix, once (two problems with one fix share a step); a smooth-
- * leveling step is left out when VoxPressor is already in (it holds the same
- * LA-2A stage). "Editing takes too long" adds no step: the chain IS its fix.
+ * gets its fix, once (two problems with one fix share a step: uneven
+ * loudness and a studio sound are both VoxPressor). "Editing takes too long" adds no step: the chain IS its fix.
  * With no problems picked, the fixes nearly every voice wants.
  */
 export function recommend(answers = {}, { gift = null } = {}) {
@@ -272,12 +271,9 @@ export function recommend(answers = {}, { gift = null } = {}) {
   if (gift) add({ effect: gift, painIds: [], why: null, sampleIds: [], stage: stageOf(gift), gift: true })
   let pains = pickedPains(answers).map(id => byId(PAINS, id)).filter(p => p.effect)
   if (!pickedPains(answers).length) pains = (DEFAULT_PAINS[answers.making] ?? DEFAULT_PAINS['*']).map(id => byId(PAINS, id))
-  // VoxPressor's Body IS an LA-2A: with uneven levels picked it covers the
-  // smooth studio leveling too, rather than a second compressor after it.
-  const vox = pains.some(p => p.effect === 'vox-pressor')
+  // Uneven loudness and a studio sound share VoxPressor: one step, both problems.
   for (const p of pains) {
-    const effect = vox && p.effect === 'opto-smooth' ? 'vox-pressor' : p.effect
-    add({ effect, painIds: [p.id], why: p.why, sampleIds: sampleIdsFor(p), stage: stageOf(effect) })
+    add({ effect: p.effect, painIds: [p.id], why: p.why, sampleIds: sampleIdsFor(p), stage: stageOf(p.effect) })
   }
   // Audiobooks always end on the ACX level, after the chain: the step the reply
   // to "Has ACX ever sent a file back?" and the building screen promise.

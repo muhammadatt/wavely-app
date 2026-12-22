@@ -68,11 +68,11 @@ test('the plan is a chain: each problem’s fix once, in the order the audio goe
   assert.deepEqual(recommend({ making: 'audiobook', pains: ['noise'] })[0].sampleIds, ['female', 'viking'])
   // No cap: every problem picked gets its fix.
   assert.equal(recommend({ pains: PAINS.map(p => p.id) }).length, 6)
-  // VoxPressor holds an LA-2A: with uneven levels it covers the studio leveling too.
+  // Uneven loudness and a studio sound are both VoxPressor: one step.
   const both = recommend({ pains: ['levels', 'polish'] })
   assert.deepEqual(both.map(c => c.effect), ['vox-pressor'])
   assert.deepEqual(both[0].painIds, ['levels', 'polish'])
-  assert.deepEqual(recommend({ pains: ['polish'] }).map(c => c.effect), ['opto-smooth'])
+  assert.deepEqual(recommend({ pains: ['polish'] }).map(c => c.effect), ['vox-pressor'])
   // "Editing takes too long" is what the chain itself fixes: no step of its own.
   assert.deepEqual(recommend({ pains: ['slow', 'hum'] }).map(c => c.effect), ['hum-remover'])
   assert.deepEqual(recommend({ pains: ['slow'] }), [])
