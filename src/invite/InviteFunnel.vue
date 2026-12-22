@@ -498,10 +498,9 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-show-player { margin-top: 8px; }
 .fn-tag { font: 600 10.5px var(--iv-mono); letter-spacing: .08em; text-transform: uppercase; padding: 3px 7px; border-radius: 5px; background: var(--iv-chip); color: var(--iv-soft); }
 .fn-tag--gift { background: rgba(184,74,20,.1); color: var(--iv-highlight); }
-/* The plan tags: Pro on the editor's gold (its PRO badge), Free on gold's
-   complement, a blue of the same weight. */
+/* The plan tags: Pro on the editor's gold (its PRO badge), Free a plain gray. */
 .fn-tag--pro { background: #e0b84a; color: #14100e; cursor: help; }
-.fn-tag--free { background: #4a74d8; color: #fff; cursor: help; }
+.fn-tag--free { background: #dfe3e8; color: #3d4650; cursor: help; }
 .fn-name-tag { margin-left: 12px; vertical-align: 6px; font-size: 11px; padding: 4px 8px; letter-spacing: .08em; }
 .fn-group-title .fn-tag { margin-left: 8px; vertical-align: 1px; }
 .fn-flow-tag { margin-left: 7px; font-size: 9.5px; padding: 2px 5px; }

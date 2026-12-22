@@ -46,7 +46,7 @@ export const PAINS = Object.freeze([
   {
     id: 'noise', title: 'Hiss, fans or room noise', short: 'background noise',
     effect: 'spectral-denoise', samples: { audiobook: ['female', 'viking'], music: ['drums'], '*': ['fan', 'female'] },
-    why: 'Learns your background noise from the pauses, then removes it under your voice too. You hear the change as you adjust it.',
+    why: 'Removes background noise, reverb and echo for clean, clear sound, even in an untreated room.',
   },
   {
     id: 'echo', title: 'Echo, sounds like a bathroom or empty room', short: 'room echo',
@@ -76,7 +76,7 @@ export const PAINS = Object.freeze([
   {
     id: 'polish', title: 'Doesn’t sound studio quality yet', short: 'a studio sound',
     effect: 'vox-pressor', samples: { audiobook: ['audiobook', 'audiobook-male'], podcast: ['podcast-female'], music: ['vocal'], '*': ['audiobook', 'podcast-female'] },
-    why: 'A studio vocal chain in one plugin: LA Classic 76 catches the loudest peaks, LA Vintage 2A smooths and warms the leveling, then it de-esses and adds fullness, so your voice sounds finished.',
+    why: 'A classic studio vocal chain: LA Classic 76, a fast FET compressor, feeds LA Vintage 2A, a warm opto compressor, to make your voice full and upfront. Built-in de-essing, parallel compression and saturation add detail and polish.',
   },
   {
     id: 'slow', title: 'Editing takes too long', short: 'slow editing',
