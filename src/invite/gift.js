@@ -36,8 +36,15 @@ function sampleFor(windowId, audio, prefer = []) {
 const faceOf = id => `/help/shots/${helpSlug(id)}/face.jpg`
 
 /**
+ * Where a faceplate is cropped when the plan frames every one at the same
+ * shape (CSS object-position; default the top centre). Only the ones whose
+ * telling controls sit off-centre are listed.
+ */
+const FACE_FOCUS = { 'spectral-denoise': '0% 0%' }
+
+/**
  * An effect as the page draws it, or null when this build has no page for it:
- *   { id, name, href, eyebrow, headline, face, firstStep, sample }
+ *   { id, name, href, eyebrow, headline, face, faceFocus, firstStep, sample }
  */
 export function describeEffect(windowId, { audio = {}, devBuild = false, preferSamples = [] } = {}) {
   if (!windowId || !publishedMarketingIds(devBuild).includes(windowId)) return null
@@ -49,6 +56,7 @@ export function describeEffect(windowId, { audio = {}, devBuild = false, preferS
     eyebrow: m.eyebrow ?? '',
     headline: m.headline ?? '',
     face: faceOf(windowId),
+    faceFocus: FACE_FOCUS[windowId] ?? '50% 0%',
     // Normalize, Loudness and Hum Remover are heard after a button press.
     firstStep: TRY_OUT_FIRST_STEP[windowId] ?? null,
     sample: sampleFor(windowId, audio, preferSamples),

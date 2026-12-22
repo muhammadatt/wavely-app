@@ -317,7 +317,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
         <ol class="fn-shows">
           <li v-for="c in g.cards" :key="c.effect" class="fn-show" :class="{ 'fn-show--flip': c.flip }">
             <div class="fn-show-stage">
-              <img class="fn-show-face" :src="c.info.face" :alt="`${c.info.name}’s controls`" loading="lazy" />
+              <img class="fn-show-face" :src="c.info.face" :alt="`${c.info.name}’s controls`" :style="{ objectPosition: c.info.faceFocus }" loading="lazy" />
             </div>
             <div class="fn-show-body">
               <div class="fn-show-meta">
@@ -444,13 +444,10 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-shows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 48px; }
 .fn-show { display: flex; flex-wrap: wrap; align-items: center; gap: 24px 44px; }
 .fn-show--flip { flex-direction: row-reverse; }
-.fn-show-stage { flex: 1.15 1 320px; min-width: 0; display: flex; justify-content: flex-start; }
-/* A faceplate narrower than its column (the height cap) keeps to the card's
-   outer edge, so every faceplate lines up with the page margin on its side. */
-.fn-show--flip .fn-show-stage { justify-content: flex-end; }
-/* The faceplate on its own, no frame: capped in height so a square one
-   (the EQ) does not tower over its text. */
-.fn-show-face { display: block; max-width: 100%; max-height: 340px; width: auto; height: auto; border-radius: 10px; box-shadow: 0 10px 30px rgba(20,23,27,.16); }
+.fn-show-stage { flex: 1.15 1 320px; min-width: 0; }
+/* Every faceplate at one shape, cropped (from the top centre, or the
+   effect's own focus, gift.js), so the rows read as one size. */
+.fn-show-face { display: block; width: 100%; aspect-ratio: 5 / 3; object-fit: cover; border-radius: 10px; background: #1b2028; box-shadow: 0 10px 30px rgba(20,23,27,.16); }
 .fn-show-body { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .fn-show-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .fn-n {
@@ -488,11 +485,6 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-start .iv-btn { min-height: 50px; }
 .fn-redo { align-self: center; font-size: 14px; color: var(--iv-muted); }
 
-/* Below ~860 px the rows stack (two 320 px halves no longer fit the card):
-   every faceplate then sits on the left, over its text. */
-@media (max-width: 860px) {
-  .fn-show--flip .fn-show-stage { justify-content: flex-start; }
-}
 @media (max-width: 560px) {
   .fn-shows { gap: 36px; }
   .fn-show { gap: 16px; }
