@@ -21,6 +21,7 @@
  */
 import { MARKETING, marketingIdForSlug, marketingTitle, marketingUrl, openUrl, openFileUrl, publishedMarketingIds, tryOutUrl, TRY_OUT_FIRST_STEP } from '../content/marketing/index.js'
 import { helpSlug } from '../content/help/meta.js'
+import { requiredPlan, isOffline } from '../auth/plans.js'
 
 function sampleFor(windowId, audio, prefer = []) {
   const all = MARKETING[windowId]?.samples ?? []
@@ -60,6 +61,10 @@ export function describeEffect(windowId, { audio = {}, devBuild = false, preferS
     // Normalize, Loudness and Hum Remover are heard after a button press.
     firstStep: TRY_OUT_FIRST_STEP[windowId] ?? null,
     sample: sampleFor(windowId, audio, preferSamples),
+    // 'free' or the plan its Apply needs (the effect page's plan line);
+    // offline = Pro outright, with no free preview.
+    plan: m.feature ? requiredPlan(m.feature) : 'free',
+    offline: m.feature ? isOffline(m.feature) : false,
   }
 }
 

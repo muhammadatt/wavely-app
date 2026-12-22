@@ -156,3 +156,22 @@ test('the funnel makes up nothing: no invented numbers on any screen', () => {
     + readFileSync(new URL('../../src/invite/InviteFunnel.vue', import.meta.url), 'utf8')
   assert.doesNotMatch(src, /\b\d+[,.]?\d*\s*(competitors|users like you|narrators use|% of (people|users))/i)
 })
+
+test('the plan tags each step Free or Pro, and the offer argues the chain against one at a time', async () => {
+  const { planTag, proPitch } = await import('../../src/invite/funnel.js')
+  assert.equal(planTag({ plan: 'free' }).label, 'Free')
+  assert.deepEqual(planTag({ plan: 'pro', offline: false }), { label: 'Pro', title: 'Free to hear, Pro to apply' })
+  assert.equal(planTag({ plan: 'pro', offline: true }).title, 'Pro, included in your trial')
+  const card = (name, plan, stage = 'chain') => ({ stage, info: { name, plan } })
+  const three = proPitch([card('Room Denoise', 'free'), card('De-Esser', 'free'), card('VoxPressor', 'pro')])
+  assert.equal(three.chain, 3)
+  assert.match(three.pro[0], /all 3 steps in one go/)
+  assert.ok(three.free.includes('VoxPressor needs Pro'))
+  assert.ok(three.pro.includes('VoxPressor included'))
+  const two = proPitch([card('Noise Reduction', 'pro', 'before'), card('VoxPressor', 'pro'), card('DeReverb', 'pro')])
+  assert.ok(two.free.includes('Noise Reduction, VoxPressor and DeReverb need Pro'))
+  // One step: no chain to keep, so the pitch is chains in general.
+  const one = proPitch([card('De-Esser', 'free')])
+  assert.equal(one.chain, 1)
+  assert.deepEqual(one.free, ['Apply effects one at a time, each from its own window'])
+})

@@ -362,3 +362,42 @@ export function storedAnswers(answers = {}, { skipped = false, now = new Date() 
   keep[skipped ? 'skippedAt' : 'completedAt'] = now.toISOString()
   return keep
 }
+
+/** "VoxPressor", "VoxPressor and DeReverb", "A, B and C". */
+function listNames(names) {
+  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+/** The PRO / FREE tag on a plan step, and what it means on hover. */
+export function planTag(info) {
+  if (info?.plan !== 'pro') return { label: 'Free', title: 'Free to use' }
+  return { label: 'Pro', title: info.offline ? 'Pro, included in your trial' : 'Free to hear, Pro to apply' }
+}
+
+/**
+ * The offer's case: what Free leaves them with after the trial against what
+ * Pro keeps, for THEIR plan. The chain's one Apply is Pro (plans.js
+ * `pluginChainApply`), so the pitch is the chain against one effect at a time.
+ *
+ * @param {Array<{ stage: string, info: { name: string, plan: string } }>} cards
+ * @returns {{ chain: number, free: string[], pro: string[] }}
+ */
+export function proPitch(cards = []) {
+  const chain = cards.filter(c => c.stage === 'chain').length
+  const names = listNames(cards.filter(c => c.info?.plan === 'pro').map(c => c.info.name))
+  const free = []
+  const pro = []
+  if (chain > 1) {
+    free.push('Hear your whole chain, then apply it one effect at a time, each from its own window')
+    pro.push(`Apply all ${chain} steps in one go, with one undo`)
+    pro.push('The same chain on every file, one Apply each')
+  } else {
+    free.push('Apply effects one at a time, each from its own window')
+    pro.push('Stack effects into a chain and apply them in one go')
+  }
+  if (names) {
+    free.push(`${names} need${names.includes(' and ') ? '' : 's'} Pro`)
+    pro.push(`${names} included`)
+  }
+  return { chain, free, pro }
+}

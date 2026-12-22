@@ -24,7 +24,7 @@ import { activeTrial, deadlineLabel, pricedOffer, INVITE_TRIAL_DAYS } from '../a
 import { describeEffect, giftEditorHref } from './gift.js'
 import {
   screen, screensFor, nextScreen, previousScreen, questionCount, replyFor, recommend, chainPayload,
-  planTitle, planLead, toolLine, buildSteps, perItemLine, storedAnswers, PAINS,
+  planTitle, planLead, toolLine, buildSteps, perItemLine, storedAnswers, planTag, proPitch, PAINS,
 } from './funnel.js'
 import { encodeShare, SHARE_PARAM } from '../audio/shareLink.js'
 import GiftPlayer from './GiftPlayer.vue'
@@ -201,6 +201,8 @@ const planCards = computed(() => planSteps.value.map(c => ({
   info: describeEffect(c.effect, { ...props.effectOpts, preferSamples: c.sampleIds ?? [] }),
 })).filter(c => c.info))
 const chainCount = computed(() => planCards.value.filter(c => c.stage === 'chain').length)
+// The offer's case for THIS plan: Free after the trial against Pro.
+const pitch = computed(() => proPitch(planCards.value))
 // The plan in three groups; the chain's steps are numbered 1…n on its rail.
 const GROUP_TITLES = { before: 'First, on the whole recording', chain: 'Your chain', after: 'Then, on the finished file' }
 // Faceplate and text alternate sides down the whole plan (`flip`), as one run.
@@ -313,11 +315,14 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
       <!-- The steps: anything that runs on the whole file first, the chain as
            one numbered flow, then what runs on the finished file. -->
       <div v-for="g in planGroups" :key="g.stage" class="fn-group" :class="`fn-group--${g.stage}`">
-        <p class="fn-group-title">{{ g.title }}</p>
+        <p class="fn-group-title">
+          {{ g.title }}
+          <span v-if="g.stage === 'chain' && g.cards.length > 1" class="fn-tag fn-tag--pro" title="Applying the whole chain in one go is Pro">Pro</span>
+        </p>
         <!-- The chain at a glance: the steps in order, joined, so the rows
              below read as one chain rather than a list of picks. -->
         <ol v-if="g.stage === 'chain' && g.cards.length > 1" class="fn-flow" aria-label="Your chain, in order">
-          <li v-for="c in g.cards" :key="c.effect"><span class="fn-flow-n">{{ c.n }}</span>{{ c.info.name }}</li>
+          <li v-for="c in g.cards" :key="c.effect"><span class="fn-flow-n">{{ c.n }}</span>{{ c.info.name }}<span v-if="c.info.plan === 'pro'" class="fn-tag fn-tag--pro fn-flow-tag" :title="planTag(c.info).title">Pro</span></li>
         </ol>
         <ol class="fn-shows">
           <li v-for="c in g.cards" :key="c.effect" class="fn-show" :class="{ 'fn-show--flip': c.flip }">
@@ -328,6 +333,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
               <div class="fn-show-meta">
                 <span v-if="c.n" class="fn-n" :aria-label="`Step ${c.n}`">{{ c.n }}</span>
                 <span v-if="forLine(c)" class="fn-show-for">{{ forLine(c) }}</span>
+                <span class="fn-tag" :class="`fn-tag--${planTag(c.info).label.toLowerCase()}`" :title="planTag(c.info).title">{{ planTag(c.info).label }}</span>
                 <span v-if="c.gift" class="fn-tag fn-tag--gift">Your gift</span>
               </div>
               <h2 class="fn-show-name">{{ c.info.name }}</h2>
@@ -366,7 +372,22 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
       <div v-if="offer && !subscribed" class="fn-offer">
         <div class="fn-offer-head">
           <span class="fn-offer-tag">Until {{ offerDeadline }}</span>
-          <h2 class="fn-h2">Keep Pro for {{ offer.percentOff }}% off your first year</h2>
+          <h2 class="fn-h2">{{ pitch.chain > 1 ? 'Keep your chain' : 'Keep Pro' }} for {{ offer.percentOff }}% off your first year</h2>
+          <p class="fn-offer-lead">
+            {{ pitch.chain > 1 ? 'Applying your chain in one go is part of Pro.' : 'Chains and the Pro effects are part of Pro.' }}
+            {{ trial ? 'After your trial, Free still works, one effect at a time.' : 'Free still works, one effect at a time.' }}
+          </p>
+        </div>
+        <!-- Free against Pro, for the steps in THIS plan. -->
+        <div class="fn-compare">
+          <div class="fn-compare-col">
+            <p class="fn-compare-head"><span class="fn-tag fn-tag--free">Free</span> One at a time</p>
+            <ul><li v-for="line in pitch.free" :key="line">{{ line }}</li></ul>
+          </div>
+          <div class="fn-compare-col fn-compare-col--pro">
+            <p class="fn-compare-head"><span class="fn-tag fn-tag--pro">Pro</span> {{ pitch.chain > 1 ? 'Your chain' : 'Chains' }}</p>
+            <ul><li v-for="line in pitch.pro" :key="line">{{ line }}</li></ul>
+          </div>
         </div>
         <div class="fn-price">
           <span class="fn-price-now">{{ formatPrice(offer.firstPerMonth, offer.currency) }}</span>
@@ -378,7 +399,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
           <template v-if="perItem"> {{ perItem }}</template>
         </p>
         <button type="button" class="iv-btn iv-btn--ghost iv-btn--wide fn-offer-btn" :disabled="checkoutState === 'busy'" @click="buyOffer">
-          {{ checkoutState === 'busy' ? 'Opening secure checkout…' : `Get ${offer.percentOff}% off` }}
+          {{ checkoutState === 'busy' ? 'Opening secure checkout…' : pitch.chain > 1 ? `Keep my chain for ${offer.percentOff}% off` : `Get ${offer.percentOff}% off` }}
         </button>
         <p v-if="checkoutState === 'open'" class="fn-offer-note" role="status">Checkout is open in a new tab. Pro stays on here the moment payment goes through.</p>
         <p v-if="checkoutState === 'error'" class="iv-error" role="alert">{{ checkoutError }}</p>
@@ -478,6 +499,19 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-show-player { margin-top: 8px; }
 .fn-tag { font: 600 10.5px var(--iv-mono); letter-spacing: .08em; text-transform: uppercase; padding: 3px 7px; border-radius: 5px; background: var(--iv-chip); color: var(--iv-soft); }
 .fn-tag--gift { background: rgba(184,74,20,.1); color: var(--iv-highlight); }
+/* The plan tags: Pro gold on ink (the editor's PRO badge colours), Free a quiet teal. */
+.fn-tag--pro { background: var(--iv-ink); color: #e0b84a; cursor: help; }
+.fn-tag--free { background: rgba(11,107,120,.1); color: var(--iv-link); cursor: help; }
+.fn-group-title .fn-tag { margin-left: 8px; vertical-align: 1px; }
+.fn-flow-tag { margin-left: 7px; font-size: 9.5px; padding: 2px 5px; }
+.fn-offer-lead { margin: 0; font-size: 15px; line-height: 1.5; color: var(--iv-soft); }
+.fn-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fn-compare-col { padding: 14px 16px; border-radius: 10px; background: var(--iv-ground); }
+.fn-compare-col--pro { background: rgba(224,184,74,.12); box-shadow: inset 0 0 0 1px rgba(224,184,74,.55); }
+.fn-compare-head { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: var(--iv-ink); }
+.fn-compare ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.45; color: var(--iv-soft); }
+.fn-compare-col .fn-tag { cursor: default; }
+@media (max-width: 560px) { .fn-compare { grid-template-columns: 1fr; } }
 /* After the steps: back to the questions' width, centred. */
 .fn-plan-end { width: 100%; max-width: 600px; align-self: center; display: flex; flex-direction: column; gap: 18px; padding-top: 12px; }
 .fn-tool { margin: 0; font-size: 14px; line-height: 1.5; color: var(--iv-muted); }
