@@ -39,6 +39,8 @@ const props = defineProps({
   /** Resolves once the trial claim has settled (whatever its result). */
   claiming: { type: Object, default: null },
 })
+// The plan is laid out wider than the questions (the page widens its card).
+const emit = defineEmits(['wide'])
 
 
 // ── Answers and where we are ──────────────────────────────────────────────
@@ -70,6 +72,7 @@ const questionIndex = computed(() => {
   const order = screensFor(answers).map(s => s.id)
   return list.filter(s => order.indexOf(s.id) < order.indexOf(current.value)).length
 })
+watch(current, id => emit('wide', id === 'plan'), { immediate: true })
 const canBack = computed(() => current.value !== 'plan' && !!previousScreen(current.value, answers))
 
 function go(id) {
@@ -200,13 +203,15 @@ const planCards = computed(() => planSteps.value.map(c => ({
 const chainCount = computed(() => planCards.value.filter(c => c.stage === 'chain').length)
 // The plan in three groups; the chain's steps are numbered 1…n on its rail.
 const GROUP_TITLES = { before: 'First, on the whole recording', chain: 'Your chain', after: 'Then, on the finished file' }
+// Faceplate and text alternate sides down the whole plan (`flip`), as one run.
 const planGroups = computed(() => {
   let n = 0
+  let k = 0
   return ['before', 'chain', 'after']
     .map(stage => ({
       stage,
       title: GROUP_TITLES[stage],
-      cards: planCards.value.filter(c => c.stage === stage).map(c => ({ ...c, n: stage === 'chain' ? ++n : null })),
+      cards: planCards.value.filter(c => c.stage === stage).map(c => ({ ...c, n: stage === 'chain' ? ++n : null, flip: k++ % 2 === 1 })),
     }))
     .filter(g => g.cards.length)
 })
@@ -309,26 +314,28 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
            one numbered flow, then what runs on the finished file. -->
       <div v-for="g in planGroups" :key="g.stage" class="fn-group" :class="`fn-group--${g.stage}`">
         <p class="fn-group-title">{{ g.title }}</p>
-        <ol class="fn-cards">
-          <li v-for="c in g.cards" :key="c.effect" class="fn-step">
-            <span v-if="g.stage === 'chain'" class="fn-n" aria-hidden="true">{{ c.n }}</span>
-            <article class="fn-card">
-              <img class="fn-face" :src="c.info.face" alt="" loading="lazy" />
-              <div class="fn-card-body">
-                <div class="fn-card-head">
-                  <h2 class="fn-card-name">{{ c.info.name }}</h2>
-                  <span v-if="c.gift" class="fn-tag fn-tag--gift">Your gift</span>
-                </div>
-                <p class="fn-card-why">{{ c.why ?? c.info.headline }}</p>
-                <p v-if="forLine(c)" class="fn-card-for">{{ forLine(c) }}</p>
-                <p v-if="c.info.firstStep === 'analyse'" class="fn-card-for">Press Analyse in its window once, so it can find the hum.</p>
+        <ol class="fn-shows">
+          <li v-for="c in g.cards" :key="c.effect" class="fn-show" :class="{ 'fn-show--flip': c.flip }">
+            <div class="fn-show-stage">
+              <img class="fn-show-face" :src="c.info.face" :alt="`${c.info.name}’s controls`" loading="lazy" />
+            </div>
+            <div class="fn-show-body">
+              <div class="fn-show-meta">
+                <span v-if="c.n" class="fn-n" :aria-label="`Step ${c.n}`">{{ c.n }}</span>
+                <span v-if="forLine(c)" class="fn-show-for">{{ forLine(c) }}</span>
+                <span v-if="c.gift" class="fn-tag fn-tag--gift">Your gift</span>
               </div>
-              <GiftPlayer v-if="c.info.sample" class="fn-card-player" compact :sample="c.info.sample" :effect-name="c.info.name" :on-label="onLabel(c.info.name)" />
-            </article>
+              <h2 class="fn-show-name">{{ c.info.name }}</h2>
+              <p class="fn-show-why">{{ c.why ?? c.info.headline }}</p>
+              <p v-if="c.info.firstStep === 'analyse'" class="fn-show-note">Press Analyse in its window once, so it can find the hum.</p>
+              <GiftPlayer v-if="c.info.sample" class="fn-show-player" compact stacked :sample="c.info.sample" :effect-name="c.info.name" :on-label="onLabel(c.info.name)" />
+            </div>
           </li>
         </ol>
       </div>
 
+      <!-- Below the steps the page narrows back to the questions' width. -->
+      <div class="fn-plan-end">
       <!-- The way in: the chain first, the offer after it (the trial is already on). -->
       <div class="fn-start">
         <a :href="startHref" class="iv-btn" @click.prevent="leave(startHref)">
@@ -373,6 +380,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
       </div>
 
       <button type="button" class="iv-textbtn fn-redo" @click="go('making')">Change my answers</button>
+      </div>
     </section>
   </div>
 </template>
@@ -428,27 +436,34 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-plan .fn-h1 { text-wrap: balance; }
 .fn-group { display: flex; flex-direction: column; gap: 10px; }
 .fn-group-title { margin: 0; font: 600 11.5px var(--iv-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--iv-muted); }
-.fn-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-/* The chain's rail: a numbered circle per step on one line, so the steps read
-   as one flow. */
-.fn-group--chain .fn-step { position: relative; display: grid; grid-template-columns: 28px 1fr; gap: 12px; }
-.fn-group--chain .fn-step:not(:last-child)::before {
-  content: ''; position: absolute; left: 13px; top: 12px; bottom: -24px; width: 2px; background: var(--iv-line);
+.fn-plan { gap: 28px; }
+.fn-plan-head { max-width: 680px; }
+/* The steps, showcase style: a big faceplate beside the words and the
+   before / after, sides alternating down the plan. */
+.fn-group { gap: 18px; }
+.fn-shows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 48px; }
+.fn-show { display: flex; flex-wrap: wrap; align-items: center; gap: 24px 44px; }
+.fn-show--flip { flex-direction: row-reverse; }
+.fn-show-stage {
+  flex: 1.15 1 320px; min-width: 0; aspect-ratio: 16 / 10; box-sizing: border-box; padding: 18px;
+  border-radius: 14px; background: #0b0e12; display: grid; place-items: center;
 }
+.fn-show-face { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; border-radius: 6px; }
+.fn-show-body { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.fn-show-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .fn-n {
-  position: relative; width: 28px; height: 28px; margin-top: 12px; border-radius: 50%; display: grid; place-items: center;
+  flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
   background: var(--iv-ink); color: #fff; font: 700 13px Inter, system-ui, sans-serif;
 }
-.fn-card { display: grid; grid-template-columns: 88px 1fr; gap: 6px 14px; align-items: start; padding: 12px; border: 1px solid var(--iv-line); border-radius: 12px; background: #fff; min-width: 0; }
-.fn-face { width: 88px; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: 6px; background: #0b0e12; display: block; margin-top: 2px; }
-.fn-card-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.fn-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.fn-card-name { margin: 0; font-size: 17px; line-height: 1.25; font-weight: 800; letter-spacing: -.02em; color: var(--iv-ink); }
+.fn-show-for { font-size: 14px; color: var(--iv-muted); }
+.fn-show-name { margin: 0; font-size: 30px; line-height: 1.1; font-weight: 800; letter-spacing: -.035em; color: var(--iv-ink); }
+.fn-show-why { margin: 0; font-size: 16px; line-height: 1.5; color: var(--iv-soft); }
+.fn-show-note { margin: 0; font-size: 13px; color: var(--iv-muted); }
+.fn-show-player { margin-top: 8px; }
 .fn-tag { font: 600 10.5px var(--iv-mono); letter-spacing: .08em; text-transform: uppercase; padding: 3px 7px; border-radius: 5px; background: var(--iv-chip); color: var(--iv-soft); }
 .fn-tag--gift { background: rgba(184,74,20,.1); color: var(--iv-highlight); }
-.fn-card-player { grid-column: 1 / -1; margin-top: 6px; }
-.fn-card-why { margin: 0; font-size: 14px; line-height: 1.45; color: var(--iv-soft); }
-.fn-card-for { margin: 0; font-size: 12.5px; color: var(--iv-muted); }
+/* After the steps: back to the questions' width, centred. */
+.fn-plan-end { width: 100%; max-width: 600px; align-self: center; display: flex; flex-direction: column; gap: 18px; padding-top: 12px; }
 .fn-tool { margin: 0; font-size: 14px; line-height: 1.5; color: var(--iv-muted); }
 .fn-chain-note { margin: 0; font-size: 13px; line-height: 1.5; text-align: center; color: var(--iv-muted); }
 
@@ -472,11 +487,11 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-redo { align-self: center; font-size: 14px; color: var(--iv-muted); }
 
 @media (max-width: 560px) {
-  .fn-card { grid-template-columns: 56px 1fr; gap: 6px 12px; }
-  .fn-face { width: 56px; aspect-ratio: 1; }
-  .fn-group--chain .fn-step { grid-template-columns: 24px 1fr; gap: 8px; }
-  .fn-group--chain .fn-step:not(:last-child)::before { left: 11px; }
-  .fn-n { width: 24px; height: 24px; font-size: 12px; }
+  .fn-shows { gap: 36px; }
+  .fn-show { gap: 16px; }
+  .fn-show-stage { padding: 12px; }
+  .fn-show-name { font-size: 24px; }
+  .fn-show-why { font-size: 15px; }
   .fn-price-now { font-size: 34px; }
 }
 </style>

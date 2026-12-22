@@ -77,6 +77,8 @@ function showLogIn() {
 
 const signedIn = computed(() => auth.state.status === 'signedIn')
 const userEmail = computed(() => auth.user.value?.email ?? '')
+/** The funnel's plan screen is laid out wider than its questions. */
+const planWide = ref(false)
 
 /**
  * Claim the invite trial once per page, the moment there is a session. The
@@ -123,8 +125,8 @@ watch(signedIn, (now) => { if (now) claimTrial() }, { immediate: true })
 
     <!-- ── Signed in: the survey funnel ────────────────────────────── -->
     <main v-else-if="signedIn" class="iv-solo">
-      <div class="iv-card iv-card--step">
-        <InviteFunnel :auth="auth" :client="client" :linked="linked" :effect-opts="OPTS" :claiming="claiming" />
+      <div class="iv-card iv-card--step" :class="{ 'iv-card--plan': planWide }">
+        <InviteFunnel :auth="auth" :client="client" :linked="linked" :effect-opts="OPTS" :claiming="claiming" @wide="planWide = $event" />
         <p class="iv-who">Signed in as {{ userEmail }} · <button type="button" class="iv-textbtn iv-textbtn--small" @click="auth.signOut()">Not you?</button></p>
       </div>
     </main>
@@ -250,6 +252,8 @@ watch(signedIn, (now) => { if (now) claimTrial() }, { immediate: true })
 .iv-solo { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 40px 72px; }
 .iv-card--narrow { width: min(560px, 100%); padding: 40px; display: flex; flex-direction: column; gap: 18px; align-items: flex-start; }
 .iv-card--step { width: min(680px, 100%); padding: 40px; display: flex; flex-direction: column; gap: 24px; }
+.iv-card--plan { width: min(1040px, 100%); padding: 48px; }
+.iv-card--plan .iv-who { width: 100%; max-width: 600px; align-self: center; }
 .iv-who { margin: 0; padding-top: 16px; border-top: 1px solid var(--iv-line); font-size: 13px; color: var(--iv-muted); }
 
 .iv-foot {

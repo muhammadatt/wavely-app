@@ -27,6 +27,8 @@ const props = defineProps({
   sample: { type: Object, required: true },
   effectName: { type: String, required: true },
   compact: { type: Boolean, default: false },
+  /** With `compact`: the waveform full width on top, Play and the switch under it (the plan's showcase steps). */
+  stacked: { type: Boolean, default: false },
   /** The processed side's button; defaults to "With <effect>". */
   onLabel: { type: String, default: '' },
 })
@@ -153,7 +155,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="gp" :class="{ 'gp--compact': compact }">
+  <div class="gp" :class="{ 'gp--compact': compact, 'gp--stacked': compact && stacked }">
     <div class="gp-row">
       <button type="button" class="gp-play" :aria-label="ab.playing.value ? 'Pause' : 'Play the before and after'" :disabled="ab.failed.value" @click="ab.toggle()">
         <svg v-if="ab.playing.value" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" /></svg>
@@ -181,6 +183,10 @@ onUnmounted(() => {
 .gp--compact .gp-clock { display: none; }
 .gp--compact .gp-wave { height: 40px; flex: 1 1 auto; min-width: 60px; }
 .gp--compact .gp-loading { display: block; line-height: 40px; text-align: left; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gp.gp--stacked { flex-direction: column; align-items: stretch; gap: 12px; }
+.gp--stacked .gp-wave { order: -1; height: 60px; flex: none; }
+.gp--stacked .gp-play { width: 44px; height: 44px; }
+.gp--stacked .gp-switch button { height: 36px; padding: 0 12px; font-size: 13px; }
 @media (max-width: 560px) {
   .gp.gp--compact { flex-direction: column; align-items: stretch; gap: 8px; }
   .gp--compact .gp-wave { flex: none; }
