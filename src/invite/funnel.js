@@ -46,10 +46,10 @@ export const PAINS = Object.freeze([
   {
     id: 'noise', title: 'Hiss, fans or room noise', short: 'background noise',
     effect: 'spectral-denoise', samples: { audiobook: ['female', 'viking'], music: ['drums'], '*': ['fan', 'female'] },
-    why: 'Learns the noise in your pauses and takes it out under the voice, live, while you listen.',
+    why: 'Learns your background noise from the pauses, then removes it under your voice too. You hear the change as you adjust it.',
   },
   {
-    id: 'echo', title: 'Room echo', short: 'room echo',
+    id: 'echo', title: 'Echo, sounds like a bathroom or empty room', short: 'room echo',
     effect: 'dereverb', samples: { '*': ['echo'] },
     why: 'Makes an echoey recording sound closer to the mic, turning the room down under the words as well as between them.',
   },
@@ -64,19 +64,19 @@ export const PAINS = Object.freeze([
     why: 'Finds the electrical hum and the buzz above it and takes them out.',
   },
   {
-    id: 'levels', title: 'Quiet and loud bits', short: 'uneven levels',
+    id: 'levels', title: 'Some parts too loud, others too quiet', short: 'uneven loudness',
     effect: 'vox-pressor', samples: { audiobook: ['audiobook', 'audiobook-male'], podcast: ['podcast-female'], music: ['vocal'], '*': ['audiobook', 'podcast-female'] },
-    why: 'Evens out a read that drifts loud and quiet, without sounding squashed.',
+    why: 'Evens out a voice that drifts loud and quiet, without sounding squashed.',
   },
   {
     id: 'dull', title: 'Sounds dull or muffled', short: 'a dull sound',
     effect: 'air-band', samples: { music: ['acapella', 'acapella-male'], '*': ['female'] },
-    why: 'Opens up the top end so the voice sounds clear without getting harsh.',
+    why: 'Adds brightness and clarity to a dull voice, without making it harsh.',
   },
   {
-    id: 'polish', title: 'Doesn’t sound studio quality yet', short: 'a sound that isn’t studio quality yet',
+    id: 'polish', title: 'Doesn’t sound studio quality yet', short: 'a studio sound',
     effect: 'opto-smooth', samples: { music: ['acapella', 'music'], '*': ['soft', 'parallel'] },
-    why: 'The smooth, even leveling studios put on voices, with a warm character of its own.',
+    why: 'Smooth, warm leveling, the kind studios put on voices, so a read sounds finished without sounding squashed.',
   },
   {
     id: 'slow', title: 'Editing takes too long', short: 'slow editing',
@@ -87,7 +87,7 @@ export const PAINS = Object.freeze([
 
 /** What they use now: the plan compares against it. */
 export const TOOLS = Object.freeze([
-  { id: 'audacity', title: 'Audacity', line: 'Coming from Audacity? Same idea: open, fix, export, with a switch to hear the before and after of every effect.' },
+  { id: 'audacity', title: 'Audacity', line: 'Coming from Audacity? Every effect here plays live while you adjust it, with a switch to hear the before and after, so there’s no apply, listen, undo.' },
   { id: 'daw', title: 'A DAW (Reaper, Logic, Audition…)', line: 'Keep your DAW for the edit. Use crisp.fm for the cleanup and the voice chain, then take the file back.' },
   { id: 'rx', title: 'iZotope RX', line: 'If you know RX, Room Denoise and DeReverb will feel familiar, in a browser tab.' },
   { id: 'online', title: 'An online enhancer', line: 'Unlike one-click enhancers, you choose each fix and how much of it, and you hear the before and after of every one.' },
@@ -202,8 +202,8 @@ export function painPhrase(painIds = []) {
 export function planLead(answers = {}) {
   const making = byId(MAKING, answers.making)
   const what = making ? `your ${making.noun}` : 'your recordings'
-  if (!pickedPains(answers).length) return `Here’s a chain to start ${what} with, in the order the audio goes through.`
-  return `Each step fixes something you picked, in the order ${what} go through them.`
+  if (!pickedPains(answers).length) return `A starting chain for ${what}, in the order it runs.`
+  return 'One step for each problem you picked, in the order they run.'
 }
 
 /** The line comparing against what they use now, or ''. */
@@ -294,7 +294,7 @@ export function recommend(answers = {}, { gift = null } = {}) {
 /** The audiobook plan's last step: Loudness Normalize on the ACX target. */
 export const ACX_STEP = Object.freeze({
   effect: 'loudness', stage: 'after', sampleIds: ['audiobook'], forLine: 'For ACX',
-  why: 'Sets each chapter to ACX’s loudness and keeps the peaks under its ceiling, measured the way ACX measures them.',
+  why: 'Brings each chapter’s average loudness into ACX’s range and keeps peaks under its limit, measured the way ACX measures them.',
 })
 
 const DEFAULT_PAINS = {
