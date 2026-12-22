@@ -17,7 +17,7 @@ defineProps({ z: { type: Number, default: 500 } })
 const {
   hasSelection, measurement, measuring,
   compareWith, setCompareWith, compareNote,
-  headline, rows, channels, clipped, silenceNote, goTo,
+  headline, rows, channels, clipped, silenceNote, goTo, copyText,
 } = useStatistics()
 </script>
 
@@ -45,6 +45,10 @@ const {
             <option v-for="o in COMPARE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
           </select>
         </label>
+        <button
+          type="button" class="st-copy" data-help="copy" title="Copy these figures as plain text"
+          :disabled="!measurement || measuring" @click="copyText"
+        >Copy as text</button>
       </div>
 
       <div class="st-cards" :class="{ 'is-stale': measuring }">
@@ -132,6 +136,20 @@ const {
 .st-select.is-on { color: var(--m-second); }
 .st-select:focus-visible { outline: 2px solid var(--m-second); outline-offset: 1px; }
 .st-select option { background: #1a1c20; color: #eaf6f8; }
+.st-copy {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .07);
+  font: 600 10.5px/1 var(--m-font-ui);
+  color: var(--m-ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.st-copy:hover:not(:disabled) { background: rgba(255, 255, 255, .13); }
+.st-copy:focus-visible { outline: 2px solid var(--m-second); outline-offset: 1px; }
+.st-copy:disabled { cursor: default; opacity: .5; }
 .is-stale { opacity: .5; }
 
 /* ── The four headline figures ── */

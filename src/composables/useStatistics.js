@@ -4,6 +4,7 @@ import { useRegionMeasurement } from './useRegionMeasurement.js'
 import { useTransport } from './useTransport.js'
 import { measureRegionStatistics } from '../audio/processing.js'
 import { COMPARE_OPTIONS, compareStatistics } from '../audio/statisticsCompare.js'
+import { statisticsText } from '../audio/statisticsText.js'
 import { NOISE_WINDOW_S } from '../audio/dsp/statistics.js'
 
 /** What the figures are set beside; Off until the user picks one, then kept per browser. */
@@ -58,9 +59,9 @@ export function channelLabels(count) {
  * measurement lives as long as the window does (useRegionMeasurement.js).
  */
 export function useStatistics() {
-  const { state, hasSelection, setPlayhead } = useEditorState()
+  const { state, hasSelection, setPlayhead, showToast } = useEditorState()
   const { stop } = useTransport()
-  const { measurement, measuring, region } =
+  const { measurement, measuring, measuredRegion } =
     useRegionMeasurement(measureRegionStatistics, 'Statistics')
 
   const compareWith = ref(storedCompare())
@@ -123,14 +124,37 @@ export function useStatistics() {
     // A figure being re-measured describes audio, or a region, that has moved.
     if (atS === null || atS === undefined || measuring.value) return
     if (state.isPlaying) stop()
-    const time = region().start + atS
+    const time = measuredRegion.value.start + atS
     setPlayhead(time)
     window.dispatchEvent(new CustomEvent('wavely:reveal-time', { detail: { time } }))
+  }
+
+  /** Everything the window shows, on the clipboard as plain text. */
+  async function copyText() {
+    if (!measurement.value || measuring.value) return
+    const text = statisticsText({
+      fileName: state.currentFile.name,
+      region: measuredRegion.value,
+      headline: headline.value,
+      compareLabel: compareWith.value === 'off'
+        ? '' : COMPARE_OPTIONS.find(o => o.value === compareWith.value).label,
+      compareNote: compareNote.value,
+      channels: channels.value,
+      rows: rows.value,
+      clipped: clipped.value,
+      silenceNote: silenceNote.value,
+    })
+    try {
+      await navigator.clipboard.writeText(text)
+      showToast('Statistics copied')
+    } catch {
+      showToast('Could not copy. Your browser blocked the clipboard.', 5000, { tone: 'warn' })
+    }
   }
 
   return {
     hasSelection, measurement, measuring,
     compareWith, setCompareWith, compareNote,
-    headline, rows, channels, clipped, silenceNote, goTo,
+    headline, rows, channels, clipped, silenceNote, goTo, copyText,
   }
 }

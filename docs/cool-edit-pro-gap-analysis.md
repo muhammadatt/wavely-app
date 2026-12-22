@@ -56,7 +56,7 @@ Priorities, not commitments. Move IDs between steps as plans change.
 | A3 | Frequency Analysis at the cursor or selection, without playing | Spectrum Analyzer reads only what is playing | Medium–high | M | Not started | |
 | A4 | Phase Analysis for stereo | None | Low–medium | M | Not started | `ModulaCorrelation.vue` is built, used only in the dev gallery |
 | A5 | RMS histogram | None | Low | S | Not started | Could sit inside the Statistics window (A2) |
-| A6 | Statistics extras: copy the figures as text, adjustable RMS window, leave DC offset out of RMS, choice of sine or square 0 dB reference, actual bit depth | None of these in the Statistics window | Low–medium | S | Not started | Manual pp. 205–207. Copy as text is the most useful of these |
+| A6 | Statistics extras: ~~copy the figures as text~~ (shipped), adjustable RMS window, leave DC offset out of RMS, choice of sine or square 0 dB reference, actual bit depth | **Copy as text** button in the Statistics window, December 2026; none of the others | Low | S | In progress | Manual pp. 205–207. Text is built in `src/audio/statisticsText.js` |
 
 ## Major effects
 

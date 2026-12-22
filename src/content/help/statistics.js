@@ -27,6 +27,14 @@ export default {
       default: 'Off',
     },
     {
+      label: 'Copy as text',
+      shot: 'copy',
+      text: 'Copies every figure in the window as plain text, ready to paste into an email or your notes.',
+      details: [
+        'The text starts with the file name and the part that was measured. The comparison is included when Compare with is on.',
+      ],
+    },
+    {
       label: 'Loudness',
       shot: 'lufs',
       text: 'How loud it sounds overall, in LUFS, the way podcast, music and video services measure it.',

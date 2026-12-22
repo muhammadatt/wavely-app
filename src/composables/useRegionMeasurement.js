@@ -19,6 +19,11 @@ export function useRegionMeasurement(measure, what) {
   /** The last measurement of the current region, or null while unknown. */
   const measurement = ref(null)
   const measuring = ref(false)
+  /**
+   * What `measurement` was taken of. NOT the same as `region()`: for the
+   * debounce after a selection change the old figures are still up.
+   */
+  const measuredRegion = ref(null)
 
   /** The region the window works on: the selection, or the whole file. */
   function region() {
@@ -67,6 +72,7 @@ export function useRegionMeasurement(measure, what) {
       measurement.value = null
       return
     }
+    const whole = !state.selection
     const seq = ++measureSeq
     measureInFlight = true
     measuring.value = true
@@ -77,6 +83,7 @@ export function useRegionMeasurement(measure, what) {
       )
       if (seq !== measureSeq) return
       measurement.value = m
+      measuredRegion.value = { start, end, whole }
     } catch (err) {
       if (seq !== measureSeq) return
       console.error(`${what} failed:`, err)
@@ -123,5 +130,5 @@ export function useRegionMeasurement(measure, what) {
     clearTimeout(measureTimer)
   })
 
-  return { measurement, measuring, region, scheduleMeasure }
+  return { measurement, measuring, measuredRegion, region, scheduleMeasure }
 }
