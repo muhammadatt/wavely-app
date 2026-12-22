@@ -314,6 +314,11 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
            one numbered flow, then what runs on the finished file. -->
       <div v-for="g in planGroups" :key="g.stage" class="fn-group" :class="`fn-group--${g.stage}`">
         <p class="fn-group-title">{{ g.title }}</p>
+        <!-- The chain at a glance: the steps in order, joined, so the rows
+             below read as one chain rather than a list of picks. -->
+        <ol v-if="g.stage === 'chain' && g.cards.length > 1" class="fn-flow" aria-label="Your chain, in order">
+          <li v-for="c in g.cards" :key="c.effect"><span class="fn-flow-n">{{ c.n }}</span>{{ c.info.name }}</li>
+        </ol>
         <ol class="fn-shows">
           <li v-for="c in g.cards" :key="c.effect" class="fn-show" :class="{ 'fn-show--flip': c.flip }">
             <div class="fn-show-stage">
@@ -334,19 +339,23 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
         </ol>
       </div>
 
-      <!-- Below the steps the page narrows back to the questions' width. -->
-      <div class="fn-plan-end">
-      <!-- The way in: the chain first, the offer after it (the trial is already on). -->
-      <div class="fn-start">
-        <a :href="startHref" class="iv-btn" @click.prevent="leave(startHref)">
+      <!-- The way in: one strong panel across the card, then the trial and
+           the offer in the questions' width. -->
+      <div class="fn-cta">
+        <div class="fn-cta-text">
+          <h2 class="fn-cta-title">{{ chainCount > 1 ? `Your ${chainCount}-step chain is ready` : chainCount ? 'Your setup is ready' : 'Your plan is ready' }}</h2>
+          <p v-if="chainCount" class="fn-cta-note">
+            <template v-if="chainCount > 1">Set up in order in the editor. Add a recording and hear the whole chain at once.</template>
+            <template v-else>Set up in the editor. Add a recording and hear it.</template>
+          </p>
+        </div>
+        <a :href="startHref" class="fn-cta-btn" @click.prevent="leave(startHref)">
           {{ leaving ? 'Opening…' : startLabel }}
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </a>
-        <p v-if="chainCount" class="fn-chain-note">
-          <template v-if="chainCount > 1">Your {{ chainCount }} steps, set up in order. Add a recording and hear the whole chain at once.</template>
-          <template v-else>Your step, set up and ready. Add a recording and hear it.</template>
-        </p>
       </div>
 
+      <div class="fn-plan-end">
       <!-- What they already have: the trial. -->
       <div v-if="trial" class="fn-trial">
         <span class="fn-trial-dot" aria-hidden="true"></span>
@@ -444,6 +453,20 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-shows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 48px; }
 .fn-show { display: flex; flex-wrap: wrap; align-items: center; gap: 24px 44px; }
 .fn-show--flip { flex-direction: row-reverse; }
+/* The flow strip: numbered steps joined by arrows. */
+.fn-flow { list-style: none; margin: 0 0 18px; padding: 14px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 0; border-radius: 12px; background: var(--iv-ground); }
+.fn-flow li { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--iv-ink); }
+.fn-flow li:not(:last-child)::after {
+  content: ''; width: 34px; height: 12px; margin: 0 10px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 12'%3E%3Cpath d='M1 6h30M26 1l5 5-5 5' fill='none' stroke='%2356606b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.fn-flow-n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--iv-ink); color: #fff; font-size: 12px; }
+/* Between chain rows: an arrow down the middle, the audio passing on. */
+.fn-group--chain .fn-show { position: relative; }
+.fn-group--chain .fn-show:not(:last-child)::after {
+  content: ''; position: absolute; left: 50%; bottom: -40px; width: 14px; height: 32px; margin-left: -7px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 32'%3E%3Cpath d='M7 1v28M2 24l5 5 5-5' fill='none' stroke='%23b0b6bd' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 .fn-show-stage { flex: 1.15 1 320px; min-width: 0; }
 /* Every faceplate at one shape, cropped (from the top centre, or the
    effect's own focus, gift.js), so the rows read as one size. */
@@ -464,7 +487,6 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 /* After the steps: back to the questions' width, centred. */
 .fn-plan-end { width: 100%; max-width: 600px; align-self: center; display: flex; flex-direction: column; gap: 18px; padding-top: 12px; }
 .fn-tool { margin: 0; font-size: 14px; line-height: 1.5; color: var(--iv-muted); }
-.fn-chain-note { margin: 0; font-size: 13px; line-height: 1.5; text-align: center; color: var(--iv-muted); }
 
 .fn-trial { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; background: rgba(11,107,120,.07); font-size: 15px; line-height: 1.5; color: var(--iv-soft); }
 .fn-trial strong { color: var(--iv-ink); }
@@ -481,11 +503,34 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-offer-btn { min-height: 50px; font-size: 16px; }
 .fn-offer-note { margin: 0; font-size: 14px; color: var(--iv-soft); }
 
-.fn-start { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
-.fn-start .iv-btn { min-height: 50px; }
+.fn-cta {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 32px;
+  margin-top: 8px; padding: 32px 36px; border-radius: 16px; background: var(--iv-ink); color: #fff;
+}
+.fn-cta-text { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.fn-cta-title { margin: 0; font-size: 28px; line-height: 1.15; font-weight: 800; letter-spacing: -.03em; color: #fff; }
+.fn-cta-note { margin: 0; font-size: 15px; line-height: 1.5; color: rgba(255,255,255,.72); }
+.fn-cta-btn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 58px; padding: 0 28px; box-sizing: border-box; max-width: 100%;
+  border-radius: 10px; background: #fff; color: var(--iv-ink); text-decoration: none; font: 700 17px Inter, system-ui, sans-serif;
+}
+.fn-cta-btn:hover { background: #eef1f4; color: var(--iv-ink); }
+.fn-cta-btn:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 .fn-redo { align-self: center; font-size: 14px; color: var(--iv-muted); }
 
 @media (max-width: 560px) {
+  .fn-cta { padding: 24px; }
+  .fn-cta-title { font-size: 23px; }
+  .fn-cta-btn { width: 100%; }
+  /* The strip runs down on a phone: each step under the last, an arrow
+     down between them under the number. */
+  .fn-flow { flex-direction: column; align-items: flex-start; gap: 0; }
+  .fn-flow li { flex-wrap: wrap; font-size: 14px; }
+  .fn-flow li:not(:last-child)::after {
+    flex-basis: 100%; width: auto; height: 18px; margin: 4px 0;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 18'%3E%3Cpath d='M6 1v15M2 12l4 4 4-4' fill='none' stroke='%2356606b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 6px center / 12px 18px no-repeat;
+  }
+  .fn-group--chain .fn-show:not(:last-child)::after { bottom: -32px; height: 26px; }
   .fn-shows { gap: 36px; }
   .fn-show { gap: 16px; }
   .fn-show-name { font-size: 24px; }
