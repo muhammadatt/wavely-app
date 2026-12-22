@@ -202,8 +202,8 @@ export function painPhrase(painIds = []) {
 export function planLead(answers = {}) {
   const making = byId(MAKING, answers.making)
   const what = making ? `your ${making.noun}` : 'your recordings'
-  if (!pickedPains(answers).length) return `A starting chain for ${what}, in the order it runs.`
-  return 'One step for each problem you picked, in the order they run.'
+  if (!pickedPains(answers).length) return `Effects that suit most ${what.replace('your ', '')}. Your audio goes through them from top to bottom.`
+  return 'Each effect below fixes a problem you picked. Your audio goes through them from top to bottom.'
 }
 
 /** The line comparing against what they use now, or ''. */
