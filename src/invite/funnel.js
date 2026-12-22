@@ -204,7 +204,7 @@ export function painPhrase(painIds = []) {
 export function planLead(answers = {}) {
   const making = byId(MAKING, answers.making)
   const what = making?.setup ?? 'recordings'
-  const order = 'Your audio goes through its effects from top to bottom.'
+  const order = 'Your audio goes through each effect from top to bottom.'
   const withs = PAINS.filter(p => p.with && (answers.pains ?? []).includes(p.id)).map(p => p.with)
   if (!withs.length) return `We’ve built you a custom audio chain for ${what}. ${order}`
   return `We’ve built you a custom audio chain for treating ${what} with ${listNames(withs)}. ${order}`
