@@ -29,24 +29,86 @@ const props = defineProps({
   onLabel: { type: String, default: '' },
 })
 
-const COLS = 96
-const bars = ref([])
+const canvas = ref(null)
+const loaded = ref(false)
 const sampleRef = computed(() => props.sample)
 const ab = useABPlayback(sampleRef, redraw)
 
+// A smooth filled shape (the effect pages' player, on the light theme): one
+// column per 2 px, eased over its neighbours; the take you hear in front —
+// processed in the audio teal, the original in ink — and the other take a
+// faint shape behind. Past the playhead the front take is veiled. Both takes
+// share ONE scale, fitted to the louder, so the cleaned take's quieter pauses
+// show as quieter and a quiet clip still fills the row.
 function redraw() {
-  const p = ab.peaks(COLS)
-  if (!p) return
-  // Peaks come as lo / hi pairs per column. Both takes share ONE scale, so the
-  // quieter pauses of a cleaned take show as quieter.
-  const span = arr => Array.from({ length: COLS }, (_, x) => arr[2 * x + 1] - arr[2 * x])
-  const off = span(p.off), on = span(p.on)
-  const max = Math.max(...off, ...on)
-  const src = ab.on.value ? on : off
-  bars.value = src.map(v => Math.max(0.04, max > 0 ? v / max : 0))
+  const el = canvas.value
+  if (!el) return
+  const dpr = window.devicePixelRatio || 1
+  const w = el.clientWidth, h = el.clientHeight
+  if (!w || !h) return
+  if (el.width !== Math.round(w * dpr) || el.height !== Math.round(h * dpr)) {
+    el.width = Math.round(w * dpr)
+    el.height = Math.round(h * dpr)
+  }
+  const g = el.getContext('2d')
+  g.setTransform(dpr, 0, 0, dpr, 0, 0)
+  g.clearRect(0, 0, w, h)
+  const cols = Math.max(2, Math.floor(w / 2))
+  const pk = ab.peaks(cols)
+  loaded.value = !!pk
+  if (!pk) return
+  let max = 0
+  for (const arr of [pk.off, pk.on]) for (let i = 0; i < arr.length; i++) max = Math.max(max, Math.abs(arr[i]))
+  const mid = h / 2, scale = (h * 0.48) / (max || 1)
+  const ease = (data, k) => {
+    const out = new Float32Array(cols)
+    for (let x = 0; x < cols; x++) {
+      let sum = 0, n = 0
+      for (let d = -2; d <= 2; d++) {
+        const i = x + d
+        if (i < 0 || i >= cols) continue
+        const wgt = 3 - Math.abs(d)
+        sum += data[2 * i + k] * wgt; n += wgt
+      }
+      out[x] = sum / n
+    }
+    return out
+  }
+  const floor = 0.75 / scale // never thinner than ~1.5 px, so silence still reads as a line
+  const shape = (data) => {
+    const lo = ease(data, 0), hi = ease(data, 1)
+    const step = w / (cols - 1)
+    g.beginPath()
+    g.moveTo(0, mid - Math.max(hi[0], floor) * scale)
+    for (let x = 1; x < cols; x++) g.lineTo(x * step, mid - Math.max(hi[x], floor) * scale)
+    for (let x = cols - 1; x >= 0; x--) g.lineTo(x * step, mid - Math.min(lo[x], -floor) * scale)
+    g.closePath()
+  }
+  const px = (ab.duration.value ? ab.position.value / ab.duration.value : 0) * w
+  const audio = getComputedStyle(el).getPropertyValue('--iv-audio').trim() || '#2a8f99'
+  const front = ab.on.value ? audio : '#14171b'
+  shape(ab.on.value ? pk.off : pk.on)
+  g.fillStyle = 'rgba(20, 23, 27, 0.06)'
+  g.fill()
+  const take = ab.on.value ? pk.on : pk.off
+  const part = (x0, x1, alpha) => {
+    if (x1 <= x0) return
+    g.save()
+    g.beginPath(); g.rect(x0, 0, x1 - x0, h); g.clip()
+    shape(take) // after the clip: building the clip rect starts a new path
+    g.globalAlpha = alpha
+    g.fillStyle = front
+    g.fill()
+    g.restore()
+  }
+  part(0, px, ab.on.value ? 1 : 0.75)
+  part(px, w, ab.on.value ? 0.4 : 0.28)
+  if (px > 0) {
+    g.fillStyle = '#14171b'
+    g.fillRect(Math.round(px), 0, 1, h)
+  }
 }
 
-const pct = computed(() => (ab.duration.value > 0 ? (ab.position.value / ab.duration.value) * 100 : 0))
 // Before the first Play a compact player has no peaks to draw: name the clip
 // and its length there instead of an empty line.
 const idleLine = computed(() => {
@@ -57,7 +119,6 @@ const clock = computed(() => `${formatClock(ab.position.value)} / ${formatClock(
 
 function pick(on) {
   ab.on.value = on
-  redraw()
 }
 
 function seek(e) {
@@ -66,7 +127,7 @@ function seek(e) {
   ab.seekTo(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * ab.duration.value)
 }
 
-watch(() => ab.on.value, redraw)
+watch(() => [ab.on.value, ab.position.value, ab.duration.value, ab.loading.value], redraw)
 const me = { stop: () => ab.stop() }
 watch(() => ab.playing.value, (on) => {
   if (on) {
@@ -76,8 +137,16 @@ watch(() => ab.playing.value, (on) => {
     shared.playing = null
   }
 })
-onUnmounted(() => { if (shared.playing === me) shared.playing = null })
-onMounted(() => { if (!props.compact) ab.ensureLoaded?.().then(redraw).catch(() => {}) })
+let ro = null
+onMounted(() => {
+  ro = new ResizeObserver(() => redraw())
+  if (canvas.value) ro.observe(canvas.value)
+  if (!props.compact) ab.ensureLoaded?.().then(redraw).catch(() => {})
+})
+onUnmounted(() => {
+  ro?.disconnect()
+  if (shared.playing === me) shared.playing = null
+})
 </script>
 
 <template>
@@ -94,8 +163,8 @@ onMounted(() => { if (!props.compact) ab.ensureLoaded?.().then(redraw).catch(() 
       <span class="gp-clock">{{ clock }}</span>
     </div>
     <button type="button" class="gp-wave" :aria-label="`Seek in ${sample.title}`" @click="seek">
-      <span v-for="(h, i) in bars" :key="i" class="gp-bar" :class="{ 'gp-bar--past': (i + 0.5) / COLS * 100 <= pct, 'gp-bar--off': !ab.on.value }" :style="{ height: `${h * 100}%` }"></span>
-      <span v-if="!bars.length" class="gp-loading">{{ ab.failed.value ? 'The sample could not be loaded.' : compact && !ab.loading.value ? idleLine : 'Loading the sample…' }}</span>
+      <canvas ref="canvas" class="gp-canvas" aria-hidden="true"></canvas>
+      <span v-if="!loaded" class="gp-loading">{{ ab.failed.value ? 'The sample could not be loaded.' : compact && !ab.loading.value ? idleLine : 'Loading the sample…' }}</span>
     </button>
     <p v-if="!compact" class="gp-caption">{{ sample.title }}</p>
   </div>
@@ -107,8 +176,8 @@ onMounted(() => { if (!props.compact) ab.ensureLoaded?.().then(redraw).catch(() 
 .gp--compact .gp-play { width: 36px; height: 36px; }
 .gp--compact .gp-switch button { height: 30px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
 .gp--compact .gp-clock { display: none; }
-.gp--compact .gp-wave { height: 32px; flex: 1 1 auto; min-width: 60px; }
-.gp--compact .gp-loading { display: block; line-height: 32px; text-align: left; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gp--compact .gp-wave { height: 40px; flex: 1 1 auto; min-width: 60px; }
+.gp--compact .gp-loading { display: block; line-height: 40px; text-align: left; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 560px) {
   .gp.gp--compact { flex-direction: column; align-items: stretch; gap: 8px; }
   .gp--compact .gp-wave { flex: none; }
@@ -134,10 +203,7 @@ onMounted(() => { if (!props.compact) ab.ensureLoaded?.().then(redraw).catch(() 
   position: relative; display: flex; align-items: center; gap: 2px; height: 72px; width: 100%;
   padding: 0; border: 0; background: transparent; cursor: pointer;
 }
-.gp-bar { flex: 1 1 0; min-width: 1px; border-radius: 2px; background: rgba(42,143,153,.35); }
-.gp-bar--past { background: var(--iv-audio); }
-.gp-bar--off { background: rgba(20,23,27,.16); }
-.gp-bar--off.gp-bar--past { background: rgba(20,23,27,.5); }
+.gp-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .gp-loading { position: absolute; inset: 0; display: flex; align-items: center; font-size: 13px; color: var(--iv-muted); }
 .gp-caption { margin: 0; font-size: 13px; color: var(--iv-muted); }
 </style>
