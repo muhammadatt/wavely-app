@@ -333,10 +333,9 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
               <div class="fn-show-meta">
                 <span v-if="c.n" class="fn-n" :aria-label="`Step ${c.n}`">{{ c.n }}</span>
                 <span v-if="forLine(c)" class="fn-show-for">{{ forLine(c) }}</span>
-                <span class="fn-tag" :class="`fn-tag--${planTag(c.info).label.toLowerCase()}`" :title="planTag(c.info).title">{{ planTag(c.info).label }}</span>
                 <span v-if="c.gift" class="fn-tag fn-tag--gift">Your gift</span>
               </div>
-              <h2 class="fn-show-name">{{ c.info.name }}</h2>
+              <h2 class="fn-show-name">{{ c.info.name }}<span class="fn-tag fn-name-tag" :class="`fn-tag--${planTag(c.info).label.toLowerCase()}`" :title="planTag(c.info).title">{{ planTag(c.info).label }}</span></h2>
               <p class="fn-show-why">{{ c.why ?? c.info.headline }}</p>
               <p v-if="c.info.firstStep === 'analyse'" class="fn-show-note">Press Analyse in its window once, so it can find the hum.</p>
               <GiftPlayer v-if="c.info.sample" class="fn-show-player" compact stacked :sample="c.info.sample" :effect-name="c.info.name" :on-label="onLabel(c.info.name)" />
@@ -499,9 +498,11 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-show-player { margin-top: 8px; }
 .fn-tag { font: 600 10.5px var(--iv-mono); letter-spacing: .08em; text-transform: uppercase; padding: 3px 7px; border-radius: 5px; background: var(--iv-chip); color: var(--iv-soft); }
 .fn-tag--gift { background: rgba(184,74,20,.1); color: var(--iv-highlight); }
-/* The plan tags: Pro gold on ink (the editor's PRO badge colours), Free a quiet teal. */
-.fn-tag--pro { background: var(--iv-ink); color: #e0b84a; cursor: help; }
-.fn-tag--free { background: rgba(11,107,120,.1); color: var(--iv-link); cursor: help; }
+/* The plan tags: Pro on the editor's gold (its PRO badge), Free on gold's
+   complement, a blue of the same weight. */
+.fn-tag--pro { background: #e0b84a; color: #14100e; cursor: help; }
+.fn-tag--free { background: #4a74d8; color: #fff; cursor: help; }
+.fn-name-tag { margin-left: 12px; vertical-align: 6px; font-size: 11px; padding: 4px 8px; letter-spacing: .08em; }
 .fn-group-title .fn-tag { margin-left: 8px; vertical-align: 1px; }
 .fn-flow-tag { margin-left: 7px; font-size: 9.5px; padding: 2px 5px; }
 .fn-offer-lead { margin: 0; font-size: 15px; line-height: 1.5; color: var(--iv-soft); }
