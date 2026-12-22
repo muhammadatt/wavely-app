@@ -55,7 +55,7 @@ const plugins = computed(() => (share.value?.chain.slots ?? [])
     }
   }))
 
-const clip = computed(() => (share.value ? { id: share.value.id, audio: share.value.audio } : null))
+const clip = computed(() => (share.value ? { id: share.value.id, seconds: share.value.seconds, audio: share.value.audio } : null))
 
 const createdAt = computed(() => {
   const t = share.value?.createdAt ? new Date(share.value.createdAt) : null

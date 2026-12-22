@@ -93,6 +93,13 @@ export function defaultShareTitle(fileName) {
  * its chain was written by a browser, so the editor treats it like a link
  * (useSharedLink.js) and every plugin re-checks its own settings on load.
  */
+/** A stored outline (savedPeaks.js) kept only if it has its shape; else null. */
+function cleanPeaks(p) {
+  const b64 = v => typeof v === 'string' && v.length <= 2048 && /^[A-Za-z0-9+/]*={0,2}$/.test(v)
+  if (!p || typeof p !== 'object' || !(Number(p.scale) > 0) || !b64(p.off) || !b64(p.on)) return null
+  return { cols: Number(p.cols) || 0, scale: Number(p.scale), off: p.off, on: p.on }
+}
+
 export function normalizeShareRow(row) {
   if (!row || typeof row !== 'object' || !isShareId(row.id)) return null
   const { title, note } = cleanShareText(row.title, row.note)
@@ -108,6 +115,7 @@ export function normalizeShareRow(row) {
     chain: { slots },
     seconds,
     levelDb: { off: num(row.level_off_db), on: num(row.level_on_db) },
+    peaks: cleanPeaks(row.peaks),
     createdAt: row.created_at ?? null,
   }
 }

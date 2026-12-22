@@ -30,6 +30,11 @@ export function shareError(error, fallback) {
 }
 const fail = shareError
 
+/** PostgREST's "column not found" (PGRST204) or Postgres's 42703 for `column`. */
+export function isMissingColumn(error, column) {
+  return (error?.code === 'PGRST204' || error?.code === '42703') && new RegExp(`\\b${column}\\b`).test(error?.message ?? '')
+}
+
 export function createShareApi(client, { newId = newShareId } = {}) {
   const bucket = () => client.storage.from(SHARE_BUCKET)
 
@@ -43,14 +48,14 @@ export function createShareApi(client, { newId = newShareId } = {}) {
   }
 
   /**
-   * @param {{ title, note, sharerName?, chain, seconds, levelDb: { off, on }, off: Blob, on: Blob }} share
+   * @param {{ title, note, sharerName?, chain, seconds, levelDb: { off, on }, peaks?, off: Blob, on: Blob }} share
    * @param {{ onStage?: (stage: 'record'|'upload'|'finish') => void }} [opts]
    * @returns {Promise<string>} the new share's id
    */
   async function create(share, { onStage } = {}) {
     const id = newId()
     onStage?.('record')
-    const { error: insertError } = await client.from('shares').insert({
+    const row = {
       id,
       title: share.title,
       note: share.note,
@@ -59,7 +64,15 @@ export function createShareApi(client, { newId = newShareId } = {}) {
       seconds: share.seconds,
       level_off_db: Number.isFinite(share.levelDb?.off) ? share.levelDb.off : null,
       level_on_db: Number.isFinite(share.levelDb?.on) ? share.levelDb.on : null,
-    })
+      ...(share.peaks ? { peaks: share.peaks } : {}),
+    }
+    let { error: insertError } = await client.from('shares').insert(row)
+    // A database without the outline column yet (…_share_peaks.sql not
+    // applied): share without it rather than fail.
+    if (insertError && row.peaks && isMissingColumn(insertError, 'peaks')) {
+      delete row.peaks
+      ;({ error: insertError } = await client.from('shares').insert(row))
+    }
     if (insertError) throw fail(insertError, 'Could not create the share')
 
     try {
@@ -87,7 +100,7 @@ export function createShareApi(client, { newId = newShareId } = {}) {
     const { data, error } = await client.rpc('get_share', { share_id: id })
     if (error) throw fail(error, 'Could not load the share')
     const row = normalizeShareRow(Array.isArray(data) ? data[0] : data)
-    return row ? { ...row, audio: audioUrls(row.id) } : null
+    return row ? { ...row, audio: { ...audioUrls(row.id), peaks: row.peaks } } : null
   }
 
   /** The user's shares, ready or not: a half-made one still counts toward the limit, so it must be deletable. */

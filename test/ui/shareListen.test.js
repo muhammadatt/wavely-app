@@ -234,3 +234,43 @@ test('uploads are cached for an hour, not a year: a deleted share stops playing 
   const src = readFileSync(new URL('../../src/api/shares.js', import.meta.url), 'utf8')
   assert.match(src, /cacheControl: '3600'/)
 })
+
+test('a share carries its waveform outline: sent at create, served by get_share, sanitised on read', async () => {
+  const sql = readFileSync(new URL('../../supabase/migrations/20261222000000_share_peaks.sql', import.meta.url), 'utf8')
+  assert.match(sql, /grant insert \(peaks\) on public\.shares to authenticated/)
+  assert.match(sql, /returns table \([^)]*peaks jsonb/)
+  assert.match(sql, /s\.level_on_db, s\.peaks, s\.created_at/)
+  assert.match(sql, /grant execute on function public\.get_share\(text\) to anon, authenticated/)
+
+  const peaks = { cols: 4, scale: 0.5, off: 'AAEC/w==', on: 'AQID/w==' }
+  const sent = []
+  const client = fakeClient()
+  const from = client.from.bind(client)
+  client.from = (t) => { const q = from(t); const ins = q.insert; q.insert = (row) => { sent.push(row); return ins(row) }; return q }
+  await createShareApi(client, { newId: () => 'abcdefABCDEF' }).create({ ...SHARE, peaks })
+  assert.deepEqual(sent[0].peaks, peaks)
+
+  const base = { id: 'abcdefABCDEF', title: 'T', chain: { slots: [] }, seconds: 3 }
+  assert.deepEqual(normalizeShareRow({ ...base, peaks }).peaks, peaks)
+  assert.equal(normalizeShareRow({ ...base, peaks: { scale: 1, off: '<script>', on: '' } }).peaks, null)
+  assert.equal(normalizeShareRow(base).peaks, null)
+})
+
+test('create retries without the outline on a database that lacks the column', async () => {
+  const sent = []
+  const client = fakeClient()
+  const from = client.from.bind(client)
+  client.from = (t) => {
+    const q = from(t); const ins = q.insert
+    q.insert = (row) => {
+      sent.push({ ...row })
+      if ('peaks' in row) return Promise.resolve({ error: { code: 'PGRST204', message: "Could not find the 'peaks' column of 'shares' in the schema cache" } })
+      return ins(row)
+    }
+    return q
+  }
+  const id = await createShareApi(client, { newId: () => 'abcdefABCDEF' }).create({ ...SHARE, peaks: { cols: 1, scale: 1, off: 'AA==', on: 'AA==' } })
+  assert.equal(id, 'abcdefABCDEF')
+  assert.equal(sent.length, 2)
+  assert.ok(!('peaks' in sent[1]))
+})
