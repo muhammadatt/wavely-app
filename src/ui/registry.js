@@ -2,6 +2,7 @@ import TrimPanel from '../components/panels/TrimPanel.vue'
 import SilencePanel from '../components/panels/SilencePanel.vue'
 import ChannelsPanel from '../components/panels/ChannelsPanel.vue'
 import InsertSilencePanel from '../components/panels/InsertSilencePanel.vue'
+import ClipboardsPanel from '../components/panels/ClipboardsPanel.vue'
 import SelectionEdgesPanel from '../components/panels/SelectionEdgesPanel.vue'
 import ChannelMixerPanel from '../components/panels/ChannelMixerPanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
@@ -216,6 +217,48 @@ const ALL_OPERATIONS = [
     action: editor => {
       if (editor.performPaste(editor.state.playhead)) editor.showToast('Pasted at playhead')
     },
+  },
+  {
+    id: 'copy-to-new',
+    label: 'Copy to New File',
+    desc: 'Open the selection alone',
+    category: 'edit',
+    group: 'Clipboard',
+    icon: 'copyToNew',
+    keywords: ['new file', 'extract', 'export selection', 'save selection', 'separate', 'clip'],
+    requires: 'selection',
+    surface: 'immediate',
+    mobile: true,
+    action: editor => {
+      if (editor.performCopyToNew()) editor.showToast('Selection opened as a new file')
+    },
+  },
+  {
+    id: 'paste-to-new',
+    label: 'Paste to New File',
+    desc: 'Open the clipboard alone',
+    category: 'edit',
+    group: 'Clipboard',
+    icon: 'pasteToNew',
+    keywords: ['new file', 'clipboard'],
+    requires: 'clipboard',
+    surface: 'immediate',
+    mobile: true,
+    action: editor => {
+      if (editor.performPasteToNew()) editor.showToast('Clipboard opened as a new file')
+    },
+  },
+  {
+    id: 'clipboards',
+    label: 'Clipboards',
+    desc: 'Your last five copies',
+    category: 'edit',
+    group: 'Clipboard',
+    icon: 'clipboards',
+    keywords: ['clipboard history', 'multiple clipboards', 'paste special', 'recent copies'],
+    requires: null,
+    surface: 'rail',
+    component: ClipboardsPanel,
   },
   {
     id: 'select-all',

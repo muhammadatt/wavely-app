@@ -265,6 +265,13 @@ export function renderWaveform(canvas, options) {
         if (i === 0) ctx.moveTo(x, yTop)
         else ctx.lineTo(x, yTop)
       }
+      // Run the last column out to the segment's end, a hair into the next one:
+      // the points alone stop a pixel short, which left a dark line at every
+      // join and drew a segment narrower than a pixel as nothing.
+      const last = peaks[peaks.length - 1]
+      const xEnd = Math.min(logicalWidth, Math.max(visibleStartPx + peaks.length - 1, visibleEndPx + 0.5))
+      ctx.lineTo(xEnd, centerY + last.max * amplitude)
+      ctx.lineTo(xEnd, centerY + last.min * amplitude)
       for (let i = peaks.length - 1; i >= 0; i--) {
         const x = visibleStartPx + i
         const yBottom = centerY + peaks[i].min * amplitude

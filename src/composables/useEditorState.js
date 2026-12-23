@@ -22,6 +22,7 @@ import { bufferBytes, memoryBudget } from '../platform/memoryBudget.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
 import { clipToMono } from '../audio/monoClip.js'
+import { addClip, clipFileName, clipsWithinBudget, MAX_KEPT_CLIPS } from '../audio/clips.js'
 import { smoothJoins, toSample } from '../audio/joins.js'
 import { edgeSettings } from './edgeSettings.js'
 
@@ -80,10 +81,12 @@ const appState = reactive({
   documents: [],
   activeDocumentId: null,
 
-  // Clipboard is deliberately app-level: copying a region in one document and
+  // The clipboards (audio/clips.js), newest first, and the id of the one Paste
+  // inserts. Deliberately app-level: copying a region in one document and
   // pasting it into another is a real workflow (lifting room tone between
   // chapters), and it falls out for free by keeping this global.
-  clipboard: null,
+  clips: [],
+  clipId: null,
 
   // UI chrome — persists across document switches
   // Category id from src/ui/registry.js, or null. Also *is* "rail is open" —
@@ -275,22 +278,22 @@ export function setHistoryBudgetBytes(bytes) {
   return prev
 }
 
-/** Buffers in use outside history: every open file's timeline, and the clipboard. */
+/** Buffers in use outside history: every open file's timeline, and the clipboards. */
 function liveBufferIds() {
   const ids = new Set()
   for (const d of appState.documents) segmentBufferIds(d.segments, ids)
-  segmentBufferIds(appState.clipboard, ids)
+  for (const c of appState.clips) segmentBufferIds(c.segments, ids)
   return ids
 }
 
 /**
  * Drop pool buffers nothing reaches any more — no timeline, no history step of
- * any file, not the clipboard — so the browser can reclaim them. Until this
+ * any file, not a clipboard — so the browser can reclaim them. Until this
  * existed a buffer left the pool only when its file closed, so every apply's
  * output stayed in memory after undo had long forgotten it.
  */
 function releaseUnreferencedBuffers() {
-  const lists = [appState.clipboard ?? []]
+  const lists = appState.clips.map(c => c.segments)
   for (const d of appState.documents) lists.push(d.segments)
   for (const h of docHistory.values()) {
     for (const e of h.undo) lists.push(e.segments)
@@ -328,6 +331,7 @@ function recordUndo(doc, label, selection = doc.selection) {
  * Returns how many steps were dropped.
  */
 function enforceHistoryBudget(doc) {
+  enforceClipBudget()
   const h = historyFor(doc.id)
   const { drop } = historyTrim({
     undo: h.undo,
@@ -342,6 +346,18 @@ function enforceHistoryBudget(doc) {
   return drop
 }
 
+/** Let go of old clipboards holding more audio no open file plays than history may. */
+function enforceClipBudget() {
+  const liveIds = new Set()
+  for (const d of appState.documents) segmentBufferIds(d.segments, liveIds)
+  const fitted = clipsWithinBudget(appState.clips, {
+    currentId: appState.clipId,
+    liveIds,
+    bytesOf: id => bufferBytes(bufferPool.get(id)),
+    budgetBytes: historyBudgetBytes,
+  })
+  if (fitted.length < appState.clips.length) appState.clips = fitted
+}
 
 function historyFor(docId) {
   let h = docHistory.get(docId)
@@ -393,7 +409,8 @@ export function useEditorState() {
   // Computed
   const totalDuration = computed(() => getTimelineDuration(state.segments))
   const hasSelection = computed(() => state.selection !== null)
-  const hasClipboard = computed(() => appState.clipboard !== null && appState.clipboard.length > 0)
+  const currentClip = computed(() => appState.clips.find(c => c.id === appState.clipId) ?? null)
+  const hasClipboard = computed(() => !!currentClip.value?.segments.length)
   const canUndo = computed(() => state.undoCount > 0)
   const canRedo = computed(() => state.redoCount > 0)
   const hasFile = computed(() => state.currentFile !== null)
@@ -726,8 +743,12 @@ export function useEditorState() {
     // scan is trivial at these document counts.
     const owned = docBuffers.get(docId)
     if (owned) {
+      const clipped = new Set()
+      for (const c of appState.clips) segmentBufferIds(c.segments, clipped)
       for (const bufferId of owned) {
-        let stillUsed = false
+        // A clipboard still plays from it: releaseUnreferencedBuffers frees it
+        // once that clip goes.
+        let stillUsed = clipped.has(bufferId)
         for (const [otherDocId, set] of docBuffers) {
           if (otherDocId !== docId && set.has(bufferId)) { stillUsed = true; break }
         }
@@ -746,6 +767,8 @@ export function useEditorState() {
 
     const wasActive = appState.activeDocumentId === docId
     appState.documents.splice(idx, 1)
+    enforceClipBudget()
+    releaseUnreferencedBuffers()
 
     if (wasActive) {
       stopPlayback()
@@ -903,12 +926,77 @@ export function useEditorState() {
     return true
   }
 
+  /** The audio in [start, end) of the active file, with what a file made of it needs. */
+  function clipOf(start, end) {
+    const { name, currentFile } = activeDocument.value
+    return {
+      id: uuidv4(),
+      name,
+      segments: segmentsWithin(state.segments, start, end).map(seg => ({ ...seg, outputStart: seg.outputStart - start })),
+      duration: end - start,
+      channels: currentFile.channels,
+      sampleRate: currentFile.sampleRate,
+      sourceFormat: currentFile.sourceFormat,
+      kept: false,
+    }
+  }
+
+  function toClipboard(clip) {
+    appState.clips = addClip(appState.clips, clip)
+    appState.clipId = clip.id
+    enforceClipBudget()
+    releaseUnreferencedBuffers()
+  }
+
+  /** Make a clipboard the one Paste inserts. */
+  function selectClip(id) {
+    if (appState.clips.some(c => c.id === id)) appState.clipId = id
+  }
+
+  /** Keep a clipboard when newer ones come in, or stop keeping it. False when too many are kept. */
+  function toggleKeepClip(id) {
+    const clip = appState.clips.find(c => c.id === id)
+    if (!clip) return false
+    if (!clip.kept && appState.clips.filter(c => c.kept).length >= MAX_KEPT_CLIPS) return false
+    clip.kept = !clip.kept
+    return true
+  }
+
+  /**
+   * Open a clip as a file of its own, unsaved. It plays from the same buffers
+   * (they are immutable), so this costs no memory and takes no time.
+   */
+  function openClip(clip) {
+    if (!clip?.segments.length) return null
+    const buffers = new Map()
+    for (const seg of clip.segments) if (seg.sourceBufferId) buffers.set(seg.sourceBufferId, seg.sourceBuffer)
+    const docId = restoreDocument({
+      ...clip,
+      name: clipFileName(clip.name, appState.documents.map(d => d.name)),
+      segments: clip.segments.map(seg => ({ ...seg, id: uuidv4(), silence: seg.sourceBuffer === null })),
+      selection: null,
+      playhead: 0,
+    }, buffers, { activate: true })
+    // All-silent clips have no buffer to read a rate from.
+    getDocument(docId).currentFile.sampleRate = clip.sampleRate
+    return docId
+  }
+
+  function performCopyToNew() {
+    if (!state.selection) return null
+    const { start, end } = selectionOnGrid()
+    return openClip(clipOf(start, end))
+  }
+
+  function performPasteToNew() {
+    return openClip(currentClip.value)
+  }
+
   function performCut() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('cut')
     const { start, end } = selectionOnGrid()
-    const inner = segmentsWithin(state.segments, start, end)
-    appState.clipboard = inner.map(seg => ({ ...seg, outputStart: seg.outputStart - start }))
+    toClipboard(clipOf(start, end))
     state.segments = deleteRegion(state.segments, start, end)
     smoothJoinsAt([start])
     state.selection = null
@@ -922,20 +1010,19 @@ export function useEditorState() {
   function performCopy() {
     if (!state.selection) return
     const { start, end } = selectionOnGrid()
-    const inner = segmentsWithin(state.segments, start, end)
-    appState.clipboard = inner.map(seg => ({ ...seg, outputStart: seg.outputStart - start }))
+    toClipboard(clipOf(start, end))
   }
 
   function performPaste(position) {
     const doc = activeDocument.value
-    if (!appState.clipboard || !doc || editBlockedByProcessing()) return false
+    if (!hasClipboard.value || !doc || editBlockedByProcessing()) return false
     pushUndo('paste')
     position = onGrid(position)
     // Pasting across documents brings in segments whose buffers belong to the
     // source document. Claim shared ownership so closing that document doesn't
     // free a buffer this one is now rendering from.
     const owned = buffersFor(doc.id)
-    let clip = appState.clipboard
+    let clip = currentClip.value.segments
     if (doc.currentFile.channels === 1) {
       // The clipboard keeps its stereo, for a paste into a stereo file.
       const mono = clipToMono(clip, (length, sampleRate) => new AudioBuffer({ length, sampleRate, numberOfChannels: 1 }))
@@ -1251,6 +1338,10 @@ export function useEditorState() {
     performCut,
     performCopy,
     performPaste,
+    performCopyToNew,
+    performPasteToNew,
+    selectClip,
+    toggleKeepClip,
     replaceRegion,
     smoothJoinsAt,
 
