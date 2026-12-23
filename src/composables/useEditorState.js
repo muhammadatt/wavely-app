@@ -21,6 +21,7 @@ import { createAudioContext, onContextStopped, resumeIfStopped } from '../platfo
 import { bufferBytes, memoryBudget } from '../platform/memoryBudget.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
+import { clipToMono } from '../audio/monoClip.js'
 
 const UNDO_STACK_CAP = 50
 
@@ -612,6 +613,9 @@ export function useEditorState() {
     doc.bufferId = first?.sourceBufferId ?? doc.bufferId
     doc.segments = segments
     doc.currentFile.duration = getTimelineDuration(segments)
+    // The widest clip, not the first: a stereo file that opens with a pasted
+    // mono clip is still stereo, and reading it as mono would drop its right side.
+    doc.currentFile.channels = Math.max(1, ...segments.map(s => s.sourceBuffer?.numberOfChannels ?? 1))
     doc.selection = snapshot.selection
     doc.playhead = Math.min(snapshot.playhead ?? 0, doc.currentFile.duration)
     if (snapshot.selectedPreset) doc.selectedPreset = snapshot.selectedPreset
@@ -892,14 +896,21 @@ export function useEditorState() {
     // source document. Claim shared ownership so closing that document doesn't
     // free a buffer this one is now rendering from.
     const owned = buffersFor(doc.id)
-    for (const seg of appState.clipboard) {
+    let clip = appState.clipboard
+    if (doc.currentFile.channels === 1) {
+      // The clipboard keeps its stereo, for a paste into a stereo file.
+      const mono = clipToMono(clip, (length, sampleRate) => new AudioBuffer({ length, sampleRate, numberOfChannels: 1 }))
+      clip = mono.segments
+      for (const [id, peaks] of mono.peaks) setPeakCache(id, peaks)
+    }
+    for (const seg of clip) {
       if (!seg.sourceBufferId) continue
       owned.add(seg.sourceBufferId)
       if (!bufferPool.has(seg.sourceBufferId) && seg.sourceBuffer) {
         poolSet(seg.sourceBufferId, seg.sourceBuffer)
       }
     }
-    state.segments = insertSegments(state.segments, position, appState.clipboard)
+    state.segments = insertSegments(state.segments, position, clip)
     return true
   }
 

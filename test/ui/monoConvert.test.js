@@ -31,7 +31,13 @@ const { applyToRegion } = await import('../../src/composables/regionApply.js')
 const { useEditorState } = await import('../../src/composables/useEditorState.js')
 
 const SR = 1000
+globalThis.AudioBuffer = function AudioBuffer({ length, numberOfChannels }) {
+  return new FakeBuffer(Array.from({ length: numberOfChannels }, () => new Float32Array(length)))
+}
 class FakeBuffer {
+  // As a real AudioBuffer: keeps Vue from wrapping it in a proxy.
+  get [Symbol.toStringTag]() { return 'AudioBuffer' }
+
   constructor(channels) {
     this.data = channels.map(c => Float32Array.from(c))
     this.numberOfChannels = channels.length
@@ -90,4 +96,37 @@ test('a mono clip in a stereo timeline plays on both channels instead of throwin
   assert.equal(r[5], 0.5)
   assert.ok(Math.abs(regionPeakDb(segs, 0, 1, SR, 2) + 6.02) < 0.01)
   assert.ok(Number.isFinite(regionAlignDb(segs, 0, 1, SR, 2)))
+})
+
+test('a stereo clip pasted into a mono file is mixed, and stays stereo on the clipboard', () => {
+  const editor = useEditorState()
+  const ramp = new FakeBuffer([
+    Float32Array.from({ length: SR }, (_, i) => i / SR), new Float32Array(SR).fill(-0.5)])
+  editor.createDocument('from.wav', ramp)
+  editor.state.selection = { start: 0.25, end: 0.75 }
+  editor.performCopy()
+  editor.createDocument('mono.wav', new FakeBuffer([new Float32Array(SR)]))
+  assert.equal(editor.performPaste(1), true)
+
+  const pasted = editor.state.segments.at(-1)
+  assert.equal(pasted.sourceBuffer.numberOfChannels, 1)
+  assert.equal(pasted.sourceBuffer.length, SR / 2, 'only the part that plays is kept')
+  assert.ok(editor.getPeakCache(pasted.sourceBufferId))
+  assert.equal(editor.getBuffer(pasted.sourceBufferId), pasted.sourceBuffer)
+  const [out] = renderRegionToBuffer(editor.state.segments, 0, 1.5, SR, 1)
+  assert.ok(Math.abs(out[1000 + 100] - (0.35 - 0.5) / 2) < 1e-6)
+  assert.ok(Math.abs(ramp.data[0][350] - 0.35) < 1e-6, 'the source is untouched')
+
+  editor.createDocument('stereo2.wav', stereo())
+  editor.performPaste(0)
+  assert.equal(editor.state.segments[0].sourceBuffer, ramp)
+})
+
+test('a restored file is as wide as its widest clip', () => {
+  const editor = useEditorState()
+  const mono = new FakeBuffer([new Float32Array(SR)])
+  const both = new Map([['m', mono], ['s', stereo()]])
+  const at = (id, outputStart) => ({ id, sourceBufferId: id, sourceStart: 0, sourceEnd: 1, outputStart })
+  const id = editor.restoreDocument({ name: 'x.wav', segments: [at('m', 0), at('s', 1)], selection: null }, both)
+  assert.equal(editor.getDocument(id).currentFile.channels, 2)
 })
