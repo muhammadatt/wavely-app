@@ -1,4 +1,5 @@
 <script setup>
+import BaseButton from '../ui/BaseButton.vue'
 import { ref } from 'vue'
 
 import { useMarkers } from '../../composables/useMarkers.js'
@@ -71,20 +72,17 @@ function auditionRange(m) {
     <div class="p-4 flex flex-col gap-4">
       <div class="mk-card">
         <span class="mk-caption">Add</span>
-        <button type="button" class="mk-action" :disabled="!hasFile" @click="addPoint">
+        <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile" @click="addPoint">
           <Icon name="markers" :size="13" :stroke-width="2" />
           Marker at playhead
           <span class="mk-key">M</span>
-        </button>
-        <button
-          type="button" class="mk-action"
-          :disabled="!hasSelection"
+        </BaseButton>
+        <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasSelection"
           :title="hasSelection ? '' : 'Select some audio first'"
-          @click="addRange"
-        >
+          @click="addRange">
           <Icon name="selectAll" :size="13" :stroke-width="2" />
           Range from selection
-        </button>
+        </BaseButton>
         <p class="mk-note">
           A marker names a place. A range names a piece of audio — only ranges
           become files.
@@ -101,7 +99,6 @@ function auditionRange(m) {
             @click="resetSettings"
           >Reset</button>
         </div>
-
 
         <button
           type="button" class="mk-disclose" :aria-expanded="showPhraseSettings"
@@ -143,32 +140,25 @@ function auditionRange(m) {
           <span class="mk-unit">ms</span>
         </div>
 
-        <button
-          type="button" class="mk-action" :disabled="!hasFile || scanning"
+        <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || scanning"
           title="Measure this recording and fill both levels in"
-          @click="findLevels"
-        >
+          @click="findLevels">
           <Icon name="statistics" :size="13" :stroke-width="2" />
           Set levels from audio
-        </button>
+        </BaseButton>
         </template>
-        <button
-          type="button" class="mk-action is-go" :disabled="!hasFile || scanning"
-          @click="findPhrasesAndMark"
-        >
+        <BaseButton color="primary" :pill="false" block size="md" :disabled="!hasFile || scanning"
+          @click="findPhrasesAndMark">
           <Icon name="markers" :size="13" :stroke-width="2" />
           <span v-if="scanning">Scanning…</span>
           <span v-else>Mark phrases</span>
-        </button>
-        <button
-          type="button" class="mk-action"
-          :disabled="!hasSelection || scanning"
+        </BaseButton>
+        <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasSelection || scanning"
           :title="hasSelection ? 'Move the edges in past the silence' : 'Select some audio first'"
-          @click="trimSelectionToPhrase"
-        >
+          @click="trimSelectionToPhrase">
           <Icon name="selectAll" :size="13" :stroke-width="2" />
           Shrink selection to audio
-        </button>
+        </BaseButton>
         <p class="mk-note">
           Marks each run of audio as a range — phrases in a read, hits in a
           loop. Scans the selection, or the whole file when nothing is
@@ -181,14 +171,12 @@ function auditionRange(m) {
            selection is one range, so they are stepped through instead. -->
       <div class="mk-card">
         <span class="mk-caption">Silences</span>
-        <button
-          type="button" class="mk-action" :disabled="!hasFile || scanning"
-          @click="findSilences"
-        >
+        <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || scanning"
+          @click="findSilences">
           <Icon name="statistics" :size="13" :stroke-width="2" />
           <span v-if="scanning">Scanning…</span>
           <span v-else>Find silences</span>
-        </button>
+        </BaseButton>
 
         <template v-if="silences.length">
           <p class="mk-found">
@@ -196,20 +184,20 @@ function auditionRange(m) {
             {{ formatSpan(lastScan?.silentSeconds ?? 0) }} in all
           </p>
           <div class="mk-pair">
-            <button type="button" class="mk-action" @click="stepSilence(-1)">‹ Hear</button>
-            <button type="button" class="mk-action" @click="stepSilence(1)">Hear ›</button>
+            <BaseButton color="ghost" :pill="false" block size="md" @click="stepSilence(-1)">‹ Hear</BaseButton>
+            <BaseButton color="ghost" :pill="false" block size="md" @click="stepSilence(1)">Hear ›</BaseButton>
           </div>
           <p v-if="silenceIndex >= 0" class="mk-found">
             Playing silence {{ silenceIndex + 1 }} of {{ silences.length }} — press Play
           </p>
-          <button type="button" class="mk-action is-warn" @click="deleteSilences()">
+          <BaseButton color="ghost" :pill="false" block size="md" class="mk-warn" @click="deleteSilences()">
             <Icon name="close" :size="12" :stroke-width="2.5" />
             Delete them
-          </button>
-          <button type="button" class="mk-action is-warn" @click="deleteSilences({ mark: true })">
+          </BaseButton>
+          <BaseButton color="ghost" :pill="false" block size="md" class="mk-warn" @click="deleteSilences({ mark: true })">
             <Icon name="markers" :size="13" :stroke-width="2" />
             Delete and mark the cuts
-          </button>
+          </BaseButton>
         </template>
         <p class="mk-note">
           Listen to a few before deleting — a level set too high eats the ends
@@ -302,16 +290,13 @@ function auditionRange(m) {
           <label class="mk-sub" for="mk-seq">Start at</label>
           <input id="mk-seq" v-model.number="seqStart" type="number" min="0" step="1">
         </div>
-        <button
-          type="button" class="mk-action is-go"
-          :disabled="sliceCount === 0 || isExporting || tooManySlices"
+        <BaseButton color="primary" :pill="false" block size="md" :disabled="sliceCount === 0 || isExporting || tooManySlices"
           :title="tooManySlices ? 'Too many ranges' : ''"
-          @click="openExport"
-        >
+          @click="openExport">
           <Icon name="export" :size="13" :stroke-width="2" />
           <span v-if="sliceCount">Export {{ sliceCount }} range{{ sliceCount === 1 ? '' : 's' }}…</span>
           <span v-else>No ranges to export</span>
-        </button>
+        </BaseButton>
         <p class="mk-note">
           One WAV per range, zipped, numbered from the name. You get the list
           to check and edit first.
@@ -321,13 +306,10 @@ function auditionRange(m) {
       <div class="mk-card">
         <span class="mk-caption">Label file</span>
         <div class="flex gap-2">
-          <button type="button" class="mk-action flex-1 justify-center" @click="fileInput.click()">
+          <BaseButton color="ghost" :pill="false" block size="md" class="flex-1 justify-center" @click="fileInput.click()">
             Import
-          </button>
-          <button
-            type="button" class="mk-action flex-1 justify-center"
-            :disabled="!markers.length" @click="exportLabels"
-          >Export</button>
+          </BaseButton>
+          <BaseButton color="ghost" :pill="false" block size="md" class="flex-1 justify-center" :disabled="!markers.length" @click="exportLabels">Export</BaseButton>
         </div>
         <p class="mk-note">
           Audacity label format — readable by Audacity and most transcription
@@ -364,32 +346,6 @@ function auditionRange(m) {
     already guessed. They are now raised: a gradient, a visible edge, a top
     highlight and a shadow, which is what the rest of the app's chrome buttons
     do, and they press. */
-.mk-action {
-  display: flex; align-items: center; gap: 9px; width: 100%;
-  padding: 10px 13px; border-radius: 10px;
-  background: linear-gradient(rgba(255, 255, 255, .11), rgba(255, 255, 255, .055));
-  border: 1px solid rgba(255, 255, 255, .17);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 1px 2px rgba(0, 0, 0, .3);
-  color: #f2fbfc; font-size: 12px; font-weight: 600; cursor: pointer;
-  transition: background .15s ease, border-color .15s ease, transform .06s ease;
-}
-.mk-action:hover:not(:disabled) {
-  background: linear-gradient(rgba(255, 180, 84, .22), rgba(255, 180, 84, .1));
-  border-color: rgba(255, 180, 84, .55);
-}
-.mk-action:active:not(:disabled) { transform: translateY(1px); }
-/* The one that does the work in each card is filled, so a card has an obvious
-   primary rather than three equal rows. */
-.mk-action.is-go {
-  background: linear-gradient(rgba(93, 240, 176, .3), rgba(93, 240, 176, .17));
-  border-color: rgba(93, 240, 176, .55);
-  color: #eafff6;
-}
-.mk-action.is-go:hover:not(:disabled) {
-  background: linear-gradient(rgba(93, 240, 176, .4), rgba(93, 240, 176, .24));
-  border-color: rgba(93, 240, 176, .75);
-}
-.mk-action:disabled { opacity: .38; cursor: default; box-shadow: none; }
 
 .mk-disclose {
   display: flex; align-items: center; gap: 6px; width: 100%;
@@ -416,19 +372,10 @@ function auditionRange(m) {
 }
 
 .mk-pair { display: flex; gap: 6px; }
-.mk-pair .mk-action { flex: 1; min-width: 0; justify-content: center; padding: 8px 6px; font-size: 11.5px; }
+
 .mk-found {
   font-family: 'JetBrains Mono', monospace; font-size: 10px;
   color: rgba(255, 180, 84, .75);
-}
-.mk-action.is-warn {
-  background: linear-gradient(rgba(255, 138, 128, .2), rgba(255, 138, 128, .1));
-  border-color: rgba(255, 138, 128, .42);
-  color: #ffe2de;
-}
-.mk-action.is-warn:hover:not(:disabled) {
-  background: linear-gradient(rgba(255, 138, 128, .3), rgba(255, 138, 128, .16));
-  border-color: rgba(255, 138, 128, .65);
 }
 
 .mk-field { display: flex; align-items: center; gap: 8px; }
@@ -512,4 +459,13 @@ function auditionRange(m) {
   transition: background-color .12s ease, color .12s ease;
 }
 .mk-del:hover { background: rgba(255, 138, 128, .22); color: #ff8a80; }
+/* The app's own BaseButton does the look: ghost for the quiet rows, primary
+   (its cyan fill) for the one that does the work in a card, and a destructive
+   one is the ordinary button with coral TEXT, as "Discard for good" is
+   (EmptyState's .try-own.danger). Only layout lives here. (owner, December
+   2026: these were a hand-rolled gradient with a coloured outline, in three
+   colours, a style used nowhere else — and a copied hex is how that drifts
+   again, so the component is the source now.) */
+.mk-warn { --btn-fg: #ff8a80; color: #ff8a80; }
+.mk-pair > * { flex: 1; min-width: 0; }
 </style>

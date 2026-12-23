@@ -1,4 +1,5 @@
 <script setup>
+import BaseButton from '../ui/BaseButton.vue'
 import { onMounted, onUnmounted } from 'vue'
 
 import { useMarkers } from '../../composables/useMarkers.js'
@@ -77,19 +78,16 @@ const isDuplicate = row => row.include && duplicateNames.value.has(row.name.trim
       </p>
 
       <footer class="xr-foot">
-        <button type="button" class="xr-btn" :disabled="isExporting" @click="closeExport">Cancel</button>
-        <button
-          type="button" class="xr-btn is-go"
-          :disabled="isExporting || includedCount === 0"
-          @click="exportRanges"
-        >
+        <BaseButton color="ghost" :pill="false" size="sm" :disabled="isExporting" @click="closeExport">Cancel</BaseButton>
+        <BaseButton color="primary" :pill="false" size="sm" :disabled="isExporting || includedCount === 0"
+          @click="exportRanges">
           <span v-if="isExporting">
             Rendering {{ Math.min(exportProgress.done + 1, exportProgress.total) }}
             of {{ exportProgress.total }}…
           </span>
           <span v-else-if="includedCount">Export {{ includedCount }} file{{ includedCount === 1 ? '' : 's' }}</span>
           <span v-else>Nothing ticked</span>
-        </button>
+        </BaseButton>
       </footer>
     </div>
   </div>
@@ -160,17 +158,5 @@ const isDuplicate = row => row.include && duplicateNames.value.has(row.name.trim
 .xr-warn { margin: 0; font-size: 10.5px; line-height: 1.45; color: #ff8a80; }
 
 .xr-foot { display: flex; justify-content: flex-end; gap: 8px; }
-.xr-btn {
-  padding: 9px 15px; border-radius: 9px;
-  background: linear-gradient(rgba(255, 255, 255, .11), rgba(255, 255, 255, .055));
-  border: 1px solid rgba(255, 255, 255, .17);
-  color: #f2fbfc; font-size: 12px; font-weight: 600; cursor: pointer;
-}
-.xr-btn:hover:not(:disabled) { background: linear-gradient(rgba(255, 255, 255, .16), rgba(255, 255, 255, .085)); }
-.xr-btn.is-go {
-  background: linear-gradient(rgba(93, 240, 176, .3), rgba(93, 240, 176, .17));
-  border-color: rgba(93, 240, 176, .55); color: #eafff6;
-}
-.xr-btn.is-go:hover:not(:disabled) { background: linear-gradient(rgba(93, 240, 176, .4), rgba(93, 240, 176, .24)); }
-.xr-btn:disabled { opacity: .38; cursor: default; }
+
 </style>

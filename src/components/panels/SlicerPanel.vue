@@ -1,4 +1,5 @@
 <script setup>
+import BaseButton from '../ui/BaseButton.vue'
 import { ref } from 'vue'
 
 import { useSlicer } from '../../composables/useSlicer.js'
@@ -45,14 +46,12 @@ const showSettings = ref(false)
     <!-- Header lives in ContextPanel, which renders it from the registry entry -->
     <div class="p-4 flex flex-col gap-4">
       <div class="sl-card">
-        <button
-          type="button" class="sl-action is-go" :disabled="!hasFile || scanning"
-          @click="sliceAtTransients"
-        >
+        <BaseButton color="primary" :pill="false" block size="md" :disabled="!hasFile || scanning"
+          @click="sliceAtTransients">
           <Icon name="split" :size="14" :stroke-width="2" />
           <span v-if="scanning">Scanning…</span>
           <span v-else>Slice at hits</span>
-        </button>
+        </BaseButton>
         <p class="sl-note">
           Finds each hit and makes the audio between them a range. Works where
           the level never drops — a kick under a bassline. Scans the selection,
@@ -105,20 +104,20 @@ const showSettings = ref(false)
       <div class="sl-card">
         <span class="sl-caption">Step through the hits</span>
         <div class="sl-pair">
-          <button type="button" class="sl-action" :disabled="!hasFile || finding" @click="prevHit">
+          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding" @click="prevHit">
             ‹ Hit <span class="sl-key">[</span>
-          </button>
-          <button type="button" class="sl-action" :disabled="!hasFile || finding" @click="nextHit">
+          </BaseButton>
+          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding" @click="nextHit">
             Hit › <span class="sl-key">]</span>
-          </button>
+          </BaseButton>
         </div>
         <div class="sl-pair">
-          <button type="button" class="sl-action" :disabled="!hasFile || finding" @click="extendToPrevHit">
+          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding" @click="extendToPrevHit">
             ‹ Select <span class="sl-key">{</span>
-          </button>
-          <button type="button" class="sl-action" :disabled="!hasFile || finding" @click="extendToNextHit">
+          </BaseButton>
+          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding" @click="extendToNextHit">
             Select › <span class="sl-key">}</span>
-          </button>
+          </BaseButton>
         </div>
         <p class="sl-note">
           Moves the playhead hit by hit, or grows the selection to the next
@@ -144,7 +143,7 @@ const showSettings = ref(false)
   color: rgba(255, 255, 255, .42);
 }
 .sl-pair { display: flex; gap: 6px; }
-.sl-pair .sl-action { flex: 1; min-width: 0; padding: 8px 6px; font-size: 11.5px; }
+
 .sl-key {
   padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .09);
   font-family: 'JetBrains Mono', monospace; font-size: 9.5px;
@@ -157,33 +156,6 @@ const showSettings = ref(false)
   font-family: 'JetBrains Mono', monospace; font-size: 10px;
   color: rgba(255, 180, 84, .7);
 }
-
-/* The one shared button look — see MarkersPanel for why these read as raised
-   rather than as flat tinted rows. */
-.sl-action {
-  display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%;
-  padding: 11px 13px; border-radius: 10px;
-  background: linear-gradient(rgba(255, 255, 255, .11), rgba(255, 255, 255, .055));
-  border: 1px solid rgba(255, 255, 255, .17);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 1px 2px rgba(0, 0, 0, .3);
-  color: #f2fbfc; font-size: 12.5px; font-weight: 600; cursor: pointer;
-  transition: background .15s ease, border-color .15s ease, transform .06s ease;
-}
-.sl-action:hover:not(:disabled) {
-  background: linear-gradient(rgba(255, 255, 255, .16), rgba(255, 255, 255, .085));
-  border-color: rgba(255, 255, 255, .26);
-}
-.sl-action:active:not(:disabled) { transform: translateY(1px); }
-.sl-action.is-go {
-  background: linear-gradient(rgba(93, 240, 176, .3), rgba(93, 240, 176, .17));
-  border-color: rgba(93, 240, 176, .55);
-  color: #eafff6;
-}
-.sl-action.is-go:hover:not(:disabled) {
-  background: linear-gradient(rgba(93, 240, 176, .4), rgba(93, 240, 176, .24));
-  border-color: rgba(93, 240, 176, .75);
-}
-.sl-action:disabled { opacity: .38; cursor: default; box-shadow: none; }
 
 .sl-disclose {
   display: flex; align-items: center; gap: 6px; width: 100%;
@@ -222,4 +194,6 @@ const showSettings = ref(false)
   font-family: 'JetBrains Mono', monospace; font-size: 11px;
   color: rgba(255, 255, 255, .6);
 }
+/* BaseButton does the look (see MarkersPanel). Only layout here. */
+.sl-pair > * { flex: 1; min-width: 0; }
 </style>
