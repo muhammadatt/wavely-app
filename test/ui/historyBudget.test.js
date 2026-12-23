@@ -78,7 +78,7 @@ function setup(t, budgetBytes) {
   const editor = useEditorState()
   // Other tests' files would count as live and as pool bytes: start clean.
   for (const d of [...editor.appState.documents]) editor.closeDocument(d.id)
-  editor.appState.clipboard = null
+  editor.appState.clips = []
   const prev = setHistoryBudgetBytes(budgetBytes)
   t.after(() => setHistoryBudgetBytes(prev))
   const { docId } = editor.createDocument(`budget-${Math.random()}.wav`, fakeBuffer())

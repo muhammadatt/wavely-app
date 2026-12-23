@@ -15,13 +15,14 @@ import {
 test('the menu lists every effect, but not the one-tap edits or other surfaces', () => {
   const ops = [
     { id: 'cut', category: 'edit', surface: 'immediate' },
+    { id: 'reverse', category: 'edit', surface: 'immediate', mobile: true },
     { id: 'trim', category: 'edit', surface: 'rail' },
     { id: 'fade', category: 'level', surface: 'rail' },
     { id: 'fet-punch', category: 'dynamics', surface: 'window' },
     { id: 'presets', category: 'master', surface: 'rail' },
     { id: 'plugin-chain', category: null, surface: 'window' },
   ]
-  assert.deepEqual(mobileMenuOperations(ops).map(o => o.id), ['trim', 'fade', 'fet-punch'])
+  assert.deepEqual(mobileMenuOperations(ops).map(o => o.id), ['reverse', 'trim', 'fade', 'fet-punch'])
 })
 
 test('the group order names every toolbar category but the excluded ones', () => {

@@ -188,7 +188,9 @@ export function renderWaveform(canvas, options) {
   // the reference design's layering (grid behind the waveform, inside the
   // same box, rather than a separate ruler strip above it). Spans the full
   // height: the time axis is shared by every lane.
-  if (showTimeGrid) drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration)
+  const rulerStep = showTimeGrid
+    ? drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration)
+    : 0
 
   // The edge margin past either end of the file (audio/viewGutter.js: touch
   // screens only, so a selection edge at the file's end is not in Android's
@@ -224,7 +226,7 @@ export function renderWaveform(canvas, options) {
     }
   }
 
-  if (segments.length === 0 || !sampleRate) return
+  if (segments.length === 0 || !sampleRate) return rulerStep
 
   const samplesPerPx = sampleRate / pixelsPerSecond
 
@@ -263,6 +265,13 @@ export function renderWaveform(canvas, options) {
         if (i === 0) ctx.moveTo(x, yTop)
         else ctx.lineTo(x, yTop)
       }
+      // Run the last column out to the segment's end, a hair into the next one:
+      // the points alone stop a pixel short, which left a dark line at every
+      // join and drew a segment narrower than a pixel as nothing.
+      const last = peaks[peaks.length - 1]
+      const xEnd = Math.min(logicalWidth, Math.max(visibleStartPx + peaks.length - 1, visibleEndPx + 0.5))
+      ctx.lineTo(xEnd, centerY + last.max * amplitude)
+      ctx.lineTo(xEnd, centerY + last.min * amplitude)
       for (let i = peaks.length - 1; i >= 0; i--) {
         const x = visibleStartPx + i
         const yBottom = centerY + peaks[i].min * amplitude
@@ -277,6 +286,7 @@ export function renderWaveform(canvas, options) {
   // Lane labels last, so they sit above the waveform fill rather than under it.
   if (lanes > 1) drawLaneLabels(ctx, lanes, laneTop, laneHeight)
 
+  return rulerStep
 }
 
 /**
@@ -444,7 +454,7 @@ export function formatRulerTime(seconds, tickInterval = 1) {
 /**
  * Draw vertical time-grid lines + labels inside the waveform box, near the
  * top edge — the reference design overlays these on the waveform itself
- * rather than in a separate ruler strip.
+ * rather than in a separate ruler strip. Returns the seconds between marks.
  */
 function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration = Infinity) {
   ctx.fillStyle = 'rgba(255,255,255,.32)'
@@ -530,6 +540,8 @@ function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSec
     ctx.fillText(label, drawX, 13)
     lastLabelRight = left + width
   }
+
+  return tickInterval
 }
 
 /**

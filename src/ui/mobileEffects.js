@@ -6,7 +6,8 @@
  * desktop panels, scaled, so there is no reason to hold any back — the Plugin
  * Chain already offers them all). The one-tap edit verbs (Cut, Copy, Paste,
  * Select All, registry `surface: 'immediate'`) are left out: the selection
- * bar holds them. Trim, Split and Silence stay, under Edit, for the choices
+ * bar holds them — an immediate op the bar has no button for (Reverse) says
+ * `mobile: true` and is listed. Trim, Split and Silence stay, under Edit, for the choices
  * their panels carry (trim before / after, split at the playhead or the
  * selection's edges).
  *
@@ -32,7 +33,7 @@ export function mobileMenuOperations(operations) {
   return operations.filter(op =>
     op.category
     && !MOBILE_EXCLUDED_CATEGORIES.has(op.category)
-    && op.surface !== 'immediate')
+    && (op.surface !== 'immediate' || op.mobile))
 }
 
 /**

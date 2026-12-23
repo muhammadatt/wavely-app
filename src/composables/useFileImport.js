@@ -6,7 +6,7 @@ import { readSourceFormat } from '../audio/sourceFormat.js'
 import { isCancellation } from '../audio/fileSave.js'
 import { useWorkingFolder } from './useWorkingFolder.js'
 import {
-  checkImport, estimateDecodedBytes, importMessage, isMobileDevice, memoryBudget,
+  checkImport, estimateDecodedBytes, importMessage, CLOSABLE_BYTES, isMobileDevice, memoryBudget,
 } from '../platform/memoryBudget.js'
 
 /**
@@ -30,7 +30,7 @@ const isImporting = ref(false)
 const importProgress = ref({ done: 0, total: 0 })
 
 export function useFileImport() {
-  const { createDocument, getAudioContext, setPeakCache, showToast, poolBytes } = useEditorState()
+  const { createDocument, getAudioContext, setPeakCache, showToast, poolBytes, clipOnlyBytes, clearClips } = useEditorState()
 
   /**
    * Whether a file's decoded audio fits in this device's memory budget
@@ -50,10 +50,16 @@ export function useFileImport() {
     const { action, peakBytes } = checkImport({
       newBytes, fileBytes: file.size, poolBytes: poolBytes.value, budgetBytes, mobile,
     })
+    const clipBytes = action === 'refuse' ? clipOnlyBytes() : 0
     const message = importMessage(action, {
-      fileName: file.name, newBytes, peakBytes, poolBytes: poolBytes.value, budgetBytes, mobile,
+      fileName: file.name, newBytes, peakBytes, poolBytes: poolBytes.value, clipBytes, budgetBytes, mobile,
     })
-    if (message) showToast(message, action === 'refuse' ? 12000 : 9000, { tone: 'warn' })
+    // The Clipboards panel needs an open file, which there may not be here.
+    const clear = clipBytes < CLOSABLE_BYTES ? null : {
+      label: 'Clear clipboards',
+      run: () => { clearClips(); showToast('Clipboards cleared. Try opening the file again.') },
+    }
+    if (message) showToast(message, action === 'refuse' ? 12000 : 9000, { tone: 'warn', action: clear })
     return action
   }
 

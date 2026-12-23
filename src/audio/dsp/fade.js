@@ -61,7 +61,7 @@ export function applyFade(channels, direction, curve) {
  * whole sample the last rendered sample is never played.
  */
 export function playedSampleCount(seconds, sampleRate) {
-  return Math.floor(seconds * sampleRate + 1e-9)
+  return Math.floor(seconds * sampleRate + 1e-6)
 }
 
 /**

@@ -45,6 +45,12 @@ export const ICONS = {
   trim: '<path d="M6 2v14a2 2 0 002 2h14"/><path d="M18 22V8a2 2 0 00-2-2H2"/>',
   // A waveform with a gap opened in it.
   insertSilence: '<path d="M2.5 9.5v5M6 6v12M18 6v12M21.5 9.5v5M12 9v6M9 12h6"/>',
+  // A wave between two selection edges.
+  selectionEdges: '<path d="M4 4v16M20 4v16"/><path d="M4 12c2.7-7 5.3-7 8 0s5.3 7 8 0"/>',
+  reverse: '<path d="M11 6 4 12l7 6V6ZM20 6l-7 6 7 6V6Z"/>',
+  // The two channels crossing over.
+  channelMixer: '<path d="M3 7h4c5 0 5 10 10 10h4M3 17h4c5 0 5-10 10-10h4"/>',
+  invert: '<path d="M3 12h18M3 12c2.5-9 6.5-9 9 0"/><path d="M12 12c2.5 9 6.5 9 9 0"/>',
   // Two channels joining into one.
   mono: '<path d="M3 6h4c4 0 4 6 8 6h6M3 18h4c4 0 4-6 8-6"/><path d="m18 9 3 3-3 3"/>',
   silence: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>',
@@ -55,6 +61,9 @@ export const ICONS = {
   cut: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>',
   paste: '<path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>',
+  copyToNew: '<path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M19 8v11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l5 5Z"/><path d="M13 11v6M10 14h6"/>',
+  pasteToNew: '<path d="M8 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M12 10v6M9 13h6"/>',
+  clipboards: '<path d="M15 5h2a2 2 0 0 1 2 2v9M8 9H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2"/><rect x="7" y="7" width="5" height="4" rx="1"/><path d="M8 4a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v2"/>',
   selectAll: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
   deselect: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m9.5 9.5 5 5"/><path d="m14.5 9.5-5 5"/>',
 
