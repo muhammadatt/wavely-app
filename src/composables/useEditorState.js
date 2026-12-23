@@ -15,6 +15,25 @@ import {
   insertSegments,
   replaceRegionWithBuffer,
 } from '../audio/operations.js'
+import {
+  createMarker,
+  addMarker as addMarkerTo,
+  removeMarker,
+  renameMarker,
+  moveMarker,
+  setMarkerEdge,
+  makeRange,
+  makePoint,
+  mergeMarkers,
+  rangesOf,
+  markerEnd,
+  isRange,
+  markersAfterDelete,
+  markersAfterTrimTo,
+  markersAfterInsert,
+  clampMarkers,
+} from '../audio/markers.js'
+import { zeroCrossingNear } from '../audio/zeroCross.js'
 import { stopPlayback } from '../audio/playback.js'
 import { getDefaultOutputProfile, isOutputProfileLocked } from '../audio/presets.js'
 import { createAudioContext, onContextStopped, resumeIfStopped } from '../platform/audioSession.js'
@@ -47,15 +66,17 @@ const DOC_FIELDS = new Set([
   'currentFile', 'selectedPreset', 'selectedOutputProfile', 'processingReport',
   'isProcessing', 'processingMessage', 'processingStage', 'processingProgress',
   'undoCount', 'redoCount', 'status', 'name',
-  'revision', 'savedRevision',
+  'revision', 'savedRevision', 'markers',
 ])
 
 // Returned for document fields when no document is open. The empty segments
 // array is shared and never mutated — handing out a fresh [] on every read
 // would retrigger every watcher that depends on it.
 const EMPTY_SEGMENTS = Object.freeze([])
+const EMPTY_MARKERS = Object.freeze([])
 const DOC_FIELD_FALLBACKS = {
   segments: EMPTY_SEGMENTS,
+  markers: EMPTY_MARKERS,
   selection: null,
   playhead: 0,
   isPlaying: false,
@@ -253,6 +274,10 @@ function copySelection(sel) {
 function snapshot(doc, label, selection = doc.selection) {
   return {
     segments: cloneSegments(doc.segments),
+    // Markers are part of the timeline's state: an undo that put the audio
+    // back but left the markers where the edit moved them would leave every
+    // name pointing at the wrong audio.
+    markers: [...doc.markers],
     selection: copySelection(selection),
     label,
     revision: doc.revision,
@@ -479,6 +504,7 @@ export function useEditorState() {
     const entry = from.pop()
     to.push(snapshot(doc, entry.label))
     doc.segments = entry.segments
+    doc.markers = entry.markers ?? []
     doc.revision = entry.revision
     doc.currentFile.channels = entry.channels
     doc.currentFile.sampleRate = entry.sampleRate
@@ -559,6 +585,7 @@ export function useEditorState() {
       name,
       status: 'ready', // 'ready' | 'processing' | 'error'
       segments: [segment],
+      markers: [],
       selection: null,
       playhead: 0,
       isPlaying: false,
@@ -864,6 +891,7 @@ export function useEditorState() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('trim to selection')
     const { start, end } = selectionOnGrid()
+    state.markers = markersAfterTrimTo(state.markers, start, end)
     state.segments = trimToSelection(state.segments, start, end)
     state.selection = null
     state.playhead = 0
@@ -873,6 +901,8 @@ export function useEditorState() {
   function performTrimBefore() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('trim before selection')
+    // Trimming the head is a delete of [0, t) as far as markers are concerned.
+    state.markers = markersAfterDelete(state.markers, 0, onGrid(state.selection.start))
     state.segments = trimBefore(state.segments, onGrid(state.selection.start))
     state.selection = null
     state.playhead = 0
@@ -882,6 +912,7 @@ export function useEditorState() {
   function performTrimAfter() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('trim after selection')
+    state.markers = markersAfterTrimTo(state.markers, 0, onGrid(state.selection.end))
     state.segments = trimAfter(state.segments, onGrid(state.selection.end))
     const dur = getTimelineDuration(state.segments)
     state.selection = null
@@ -905,6 +936,7 @@ export function useEditorState() {
     position = onGrid(position)
     duration = toSample(duration, state.currentFile?.sampleRate)
     state.segments = insertSilence(state.segments, position, duration)
+    state.markers = markersAfterInsert(state.markers, position, duration)
     state.selection = selectionAfterInsert(state.selection, position, duration)
     smoothJoinsAt([position, position + duration])
     return true
@@ -998,6 +1030,7 @@ export function useEditorState() {
     const { start, end } = selectionOnGrid()
     toClipboard(clipOf(start, end))
     state.segments = deleteRegion(state.segments, start, end)
+    state.markers = markersAfterDelete(state.markers, start, end)
     smoothJoinsAt([start])
     state.selection = null
     // Cutting the tail can leave the playhead past the end of the shortened
@@ -1037,6 +1070,7 @@ export function useEditorState() {
       }
     }
     state.segments = insertSegments(state.segments, position, clip)
+    state.markers = markersAfterInsert(state.markers, position, getTimelineDuration(clip))
     smoothJoinsAt([position, position + getTimelineDuration(clip)])
     return true
   }
@@ -1083,6 +1117,150 @@ export function useEditorState() {
     pushUndo('the conversion to stereo')
     setFileChannels(2)
     return true
+  }
+
+  // ── Markers ────────────────────────────────────────────────────────────────
+  // A marker is a point or a range (audio/markers.js). Points annotate;
+  // ranges are the slices that export and split act on. Nothing is derived
+  // from the space between two markers.
+
+  /** The marked ranges, in order — the slices. */
+  const ranges = computed(() => rangesOf(state.markers))
+
+  /**
+   * Resolve a requested marker time.
+   *
+   * ⚠ ALWAYS ON THE SAMPLE GRID. A marker is a cut point and a cut can only
+   * fall between two samples; left sub-sample it is rounded by every consumer
+   * in turn, and a slice export came out a sample long per cut.
+   *
+   * Zero-crossing snapping rides on `edgeSettings.snapZero` — the same switch
+   * that moves a dragged selection edge — rather than a toggle of its own.
+   * Two controls for "put my edges where it will not click" is one too many,
+   * and the marker-only one implied the setting did less than it does.
+   */
+  function placeMarkerTime(time) {
+    const dur = totalDuration.value
+    const clamped = Math.max(0, Math.min(time, dur))
+    if (!edgeSettings.snapZero) return onGrid(clamped)
+    const sampleRate = state.currentFile?.sampleRate
+    if (!(sampleRate > 0)) return onGrid(clamped)
+    const zero = zeroCrossingNear(state.segments, clamped, 'nearest', { sampleRate, duration: dur })
+    return onGrid(zero ?? clamped)
+  }
+
+  /** Commit a new marker set under one undo step. Returns whether it changed. */
+  function commitMarkers(next, label) {
+    if (!activeDocument.value || editBlockedByProcessing()) return false
+    pushUndo(label)
+    state.markers = next
+    return true
+  }
+
+  /** A point at `time`. Returns its id, or null when one is already there. */
+  function dropMarker(time = state.playhead, { name = '' } = {}) {
+    if (!activeDocument.value || totalDuration.value <= 0) return null
+    const marker = createMarker(placeMarkerTime(time), { name })
+    const next = addMarkerTo(state.markers, marker)
+    // addMarker collapses onto a coincident point, so an unchanged length
+    // means there was already one here and this was a no-op.
+    if (next.length === state.markers.length) return null
+    return commitMarkers(next, 'add marker') ? marker.id : null
+  }
+
+  /**
+   * One range over the selection.
+   *
+   * ⚠ ONE RANGE, NOT TWO POINTS. Cool Edit: "The easiest way to make a range
+   * is to highlight a selection in the waveform. Then add a cue" (p. 88).
+   * The points-only model had to drop a marker at each edge and leave the
+   * user to infer that the span between them was a thing.
+   */
+  function addRangeFromSelection(name = '') {
+    if (!state.selection || !activeDocument.value) return null
+    const { start, end } = state.selection
+    const marker = createMarker(placeMarkerTime(start), { end: placeMarkerTime(end), name })
+    if (!isRange(marker) || marker.end <= marker.start) return null
+    return commitMarkers(addMarkerTo(state.markers, marker), 'add range') ? marker.id : null
+  }
+
+  const hasMarker = id => state.markers.some(m => m.id === id)
+
+  function deleteMarker(id) {
+    if (!hasMarker(id)) return false
+    return commitMarkers(removeMarker(state.markers, id), 'delete marker')
+  }
+
+  function clearMarkers() {
+    if (state.markers.length === 0) return false
+    return commitMarkers([], 'clear markers')
+  }
+
+  function renameMarkerById(id, name) {
+    if (!hasMarker(id)) return false
+    return commitMarkers(renameMarker(state.markers, id, name), 'rename marker')
+  }
+
+  /** Move a marker bodily; a range keeps its length. */
+  function setMarkerTime(id, start) {
+    if (!hasMarker(id)) return false
+    return commitMarkers(moveMarker(state.markers, id, placeMarkerTime(start)), 'move marker')
+  }
+
+  /** Drag one edge of a range. `edge` is 'start' or 'end'. */
+  function setMarkerEdgeTime(id, edge, time) {
+    if (!hasMarker(id)) return false
+    const next = setMarkerEdge(state.markers, id, edge, placeMarkerTime(time))
+    return commitMarkers(next, 'move marker edge')
+  }
+
+  /** Cool Edit's Make Range (p. 89): the end runs to the next marker. */
+  function convertToRange(id) {
+    const next = makeRange(state.markers, id, totalDuration.value)
+    if (next === state.markers) return false
+    return commitMarkers(next, 'make range')
+  }
+
+  /** Cool Edit's Make Point (p. 89): the start survives. */
+  function convertToPoint(id) {
+    const marker = state.markers.find(m => m.id === id)
+    if (!marker || !isRange(marker)) return false
+    return commitMarkers(makePoint(state.markers, id), 'make point')
+  }
+
+  /** Cool Edit's Merge (p. 90): one range spanning the earliest and latest. */
+  function mergeMarkerIds(ids) {
+    const next = mergeMarkers(state.markers, ids)
+    if (next === state.markers) return false
+    return commitMarkers(next, 'merge markers')
+  }
+
+  /** Replace the whole set — label import. Returns how many were KEPT. */
+  function setMarkers(markers, label = 'import markers') {
+    if (!activeDocument.value) return 0
+    const kept = clampMarkers(markers, totalDuration.value)
+    return commitMarkers(kept, label) ? kept.length : 0
+  }
+
+  /**
+   * Cut the timeline at every marker edge — the owner's "convert markers to
+   * splits". A range contributes both of its edges, a point its one.
+   *
+   * Splitting inserts boundaries without changing any duration, so the
+   * markers themselves do not move. Splitting a CLONE first means a split
+   * that cuts nothing also costs no undo step, and keeps
+   * recalcOutputStarts — which writes outputStart in place — off the live
+   * segments until there is something worth undoing.
+   */
+  function performSplitAtMarkers() {
+    if (state.markers.length === 0 || editBlockedByProcessing()) return 0
+    const times = [...new Set(state.markers.flatMap(m => (isRange(m) ? [m.start, markerEnd(m)] : [m.start])))]
+    const segs = times.reduce((acc, t) => splitAtPlayhead(acc, t), cloneSegments(state.segments))
+    const cuts = segs.length - state.segments.length
+    if (cuts === 0) return 0
+    pushUndo('split at markers')
+    state.segments = segs
+    return cuts
   }
 
   // ── Selection ──────────────────────────────────────────────────────────────
@@ -1343,6 +1521,21 @@ export function useEditorState() {
     selectClip,
     toggleKeepClip,
     replaceRegion,
+
+    // Markers
+    ranges,
+    dropMarker,
+    addRangeFromSelection,
+    deleteMarker,
+    clearMarkers,
+    renameMarkerById,
+    setMarkerTime,
+    setMarkerEdgeTime,
+    convertToRange,
+    convertToPoint,
+    mergeMarkerIds,
+    setMarkers,
+    performSplitAtMarkers,
     smoothJoinsAt,
 
     // Selection / Playhead
