@@ -1,0 +1,147 @@
+/**
+ * Turning marked ranges into exportable documents.
+ *
+ * Run with:  npm test
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  sliceName,
+  prefixFromFileName,
+  sliceDocuments,
+  DEFAULT_PREFIX,
+  MAX_SLICES,
+} from '../../src/audio/slicePlan.js'
+import { createMarker } from '../../src/audio/markers.js'
+import { getTimelineDuration } from '../../src/audio/operations.js'
+
+/** A ten-second document over one buffer. */
+function doc(markers, { duration = 10, name = 'chapter-03.wav', ...rest } = {}) {
+  const buffer = {
+    duration, sampleRate: 48000, numberOfChannels: 1,
+    getChannelData: () => new Float32Array(1),
+  }
+  return {
+    markers,
+    currentFile: { name, duration, sampleRate: 48000, channels: 1 },
+    segments: [{
+      id: 's', sourceBuffer: buffer, sourceBufferId: 'b',
+      sourceStart: 0, sourceEnd: duration, outputStart: 0,
+    }],
+    ...rest,
+  }
+}
+
+const range = (start, end, name = '') => createMarker(start, { end, name })
+const names = d => sliceDocuments(d).map(s => s.name)
+
+// ── Naming ───────────────────────────────────────────────────────────────────
+
+test('a slice is the prefix and a number, plus the range name when it has one', () => {
+  assert.equal(sliceName('chapter-03', 0, 3, 1, 'Intro'), 'chapter-03 1 Intro')
+  assert.equal(sliceName('chapter-03', 1, 3, 1, ''), 'chapter-03 2')
+})
+
+test('the number is padded to the width of the run, so files sort in order', () => {
+  assert.equal(sliceName('ch', 0, 12), 'ch 01')
+  assert.equal(sliceName('ch', 9, 12), 'ch 10')
+  assert.equal(sliceName('ch', 0, 100), 'ch 001')
+})
+
+test('Seq. Start moves the first number, and the padding follows it', () => {
+  // Cool Edit p. 90: the dialog's "Seq. Start" field.
+  assert.equal(sliceName('ch', 0, 3, 7), 'ch 7')
+  assert.equal(sliceName('ch', 0, 3, 99), 'ch 099')
+  assert.deepEqual(
+    [0, 1, 2].map(i => sliceName('ch', i, 3, 9)),
+    ['ch 09', 'ch 10', 'ch 11']
+  )
+})
+
+test('path separators cannot make a directory inside the zip', () => {
+  assert.equal(sliceName('book', 0, 1, 1, 'Act 1/Scene 2'), 'book 1 Act 1-Scene 2')
+  assert.equal(sliceName('book', 0, 1, 1, 'a\\b'), 'book 1 a-b')
+})
+
+test('characters a file system refuses become spaces, not deletions', () => {
+  assert.equal(sliceName('bad:name', 0, 1), 'bad name 1')
+  assert.equal(sliceName('ch', 0, 1, 1, 'tab\there'), 'ch 1 tab here')
+  // Legal characters inside the junk survive — only the illegal ones go.
+  assert.equal(sliceName('ch', 0, 1, 1, 'q?"<>|*'), 'ch 1 q')
+})
+
+test('an unusable prefix or range name still produces a file name', () => {
+  assert.equal(sliceName('', 0, 1), `${DEFAULT_PREFIX} 1`)
+  assert.equal(sliceName('...', 0, 1), `${DEFAULT_PREFIX} 1`)
+  assert.equal(sliceName('ch', 0, 1, 1, '???'), 'ch 1')
+  assert.equal(sliceName('ch', 0, 1, 1, '   '), 'ch 1')
+})
+
+test('the default prefix is the file stem', () => {
+  assert.equal(prefixFromFileName('chapter-03.wav'), 'chapter-03')
+  assert.equal(prefixFromFileName('two.dots.mp3'), 'two.dots')
+  assert.equal(prefixFromFileName(''), DEFAULT_PREFIX)
+  assert.equal(prefixFromFileName(null), DEFAULT_PREFIX)
+})
+
+// ── Which markers become files ───────────────────────────────────────────────
+
+test('⚠ ranges become files and points do not', () => {
+  const d = doc([createMarker(2), range(3, 6, 'Take'), createMarker(8)])
+  assert.deepEqual(names(d), ['chapter-03 1 Take'])
+})
+
+test('a file with only points exports nothing', () => {
+  assert.deepEqual(sliceDocuments(doc([createMarker(2), createMarker(5)])), [])
+})
+
+test('an unmarked file exports nothing rather than one whole-file slice', () => {
+  // The old derived model made the whole file a slice when nothing was
+  // marked. Cool Edit needs a range before Batch is even active (p. 90).
+  assert.deepEqual(sliceDocuments(doc([])), [])
+})
+
+test('ranges that overlap or nest each still get their own file', () => {
+  const d = doc([range(0, 6, 'Outer'), range(2, 4, 'Inner'), range(5, 9, 'Overlap')])
+  assert.equal(names(d).length, 3)
+})
+
+// ── The documents ────────────────────────────────────────────────────────────
+
+test('each slice carries only its own audio, rebased to zero', () => {
+  const slices = sliceDocuments(doc([range(1, 4), range(6, 9)]))
+  assert.deepEqual(slices.map(s => getTimelineDuration(s.segments)), [3, 3])
+  for (const s of slices) assert.equal(s.segments[0].outputStart, 0)
+})
+
+test('building slices does not renumber the document they came from', () => {
+  const d = doc([range(1, 4), range(6, 9)])
+  const before = d.segments.map(s => ({ ...s }))
+  sliceDocuments(d)
+  assert.deepEqual(d.segments.map(s => ({ ...s })), before)
+})
+
+test('a slice is shaped like a document, which is what export consumes', () => {
+  const [slice] = sliceDocuments(doc([range(2, 5)]))
+  assert.ok(Array.isArray(slice.segments))
+  assert.equal(typeof slice.name, 'string')
+  assert.equal(slice.currentFile.sampleRate, 48000)
+})
+
+test('the source buffer is shared, not copied', () => {
+  const d = doc([range(2, 5)])
+  const original = d.segments[0].sourceBuffer
+  assert.equal(sliceDocuments(d)[0].segments[0].sourceBuffer, original)
+})
+
+test('an explicit prefix overrides the file stem', () => {
+  assert.deepEqual(names(doc([range(1, 4)], { prefix: 'take' })), ['take 1'])
+})
+
+test('an unopened document yields no slices', () => {
+  assert.deepEqual(sliceDocuments({ segments: [], markers: [], currentFile: null }), [])
+})
+
+test('the slice ceiling is well past any real chapter list', () => {
+  assert.ok(MAX_SLICES >= 200)
+})
