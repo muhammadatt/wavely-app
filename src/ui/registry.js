@@ -1,6 +1,6 @@
 import TrimPanel from '../components/panels/TrimPanel.vue'
 import SilencePanel from '../components/panels/SilencePanel.vue'
-import MonoPanel from '../components/panels/MonoPanel.vue'
+import ChannelsPanel from '../components/panels/ChannelsPanel.vue'
 import InsertSilencePanel from '../components/panels/InsertSilencePanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
 import VolumePanel from '../components/panels/VolumePanel.vue'
@@ -288,16 +288,16 @@ const ALL_OPERATIONS = [
     component: InsertSilencePanel,
   },
   {
-    id: 'convert-mono',
-    label: 'Convert to Mono',
-    desc: 'Make stereo one channel',
+    id: 'convert-channels',
+    label: 'Convert Channels',
+    desc: 'Make it mono or stereo',
     category: 'edit',
     group: 'Channels',
     icon: 'mono',
-    keywords: ['stereo to mono', 'mix down', 'mixdown', 'downmix', 'single channel', 'left channel', 'right channel', 'sum', 'one side'],
+    keywords: ['convert to mono', 'convert to stereo', 'stereo to mono', 'mono to stereo', 'mix down', 'mixdown', 'downmix', 'single channel', 'left channel', 'right channel', 'sum', 'one side'],
     requires: 'file',
     surface: 'rail',
-    component: MonoPanel,
+    component: ChannelsPanel,
   },
 
   // ---- Level (windows, plus the Fade and Volume rail views) ----

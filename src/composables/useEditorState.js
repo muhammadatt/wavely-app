@@ -251,7 +251,7 @@ function snapshot(doc, label, selection = doc.selection) {
     selection: copySelection(selection),
     label,
     revision: doc.revision,
-    // Mastering and Convert to Mono change these; undo must put them back, or
+    // Mastering and Convert Channels change these; undo must put them back, or
     // the file reports (and saves) a channel count its audio no longer has.
     channels: doc.currentFile?.channels,
     sampleRate: doc.currentFile?.sampleRate,
@@ -613,9 +613,10 @@ export function useEditorState() {
     doc.bufferId = first?.sourceBufferId ?? doc.bufferId
     doc.segments = segments
     doc.currentFile.duration = getTimelineDuration(segments)
-    // The widest clip, not the first: a stereo file that opens with a pasted
-    // mono clip is still stereo, and reading it as mono would drop its right side.
-    doc.currentFile.channels = Math.max(1, ...segments.map(s => s.sourceBuffer?.numberOfChannels ?? 1))
+    // Not the first clip's count: a stereo file can open with a pasted mono
+    // clip, or hold nothing else (Convert Channels). Older snapshots carry no
+    // count, and the widest clip is the closest answer.
+    doc.currentFile.channels = snapshot.channels ?? Math.max(1, ...segments.map(s => s.sourceBuffer?.numberOfChannels ?? 1))
     doc.selection = snapshot.selection
     doc.playhead = Math.min(snapshot.playhead ?? 0, doc.currentFile.duration)
     if (snapshot.selectedPreset) doc.selectedPreset = snapshot.selectedPreset
@@ -946,6 +947,18 @@ export function useEditorState() {
     if (doc) doc.currentFile.channels = channels
   }
 
+  /**
+   * Make a mono file stereo: the count alone, no audio. A clip with fewer
+   * channels than its file already plays and renders on every one of them
+   * (sourceChannelData), so a second copy of the samples would only cost memory.
+   */
+  function performMakeStereo() {
+    if (activeDocument.value?.currentFile?.channels !== 1 || editBlockedByProcessing()) return false
+    pushUndo('the conversion to stereo')
+    setFileChannels(2)
+    return true
+  }
+
   // ── Selection ──────────────────────────────────────────────────────────────
   function setSelection(start, end) {
     if (start === end) {
@@ -1193,6 +1206,7 @@ export function useEditorState() {
     performSilence,
     performInsertSilence,
     setFileChannels,
+    performMakeStereo,
     performSplit,
     performSplitAtSelectionEdges,
     performCut,

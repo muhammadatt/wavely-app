@@ -1,5 +1,5 @@
 /**
- * Convert to Mono: the mix, the commit with its undo, and timelines that hold
+ * Convert Channels: the mix, the commit with its undo, and timelines that hold
  * clips with fewer channels than the file. Loader stub as in regionApply.test.js.
  */
 import { test } from 'node:test'
@@ -129,4 +129,46 @@ test('a restored file is as wide as its widest clip', () => {
   const at = (id, outputStart) => ({ id, sourceBufferId: id, sourceStart: 0, sourceEnd: 1, outputStart })
   const id = editor.restoreDocument({ name: 'x.wav', segments: [at('m', 0), at('s', 1)], selection: null }, both)
   assert.equal(editor.getDocument(id).currentFile.channels, 2)
+})
+
+test('mono to stereo is the count alone: no new audio, both sides equal, undoable', async () => {
+  const { measureBandSpectrum } = await import('../../src/audio/saturationBenchAnalysis.js')
+  const { snapshotDocument } = await import('../../src/audio/sessionSnapshot.js')
+  const editor = useEditorState()
+  const mono = new FakeBuffer([Float32Array.from({ length: SR }, (_, i) => Math.sin(i))])
+  editor.createDocument('m.wav', mono)
+  const id = editor.appState.activeDocumentId
+  assert.equal(editor.performMakeStereo(), true)
+  assert.equal(editor.performMakeStereo(), false, 'already stereo')
+  const { state } = editor
+  assert.equal(state.currentFile.channels, 2)
+  assert.equal(state.segments[0].sourceBuffer, mono)
+  const [l, r] = renderRegionToBuffer(state.segments, 0, 1, SR, 2)
+  assert.deepEqual(l, r)
+  assert.equal(l[7], mono.data[0][7])
+  assert.deepEqual(
+    measureBandSpectrum(state.segments, 0, 1, SR, 2), measureBandSpectrum(state.segments, 0, 1, SR, 1))
+
+  // Session autosave keeps the count, which the clips alone cannot tell it.
+  const back = editor.restoreDocument(snapshotDocument(editor.getDocument(id)), new Map([[state.segments[0].sourceBufferId, mono]]))
+  assert.equal(editor.getDocument(back).currentFile.channels, 2)
+
+  editor.undo()
+  assert.equal(state.currentFile.channels, 1)
+  editor.redo()
+  assert.equal(state.currentFile.channels, 2)
+})
+
+test('a stereo clip keeps both sides in a mono file made stereo', () => {
+  const editor = useEditorState()
+  const both = stereo()
+  editor.createDocument('s.wav', both)
+  editor.state.selection = { start: 0, end: 0.5 }
+  editor.performCopy()
+  editor.createDocument('m2.wav', new FakeBuffer([new Float32Array(SR)]))
+  editor.performMakeStereo()
+  editor.performPaste(1)
+  const [l, r] = renderRegionToBuffer(editor.state.segments, 0, 1.5, SR, 2)
+  assert.equal(l[1100], 0.5)
+  assert.equal(r[1100], -0.25)
 })

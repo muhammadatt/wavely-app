@@ -43,6 +43,8 @@ export function snapshotDocument(doc) {
     id: doc.id,
     name: doc.name,
     sourceFormat: doc.currentFile?.sourceFormat ?? null,
+    // Not always its clips' count: a stereo file may hold only mono ones.
+    channels: doc.currentFile?.channels,
     selection: doc.selection ? { start: doc.selection.start, end: doc.selection.end } : null,
     playhead: doc.playhead ?? 0,
     selectedPreset: doc.selectedPreset,
