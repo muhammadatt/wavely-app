@@ -6,17 +6,27 @@
  * rounding rule lives in exactly one place.
  */
 
-/** Seconds → `m:ss`. Used wherever a whole-file length is shown. */
+/**
+ * Seconds → `m:ss`. Used wherever a whole-file LENGTH is shown.
+ *
+ * ⚠ ROUNDED, NOT FLOORED. Decoding resamples, and a 10.000 s file comes back
+ * a hair under — measured in Chrome, a 48 kHz file decoded at 44.1 kHz read
+ * "0:09" in the header while the timeline itself measured exactly 0:10.00.
+ * Flooring turns every such file into one second shorter than it is, which is
+ * the one thing a length readout must not do. Positions keep their own
+ * formatter (`formatTimecode`), where truncating is right.
+ */
 export function formatDuration(seconds) {
-  const m = Math.floor(seconds / 60)
-  const s = Math.floor(seconds % 60)
+  const total = Math.max(0, Math.round(Number(seconds) || 0))
+  const m = Math.floor(total / 60)
+  const s = total % 60
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
 /**
  * Seconds → a LENGTH a reader can act on, at whatever precision it needs.
  *
- * ⚠ formatDuration FLOORS TO WHOLE SECONDS and is wrong for anything short: a
+ * ⚠ formatDuration IS WHOLE SECONDS and is wrong for anything short: a
  * sliced drum loop listed eight ranges and every one of them read "0:00",
  * which is not a length, it is a column of noise. A slice is usually a
  * fraction of a second and a chapter is usually minutes, so the unit follows
