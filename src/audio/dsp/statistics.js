@@ -54,8 +54,8 @@ const powerDb = p => (p > 0 ? 10 * Math.log10(p) : -Infinity)
  * @property {number} clipped       samples at or over CLIP_LEVEL
  */
 
-/** One channel's figures; `silent[b]` marks the digitally silent blocks. */
-function channelStatistics(ch, blockN, silent) {
+/** One channel's figures; `silent[b]` marks the digitally silent blocks, `tailSilent` the last blockN samples. */
+function channelStatistics(ch, blockN, silent, tailSilent) {
   let sum = 0
   let clipped = 0
   let loudest = 0
@@ -71,11 +71,19 @@ function channelStatistics(ch, blockN, silent) {
       sq += x * x
       if (x >= CLIP_LEVEL || x <= -CLIP_LEVEL) clipped++
     }
-    // A short last block is not a 50 ms reading, unless it is all there is.
+    // A short last block is not a 50 ms reading, unless it is all there is;
+    // its samples are read by the full window on the region's end, below.
     if (to - from < blockN && blocks > 1) continue
     const p = sq / (to - from)
     if (p > loudest) loudest = p
     if (!silent[b] && p < quietest) quietest = p
+  }
+  if (blocks > 1 && ch.length % blockN) {
+    let sq = 0
+    for (let i = ch.length - blockN; i < ch.length; i++) sq += ch[i] * ch[i]
+    const p = sq / blockN
+    if (p > loudest) loudest = p
+    if (!tailSilent && p < quietest) quietest = p
   }
   return {
     peakDb: measureSamplePeakDb([ch]),
@@ -86,6 +94,16 @@ function channelStatistics(ch, blockN, silent) {
     dcOffset: ch.length ? sum / ch.length : 0,
     clipped,
   }
+}
+
+/** Whether a run of exact zeros in every channel reaches into the last blockN samples. */
+function silentTail(channelData, n, blockN) {
+  let run = 0
+  for (let i = Math.max(0, n - blockN - ZERO_RUN_SAMPLES + 1); i < n; i++) {
+    run = channelData.every(ch => ch[i] === 0) ? run + 1 : 0
+    if (run >= ZERO_RUN_SAMPLES) return true
+  }
+  return false
 }
 
 /** Which blocks hold a run of exact zeros in every channel at once. */
@@ -159,7 +177,8 @@ export function measureStatistics(channelData, sampleRate) {
 
   const blockN = Math.max(1, Math.round(BLOCK_S * sampleRate))
   const silent = silentBlocks(channelData, n, blockN)
-  const channels = channelData.map(ch => channelStatistics(ch, blockN, silent))
+  const tailSilent = silentTail(channelData, n, blockN)
+  const channels = channelData.map(ch => channelStatistics(ch, blockN, silent, tailSilent))
   const { peakAt, clipAt } = peakPositions(channelData, n)
   const rmsDb = measureRmsDb(channelData)
 

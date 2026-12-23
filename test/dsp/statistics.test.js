@@ -135,3 +135,18 @@ test('the other targets state a distance, never a pass or a fail', () => {
     for (const c of Object.values(at(o.value, -5, 1))) assert.equal(c.result.ok, null)
   }
 })
+
+test('the last 50 ms count when the region is not a whole number of blocks', () => {
+  const sr = 48000
+  const ms = v => Math.round(v * sr / 1000)
+  const burst = i => 0.5 * Math.sin(2 * Math.PI * 1000 * i / sr)
+  // 50 ms of silence, then 49 ms of tone: only a window on the end hears it.
+  const loud = Float32Array.from({ length: ms(99) }, (_, i) => (i < ms(50) ? 0 : burst(i)))
+  near(measureStatistics([loud], sr).channels[0].loudestDb, -9.12, 0.05, 'loudest')
+  // A tone that drops for its last 49 ms: quieter there than in any whole block.
+  const quiet = Float32Array.from({ length: ms(149) }, (_, i) => burst(i) * (i < ms(100) ? 1 : 0.01))
+  assert.ok(measureStatistics([quiet], sr).channels[0].quietestDb < -20)
+  // The same end muted is digital silence, and still left out.
+  const muted = Float32Array.from({ length: ms(149) }, (_, i) => (i < ms(100) ? burst(i) : 0))
+  near(measureStatistics([muted], sr).channels[0].quietestDb, -9.03, 0.05, 'muted end')
+})
