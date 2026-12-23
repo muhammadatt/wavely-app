@@ -8,6 +8,7 @@ import ChannelMixerPanel from '../components/panels/ChannelMixerPanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
 import VolumePanel from '../components/panels/VolumePanel.vue'
 import SplitPanel from '../components/panels/SplitPanel.vue'
+import SlicerPanel from '../components/panels/SlicerPanel.vue'
 import MarkersPanel from '../components/panels/MarkersPanel.vue'
 import PresetsPanel from '../components/panels/PresetsPanel.vue'
 
@@ -314,6 +315,20 @@ const ALL_OPERATIONS = [
     requires: 'file',
     surface: 'rail',
     component: MarkersPanel,
+  },
+  {
+    // Its own tool, not a card inside Markers — see SlicerPanel.vue. It leaves
+    // ordinary ranges behind, so Markers still lists, splits and exports them.
+    id: 'beat-slicer',
+    label: 'Beat Slicer',
+    desc: 'Mark every hit as a slice',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'split',
+    keywords: ['beat', 'slice', 'transient', 'hit', 'drum', 'loop', 'onset', 'recycle', 'chop', 'tempo'],
+    requires: 'file',
+    surface: 'rail',
+    component: SlicerPanel,
   },
   {
     id: 'silence',

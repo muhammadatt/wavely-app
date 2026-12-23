@@ -1,10 +1,12 @@
 <script setup>
+import { ref } from 'vue'
+
 import { useMarkers } from '../../composables/useMarkers.js'
 import { useAutoCue } from '../../composables/useAutoCue.js'
-import { useSlicer } from '../../composables/useSlicer.js'
-import { formatTimecode, formatDuration } from '../../utils/format.js'
+import { formatTimecode, formatSpan } from '../../utils/format.js'
 import ApplyAction from '../ui/ApplyAction.vue'
 import Icon from '../ui/Icon.vue'
+import { requestTogglePlayback } from '../../ui/transportBus.js'
 
 /**
  * The markers rail panel — Cool Edit Pro's Cue List, at 280 px.
@@ -25,7 +27,7 @@ const {
   prefix, seqStart,
   addPoint, addRange,
   deleteMarker, clearMarkers, convertToRange, convertToPoint,
-  setPlayhead,
+  setPlayhead, setSelection,
   editingId, draftName, setNameInput, startRename, commitRename, cancelRename,
   splitAtMarkers,
   exportRanges, isExporting, exportProgress,
@@ -39,14 +41,26 @@ const {
   scanning, findPhrasesAndMark, trimSelectionToPhrase, findLevels,
 } = useAutoCue()
 
-// The beat slicer. A separate detector (spectral flux, not levels) and so a
-// separate composable — see useSlicer.js for why it replaces Cool Edit's
-// rise-based Find Beats rather than reproducing it.
-const {
-  settings: slice, limits: sliceLimits, scanning: slicing,
-  isDefaultSettings: sliceIsDefault, resetSettings: resetSlice,
-  sliceAtTransients,
-} = useSlicer()
+// Collapsed by default (owner, December 2026). The two rules are a detector's
+// calibration, not the thing you came here to do, and "Set levels from audio"
+// already fills them from the recording — TwistedWave's silence detector does
+// the same, analysing on open and keeping its parameters behind an "Expert
+// mode" (manual §4.7.1).
+const showPhraseSettings = ref(false)
+
+/**
+ * Select a range and play it.
+ *
+ * ⚠ NO NEW TRANSPORT PATH: Play already starts at the selection, so
+ * auditioning is select-then-play and nothing here knows about playback.
+ * TwistedWave's clip list has the same per-row play button (manual §4.12).
+ */
+function auditionRange(m) {
+  if (!isRange(m)) return
+  setSelection(m.start, m.end)
+  requestTogglePlayback()
+}
+
 </script>
 
 <template>
@@ -86,7 +100,18 @@ const {
           >Reset</button>
         </div>
 
+
+        <button
+          type="button" class="mk-disclose" :aria-expanded="showPhraseSettings"
+          @click="showPhraseSettings = !showPhraseSettings"
+        >
+          <span class="mk-chev" :class="{ 'is-open': showPhraseSettings }">›</span>
+          Settings
+          <span v-if="!isDefaultSettings" class="mk-dot" title="Changed from the defaults"></span>
+        </button>
+
         <!-- Cool Edit states each rule as a sentence; so do these two rows. -->
+        <template v-if="showPhraseSettings">
         <div class="mk-rule">
           <label class="mk-sub" :for="'mk-sil-db'">Silence is below</label>
           <input
@@ -124,6 +149,7 @@ const {
           <Icon name="statistics" :size="13" :stroke-width="2" />
           Set levels from audio
         </button>
+        </template>
         <button
           type="button" class="mk-action is-go" :disabled="!hasFile || scanning"
           @click="findPhrasesAndMark"
@@ -145,48 +171,6 @@ const {
           Marks each run of audio as a range — phrases in a read, hits in a
           loop. Scans the selection, or the whole file when nothing is
           selected.
-        </p>
-      </div>
-
-      <!-- The beat slicer: ReCycle / Slice-X, replacing Cool Edit's rise-based
-           Find Beats (p. 76) with transient detection -->
-      <div class="mk-card">
-        <div class="flex items-baseline justify-between">
-          <span class="mk-caption">Slice at hits</span>
-          <button
-            v-if="!sliceIsDefault" type="button" class="mk-link"
-            title="Back to the starting settings"
-            @click="resetSlice"
-          >Reset</button>
-        </div>
-        <div class="mk-rule">
-          <label class="mk-sub" for="mk-sens">Sensitivity</label>
-          <input
-            id="mk-sens" v-model.number="slice.sensitivity" type="range"
-            class="mk-range"
-            :min="sliceLimits.sensitivity.min" :max="sliceLimits.sensitivity.max" step="1"
-          >
-          <span class="mk-unit mk-num">{{ slice.sensitivity }}</span>
-        </div>
-        <div class="mk-rule">
-          <label class="mk-sub" for="mk-minslice">Shortest slice</label>
-          <input
-            id="mk-minslice" v-model.number="slice.minSliceMs" type="number"
-            :min="sliceLimits.minSliceMs.min" :max="sliceLimits.minSliceMs.max" step="10"
-          >
-          <span class="mk-unit">ms</span>
-        </div>
-        <button
-          type="button" class="mk-action is-go" :disabled="!hasFile || slicing"
-          @click="sliceAtTransients"
-        >
-          <Icon name="split" :size="13" :stroke-width="2" />
-          <span v-if="slicing">Scanning…</span>
-          <span v-else>Slice at hits</span>
-        </button>
-        <p class="mk-note">
-          Finds each hit and makes the audio between them a range. Works where
-          the level never drops — a kick under a bassline.
         </p>
       </div>
 
@@ -230,8 +214,14 @@ const {
             >{{ m.name || 'Unnamed' }}</button>
 
             <span v-if="isRange(m)" class="mk-len" :title="`Ends at ${formatTimecode(markerEnd(m))}`">
-              {{ formatDuration(markerLength(m)) }}
+              {{ formatSpan(markerLength(m)) }}
             </span>
+
+            <button
+              v-if="isRange(m)" type="button" class="mk-play"
+              title="Select this range and play it"
+              @click="auditionRange(m)"
+            >▶</button>
 
             <button
               type="button" class="mk-convert"
@@ -324,20 +314,56 @@ const {
 }
 .mk-link:hover { color: #ff8a80; }
 
+ /* ⚠ THESE DID NOT READ AS BUTTONS (owner, December 2026). At a 3 % fill and
+    a 7 % hairline on a dark panel they were tinted ROWS, and a column of them
+    read as a list — the accent only arrived on hover, by which point you had
+    already guessed. They are now raised: a gradient, a visible edge, a top
+    highlight and a shadow, which is what the rest of the app's chrome buttons
+    do, and they press. */
 .mk-action {
   display: flex; align-items: center; gap: 9px; width: 100%;
   padding: 10px 13px; border-radius: 10px;
-  background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .07);
-  color: #eaf6f8; font-size: 12px; font-weight: 600; cursor: pointer;
-  transition: background-color .15s ease, border-color .15s ease;
+  background: linear-gradient(rgba(255, 255, 255, .11), rgba(255, 255, 255, .055));
+  border: 1px solid rgba(255, 255, 255, .17);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 1px 2px rgba(0, 0, 0, .3);
+  color: #f2fbfc; font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, transform .06s ease;
 }
 .mk-action:hover:not(:disabled) {
-  background: rgba(255, 180, 84, .1); border-color: rgba(255, 180, 84, .4);
+  background: linear-gradient(rgba(255, 180, 84, .22), rgba(255, 180, 84, .1));
+  border-color: rgba(255, 180, 84, .55);
+}
+.mk-action:active:not(:disabled) { transform: translateY(1px); }
+/* The one that does the work in each card is filled, so a card has an obvious
+   primary rather than three equal rows. */
+.mk-action.is-go {
+  background: linear-gradient(rgba(93, 240, 176, .3), rgba(93, 240, 176, .17));
+  border-color: rgba(93, 240, 176, .55);
+  color: #eafff6;
 }
 .mk-action.is-go:hover:not(:disabled) {
-  background: rgba(93, 240, 176, .1); border-color: rgba(93, 240, 176, .45);
+  background: linear-gradient(rgba(93, 240, 176, .4), rgba(93, 240, 176, .24));
+  border-color: rgba(93, 240, 176, .75);
 }
-.mk-action:disabled { opacity: .4; cursor: default; }
+.mk-action:disabled { opacity: .38; cursor: default; box-shadow: none; }
+
+.mk-disclose {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  padding: 0; background: none; border: none; cursor: pointer;
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: rgba(255, 255, 255, .42);
+}
+.mk-disclose:hover { color: rgba(255, 255, 255, .62); }
+.mk-chev { display: inline-block; transition: transform .14s ease; font-size: 13px; line-height: 1; }
+.mk-chev.is-open { transform: rotate(90deg); }
+.mk-dot { width: 5px; height: 5px; border-radius: 50%; background: #ffb454; }
+
+.mk-play {
+  flex-shrink: 0; width: 20px; padding: 1px 0; border-radius: 5px;
+  background: rgba(255, 255, 255, .05); border: none; cursor: pointer;
+  font-size: 8px; line-height: 1.2; color: rgba(255, 255, 255, .55);
+}
+.mk-play:hover { background: rgba(93, 240, 176, .22); color: #5df0b0; }
 .mk-key {
   margin-left: auto; padding: 1px 5px; border-radius: 4px;
   background: rgba(255, 255, 255, .07);

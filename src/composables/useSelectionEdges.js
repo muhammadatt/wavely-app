@@ -8,6 +8,12 @@ export const SNAP_OPTIONS = [
   { id: 'snapZero', label: 'Zero crossings', desc: 'The nearest quiet point in the wave' },
   { id: 'snapRuler', label: 'Ruler marks', desc: 'The times above the waveform' },
   { id: 'snapPlayhead', label: 'Playhead', desc: 'While playback is stopped' },
+  { id: 'snapToMarkers', label: 'Markers and ranges', desc: 'So a range is easy to select whole' },
+]
+
+/** What a dragged MARKER snaps to — its own list, since its magnets differ. */
+export const MARKER_SNAP_OPTIONS = [
+  { id: 'snapMarkersZero', label: 'Zero crossings', desc: 'A range edge becomes a file’s first sample' },
 ]
 
 /** Selection Edges: move them to zero crossings, and how edges and joins behave. */

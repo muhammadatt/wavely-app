@@ -1,5 +1,5 @@
 <script setup>
-import { SNAP_OPTIONS, useSelectionEdges } from '../../composables/useSelectionEdges.js'
+import { MARKER_SNAP_OPTIONS, SNAP_OPTIONS, useSelectionEdges } from '../../composables/useSelectionEdges.js'
 
 const { settings, hasSelection, times, moveBoth, stepEdge } = useSelectionEdges()
 const EDGES = [{ id: 'start', label: 'Start' }, { id: 'end', label: 'End' }]
@@ -29,6 +29,14 @@ const EDGES = [{ id: 'start', label: 'Start' }, { id: 'end', label: 'End' }]
       <section class="se-card" aria-labelledby="se-snap">
         <h3 id="se-snap" class="se-caption">Snap to, while selecting</h3>
         <label v-for="o in SNAP_OPTIONS" :key="o.id" class="se-check">
+          <input v-model="settings[o.id]" type="checkbox">
+          <span>{{ o.label }}<small>{{ o.desc }}</small></span>
+        </label>
+      </section>
+
+      <section class="se-card" aria-labelledby="se-marker-snap">
+        <h3 id="se-marker-snap" class="se-caption">Snap to, while dragging a marker</h3>
+        <label v-for="o in MARKER_SNAP_OPTIONS" :key="o.id" class="se-check">
           <input v-model="settings[o.id]" type="checkbox">
           <span>{{ o.label }}<small>{{ o.desc }}</small></span>
         </label>

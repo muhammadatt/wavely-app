@@ -13,6 +13,19 @@ export const EDGE_DEFAULTS = Object.freeze({
   snapZero: false,
   snapRuler: false,
   snapPlayhead: false,
+  /**
+   * A dragged MARKER lands on the nearest zero crossing. Its own switch, and
+   * ON where the selection's is off, because the two carry different risk: a
+   * selection edge is a view of the audio and can be nudged again, while a
+   * range edge becomes the START OF AN EXPORTED FILE, where a discontinuity is
+   * a click on the first sample. TwistedWave makes the same call from the
+   * other side — its "Auto Extend to Crossing" also moves the insertion cursor
+   * to the nearest crossing, so the markers you add at the cursor are on a
+   * crossing whether you think about it or not.
+   */
+  snapMarkersZero: true,
+  /** A dragged SELECTION edge is taken by a nearby marker or range edge. */
+  snapToMarkers: true,
 })
 
 function load() {

@@ -26,7 +26,7 @@ export function useMarkers() {
     state, hasFile, totalDuration, ranges,
     dropMarker, addRangeFromSelection, deleteMarker, clearMarkers,
     renameMarkerById, convertToRange, convertToPoint,
-    performSplitAtMarkers, setMarkers, setPlayhead, hasSelection, showToast,
+    performSplitAtMarkers, setMarkers, setPlayhead, setSelection, hasSelection, showToast,
     editBlockedByProcessing,
   } = useEditorState()
   const { exportDocuments, isExporting, exportProgress, exportSizeLimit } = useExport()
@@ -179,7 +179,7 @@ export function useMarkers() {
     prefix, seqStart,
     addPoint, addRange,
     deleteMarker, clearMarkers, convertToRange, convertToPoint,
-    setPlayhead,
+    setPlayhead, setSelection,
     editingId, draftName, setNameInput, startRename, commitRename, cancelRename,
     splitAtMarkers,
     exportRanges, isExporting, exportProgress,

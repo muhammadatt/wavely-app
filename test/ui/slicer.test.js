@@ -94,3 +94,36 @@ test('THE SLICER FINDS WHAT THE LEVEL DETECTOR CANNOT, and both are real here', 
   assert.equal(hits.length, 7, 'the transient detector finds them (beat 0 aside)')
   assert.equal(sliceSpans(hits, 4).length, 8, 'and they slice the bar into eight')
 })
+
+// ── Its own tool, not a card in Markers (owner, December 2026) ──────────────
+
+test('the Beat Slicer is a rail tool of its own', async () => {
+  const reg = readFileSync(
+    new URL('../../src/ui/registry.js', import.meta.url), 'utf8')
+  assert.match(reg, /id: 'beat-slicer'/)
+  assert.match(reg, /component: SlicerPanel/)
+})
+
+test('and the markers panel no longer carries it', () => {
+  const panel = readFileSync(
+    new URL('../../src/components/panels/MarkersPanel.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(panel, /useSlicer/,
+    'slicing a loop and annotating a read are different jobs')
+  assert.doesNotMatch(panel, /sliceAtTransients/)
+})
+
+test('the slices are ORDINARY RANGES, so Markers still owns them', () => {
+  // The separation is of the way in, not of the model: a second kind of
+  // object would need its own list, split and export.
+  assert.match(src, /addPhraseRanges/)
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /useMarkers/, 'it reads the shared marker list')
+})
+
+test('its settings are collapsed until asked for', () => {
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /const showSettings = ref\(false\)/)
+  assert.match(panel, /v-if="showSettings"/)
+})

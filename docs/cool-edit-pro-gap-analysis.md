@@ -22,6 +22,44 @@ Priorities, not commitments. Move IDs between steps as plans change.
 4. **Repair and mixing:** X1 click removal, X2 clip restoration, E4 Mix Paste
 5. **Larger projects:** E7 batch processing, E9 recording
 
+## TwistedWave, for comparison
+
+Read December 2026 (manual at `https://twistedwave.com/doc/`, §4.6–4.8, §4.12,
+§11). Cool Edit remains the model this backlog tracks; these are the places
+where a second reference disagrees with it, and what we took.
+
+- **TwistedWave HAS NO RANGES.** A marker is a point, full stop, and "an area
+  between a pair of markers corresponds to a track" (§11.4) — ranges are
+  implied by consecutive markers. Cool Edit's point-or-range object is what we
+  built and what we keep; it is the one that can say "this piece and not the
+  gap after it". Worth knowing that a shipping editor gets by without it.
+- **Markers are manipulated in the ruler lane** (§11.1), as ours are: add by
+  clicking the ruler, move by dragging. Two we lack: **remove by dragging a
+  marker out of the ruler**, and **double-click a marker to type its position
+  and label**. Both are better than what we have — our double click in the
+  lane does nothing and renaming is a click in the side panel.
+- **Auto Extend to Crossing** (§4.6) is one switch that moves selection edges
+  AND the insertion cursor to the nearest zero crossing. Since markers are
+  added at the cursor, that one switch puts every marker on a crossing without
+  the user thinking about it. Ours is two switches (`snapZero` for selection,
+  `snapMarkersZero` for marker drags, December 2026) because we also let a
+  marker be dragged directly, which TwistedWave's cursor rule does not cover.
+- **The silence detector analyses on open and sets its own threshold**, with
+  the parameters behind an **"Expert mode"** (§4.7.1). That is the argument for
+  collapsing ours (done, December 2026). Its result also offers a menu of
+  ACTIONS — Select Silences, Select Sounds, Place Markers, Delete Silences,
+  Delete Silences and Mark — and **auto-selects what it found so you can hear
+  it before committing**. We have none of that; it is the shape E3 should take.
+- **Transients: Tab moves the cursor to the next transient, Shift-Tab selects
+  to it** (§4.8), and the detection threshold lives in Preferences, off the
+  panel entirely. Keyboard stepping between hits is a better auditioning
+  gesture than our double click and we do not have it — see **E22**.
+- **Split by Markers** (§11.4) opens a list of the files it will write, named
+  from the markers and numbered, **each editable and each with a checkbox to
+  skip it**. Our Export ranges writes all of them blind. See **E23**.
+- **The clip list** (§12) has per-row **play / paste / delete** buttons — the
+  per-row Play we added to the marker list in December 2026.
+
 ## Editing
 
 | ID | Feature in Cool Edit Pro | crisp.fm today | Value | Size | Status | Notes |
@@ -47,6 +85,8 @@ Priorities, not commitments. Move IDs between steps as plans change.
 | E19 | Import audio from CD | None | Low | — | Won't do | Not possible from a browser |
 | E20 | 128-track multitrack | None | — | L | Not started | Suggested "won't do" (a different product); not decided |
 | E21 | — (**beyond Cool Edit**: its beat finder was a rise detector) | **Slice at hits**: transient detection by spectral flux, in the Markers panel — one Sensitivity control, slices that tile the scan, ReCycle / Slice-X style | Medium | M | Shipped | December 2026, on `claude/auto-cue` until merged. `src/audio/dsp/transientDetect.js`. Supersedes E2's Find Beats half. Finds a kick under a sustained bassline, where every level- or rise-based test fails: measured in the browser, the level detector marks 1 range on that file and this marks 8. ⚠ Synthetic material only. ⚠ Known wart: flux measures spectral CHANGE, not loudness, so a faint broadband tick out-fluxes a loud narrowband kick (measured 587 against 315) — on a record, crackle can take a slice point off the kick beside it. A band-weighted flux is the real answer and needs real material to tune against. ⚠ A hit at sample 0 is never reported (its rise is in the frame-0 artifact), which costs nothing for slicing because the slices always cut at 0. |
+| E22 | Transient navigation (TwistedWave §4.8: Tab to next transient, Shift-Tab to select to it) | Double-click a range selects it; no keyboard stepping | Medium | S | Not started | Better than double click for working through a loop: no pointing, and it works at any zoom. `findTransients` already exists, so this is a keymap plus a cursor move. |
+| E23 | Split by Markers' file list (TwistedWave §11.4) | Export ranges writes every range blind | High | M | Not started | A sheet listing the files about to be written, named from the markers and numbered, each name editable and each with a checkbox to skip it. Today a mis-sliced loop means exporting all of it and deleting by hand. |
 
 ## Analysis
 

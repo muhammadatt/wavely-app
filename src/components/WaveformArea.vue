@@ -5,7 +5,8 @@ import { MAX_PIXELS_PER_SECOND } from '../audio/zoom.js'
 import { useEditorState } from '../composables/useEditorState.js'
 import { useCanvasRecovery } from '../composables/useCanvasRecovery.js'
 import WaveformLoupe from './WaveformLoupe.vue'
-import { snapTime } from '../audio/snapping.js'
+import { snapTime, snapMarkerTime } from '../audio/snapping.js'
+import { rangeAtTime } from '../audio/markers.js'
 import { edgeSettings } from '../composables/edgeSettings.js'
 import { hitSelectionEdge, selectionDragAnchor, playheadAfterEdgeAdjust } from '../audio/selectionDrag.js'
 import {
@@ -271,6 +272,7 @@ function snapped(time, anchor = null) {
     rulerStep,
     playhead: state.isPlaying || anchor === null ? null : state.playhead,
     anchor,
+    markers: state.markers,
     segments: state.segments,
     sampleRate: state.currentFile?.sampleRate ?? 0,
     duration: totalDuration.value,
@@ -317,11 +319,45 @@ function handlePointerUp(e) {
   else if (isSelecting.value) handleMouseUp()
 }
 
+/**
+ * Double click inside a range selects it, so it can be heard.
+ *
+ * ⚠ THE ONE WAY TO AUDITION A SLICE, and the reason this exists: a beat slicer
+ * leaves dozens of ranges whose whole point is being listened to one at a
+ * time, and hitting two boundaries by hand at a working zoom is not that.
+ * Selecting is enough — Play already plays the selection (`playRange`), so
+ * this needs no transport of its own.
+ *
+ * A double click outside every range is left alone: the first click of the
+ * pair has already placed the playhead, which is what a double click on empty
+ * waveform used to do and should keep doing.
+ */
+function handleDoubleClick(e) {
+  if (!state.markers?.length) return
+  const rect = canvas.value.getBoundingClientRect()
+  const y = e.clientY - rect.top
+  // The ruler gutter is the marker lane: a double click on a flag is its
+  // rename, not a selection.
+  if (inMarkerLane(y, RULER_GUTTER_HEIGHT)) return
+  const time = Math.max(0, Math.min(pxToTime(e.clientX - rect.left), totalDuration.value))
+  const range = rangeAtTime(state.markers, time)
+  if (!range) return
+  setSelection(range.start, range.end)
+}
+
 function handleMarkerMove(e) {
   if (!draggingMarker.value) return
   const rect = canvas.value.getBoundingClientRect()
   const x = e.clientX - rect.left
-  draggingMarkerTime.value = Math.max(0, Math.min(pxToTime(x), totalDuration.value))
+  // Snapped live, not at the drop, so the flag shows where it will land —
+  // the reach is 20 ms, far enough to see at a working zoom.
+  const raw = Math.max(0, Math.min(pxToTime(x), totalDuration.value))
+  draggingMarkerTime.value = snapMarkerTime(raw, {
+    settings: edgeSettings,
+    segments: state.segments,
+    sampleRate: state.currentFile?.sampleRate ?? 0,
+    duration: totalDuration.value,
+  })
   drawOverlay()
 }
 
@@ -1008,6 +1044,7 @@ onUnmounted(() => {
         @pointerleave="handleHoverLeave"
         @wheel="handleWheel"
         @contextmenu="handleContextMenu"
+        @dblclick="handleDoubleClick"
       ></canvas>
       <canvas
         ref="overlayCanvas"

@@ -14,6 +14,22 @@ export function formatDuration(seconds) {
 }
 
 /**
+ * Seconds → a LENGTH a reader can act on, at whatever precision it needs.
+ *
+ * ⚠ formatDuration FLOORS TO WHOLE SECONDS and is wrong for anything short: a
+ * sliced drum loop listed eight ranges and every one of them read "0:00",
+ * which is not a length, it is a column of noise. A slice is usually a
+ * fraction of a second and a chapter is usually minutes, so the unit follows
+ * the value rather than the other way round.
+ */
+export function formatSpan(seconds) {
+  const v = Math.abs(seconds)
+  if (v < 1) return `${(seconds * 1000).toFixed(0)} ms`
+  if (v < 60) return `${seconds.toFixed(2)} s`
+  return formatDuration(seconds)
+}
+
+/**
  * Seconds → `m:ss.mmm`. Used where a *position* is shown rather than a length.
  *
  * Whole seconds are enough for "this file is 4:12 long" and nowhere near

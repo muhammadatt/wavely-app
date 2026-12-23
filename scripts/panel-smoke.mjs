@@ -45,6 +45,7 @@ const PANELS = [
   // module scope exactly as a window can, and nothing else in the suite
   // renders a component at all.
   { name: 'Markers', rail: 'markers' },
+  { name: 'Beat Slicer', rail: 'beat-slicer' },
   { name: 'Split', rail: 'split' },
 ]
 

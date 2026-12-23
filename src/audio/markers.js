@@ -176,6 +176,27 @@ export function rangesOf(markers) {
   return normalizeMarkers(markers).filter(isRange)
 }
 
+/**
+ * The range under `time`, or null — what a double click on the waveform picks
+ * out so it can be selected and auditioned.
+ *
+ * ⚠ THE SMALLEST ENCLOSING RANGE WINS, not the first. Ranges may nest (a
+ * chapter holding its phrases, a bar holding its slices) and a click inside
+ * both means the inner one: it is the thing you were pointing at, and the
+ * outer one is still reachable by clicking where the inner one is not.
+ *
+ * Points are not candidates — a point has no inside.
+ */
+export function rangeAtTime(markers, time) {
+  let best = null
+  for (const m of markers ?? []) {
+    if (!isRange(m)) continue
+    if (time < m.start || time > m.end) continue
+    if (best === null || m.end - m.start < best.end - best.start) best = m
+  }
+  return best
+}
+
 // ── Edit-following ───────────────────────────────────────────────────────────
 // One transform per length-changing mutation in operations.js. The mutations
 // that preserve length need none, and there are more of them than you would
