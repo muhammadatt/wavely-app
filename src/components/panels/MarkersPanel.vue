@@ -1,5 +1,6 @@
 <script setup>
 import { useMarkers } from '../../composables/useMarkers.js'
+import { useAutoCue } from '../../composables/useAutoCue.js'
 import { formatTimecode, formatDuration } from '../../utils/format.js'
 import ApplyAction from '../ui/ApplyAction.vue'
 import Icon from '../ui/Icon.vue'
@@ -29,6 +30,13 @@ const {
   exportRanges, isExporting, exportProgress,
   fileInput, exportLabels, importLabels,
 } = useMarkers()
+
+// Auto-Cue is its own composable: the detector it drives is shared with Delete
+// Silence, so it does not belong to the marker list.
+const {
+  settings: phrase, limits: phraseLimits, isDefaultSettings, resetSettings,
+  scanning, findPhrasesAndMark, trimSelectionToPhrase, findLevels,
+} = useAutoCue()
 </script>
 
 <template>
@@ -54,6 +62,78 @@ const {
         <p class="mk-note">
           A marker names a place. A range names a piece of audio — only ranges
           become files.
+        </p>
+      </div>
+
+      <!-- Auto-Cue (manual p. 76), less Find Beats: this product is for voice -->
+      <div class="mk-card">
+        <div class="flex items-baseline justify-between">
+          <span class="mk-caption">Find phrases</span>
+          <button
+            v-if="!isDefaultSettings" type="button" class="mk-link"
+            title="Back to the starting levels"
+            @click="resetSettings"
+          >Reset</button>
+        </div>
+
+        <!-- Cool Edit states each rule as a sentence; so do these two rows. -->
+        <div class="mk-rule">
+          <label class="mk-sub" :for="'mk-sil-db'">Silence is below</label>
+          <input
+            id="mk-sil-db" v-model.number="phrase.silenceDb" type="number"
+            :min="phraseLimits.silenceDb.min" :max="phraseLimits.silenceDb.max" step="1"
+          >
+          <span class="mk-unit">dB for</span>
+          <input
+            id="mk-sil-ms" v-model.number="phrase.silenceMs" type="number"
+            :min="phraseLimits.silenceMs.min" :max="phraseLimits.silenceMs.max" step="10"
+            aria-label="Silence lasts at least, milliseconds"
+          >
+          <span class="mk-unit">ms</span>
+        </div>
+        <div class="mk-rule">
+          <label class="mk-sub" :for="'mk-val-db'">Speech is above</label>
+          <input
+            id="mk-val-db" v-model.number="phrase.validDb" type="number"
+            :min="phraseLimits.validDb.min" :max="phraseLimits.validDb.max" step="1"
+          >
+          <span class="mk-unit">dB for</span>
+          <input
+            id="mk-val-ms" v-model.number="phrase.validMs" type="number"
+            :min="phraseLimits.validMs.min" :max="phraseLimits.validMs.max" step="5"
+            aria-label="Speech lasts at least, milliseconds"
+          >
+          <span class="mk-unit">ms</span>
+        </div>
+
+        <button
+          type="button" class="mk-action" :disabled="!hasFile || scanning"
+          title="Measure this recording and fill both levels in"
+          @click="findLevels"
+        >
+          <Icon name="statistics" :size="13" :stroke-width="2" />
+          Set levels from audio
+        </button>
+        <button
+          type="button" class="mk-action is-go" :disabled="!hasFile || scanning"
+          @click="findPhrasesAndMark"
+        >
+          <Icon name="markers" :size="13" :stroke-width="2" />
+          <span v-if="scanning">Scanning…</span>
+          <span v-else>Mark phrases</span>
+        </button>
+        <button
+          type="button" class="mk-action"
+          :disabled="!hasSelection || scanning"
+          :title="hasSelection ? 'Move the edges in past the silence' : 'Select some audio first'"
+          @click="trimSelectionToPhrase"
+        >
+          <Icon name="selectAll" :size="13" :stroke-width="2" />
+          Shrink selection to speech
+        </button>
+        <p class="mk-note">
+          Marks each run of speech as a range. Scans the selection, or the
+          whole file when nothing is selected.
         </p>
       </div>
 
@@ -213,6 +293,18 @@ const {
 }
 
 .mk-field { display: flex; align-items: center; gap: 8px; }
+/* The detector's rule, read as a sentence: label, number, unit, number, unit.
+   The label takes the slack so both rows' fields line up. */
+.mk-rule { display: flex; align-items: center; gap: 5px; }
+.mk-rule .mk-sub { flex: 1; min-width: 0; }
+.mk-rule input {
+  width: 46px; flex: none; padding: 5px 6px; border-radius: 7px;
+  background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .09);
+  color: #eaf6f8; font-family: 'JetBrains Mono', monospace; font-size: 11px;
+  text-align: right;
+}
+.mk-rule input:focus { outline: none; border-color: rgba(255, 180, 84, .5); }
+.mk-unit { font-size: 10px; color: rgba(255, 255, 255, .38); }
 .mk-field input {
   flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px;
   background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .09);

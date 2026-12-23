@@ -16,6 +16,7 @@ import { measurePeakCeilingDb } from '../audio/ceilingPresets.js'
 import { measureVoiceProfile } from '../audio/voiceProfile.js'
 import { measureLoudness as measureLoudnessOf } from '../audio/dsp/loudness.js'
 import { measureStatistics as measureStatisticsOf } from '../audio/dsp/statistics.js'
+import { findPhrases as findPhrasesOf, suggestLevels } from '../audio/dsp/phraseDetect.js'
 import { renderLoudnessNormalize } from '../audio/dsp/loudnessNormalize.js'
 import { measureTopLossDb, autoAirDb } from '../audio/deEsserAutoAir.js'
 import { measureWarmthReadout, measureWarmthBandsSampled } from '../audio/phatassWarmthReadout.js'
@@ -76,6 +77,9 @@ self.onmessage = function (e) {
       break
     case 'measureStatistics':
       measureStatistics(channelData, sampleRate)
+      break
+    case 'findPhrases':
+      findPhrases(channelData, sampleRate, params)
       break
     case 'loudnessNormalize':
       loudnessNormalize(channelData, sampleRate, params)
@@ -324,6 +328,26 @@ function voiceProfile(channelData, sampleRate) {
 function measureLoudness(channelData, sampleRate) {
   try {
     postDone({ loudness: measureLoudnessOf(channelData, sampleRate) })
+  } catch (err) {
+    postReply({ type: 'error', message: err.message })
+  }
+}
+
+/**
+ * Auto-Cue's scan: the spans of the region that hold audio.
+ *
+ * `withLevels` also measures the region and suggests thresholds (Find Levels),
+ * which costs a full `measureStatistics` pass — so the plain scan does not pay
+ * for it. The phrases come back in REGION-LOCAL seconds; the caller offsets
+ * them, exactly as it does for every other region measurement.
+ */
+function findPhrases(channelData, sampleRate, params = {}) {
+  try {
+    const levels = params.withLevels
+      ? suggestLevels(measureStatisticsOf(channelData, sampleRate))
+      : null
+    const settings = params.withLevels && levels ? { ...params, ...levels } : params
+    postDone({ phrases: findPhrasesOf(channelData, sampleRate, settings), levels })
   } catch (err) {
     postReply({ type: 'error', message: err.message })
   }

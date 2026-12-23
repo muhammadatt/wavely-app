@@ -32,6 +32,8 @@ import {
   markersAfterTrimTo,
   markersAfterInsert,
   clampMarkers,
+  normalizeMarkers,
+  MARKER_EPSILON,
 } from '../audio/markers.js'
 import { zeroCrossingNear } from '../audio/zeroCross.js'
 import { stopPlayback } from '../audio/playback.js'
@@ -1325,6 +1327,43 @@ export function useEditorState() {
   }
 
   /**
+   * Add a range per found phrase — Cool Edit's "Find Phrases and Mark"
+   * (manual p. 76), which marks "non-silent regions as Basic cues in the Cue
+   * List". `spans` are in timeline seconds.
+   *
+   * ⚠ ADDS, AND SKIPS WHAT IS ALREADY THERE. Cool Edit adds to the list, and
+   * so does this — a narrator's hand-made ranges elsewhere in the file survive
+   * a scan. But tuning the detector means scanning the same stretch again and
+   * again, and a plain add would pile up a duplicate set each time, so a span
+   * matching a range already present is skipped. Re-scanning with the same
+   * settings therefore changes nothing and costs no undo step.
+   *
+   * ⚠ THE RANGES ARE LEFT UNNAMED, deliberately. A name is appended to the
+   * exported file name, so naming them "Phrase 1" would turn `ch04 1.wav` into
+   * `ch04 1 Phrase 1.wav` — the sequence number already says which is which.
+   *
+   * @returns {number} how many were added
+   */
+  function addPhraseRanges(spans, label = 'find phrases') {
+    if (!activeDocument.value || editBlockedByProcessing()) return 0
+    const existing = state.markers.filter(isRange)
+    const fresh = []
+    for (const span of spans) {
+      const start = placeMarkerTime(span.start)
+      const end = placeMarkerTime(span.end)
+      if (!(end - start > MARKER_EPSILON)) continue
+      const duplicate = existing.some(m =>
+        Math.abs(m.start - start) < MARKER_EPSILON && Math.abs(m.end - end) < MARKER_EPSILON)
+      if (duplicate) continue
+      fresh.push(createMarker(start, { end }))
+    }
+    if (!fresh.length) return 0
+    const next = clampMarkers(
+      normalizeMarkers([...state.markers, ...fresh]), totalDuration.value)
+    return commitMarkers(next, label) ? fresh.length : 0
+  }
+
+  /**
    * Cut the timeline at every marker edge — the owner's "convert markers to
    * splits". A range contributes both of its edges, a point its one.
    *
@@ -1627,6 +1666,7 @@ export function useEditorState() {
     convertToPoint,
     mergeMarkerIds,
     setMarkers,
+    addPhraseRanges,
     performSplitAtMarkers,
     smoothJoinsAt,
 
