@@ -76,3 +76,34 @@ test('the marker lane is the ruler gutter and nothing below it', () => {
   // must not read as still being in the gutter.
   assert.equal(inMarkerLane(-1, RULER_GUTTER_HEIGHT), false)
 })
+
+// ── A click is not a drop ────────────────────────────────────────────────────
+// The drag begins on pointerdown over a handle, so a plain click on a flag —
+// reading its time, or missing a neighbour — reaches the release having moved
+// nothing. Committing that recorded an undo step that changed nothing, and the
+// history is capped at 50 and budgeted by bytes, so those empty steps evict
+// real work. These read the component source: the rule lives in a handler that
+// needs a canvas and a pointer, which this suite has neither of.
+
+import { readFileSync } from 'node:fs'
+const waveformArea = readFileSync(
+  new URL('../../src/components/WaveformArea.vue', import.meta.url), 'utf8')
+
+test('the release commits only when the edge actually moved', () => {
+  assert.match(
+    waveformArea,
+    /if \(!cancelled && draggingMarkerTime\.value !== d\.at\) \{/,
+    'handleMarkerUp must compare against where the edge started')
+})
+
+test('the drag remembers where the edge started', () => {
+  // Without `at` the release has nothing to compare against, so the guard
+  // above would read undefined and commit every time.
+  assert.match(waveformArea, /draggingMarker\.value = \{ \.\.\.grabbed, at \}/)
+})
+
+test('a cancelled drag still commits nothing', () => {
+  // pointercancel abandons the marker where it was: a cancel is not a drop,
+  // and that rule must survive the no-op guard being added beside it.
+  assert.match(waveformArea, /handleMarkerUp\(e\.type === 'pointercancel'\)/)
+})

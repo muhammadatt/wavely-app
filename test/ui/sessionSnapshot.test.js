@@ -109,3 +109,63 @@ test('import passes the file so autosave can keep its bytes', () => {
   const src = readFileSync(new URL('../../src/composables/useFileImport.js', import.meta.url), 'utf8')
   assert.match(src, /sourceFile: file,/)
 })
+
+// ── Markers survive a restore ────────────────────────────────────────────────
+// Adding a marker bumps the document's revision, so marker work ALONE makes a
+// file read as unsaved and autosave keeps it. Before this, the snapshot left
+// `markers` out and restoreDocument never set it, so the file came back with
+// its timeline intact and every marker silently gone — autosave keeping a file
+// because of work it then dropped.
+
+test('a snapshot carries markers, points and ranges alike', () => {
+  const d = doc()
+  d.markers = [
+    { id: 'm1', start: 0.5, end: null, name: 'cue' },
+    { id: 'm2', start: 1, end: 3, name: 'Take One' },
+  ]
+  assert.deepEqual(snapshotDocument(d).markers, [
+    { id: 'm1', start: 0.5, end: null, name: 'cue' },
+    { id: 'm2', start: 1, end: 3, name: 'Take One' },
+  ])
+})
+
+test('a document with no markers snapshots an empty list, never undefined', () => {
+  assert.deepEqual(snapshotDocument(doc()).markers, [])
+})
+
+test('restoreDocument brings the markers back', () => {
+  const editor = useEditorState()
+  const A = buf()
+  const snap = snapshotDocument(Object.assign(doc(), {
+    markers: [
+      { id: 'm1', start: 0.5, end: null, name: 'cue' },
+      { id: 'm2', start: 1, end: 3, name: 'Take One' },
+    ],
+  }))
+  const id = editor.restoreDocument(snap, new Map([['A', A], ['B', buf()]]), { activate: true })
+  const back = editor.getDocument(id).markers
+  assert.equal(back.length, 2)
+  assert.deepEqual(back.map(m => m.name), ['cue', 'Take One'])
+  assert.equal(back[1].end, 3, 'a range keeps its end')
+  editor.closeDocument(id)
+})
+
+test('a marker past the restored end is clamped away, as an imported label is', () => {
+  const editor = useEditorState()
+  // The timeline is 4.5 s; a marker at 9 belongs to a longer recording.
+  const snap = snapshotDocument(Object.assign(doc(), {
+    markers: [{ id: 'm1', start: 9, end: null, name: 'gone' }],
+  }))
+  const id = editor.restoreDocument(snap, new Map([['A', buf()], ['B', buf()]]), { activate: true })
+  assert.deepEqual(editor.getDocument(id).markers, [])
+  editor.closeDocument(id)
+})
+
+test('an older manifest with no markers restores as an empty list', () => {
+  const editor = useEditorState()
+  const snap = snapshotDocument(doc())
+  delete snap.markers
+  const id = editor.restoreDocument(snap, new Map([['A', buf()], ['B', buf()]]), { activate: true })
+  assert.deepEqual(editor.getDocument(id).markers, [])
+  editor.closeDocument(id)
+})

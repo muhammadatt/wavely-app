@@ -331,7 +331,15 @@ function handleMarkerUp(cancelled = false) {
   if (!d) return
   // Committed once, at the end of the gesture, so the drag is one undo step
   // and one snap rather than one of each per frame.
-  if (!cancelled) setMarkerEdgeTime(d.id, d.edge, draggingMarkerTime.value)
+  //
+  // ⚠ AND ONLY IF THE EDGE ACTUALLY MOVED. The drag begins on pointerdown,
+  // so a plain CLICK on a flag — reading its time, or missing a neighbour —
+  // arrives here having changed nothing, and committing it recorded an undo
+  // step that does nothing. The history is capped at 50 and budgeted by
+  // bytes, so those empty steps silently evict real work.
+  if (!cancelled && draggingMarkerTime.value !== d.at) {
+    setMarkerEdgeTime(d.id, d.edge, draggingMarkerTime.value)
+  }
   drawOverlay()
 }
 
@@ -355,8 +363,11 @@ function handleMouseDown(e) {
     })
     if (grabbed) {
       const m = state.markers.find(k => k.id === grabbed.id)
-      draggingMarker.value = grabbed
-      draggingMarkerTime.value = grabbed.edge === 'end' ? m.end : m.start
+      const at = grabbed.edge === 'end' ? m.end : m.start
+      // `at` is where the edge started, kept so the release can tell a drag
+      // from a click.
+      draggingMarker.value = { ...grabbed, at }
+      draggingMarkerTime.value = at
       // No window listeners: handlePointerDown has already captured the
       // pointer, so moves and the release arrive through handlePointerMove
       // and handlePointerUp even when the drag runs off the element.

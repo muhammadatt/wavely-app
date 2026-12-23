@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import {
   sliceName,
   prefixFromFileName,
+  resolvePrefix,
   sliceDocuments,
   DEFAULT_PREFIX,
   MAX_SLICES,
@@ -144,4 +145,40 @@ test('an unopened document yields no slices', () => {
 
 test('the slice ceiling is well past any real chapter list', () => {
   assert.ok(MAX_SLICES >= 200)
+})
+
+// ── The prefix in effect ─────────────────────────────────────────────────────
+// The archive and the files inside it are named from the same value, so the
+// fallback has to happen once, here — not separately in sliceName (which has
+// its own) and in the zip's name (which had none).
+
+test('a typed prefix wins', () => {
+  assert.equal(resolvePrefix('Chapter', 'mk-probe'), 'Chapter')
+})
+
+test('no override falls back to the file', () => {
+  assert.equal(resolvePrefix(null, 'mk-probe'), 'mk-probe')
+  assert.equal(resolvePrefix(undefined, 'mk-probe'), 'mk-probe')
+})
+
+test('an EMPTY field falls back to the file, it is not a prefix', () => {
+  // The bug: `??` keeps '', so the files were named "phrase 01" while their
+  // archive was called " ranges.zip" — leading space, naming nothing.
+  assert.equal(resolvePrefix('', 'mk-probe'), 'mk-probe')
+})
+
+test('a field of spaces is empty too', () => {
+  assert.equal(resolvePrefix('   ', 'mk-probe'), 'mk-probe')
+})
+
+test('with no file name either, the default stands', () => {
+  assert.equal(resolvePrefix('', ''), DEFAULT_PREFIX)
+  assert.equal(resolvePrefix(null, null), DEFAULT_PREFIX)
+})
+
+test('the resolved prefix is what both names are built from', () => {
+  // The whole point: one value, so the zip and its contents agree.
+  const p = resolvePrefix('', 'Ch 04')
+  assert.equal(sliceName(p, 0, 1), 'Ch 04 1')
+  assert.equal(`${p} ranges.zip`, 'Ch 04 ranges.zip')
 })

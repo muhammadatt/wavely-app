@@ -709,6 +709,9 @@ export function useEditorState() {
     doc.currentFile.channels = snapshot.channels ?? Math.max(1, ...segments.map(s => s.sourceBuffer?.numberOfChannels ?? 1))
     doc.selection = snapshot.selection
     doc.playhead = Math.min(snapshot.playhead ?? 0, doc.currentFile.duration)
+    // Clamped like an imported label file: a snapshot written before a
+    // restore that loses its tail must not leave markers past the end.
+    doc.markers = clampMarkers(snapshot.markers ?? [], doc.currentFile.duration)
     if (snapshot.selectedPreset) doc.selectedPreset = snapshot.selectedPreset
     if (snapshot.selectedOutputProfile) doc.selectedOutputProfile = snapshot.selectedOutputProfile
     // Unsaved: these edits exist nowhere on disk.
@@ -1260,15 +1263,36 @@ export function useEditorState() {
   }
 
   /** Move a marker bodily; a range keeps its length. */
+  /**
+   * True when `next` leaves marker `id` exactly where it already is.
+   *
+   * ⚠ MOVING A MARKER NOWHERE MUST NOT COST AN UNDO STEP. The helpers in
+   * markers.js always build a fresh array, so identity says nothing (the way
+   * it does for makeRange), and the history is capped at 50 and budgeted by
+   * bytes — empty steps silently evict real work. Three paths arrive here
+   * having changed nothing: a release after a drag too small to cross a
+   * sample, a typed value equal to the current one, and — the one the
+   * component cannot see — a real drag that SNAPPING pulls back to the
+   * zero crossing it started from.
+   */
+  function markerUnmoved(next, id) {
+    const before = state.markers.find(m => m.id === id)
+    const after = next.find(m => m.id === id)
+    return !!before && !!after && before.start === after.start && before.end === after.end
+  }
+
   function setMarkerTime(id, start) {
     if (!hasMarker(id)) return false
-    return commitMarkers(moveMarker(state.markers, id, placeMarkerTime(start)), 'move marker')
+    const next = moveMarker(state.markers, id, placeMarkerTime(start))
+    if (markerUnmoved(next, id)) return false
+    return commitMarkers(next, 'move marker')
   }
 
   /** Drag one edge of a range. `edge` is 'start' or 'end'. */
   function setMarkerEdgeTime(id, edge, time) {
     if (!hasMarker(id)) return false
     const next = setMarkerEdge(state.markers, id, edge, placeMarkerTime(time))
+    if (markerUnmoved(next, id)) return false
     return commitMarkers(next, 'move marker edge')
   }
 

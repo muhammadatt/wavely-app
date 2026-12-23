@@ -6,7 +6,7 @@ import {
 } from '../audio/labels.js'
 import { downloadBlob } from '../audio/download.js'
 import {
-  sliceDocuments, prefixFromFileName, MAX_SLICES,
+  sliceDocuments, prefixFromFileName, resolvePrefix, MAX_SLICES,
 } from '../audio/slicePlan.js'
 import { isRange, markerEnd, markerLength } from '../audio/markers.js'
 
@@ -27,6 +27,7 @@ export function useMarkers() {
     dropMarker, addRangeFromSelection, deleteMarker, clearMarkers,
     renameMarkerById, convertToRange, convertToPoint,
     performSplitAtMarkers, setMarkers, setPlayhead, hasSelection, showToast,
+    editBlockedByProcessing,
   } = useEditorState()
   const { exportDocuments, isExporting, exportProgress, exportSizeLimit } = useExport()
 
@@ -36,7 +37,10 @@ export function useMarkers() {
 
   const defaultPrefix = computed(() => prefixFromFileName(state.currentFile?.name))
   const prefix = computed({
-    get: () => prefixOverride.value ?? defaultPrefix.value,
+    // resolvePrefix, not `??`: clearing the field leaves an empty string,
+    // which `??` keeps — see its note. The archive and the files inside it
+    // have to be named from the same value.
+    get: () => resolvePrefix(prefixOverride.value, defaultPrefix.value),
     set: v => { prefixOverride.value = v },
   })
 
@@ -46,6 +50,12 @@ export function useMarkers() {
     // The precondition is checked here rather than read off a null return,
     // which means "nothing was added" and cannot say why.
     if (!hasFile.value || totalDuration.value <= 0) return
+    // ⚠ ASK ABOUT PROCESSING BEFORE READING THE NULL. dropMarker returns null
+    // both for "there is already one here" and for "an edit is refused right
+    // now", so during a render this reported the wrong cause — and reported
+    // it SECOND, under the correct toast editBlockedByProcessing raises
+    // itself. Checked here, that toast is the only one.
+    if (editBlockedByProcessing()) return
     if (dropMarker() === null) showToast('There is already a marker here')
   }
 
@@ -141,6 +151,10 @@ export function useMarkers() {
     // event — otherwise a re-import after an undo silently does nothing.
     event.target.value = ''
     if (!file) return
+
+    // Same reason as addPoint: a refused edit must not be reported as rows
+    // past the end of the file.
+    if (editBlockedByProcessing()) return
 
     const { markers: imported, skipped } = parseAudacityLabels(await file.text())
     if (!imported.length) {

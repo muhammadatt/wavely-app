@@ -49,6 +49,12 @@ export function snapshotDocument(doc) {
     playhead: doc.playhead ?? 0,
     selectedPreset: doc.selectedPreset,
     selectedOutputProfile: doc.selectedOutputProfile,
+    // ⚠ MARKERS ARE UNSAVED WORK LIKE ANY OTHER. Adding one bumps the
+    // document's revision, so marker work alone is enough to make autosave
+    // keep the file — and without this line it kept the file and dropped
+    // exactly the work that made it worth keeping. A marker is four plain
+    // fields, so it snapshots as itself.
+    markers: (doc.markers ?? []).map(m => ({ id: m.id, start: m.start, end: m.end, name: m.name })),
     segments: doc.segments.map(snapshotSegment),
   }
 }

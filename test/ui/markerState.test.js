@@ -327,3 +327,104 @@ test('zero-crossing snapping rides on the shared edge setting', () => {
 
   edgeSettings.snapZero = false
 })
+
+// ── A refused edit is not "there is already a marker here" ───────────────────
+// dropMarker returns null both for a duplicate and for an edit refused while
+// the file is processing, and setMarkers returns 0 the same way. Read off the
+// null, the panel reported the wrong cause — and reported it SECOND, under the
+// correct toast editBlockedByProcessing raises itself. The callers now ask
+// about processing first.
+
+import { readFileSync } from 'node:fs'
+const useMarkersSrc = readFileSync(
+  new URL('../../src/composables/useMarkers.js', import.meta.url), 'utf8')
+const shellSrc = readFileSync(
+  new URL('../../src/composables/editorShell.js', import.meta.url), 'utf8')
+
+test('editBlockedByProcessing says its own piece, so callers must not add one', () => {
+  const src = readFileSync(
+    new URL('../../src/composables/useEditorState.js', import.meta.url), 'utf8')
+  assert.match(src, /function editBlockedByProcessing\(\)[\s\S]{0,160}showToast\(/,
+    'the premise of the fix: the refusal already reports itself')
+})
+
+test('addPoint asks about processing before reading the null', () => {
+  const body = useMarkersSrc.slice(useMarkersSrc.indexOf('function addPoint'))
+  const guard = body.indexOf('editBlockedByProcessing()')
+  const read = body.indexOf('dropMarker() === null')
+  assert.ok(guard > -1, 'addPoint checks for a refused edit')
+  assert.ok(guard < read, 'and checks it BEFORE the null, or the message is wrong')
+})
+
+test('the M shortcut does the same', () => {
+  const body = shellSrc.slice(shellSrc.indexOf("key === 'm'"))
+  const guard = body.indexOf('editBlockedByProcessing()')
+  const read = body.indexOf('dropMarker() === null')
+  assert.ok(guard > -1 && guard < read)
+})
+
+test('importLabels does too, so a refusal is not read as rows past the end', () => {
+  const body = useMarkersSrc.slice(useMarkersSrc.indexOf('async function importLabels'))
+  const guard = body.indexOf('editBlockedByProcessing()')
+  const parse = body.indexOf('parseAudacityLabels')
+  assert.ok(guard > -1 && guard < parse,
+    'checked before the file is even parsed')
+})
+
+test('a marker is still refused while the file is processing', () => {
+  // The behaviour the guard reports on, at the state layer.
+  const editor = useEditorState()
+  const id = freshDocument(editor, 'proc.wav')
+  editor.startProcessing('mastering', id)
+  assert.equal(editor.dropMarker(2), null, 'no marker lands mid-process')
+  assert.equal(editor.state.markers.length, 0)
+  editor.endProcessing(id)
+  assert.ok(editor.dropMarker(2), 'and lands once it is over')
+  assert.equal(editor.state.markers.length, 1)
+  editor.closeDocument(id)
+})
+
+// ── Moving a marker nowhere costs nothing ────────────────────────────────────
+// The component guard catches a release that never moved, but it cannot see
+// the case where SNAPPING pulls a real drag back to the crossing it started
+// from. The chokepoint catches all of them, the panel's typed value included.
+
+test('setting a marker to the time it already has records no undo step', () => {
+  const editor = useEditorState()
+  const id = freshDocument(editor, 'unmoved.wav')
+  editor.dropMarker(2)
+  const mid = editor.state.markers[0].id
+  const depth = () => editor.canUndo.value
+  assert.equal(editor.setMarkerTime(mid, 2), false, 'refused as a no-op')
+  assert.deepEqual(starts(editor), [2])
+  // Undo once: it must take the marker itself, not an empty step before it.
+  editor.undo()
+  assert.deepEqual(starts(editor), [], 'one undo reaches past the no-op to the drop')
+  assert.equal(depth(), false)
+  editor.closeDocument(id)
+})
+
+test('an edge set to its own time records no undo step either', () => {
+  const editor = useEditorState()
+  const id = freshDocument(editor, 'unmoved-edge.wav')
+  editor.setMarkers([{ start: 1, end: 3, name: 'Take One' }])
+  const mid = editor.state.markers[0].id
+  assert.equal(editor.setMarkerEdgeTime(mid, 'end', 3), false)
+  assert.equal(editor.setMarkerEdgeTime(mid, 'start', 1), false)
+  assert.deepEqual(spans(editor), [[1, 3]])
+  editor.undo()
+  assert.deepEqual(spans(editor), [], 'one undo reaches the setMarkers call')
+  editor.closeDocument(id)
+})
+
+test('a real move still commits', () => {
+  const editor = useEditorState()
+  const id = freshDocument(editor, 'moved.wav')
+  editor.setMarkers([{ start: 1, end: 3, name: 'Take One' }])
+  const mid = editor.state.markers[0].id
+  assert.equal(editor.setMarkerEdgeTime(mid, 'end', 4), true)
+  assert.deepEqual(spans(editor), [[1, 4]])
+  editor.undo()
+  assert.deepEqual(spans(editor), [[1, 3]], 'the move is its own step')
+  editor.closeDocument(id)
+})

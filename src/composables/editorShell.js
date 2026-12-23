@@ -31,7 +31,7 @@ export function installEditorShell() {
     closeRail, openCommandPalette, closeCommandPalette, closeContextMenu,
     documents, cycleDocument, setActiveDocument, closeDocument,
     documentHasUnsavedWork, anyUnsavedWork, activeDoc, showToast,
-    dropMarker,
+    dropMarker, editBlockedByProcessing,
   } = useEditorState()
   installPerFilePluginSettings()
   const { promptForFiles } = useFileImport()
@@ -188,6 +188,9 @@ export function installEditorShell() {
     if (!e.ctrlKey && !e.metaKey && !e.altKey && key === 'm') {
       e.preventDefault()
       if (totalDuration.value <= 0) return
+      // Before the null, or a refusal during a render reports the wrong
+      // cause — see addPoint in useMarkers.js.
+      if (editBlockedByProcessing()) return
       if (dropMarker() === null) showToast('There is already a marker here')
       return
     }

@@ -69,6 +69,21 @@ export function sliceName(prefix, index, count, seqStart = 1, rangeName = '') {
   return label ? `${base} ${n} ${label}` : `${base} ${n}`
 }
 
+/**
+ * The prefix in effect: what the user typed, else the file's own stem.
+ *
+ * ⚠ AN EMPTY FIELD IS NOT A PREFIX. `??` keeps an empty string, which is what
+ * clearing the Name field leaves, and the two names then disagreed: sliceName
+ * falls back on its own, so the files came out "phrase 01" while the archive
+ * they sat in was called " ranges.zip" — with a leading space, and naming
+ * nothing about where it came from. Blank-but-not-empty counts as empty too,
+ * since sanitize would reduce it to nothing anyway.
+ */
+export function resolvePrefix(override, fallback) {
+  const typed = String(override ?? '').trim()
+  return typed || String(fallback ?? '').trim() || DEFAULT_PREFIX
+}
+
 /** A file name's stem, for use as the default prefix. */
 export function prefixFromFileName(fileName) {
   return sanitize(String(fileName ?? '').replace(/\.[^.]+$/, '')) || DEFAULT_PREFIX
