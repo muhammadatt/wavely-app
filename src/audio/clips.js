@@ -6,7 +6,10 @@
  *   { id, name, segments, duration, channels, sampleRate, sourceFormat, kept }
  * `kept` clips are never pushed out by newer ones.
  */
+import { v4 as uuidv4 } from 'uuid'
 import { segmentBufferIds } from './historyBudget.js'
+import { sourceChannelData } from './operations.js'
+import { peaksOf, PEAK_SAMPLES } from './monoClip.js'
 
 export const MAX_CLIPS = 5
 
@@ -29,7 +32,7 @@ export function addClip(clips, clip) {
  * `clips` with the oldest ones let go until the audio ONLY old clips hold fits
  * `budgetBytes`. The current clip and kept ones always stay.
  *
- * @param {Set<string>} liveIds  buffers the open files play
+ * @param {Set<string>} liveIds  buffers the open files play, or their undo history holds
  */
 export function clipsWithinBudget(clips, { currentId, liveIds, bytesOf, budgetBytes }) {
   const counted = new Set(liveIds)
@@ -57,6 +60,70 @@ export function clipsWithinBudget(clips, { currentId, liveIds, bytesOf, budgetBy
     held += bytes
     return true
   })
+}
+
+/** Audio kept either side of a copied-out piece, for the crossfade a paste makes (joins.js). */
+const SPARE_S = 0.01
+
+/**
+ * Pieces that play a small part of a buffer nothing but clips holds, moved to
+ * buffers of their own: two seconds copied must not keep a closed chapter in
+ * memory. A buffer the clips play half of or more is left alone.
+ *
+ * @param {object[]} clips  changed in place (a clip's `segments` is replaced)
+ * @param {Set<string>} heldIds  buffers a file or its history still holds
+ * @param {(channels: number, length: number, sampleRate: number) => AudioBuffer} makeBuffer
+ * @returns {{ id: string, buffer: AudioBuffer, peaks: object }[]}  the new buffers
+ */
+export function compactClips(clips, { heldIds, makeBuffer }) {
+  const range = ({ sourceBuffer: b, sourceStart, sourceEnd }) => {
+    const from = Math.max(0, Math.round((sourceStart - SPARE_S) * b.sampleRate))
+    return [from, Math.max(from + 1, Math.min(b.length, Math.round((sourceEnd + SPARE_S) * b.sampleRate)))]
+  }
+  const loose = seg => seg.sourceBuffer && seg.sourceBufferId && !heldIds.has(seg.sourceBufferId)
+  // The same piece in several clips is copied once.
+  const pieces = new Map()
+  const played = new Map()
+  const keyOf = (seg, [from, to]) => `${seg.sourceBufferId}|${from}|${to}`
+  for (const c of clips) {
+    for (const seg of c.segments) {
+      if (!loose(seg)) continue
+      const r = range(seg)
+      const key = keyOf(seg, r)
+      if (pieces.has(key)) continue
+      pieces.set(key, null)
+      played.set(seg.sourceBufferId, (played.get(seg.sourceBufferId) ?? 0) + r[1] - r[0])
+    }
+  }
+  const small = seg => loose(seg) && played.get(seg.sourceBufferId) < seg.sourceBuffer.length / 2
+  const added = []
+  for (const c of clips) {
+    if (!c.segments.some(small)) continue
+    c.segments = c.segments.map((seg) => {
+      if (!small(seg)) return seg
+      const r = range(seg)
+      const key = keyOf(seg, r)
+      let made = pieces.get(key)
+      if (!made) {
+        const src = seg.sourceBuffer
+        const data = Array.from({ length: src.numberOfChannels }, (_, ch) => sourceChannelData(src, ch).subarray(r[0], r[1]))
+        const buffer = makeBuffer(data.length, r[1] - r[0], src.sampleRate)
+        data.forEach((d, ch) => buffer.copyToChannel(d, ch))
+        made = { id: uuidv4(), buffer, peaks: { samplesPerPx: PEAK_SAMPLES, channels: data.map(peaksOf) } }
+        pieces.set(key, made)
+        added.push(made)
+      }
+      const shift = r[0] / seg.sourceBuffer.sampleRate
+      return {
+        ...seg,
+        sourceBuffer: made.buffer,
+        sourceBufferId: made.id,
+        sourceStart: seg.sourceStart - shift,
+        sourceEnd: seg.sourceEnd - shift,
+      }
+    })
+  }
+  return added
 }
 
 /** A free name for a clip opened as a file: "Ch 04 (clip).wav", then "(clip 2)". */

@@ -4,6 +4,13 @@ export const MONO_SOURCES = ['all', 'left', 'right']
 /** Shares of a custom mix, percent. */
 export const MONO_MIX_MAX_PCT = 200
 
+/** The loudest sample. */
+export function peakOf(data) {
+  let peak = 0
+  for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]))
+  return peak
+}
+
 /**
  * One channel out of several. ⚠ `all` MIXES INTO THE FIRST ARRAY IT IS GIVEN
  * (an hour of stereo is over a gigabyte; a third copy is not affordable), so

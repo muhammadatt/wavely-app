@@ -20,9 +20,9 @@ export async function load(url, context, next) {
 }`
 register('data:text/javascript,' + encodeURIComponent(HOOKS))
 
-const { addClip, clipsWithinBudget, clipFileName, MAX_KEPT_CLIPS } = await import('../../src/audio/clips.js')
+const { addClip, clipsWithinBudget, compactClips, clipFileName, MAX_KEPT_CLIPS } = await import('../../src/audio/clips.js')
 const { renderRegionToBuffer } = await import('../../src/audio/processing.js')
-const { useEditorState } = await import('../../src/composables/useEditorState.js')
+const { useEditorState, setHistoryBudgetBytes } = await import('../../src/composables/useEditorState.js')
 
 const SR = 1000
 class FakeBuffer {
@@ -118,4 +118,69 @@ test('paste to a new file works after its source closed, silence included', () =
   const made = editor.performPasteToNew()
   assert.equal(editor.totalDuration.value, 0.5)
   assert.equal(editor.getDocument(made).currentFile.sampleRate, SR, 'a silent clip keeps its rate')
+})
+
+test('a short clip of audio only clips hold is copied out; a long one is left alone', () => {
+  const src = new FakeBuffer([ramp()])
+  const clip = (start, end) => ({ segments: [{ sourceBuffer: src, sourceBufferId: 's', sourceStart: start, sourceEnd: end, outputStart: 0 }] })
+  const makeBuffer = (channels, length) => new FakeBuffer(Array.from({ length: channels }, () => new Float32Array(length)))
+  const run = (clips, held = []) => compactClips(clips, { heldIds: new Set(held), makeBuffer })
+
+  const c = clip(0.5, 0.75)
+  const [made] = run([c])
+  assert.equal(made.buffer.length, 270, 'with 10 ms to spare on each side for a paste’s crossfade')
+  assert.equal(c.segments[0].sourceBufferId, made.id)
+  const [x] = renderRegionToBuffer(c.segments, 0, 0.25, SR, 1)
+  assert.deepEqual([...x], [...ramp().subarray(500, 750)])
+
+  assert.deepEqual(run([clip(0, 1.5)]), [])
+  assert.deepEqual(run([clip(0.5, 0.75)], ['s']), [], 'a file still holds it')
+  assert.equal(run([clip(0.5, 0.75), clip(0.5, 0.75)]).length, 1, 'the same piece twice is copied once')
+})
+
+test('closing a file lets go of it though a clip of it stays, and clipboards can be removed', (t) => {
+  const editor = useEditorState()
+  globalThis.AudioBuffer = class extends FakeBuffer {
+    constructor({ numberOfChannels, length }) { super(Array.from({ length: numberOfChannels }, () => new Float32Array(length))) }
+  }
+  t.after(() => { delete globalThis.AudioBuffer })
+  for (const d of [...editor.appState.documents]) editor.closeDocument(d.id)
+  editor.clearClips()
+  assert.equal(editor.poolBytes.value, 0)
+
+  const { docId } = editor.createDocument('Ch.wav', new FakeBuffer([ramp()]))
+  editor.setSelection(0.5, 0.75)
+  editor.performCopy()
+  assert.equal(editor.clipOnlyBytes(), 0, 'the open file plays it')
+  editor.setSelection(1, 1.25)
+  editor.performCopy()
+  editor.closeDocument(docId)
+  assert.equal(editor.poolBytes.value, 2 * 270 * 4)
+  assert.equal(editor.clipOnlyBytes(), 2 * 270 * 4)
+
+  const [newest, older] = editor.appState.clips
+  editor.removeClip(newest.id)
+  assert.equal(editor.appState.clipId, older.id)
+  editor.removeClip(older.id)
+  assert.equal(editor.hasClipboard.value, false)
+  assert.equal(editor.poolBytes.value, 0)
+})
+
+test('old clipboards and undo history share one allowance', (t) => {
+  const editor = useEditorState()
+  for (const d of [...editor.appState.documents]) editor.closeDocument(d.id)
+  editor.clearClips()
+  const bytes = 2 * SR * 4
+  const prev = setHistoryBudgetBytes(2 * bytes)
+  t.after(() => setHistoryBudgetBytes(prev))
+  const { docId } = editor.createDocument('Ch.wav', new FakeBuffer([ramp()]))
+  let most = 0
+  for (let i = 0; i < 6; i++) {
+    editor.selectAll()
+    editor.performCopy()
+    editor.replaceRegion(0, 2, new FakeBuffer([ramp()]), 'gain', docId, null)
+    most = Math.max(most, editor.poolBytes.value)
+  }
+  // The file, the current clip, and the shared allowance of two.
+  assert.ok(most <= 4 * bytes, `${most / bytes} files' worth of audio`)
 })

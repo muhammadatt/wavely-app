@@ -261,3 +261,8 @@ test('a custom mono mix takes the shares it is given', () => {
   assert.deepEqual([...toMono([Float32Array.of(0.5), Float32Array.of(0.25)], { left: 100, right: 200 })], [1])
   assert.deepEqual([...toMono([Float32Array.of(0.5)], { left: 0, right: 200 })], [0.5], 'mono stays as it is')
 })
+test('a custom mono mix can peak over full scale, and the peak says so', async () => {
+  const { peakOf } = await import('../../src/audio/dsp/mono.js')
+  const mixed = toMono([Float32Array.of(0.75, -0.5), Float32Array.of(0.5, -1)], { left: 100, right: 100 })
+  assert.equal(peakOf(mixed), 1.5)
+})
