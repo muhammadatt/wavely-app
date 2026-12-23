@@ -41,6 +41,10 @@ const RANGE_FILL_COLOR = 'rgba(255, 180, 84, 0.08)'
 const MARKER_FLAG_HALF_W = 5
 /** Below this much clear space to the next marker, a name is not drawn. */
 const MARKER_LABEL_MIN_PX = 34
+/** How far under the gutter the name's baseline sits. */
+const MARKER_LABEL_DROP = 9
+/** Backing so a name stays legible over the waveform it is printed on. */
+const MARKER_LABEL_PLATE_COLOR = 'rgba(10, 13, 17, 0.72)'
 const LANE_LABEL_COLOR = 'rgba(255, 255, 255, 0.38)'
 // Stereo is the case worth labelling; anything wider falls back to numbers.
 const LANE_LABELS = ['L', 'R']
@@ -492,6 +496,11 @@ function drawMarkers(ctx, {
     if (!m.name) continue
     const x = timeX(m.start, scrollLeft, pixelsPerSecond)
     if (x > logicalWidth) continue
+    // ⚠ THE NAME SITS BELOW THE GUTTER, NOT IN IT. The ruler draws its time
+    // labels in that same 18 px strip on the main canvas, and a marker name
+    // there lands on top of one — screenshotted, "Take One" printed straight
+    // through "0:04.0". The flag stays in the gutter, where it is grabbable;
+    // the text drops into the top of the waveform on its own dark plate.
     // A range's name may use its own width; a point's must stop at the next
     // marker along.
     const until = isRange
@@ -501,8 +510,12 @@ function drawMarkers(ctx, {
     const room = Math.min(until, logicalWidth) - from
     if (room < MARKER_LABEL_MIN_PX || ctx.measureText(m.name).width > room) continue
 
+    const textY = RULER_GUTTER_HEIGHT + MARKER_LABEL_DROP
+    const w = ctx.measureText(m.name).width
+    ctx.fillStyle = MARKER_LABEL_PLATE_COLOR
+    ctx.fillRect(from - 3, textY - 7, w + 6, 14)
     ctx.fillStyle = MARKER_LABEL_COLOR
-    ctx.fillText(m.name, from, RULER_GUTTER_HEIGHT / 2)
+    ctx.fillText(m.name, from, textY)
   }
 
   ctx.restore()
