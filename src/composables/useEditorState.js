@@ -22,7 +22,7 @@ import { bufferBytes, memoryBudget } from '../platform/memoryBudget.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
 import { clipToMono } from '../audio/monoClip.js'
-import { addClip, clipFileName, clipsWithinBudget, MAX_KEPT_CLIPS } from '../audio/clips.js'
+import { addClip, clipFileName, clipsWithinBudget, MAX_KEPT_CLIPS, compactClips } from '../audio/clips.js'
 import { smoothJoins, toSample } from '../audio/joins.js'
 import { edgeSettings } from './edgeSettings.js'
 
@@ -278,11 +278,17 @@ export function setHistoryBudgetBytes(bytes) {
   return prev
 }
 
-/** Buffers in use outside history: every open file's timeline, and the clipboards. */
+/**
+ * Buffers that cost history nothing: every open file's timeline, the current
+ * clipboard and the kept ones. Older clipboards share history's allowance
+ * (enforceClipBudget), or the two could fill the device's budget between them.
+ */
 function liveBufferIds() {
   const ids = new Set()
   for (const d of appState.documents) segmentBufferIds(d.segments, ids)
-  for (const c of appState.clips) segmentBufferIds(c.segments, ids)
+  for (const c of appState.clips) {
+    if (c.id === appState.clipId || c.kept) segmentBufferIds(c.segments, ids)
+  }
   return ids
 }
 
@@ -331,7 +337,6 @@ function recordUndo(doc, label, selection = doc.selection) {
  * Returns how many steps were dropped.
  */
 function enforceHistoryBudget(doc) {
-  enforceClipBudget()
   const h = historyFor(doc.id)
   const { drop } = historyTrim({
     undo: h.undo,
@@ -341,20 +346,59 @@ function enforceHistoryBudget(doc) {
     budgetBytes: historyBudgetBytes,
   })
   if (drop > 0) h.undo.splice(0, drop)
+  enforceClipBudget()
   releaseUnreferencedBuffers()
   doc.undoCount = h.undo.length
   return drop
 }
 
-/** Let go of old clipboards holding more audio no open file plays than history may. */
+/** Buffers a file plays, and with them the ones any file's undo history holds. */
+function fileBufferIds() {
+  const playing = new Set()
+  for (const d of appState.documents) segmentBufferIds(d.segments, playing)
+  const held = new Set(playing)
+  for (const h of docHistory.values()) {
+    for (const e of h.undo) segmentBufferIds(e.segments, held)
+    for (const e of h.redo) segmentBufferIds(e.segments, held)
+  }
+  return { playing, held }
+}
+
+/** Bytes of audio that only the clipboards hold: what clearing them frees. */
+function clipOnlyBytes() {
+  const { held } = fileBufferIds()
+  const ids = new Set()
+  for (const c of appState.clips) segmentBufferIds(c.segments, ids)
+  let bytes = 0
+  for (const id of ids) if (!held.has(id)) bytes += bufferBytes(bufferPool.get(id))
+  return bytes
+}
+
+/**
+ * Cut the clipboards down to the audio they play, then let go of the oldest
+ * once they pass what undo history has left of the allowance the two share.
+ */
 function enforceClipBudget() {
-  const liveIds = new Set()
-  for (const d of appState.documents) segmentBufferIds(d.segments, liveIds)
+  if (!appState.clips.length) return
+  const { playing, held } = fileBufferIds()
+  if (typeof AudioBuffer !== 'undefined') {
+    const added = compactClips(appState.clips, {
+      heldIds: held,
+      makeBuffer: (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate }),
+    })
+    for (const { id, buffer, peaks } of added) {
+      poolSet(id, buffer)
+      peakCaches.set(id, peaks)
+    }
+    if (added.length) peakCacheVersion.value++
+  }
+  let history = 0
+  for (const id of held) if (!playing.has(id)) history += bufferBytes(bufferPool.get(id))
   const fitted = clipsWithinBudget(appState.clips, {
     currentId: appState.clipId,
-    liveIds,
+    liveIds: held,
     bytesOf: id => bufferBytes(bufferPool.get(id)),
-    budgetBytes: historyBudgetBytes,
+    budgetBytes: Math.max(0, historyBudgetBytes - history),
   })
   if (fitted.length < appState.clips.length) appState.clips = fitted
 }
@@ -962,6 +1006,20 @@ export function useEditorState() {
     return true
   }
 
+  /** Drop one clipboard. Paste then uses the newest one left. */
+  function removeClip(id) {
+    appState.clips = appState.clips.filter(c => c.id !== id)
+    if (appState.clipId === id) appState.clipId = appState.clips[0]?.id ?? null
+    releaseUnreferencedBuffers()
+  }
+
+  /** Drop every clipboard, kept ones too. */
+  function clearClips() {
+    appState.clips = []
+    appState.clipId = null
+    releaseUnreferencedBuffers()
+  }
+
   /**
    * Open a clip as a file of its own, unsaved. It plays from the same buffers
    * (they are immutable), so this costs no memory and takes no time.
@@ -1258,13 +1316,20 @@ export function useEditorState() {
 
   // ── Toast ──────────────────────────────────────────────────────────────────
   let toastId = 0
-  /** `tone: 'warn'` shows a warning icon instead of the tick. */
-  function showToast(message, duration = 3000, { tone = 'ok' } = {}) {
+  /**
+   * `tone: 'warn'` shows a warning icon instead of the tick. `action`
+   * (`{ label, run }`) adds a button, which also closes the toast.
+   */
+  function showToast(message, duration = 3000, { tone = 'ok', action = null } = {}) {
     const id = ++toastId
-    appState.toasts.push({ id, message, tone })
+    appState.toasts.push({ id, message, tone, action })
     setTimeout(() => {
       appState.toasts = appState.toasts.filter(t => t.id !== id)
     }, duration)
+  }
+
+  function dismissToast(id) {
+    appState.toasts = appState.toasts.filter(t => t.id !== id)
   }
 
   return {
@@ -1342,6 +1407,9 @@ export function useEditorState() {
     performPasteToNew,
     selectClip,
     toggleKeepClip,
+    removeClip,
+    clearClips,
+    clipOnlyBytes,
     replaceRegion,
     smoothJoinsAt,
 
@@ -1375,5 +1443,6 @@ export function useEditorState() {
 
     // Toast
     showToast,
+    dismissToast,
   }
 }

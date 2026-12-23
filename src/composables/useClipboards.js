@@ -8,7 +8,7 @@ const lengthLabel = s => (s < 60 ? `${s.toFixed(2)} s` : `${Math.floor(s / 60)}:
 export function useClipboards() {
   const {
     state, appState, hasFile, hasSelection, showToast,
-    performPaste, performCopyToNew, performPasteToNew, selectClip, toggleKeepClip,
+    performPaste, performCopyToNew, performPasteToNew, selectClip, toggleKeepClip, removeClip,
   } = useEditorState()
 
   const clips = computed(() => appState.clips.map(c => ({
@@ -36,5 +36,5 @@ export function useClipboards() {
     if (performCopyToNew()) showToast('Selection opened as a new file')
   }
 
-  return { clips, canPaste, hasSelection, select: selectClip, paste, openAsFile, keep, copyToNew }
+  return { clips, canPaste, hasSelection, select: selectClip, paste, openAsFile, keep, remove: removeClip, copyToNew }
 }

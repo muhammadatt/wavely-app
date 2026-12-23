@@ -2,7 +2,7 @@ import { computed, reactive, ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { applyToRegion } from './regionApply.js'
 import { renderMono } from '../audio/processing.js'
-import { MONO_MIX_MAX_PCT } from '../audio/dsp/mono.js'
+import { MONO_MIX_MAX_PCT, peakOf } from '../audio/dsp/mono.js'
 
 export const MONO_OPTIONS = [
   { id: 'all', label: 'Mix both channels', desc: 'Left and right in equal parts', toast: 'Converted to mono' },
@@ -66,7 +66,10 @@ export function useChannelConvert() {
       }),
       failed: 'Could not convert to mono',
     })
-    if (out) showToast(option.toast)
+    // The one mix that can come out louder than its sides ('all' averages).
+    if (out && option.id === 'custom' && peakOf(out.buffer.getChannelData(0)) > 1) {
+      showToast('Converted to mono. Peaks are now over 0 dB, so turn it down before saving.', 6000, { tone: 'warn' })
+    } else if (out) showToast(option.toast)
     return !!out
   }
 

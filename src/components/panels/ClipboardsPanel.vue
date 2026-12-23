@@ -3,7 +3,7 @@ import { useClipboards } from '../../composables/useClipboards.js'
 import WaveformThumbnail from '../WaveformThumbnail.vue'
 import ApplyAction from '../ui/ApplyAction.vue'
 
-const { clips, canPaste, hasSelection, select, paste, openAsFile, keep, copyToNew } = useClipboards()
+const { clips, canPaste, hasSelection, select, paste, openAsFile, keep, remove, copyToNew } = useClipboards()
 </script>
 
 <template>
@@ -28,6 +28,7 @@ const { clips, canPaste, hasSelection, select, paste, openAsFile, keep, copyToNe
             type="button" class="cb-btn" :aria-pressed="clip.kept"
             title="Keep it when newer copies come in" @click="keep(clip.id)"
           >{{ clip.kept ? 'Kept' : 'Keep' }}</button>
+          <button type="button" class="cb-btn" :aria-label="`Remove ${clip.name} from the clipboards`" @click="remove(clip.id)">Remove</button>
         </div>
       </div>
 
@@ -76,9 +77,10 @@ const { clips, canPaste, hasSelection, select, paste, openAsFile, keep, copyToNe
   color: #eaf6f8;
 }
 .cb-length { font: 600 10.5px/1 'JetBrains Mono', monospace; color: rgba(255, 255, 255, .55); }
-.cb-actions { display: flex; gap: 6px; }
+.cb-actions { display: flex; gap: 4px; }
 .cb-btn {
-  flex: 1;
+  flex: 1 0 auto;
+  padding: 0 5px;
   height: 28px;
   border: 1px solid rgba(255, 255, 255, .09);
   border-radius: 8px;
