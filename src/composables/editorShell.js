@@ -16,6 +16,7 @@ import { useWindows } from './useWindows.js'
 import { installPerFilePluginSettings } from './perFilePluginSettings.js'
 import { useMobileSheets } from './useMobileSheets.js'
 import { useFormFactor } from './useFormFactor.js'
+import { useTransientNav } from './useTransientNav.js'
 import { requestTogglePlayback } from '../ui/transportBus.js'
 import { createBackGuard } from '../platform/backGuard.js'
 import { takeEdgeSwipe, clearEdgeSwipe } from '../platform/edgeSwipe.js'
@@ -33,6 +34,9 @@ export function installEditorShell() {
     documentHasUnsavedWork, anyUnsavedWork, activeDoc, showToast,
     dropMarker, editBlockedByProcessing,
   } = useEditorState()
+
+  // `]` / `[` step by hit; `}` / `{` extend the selection to one.
+  const { nextHit, prevHit, extendToNextHit, extendToPrevHit } = useTransientNav()
   installPerFilePluginSettings()
   const { promptForFiles } = useFileImport()
   const { saveDocument, saveDocumentAs } = useFileSave()
@@ -192,6 +196,20 @@ export function installEditorShell() {
       // cause — see addPoint in useMarkers.js.
       if (editBlockedByProcessing()) return
       if (dropMarker() === null) showToast('There is already a marker here')
+      return
+    }
+
+    // ] and [ — step the playhead to the next / previous hit; } and { extend
+    // the selection to it. TwistedWave's "Move Cursor to Transient" and its
+    // Shift-Tab (manual §4.8), on different keys: see useTransientNav.js for
+    // why Tab itself is not available in a browser.
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && '[]{}'.includes(e.key)) {
+      e.preventDefault()
+      if (editBlockedByProcessing()) return
+      const forward = e.key === ']' || e.key === '}'
+      const extend = e.key === '{' || e.key === '}'
+      if (extend) (forward ? extendToNextHit : extendToPrevHit)()
+      else (forward ? nextHit : prevHit)()
       return
     }
 

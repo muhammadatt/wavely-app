@@ -6,7 +6,7 @@ import {
 } from '../audio/labels.js'
 import { downloadBlob } from '../audio/download.js'
 import {
-  sliceDocuments, prefixFromFileName, resolvePrefix, MAX_SLICES,
+  MAX_SLICES, prefixFromFileName, resolvePrefix, slicePlan, sliceDocumentsFromPlan,
 } from '../audio/slicePlan.js'
 import { isRange, markerEnd, markerLength } from '../audio/markers.js'
 
@@ -20,6 +20,17 @@ import { isRange, markerEnd, markerLength } from '../audio/markers.js'
 // sets the prefix once; closing the rail between files must not forget it.
 const prefixOverride = ref(null)
 const seqStart = ref(1)
+
+/**
+ * The export plan, module-level.
+ *
+ * ⚠ useMarkers() IS PER-CALL, so a ref created inside it is private to the
+ * caller. The panel opens the dialog and the dialog reads the rows, and with
+ * per-call refs those are two different lists — the dialog came up empty. Any
+ * state two callers share has to live out here, as the prefix already does.
+ */
+const exportRows = ref([])
+const exportOpen = ref(false)
 
 export function useMarkers() {
   const {
@@ -108,6 +119,71 @@ export function useMarkers() {
 
   // ── Slice export ───────────────────────────────────────────────────────────
 
+  /**
+   * The files an export would write — the list the dialog shows.
+   *
+   * ⚠ RE-PLANNED WHENEVER THE RANGES OR THE NAMING CHANGE, but EDITS SURVIVE:
+   * a name the user typed is carried across by marker id, so changing the
+   * prefix after renaming two rows does not throw those two away.
+   */
+  function planExport() {
+    const edited = new Map(exportRows.value
+      .filter(r => r.edited)
+      .map(r => [r.id, { name: r.name, include: r.include }]))
+    exportRows.value = slicePlan({
+      markers: state.markers,
+      currentFile: state.currentFile,
+      prefix: prefix.value,
+      seqStart: Math.max(0, Math.round(seqStart.value) || 1),
+    }).map((row) => {
+      const was = edited.get(row.id)
+      return was ? { ...row, ...was, edited: true } : { ...row, edited: false }
+    })
+    return exportRows.value
+  }
+
+  function openExport() {
+    if (sliceCount.value === 0) return
+    if (tooManySlices.value) {
+      showToast(`That is ${sliceCount.value} ranges — more than ${MAX_SLICES}`)
+      return
+    }
+    planExport()
+    exportOpen.value = true
+  }
+
+  function closeExport() { exportOpen.value = false }
+
+  function setRowName(id, name) {
+    const row = exportRows.value.find(r => r.id === id)
+    if (!row) return
+    row.name = name
+    row.edited = true
+  }
+
+  function setRowIncluded(id, include) {
+    const row = exportRows.value.find(r => r.id === id)
+    if (!row) return
+    row.include = include
+    row.edited = true
+  }
+
+  function setAllIncluded(include) {
+    for (const row of exportRows.value) { row.include = include; row.edited = true }
+  }
+
+  const includedCount = computed(() => exportRows.value.filter(r => r.include).length)
+  /** Two rows writing the same file would overwrite each other in the zip. */
+  const duplicateNames = computed(() => {
+    const seen = new Map()
+    for (const r of exportRows.value) {
+      if (!r.include) continue
+      const k = r.name.trim().toLowerCase()
+      seen.set(k, (seen.get(k) ?? 0) + 1)
+    }
+    return new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k))
+  })
+
   async function exportRanges() {
     if (isExporting.value || sliceCount.value === 0) return
     if (tooManySlices.value) {
@@ -115,14 +191,16 @@ export function useMarkers() {
       return
     }
 
-    const docs = sliceDocuments({
+    const rows = exportRows.value.length ? exportRows.value : planExport()
+    const docs = sliceDocumentsFromPlan({
       segments: state.segments,
-      markers: state.markers,
       currentFile: state.currentFile,
-      prefix: prefix.value,
-      seqStart: Math.max(0, Math.round(seqStart.value) || 1),
+      rows,
     })
-    if (docs.length === 0) return
+    if (docs.length === 0) {
+      showToast('Nothing ticked to export')
+      return
+    }
 
     // The same refusal the files panel makes, for the same reason: a render
     // that gets past it produces an archive the zip writer cannot address.
@@ -132,6 +210,7 @@ export function useMarkers() {
     }
 
     await exportDocuments(docs, { zipName: `${prefix.value} ranges.zip` })
+    exportOpen.value = false
   }
 
   // ── Label files ────────────────────────────────────────────────────────────
@@ -183,6 +262,8 @@ export function useMarkers() {
     editingId, draftName, setNameInput, startRename, commitRename, cancelRename,
     splitAtMarkers,
     exportRanges, isExporting, exportProgress,
+    exportOpen, exportRows, openExport, closeExport, planExport,
+    setRowName, setRowIncluded, setAllIncluded, includedCount, duplicateNames,
     fileInput, exportLabels, importLabels,
   }
 }

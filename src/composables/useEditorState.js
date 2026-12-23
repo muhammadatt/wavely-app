@@ -1103,6 +1103,62 @@ export function useEditorState() {
     return true
   }
 
+  /**
+   * Delete many regions as ONE undo step — Delete Silences.
+   *
+   * ⚠ BACK TO FRONT. Each delete shortens the timeline, so working forwards
+   * would leave every later span pointing past where its audio now is. Going
+   * backwards, nothing before the span being cut has moved yet, so each span's
+   * own times stay valid as it is reached.
+   *
+   * ⚠ THE JOIN POSITIONS ARE NOT THE SPAN STARTS. In the finished timeline a
+   * cut sits at its start MINUS everything removed before it, which is what
+   * `mark` needs to put a marker where each cut was made — TwistedWave's
+   * "Delete Silences and Mark" (manual §4.7).
+   *
+   * @param {{start: number, end: number}[]} spans  in timeline seconds
+   * @returns {{ removed: number, seconds: number, joins: number[] } | null}
+   */
+  function performDeleteSpans(spans, label = 'delete silences', { mark = false } = {}) {
+    if (editBlockedByProcessing()) return null
+    const sr = state.currentFile?.sampleRate ?? 0
+    const onGrid = t => (sr > 0 ? Math.round(t * sr) / sr : t)
+    const ordered = (spans ?? [])
+      .map(s => ({ start: onGrid(Math.max(0, s.start)), end: onGrid(Math.min(s.end, getTimelineDuration(state.segments))) }))
+      .filter(s => s.end > s.start)
+      .sort((a, b) => a.start - b.start)
+    if (!ordered.length) return null
+
+    // Where each cut lands once the ones before it have gone.
+    const joins = []
+    let removedBefore = 0
+    for (const s of ordered) {
+      joins.push(s.start - removedBefore)
+      removedBefore += s.end - s.start
+    }
+
+    pushUndo(label)
+    for (let i = ordered.length - 1; i >= 0; i--) {
+      const { start, end } = ordered[i]
+      state.segments = deleteRegion(state.segments, start, end)
+      state.markers = markersAfterDelete(state.markers, start, end)
+    }
+    smoothJoinsAt(joins)
+    if (mark) {
+      // A marker at every cut, so what was removed is still findable.
+      const dur = getTimelineDuration(state.segments)
+      const next = [...state.markers]
+      for (const t of joins) {
+        if (t > 0 && t < dur) next.push(createMarker(t))
+      }
+      state.markers = normalizeMarkers(next)
+    }
+    state.selection = null
+    const dur = getTimelineDuration(state.segments)
+    if (state.playhead > dur) state.playhead = dur
+    return { removed: ordered.length, seconds: removedBefore, joins }
+  }
+
   function performCopy() {
     if (!state.selection) return
     const { start, end } = selectionOnGrid()
@@ -1644,7 +1700,7 @@ export function useEditorState() {
     performCut,
     performCopy,
     performPaste,
-    performCopyToNew,
+    performCopyToNew, performDeleteSpans,
     performPasteToNew,
     selectClip,
     toggleKeepClip,

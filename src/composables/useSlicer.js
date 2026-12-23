@@ -1,10 +1,11 @@
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 
 import { useEditorState } from './useEditorState.js'
 import { findRegionTransients } from '../audio/processing.js'
 import {
   TRANSIENT_DEFAULTS, TRANSIENT_LIMITS, normalizeTransientSettings,
 } from '../audio/dsp/transientDetect.js'
+import { resetSlicerSettings, slicerSettings } from './slicerSettings.js'
 
 /**
  * The beat slicer: find every hit and turn the gaps between them into ranges.
@@ -21,23 +22,6 @@ import {
  * exported or split without a second step. The slices tile the scanned span,
  * so exporting them reproduces the loop.
  */
-const KEY = 'wavely:slicer-settings'
-
-function load() {
-  try {
-    return normalizeTransientSettings(JSON.parse(localStorage.getItem(KEY)) ?? {})
-  } catch {
-    return { ...TRANSIENT_DEFAULTS }
-  }
-}
-
-// Kept per browser, like the phrase detector's fields: these describe the kind
-// of material someone works on, not one file.
-const slicerSettings = reactive(load())
-watch(slicerSettings, (v) => {
-  try { localStorage.setItem(KEY, JSON.stringify(v)) } catch { /* no storage */ }
-})
-
 export function useSlicer() {
   const {
     state, hasFile, totalDuration,
@@ -104,7 +88,7 @@ export function useSlicer() {
   }
 
   function resetSettings() {
-    Object.assign(settings, TRANSIENT_DEFAULTS)
+    resetSlicerSettings()
     lastSlice.value = null
   }
 

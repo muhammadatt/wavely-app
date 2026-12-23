@@ -52,8 +52,17 @@ test('a refused edit is checked before the scan, not read off the result', () =>
 })
 
 test('the settings are kept per browser and validated on the way back', () => {
-  assert.match(src, /wavely:slicer-settings/)
-  assert.match(src, /normalizeTransientSettings/)
+  // The store lives in its own module because TWO things read it — this panel
+  // and transient navigation — and the hits you step through have to be the
+  // slices you would get.
+  const store = readFileSync(
+    new URL('../../src/composables/slicerSettings.js', import.meta.url), 'utf8')
+  assert.match(store, /wavely:slicer-settings/)
+  assert.match(store, /normalizeTransientSettings/)
+  assert.match(src, /slicerSettings/, 'and the slicer reads that one')
+  const nav = readFileSync(
+    new URL('../../src/composables/useTransientNav.js', import.meta.url), 'utf8')
+  assert.match(nav, /slicerSettings/, 'and so does navigation')
 })
 
 test('it records that it replaces Cool Edit\'s rise detector, and why', () => {

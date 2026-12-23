@@ -12,6 +12,7 @@ import {
   sliceDocuments,
   DEFAULT_PREFIX,
   MAX_SLICES,
+  slicePlan, sliceDocumentsFromPlan,
 } from '../../src/audio/slicePlan.js'
 import { createMarker } from '../../src/audio/markers.js'
 import { getTimelineDuration } from '../../src/audio/operations.js'
@@ -182,3 +183,87 @@ test('the resolved prefix is what both names are built from', () => {
   assert.equal(sliceName(p, 0, 1), 'Ch 04 1')
   assert.equal(`${p} ranges.zip`, 'Ch 04 ranges.zip')
 })
+
+// ── The export plan: the list shown before anything is written ──────────────
+// TwistedWave §11.4 — names from the markers, numbered, editable, skippable.
+
+const planFile = { name: 'chapter.wav', sampleRate: 48000 }
+const planMarkers = [
+  { id: 'a', start: 1, end: 2, name: 'intro' },
+  { id: 'b', start: 3, end: 4, name: '' },
+  { id: 'c', start: 5, end: 6, name: 'outro' },
+]
+
+test('the plan names every range, numbered, and ticks them all', () => {
+  const rows = slicePlan({ markers: planMarkers, currentFile: planFile, prefix: 'take' })
+  assert.deepEqual(rows.map(r => r.name), ['take 1 intro', 'take 2', 'take 3 outro'])
+  assert.ok(rows.every(r => r.include))
+  assert.deepEqual(rows.map(r => r.id), ['a', 'b', 'c'], 'carrying the marker id, so an edit survives a re-plan')
+})
+
+test('points are not rows — only ranges become files', () => {
+  const rows = slicePlan({
+    markers: [...planMarkers, { id: 'p', start: 7, end: null, name: 'note' }],
+    currentFile: planFile, prefix: 'take',
+  })
+  assert.equal(rows.length, 3)
+})
+
+test('an unticked row is not written', () => {
+  const rows = slicePlan({ markers: planMarkers, currentFile: planFile, prefix: 'take' })
+  rows[1].include = false
+  const docs = sliceDocumentsFromPlan({ segments: planSegments(), currentFile: planFile, rows })
+  assert.deepEqual(docs.map(d => d.name), ['take 1 intro', 'take 3 outro'])
+})
+
+test('NUMBERS ARE NOT CLOSED UP after an untick', () => {
+  // A row's number came from its place in the file. Renumbering would make
+  // "take 03" mean different audio depending on what else was exported.
+  const rows = slicePlan({ markers: planMarkers, currentFile: planFile, prefix: 'take' })
+  rows[0].include = false
+  const docs = sliceDocumentsFromPlan({ segments: planSegments(), currentFile: planFile, rows })
+  assert.deepEqual(docs.map(d => d.name), ['take 2', 'take 3 outro'])
+})
+
+test('an edited name is what gets written, sanitized', () => {
+  const rows = slicePlan({ markers: planMarkers, currentFile: planFile, prefix: 'take' })
+  rows[0].name = 'Act 1/Scene 2'
+  const docs = sliceDocumentsFromPlan({ segments: planSegments(), currentFile: planFile, rows })
+  assert.equal(docs[0].name, 'Act 1-Scene 2', 'a slash would make a directory in the zip')
+})
+
+test('a name emptied to nothing still produces a file name', () => {
+  const rows = slicePlan({ markers: planMarkers, currentFile: planFile, prefix: 'take' })
+  rows[0].name = '   '
+  const docs = sliceDocumentsFromPlan({ segments: planSegments(), currentFile: planFile, rows })
+  assert.ok(docs[0].name.length > 0)
+})
+
+test('sliceDocuments still agrees with planning then rendering', () => {
+  // The old entry point is now the plan path with nothing edited, so the two
+  // cannot drift.
+  const segments = planSegments()
+  const direct = sliceDocuments({
+    segments, markers: planMarkers, currentFile: planFile, prefix: 'take',
+  })
+  const viaPlan = sliceDocumentsFromPlan({
+    segments, currentFile: planFile,
+    rows: slicePlan({ markers: planMarkers, currentFile: planFile, prefix: 'take' }),
+  })
+  assert.deepEqual(direct.map(d => d.name), viaPlan.map(d => d.name))
+  assert.equal(direct.length, viaPlan.length)
+})
+
+/** One 10 s segment, enough for trimToSelection to cut rows out of. */
+function planSegments() {
+  const sr = 48000
+  const data = new Float32Array(sr * 10)
+  const buffer = {
+    sampleRate: sr, numberOfChannels: 1, length: data.length,
+    duration: 10, getChannelData: () => data,
+  }
+  return [{
+    id: 's', sourceBuffer: buffer, sourceBufferId: 'b',
+    sourceStart: 0, sourceEnd: 10, outputStart: 0,
+  }]
+}

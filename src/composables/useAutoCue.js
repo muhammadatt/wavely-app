@@ -4,7 +4,7 @@ import { useEditorState } from './useEditorState.js'
 import { phraseSettings, resetPhraseSettings } from './phraseSettings.js'
 import { findRegionPhrases } from '../audio/processing.js'
 import {
-  PHRASE_DEFAULTS, PHRASE_LIMITS, phraseBounds, normalizePhraseSettings,
+  PHRASE_DEFAULTS, PHRASE_LIMITS, gapsBetween, phraseBounds, normalizePhraseSettings,
 } from '../audio/dsp/phraseDetect.js'
 
 /**
@@ -41,12 +41,26 @@ export function useAutoCue() {
   const {
     state, hasFile, totalDuration, hasSelection,
     addPhraseRanges, setSelection, showToast,
-    pinActiveDocument, editBlockedByProcessing,
+    performDeleteSpans, pinActiveDocument, editBlockedByProcessing,
   } = useEditorState()
 
   const scanning = ref(false)
   /** What the last scan found, for the panel's note. Cleared by any edit. */
   const lastScan = ref(null)
+  /**
+   * The silences the last scan found, in timeline seconds, and which one the
+   * user is listening to.
+   *
+   * ⚠ HELD SO THEY CAN BE HEARD BEFORE ANYTHING IS DELETED. TwistedWave
+   * auto-selects what its detector found — "In order to preview the silences
+   * detected, they will automatically be selected" (manual §4.7) — because
+   * deleting silence on a threshold you have not checked eats word endings.
+   * It can select all of them at once; our selection is a single range, so
+   * instead they are stepped through one at a time with ‹ ›, which is the
+   * same check made serially.
+   */
+  const silences = ref([])
+  const silenceIndex = ref(-1)
 
   const settings = phraseSettings
   const limits = PHRASE_LIMITS
@@ -77,13 +91,14 @@ export function useAutoCue() {
       { ...normalizePhraseSettings(settings), withLevels },
       sampleRate, channels,
     )
+    const offset = p => ({ start: span.start + p.start, end: span.start + p.end })
+    // The gaps are computed in REGION-LOCAL seconds and offset with the
+    // phrases, so a gap can never be derived against the wrong origin.
     return {
       span,
       levels: result.levels ?? null,
-      phrases: result.phrases.map(p => ({
-        start: span.start + p.start,
-        end: span.start + p.end,
-      })),
+      phrases: result.phrases.map(offset),
+      silences: gapsBetween(result.phrases, span.end - span.start).map(offset),
     }
   }
 
@@ -117,7 +132,7 @@ export function useAutoCue() {
       const found = await scan()
       if (!found) return null
       pin.check()
-      lastScan.value = { count: found.phrases.length, span: found.span }
+      noteScan(found)
       if (!found.phrases.length) {
         showToast('No phrases found — try a lower Silence level')
         return 0
@@ -177,7 +192,7 @@ export function useAutoCue() {
       }
       settings.silenceDb = found.levels.silenceDb
       settings.validDb = found.levels.validDb
-      lastScan.value = { count: found.phrases.length, span: found.span }
+      noteScan(found)
       showToast(found.levels.unclear
         ? 'No clear pause found — check the levels by ear'
         : `Levels set from the audio — ${found.phrases.length} phrase${found.phrases.length === 1 ? '' : 's'}`)
@@ -185,15 +200,84 @@ export function useAutoCue() {
     })
   }
 
+  /** Keep what a scan found, so the panel can report and audition it. */
+  function noteScan(found) {
+    lastScan.value = {
+      count: found.phrases.length,
+      span: found.span,
+      silences: found.silences.length,
+      silentSeconds: found.silences.reduce((a, g) => a + (g.end - g.start), 0),
+    }
+    silences.value = found.silences
+    silenceIndex.value = -1
+  }
+
+  /**
+   * Scan without marking anything, so the result can be looked at first.
+   *
+   * This is the step TwistedWave takes on opening its detector, and the one
+   * we did not have: every path here used to end in a commit.
+   */
+  function findSilences() {
+    return guarded(async () => {
+      const found = await scan()
+      if (!found) return null
+      noteScan(found)
+      if (!found.silences.length) showToast('No silences found at these levels')
+      return found
+    })
+  }
+
+  /** Select the next or previous silence, so it can be played. */
+  function stepSilence(dir) {
+    const list = silences.value
+    if (!list.length) return null
+    const n = list.length
+    const i = silenceIndex.value < 0
+      ? (dir > 0 ? 0 : n - 1)
+      : (silenceIndex.value + dir + n) % n
+    silenceIndex.value = i
+    setSelection(list[i].start, list[i].end)
+    return list[i]
+  }
+
+  /**
+   * TwistedWave's "Delete Silences" and "Delete Silences and Mark" (§4.7).
+   *
+   * It deletes WHAT THE PANEL IS SHOWING rather than re-scanning: the counts
+   * the user just checked are the spans that go, so a settings change made
+   * after the scan cannot quietly delete something else.
+   */
+  function deleteSilences({ mark = false } = {}) {
+    if (!silences.value.length) {
+      showToast('Find the silences first')
+      return null
+    }
+    if (editBlockedByProcessing()) return null
+    const result = performDeleteSpans(
+      silences.value, mark ? 'delete silences and mark' : 'delete silences', { mark })
+    if (!result) return null
+    silences.value = []
+    silenceIndex.value = -1
+    lastScan.value = null
+    showToast(`Removed ${result.removed} silence${result.removed === 1 ? '' : 's'}`
+      + ` — ${result.seconds.toFixed(1)} s`)
+    return result
+  }
+
   function resetSettings() {
     resetPhraseSettings()
     lastScan.value = null
+    silences.value = []
+    silenceIndex.value = -1
   }
 
   return {
     hasFile, hasSelection,
     settings, limits, isDefaultSettings, resetSettings,
     scanning, lastScan, scanSpan,
+    silences, silenceIndex,
     findPhrasesAndMark, trimSelectionToPhrase, findLevels,
+    findSilences, stepSilence, deleteSilences,
   }
 }

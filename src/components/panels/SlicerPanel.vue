@@ -3,6 +3,7 @@ import { ref } from 'vue'
 
 import { useSlicer } from '../../composables/useSlicer.js'
 import { useMarkers } from '../../composables/useMarkers.js'
+import { useTransientNav } from '../../composables/useTransientNav.js'
 import Icon from '../ui/Icon.vue'
 
 /**
@@ -24,6 +25,12 @@ const {
 } = useSlicer()
 
 const { markers, sliceCount } = useMarkers()
+
+// Stepping is NOT slicing — it marks nothing. The buttons exist so the keys
+// are findable; the gesture is meant to be done from the keyboard.
+const {
+  finding, nextHit, prevHit, extendToNextHit, extendToPrevHit,
+} = useTransientNav()
 
 // Collapsed by default. The detector is calibrated to its own material and the
 // knobs are for when it guesses wrong, so they are not what you should meet
@@ -95,6 +102,30 @@ const showSettings = ref(false)
         </template>
       </div>
 
+      <div class="sl-card">
+        <span class="sl-caption">Step through the hits</span>
+        <div class="sl-pair">
+          <button type="button" class="sl-action" :disabled="!hasFile || finding" @click="prevHit">
+            ‹ Hit <span class="sl-key">[</span>
+          </button>
+          <button type="button" class="sl-action" :disabled="!hasFile || finding" @click="nextHit">
+            Hit › <span class="sl-key">]</span>
+          </button>
+        </div>
+        <div class="sl-pair">
+          <button type="button" class="sl-action" :disabled="!hasFile || finding" @click="extendToPrevHit">
+            ‹ Select <span class="sl-key">{</span>
+          </button>
+          <button type="button" class="sl-action" :disabled="!hasFile || finding" @click="extendToNextHit">
+            Select › <span class="sl-key">}</span>
+          </button>
+        </div>
+        <p class="sl-note">
+          Moves the playhead hit by hit, or grows the selection to the next
+          one — then Play to hear it. Marks nothing.
+        </p>
+      </div>
+
       <div v-if="markers.length" class="sl-card">
         <p class="sl-note">
           {{ sliceCount }} range{{ sliceCount === 1 ? '' : 's' }} marked.
@@ -108,6 +139,17 @@ const showSettings = ref(false)
 
 <style scoped>
 .sl-card { display: flex; flex-direction: column; gap: 8px; }
+.sl-caption {
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: rgba(255, 255, 255, .42);
+}
+.sl-pair { display: flex; gap: 6px; }
+.sl-pair .sl-action { flex: 1; min-width: 0; padding: 8px 6px; font-size: 11.5px; }
+.sl-key {
+  padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .09);
+  font-family: 'JetBrains Mono', monospace; font-size: 9.5px;
+  color: rgba(255, 255, 255, .5);
+}
 .sl-sub { font-size: 11px; color: rgba(255, 255, 255, .5); }
 .sl-note { font-size: 10.5px; line-height: 1.45; color: rgba(255, 255, 255, .38); }
 .sl-note strong { color: rgba(255, 255, 255, .6); font-weight: 600; }

@@ -107,16 +107,56 @@ export function prefixFromFileName(fileName) {
  * @returns {{ name: string, segments: Array, currentFile: Object }[]}
  */
 export function sliceDocuments({ segments, markers, currentFile, prefix, seqStart = 1 }) {
-  if (!segments?.length || !currentFile) return []
+  return sliceDocumentsFromPlan({
+    segments, currentFile, rows: slicePlan({ markers, currentFile, prefix, seqStart }),
+  })
+}
 
-  const sr = currentFile.sampleRate
-  const onGrid = t => Math.round(t * sr) / sr
+/**
+ * The files an export WOULD write, before it writes them.
+ *
+ * ⚠ THE EXPORT USED TO BE BLIND. You pressed the button and got a zip; if the
+ * detector had mis-sliced one hit in forty, the only way out was to export all
+ * forty and delete by hand. TwistedWave puts a list in front of the same
+ * operation — names "correspond to the names of the markers, prepended by the
+ * number of the track. You can also manually edit these names, or uncheck them
+ * if you don't want to save a specific track" (manual §11.4) — which is this.
+ *
+ * A row is `{ id, name, start, end, include }`. `id` is the marker's, so a row
+ * survives being re-planned: an edited name can be carried across a change of
+ * prefix by matching on it.
+ */
+export function slicePlan({ markers, currentFile, prefix, seqStart = 1 }) {
+  if (!currentFile) return []
   const ranges = rangesOf(markers)
   const base = prefix ?? prefixFromFileName(currentFile.name)
-
   return ranges.map((range, i) => ({
+    id: range.id,
     name: sliceName(base, i, ranges.length, seqStart, range.name),
-    segments: trimToSelection(cloneSegments(segments), onGrid(range.start), onGrid(range.end)),
-    currentFile,
+    start: range.start,
+    end: range.end,
+    include: true,
   }))
+}
+
+/**
+ * Render the rows the user kept, under the names the user left.
+ *
+ * ⚠ ONLY THE INCLUDED ONES, and their numbering is NOT renumbered to close the
+ * gaps. A row's number came from its place in the file, and silently
+ * renumbering after an unchecked row would make "take 03" mean a different
+ * piece of audio depending on what else happened to be exported — the one
+ * thing a numbered batch must not do.
+ */
+export function sliceDocumentsFromPlan({ segments, currentFile, rows }) {
+  if (!segments?.length || !currentFile) return []
+  const sr = currentFile.sampleRate
+  const onGrid = t => Math.round(t * sr) / sr
+  return (rows ?? [])
+    .filter(r => r.include !== false && r.end > r.start)
+    .map(row => ({
+      name: sanitize(row.name) || DEFAULT_PREFIX,
+      segments: trimToSelection(cloneSegments(segments), onGrid(row.start), onGrid(row.end)),
+      currentFile,
+    }))
 }

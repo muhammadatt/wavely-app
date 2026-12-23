@@ -6,6 +6,7 @@ import { useAutoCue } from '../../composables/useAutoCue.js'
 import { formatTimecode, formatSpan } from '../../utils/format.js'
 import ApplyAction from '../ui/ApplyAction.vue'
 import Icon from '../ui/Icon.vue'
+import ExportRangesDialog from './ExportRangesDialog.vue'
 import { requestTogglePlayback } from '../../ui/transportBus.js'
 
 /**
@@ -30,7 +31,7 @@ const {
   setPlayhead, setSelection,
   editingId, draftName, setNameInput, startRename, commitRename, cancelRename,
   splitAtMarkers,
-  exportRanges, isExporting, exportProgress,
+  exportOpen, openExport, isExporting,
   fileInput, exportLabels, importLabels,
 } = useMarkers()
 
@@ -38,7 +39,8 @@ const {
 // Silence, so it does not belong to the marker list.
 const {
   settings: phrase, limits: phraseLimits, isDefaultSettings, resetSettings,
-  scanning, findPhrasesAndMark, trimSelectionToPhrase, findLevels,
+  scanning, lastScan, findPhrasesAndMark, trimSelectionToPhrase, findLevels,
+  silences, silenceIndex, findSilences, stepSilence, deleteSilences,
 } = useAutoCue()
 
 // Collapsed by default (owner, December 2026). The two rules are a detector's
@@ -174,6 +176,47 @@ function auditionRange(m) {
         </p>
       </div>
 
+      <!-- The silences between those phrases: look before you delete.
+           TwistedWave auto-selects what its detector found (manual 4.7); our
+           selection is one range, so they are stepped through instead. -->
+      <div class="mk-card">
+        <span class="mk-caption">Silences</span>
+        <button
+          type="button" class="mk-action" :disabled="!hasFile || scanning"
+          @click="findSilences"
+        >
+          <Icon name="statistics" :size="13" :stroke-width="2" />
+          <span v-if="scanning">Scanning…</span>
+          <span v-else>Find silences</span>
+        </button>
+
+        <template v-if="silences.length">
+          <p class="mk-found">
+            {{ silences.length }} silence{{ silences.length === 1 ? '' : 's' }},
+            {{ formatSpan(lastScan?.silentSeconds ?? 0) }} in all
+          </p>
+          <div class="mk-pair">
+            <button type="button" class="mk-action" @click="stepSilence(-1)">‹ Hear</button>
+            <button type="button" class="mk-action" @click="stepSilence(1)">Hear ›</button>
+          </div>
+          <p v-if="silenceIndex >= 0" class="mk-found">
+            Playing silence {{ silenceIndex + 1 }} of {{ silences.length }} — press Play
+          </p>
+          <button type="button" class="mk-action is-warn" @click="deleteSilences()">
+            <Icon name="close" :size="12" :stroke-width="2.5" />
+            Delete them
+          </button>
+          <button type="button" class="mk-action is-warn" @click="deleteSilences({ mark: true })">
+            <Icon name="markers" :size="13" :stroke-width="2" />
+            Delete and mark the cuts
+          </button>
+        </template>
+        <p class="mk-note">
+          Listen to a few before deleting — a level set too high eats the ends
+          of words.
+        </p>
+      </div>
+
       <!-- The list -->
       <div class="mk-card">
         <div class="flex items-baseline justify-between">
@@ -263,17 +306,16 @@ function auditionRange(m) {
           type="button" class="mk-action is-go"
           :disabled="sliceCount === 0 || isExporting || tooManySlices"
           :title="tooManySlices ? 'Too many ranges' : ''"
-          @click="exportRanges"
+          @click="openExport"
         >
           <Icon name="export" :size="13" :stroke-width="2" />
-          <span v-if="isExporting">
-            Rendering {{ Math.min(exportProgress.done + 1, exportProgress.total) }}
-            of {{ exportProgress.total }}…
-          </span>
-          <span v-else-if="sliceCount">Export {{ sliceCount }} range{{ sliceCount === 1 ? '' : 's' }}</span>
+          <span v-if="sliceCount">Export {{ sliceCount }} range{{ sliceCount === 1 ? '' : 's' }}…</span>
           <span v-else>No ranges to export</span>
         </button>
-        <p class="mk-note">One WAV per range, zipped, numbered from the name.</p>
+        <p class="mk-note">
+          One WAV per range, zipped, numbered from the name. You get the list
+          to check and edit first.
+        </p>
       </div>
 
       <div class="mk-card">
@@ -297,6 +339,8 @@ function auditionRange(m) {
         >
       </div>
     </div>
+
+    <ExportRangesDialog v-if="exportOpen" />
   </div>
 </template>
 
@@ -369,6 +413,22 @@ function auditionRange(m) {
   background: rgba(255, 255, 255, .07);
   font-family: 'JetBrains Mono', monospace; font-size: 9.5px;
   color: rgba(255, 255, 255, .45);
+}
+
+.mk-pair { display: flex; gap: 6px; }
+.mk-pair .mk-action { flex: 1; min-width: 0; justify-content: center; padding: 8px 6px; font-size: 11.5px; }
+.mk-found {
+  font-family: 'JetBrains Mono', monospace; font-size: 10px;
+  color: rgba(255, 180, 84, .75);
+}
+.mk-action.is-warn {
+  background: linear-gradient(rgba(255, 138, 128, .2), rgba(255, 138, 128, .1));
+  border-color: rgba(255, 138, 128, .42);
+  color: #ffe2de;
+}
+.mk-action.is-warn:hover:not(:disabled) {
+  background: linear-gradient(rgba(255, 138, 128, .3), rgba(255, 138, 128, .16));
+  border-color: rgba(255, 138, 128, .65);
 }
 
 .mk-field { display: flex; align-items: center; gap: 8px; }
