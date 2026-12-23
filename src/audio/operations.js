@@ -255,6 +255,38 @@ export function insertSegments(segments, position, clipboardSegments) {
 }
 
 /**
+ * Channel `ch` of a segment's source. A timeline can hold audio with fewer
+ * channels than the file (a mono clip pasted into a stereo file, or copied
+ * before a conversion to mono was undone); its last channel then stands in, as
+ * it does in playback and on the waveform, where getChannelData would throw.
+ */
+export function sourceChannelData(buffer, ch) {
+  return buffer.getChannelData(Math.min(ch, (buffer.numberOfChannels ?? ch + 1) - 1))
+}
+
+/**
+ * Insert `duration` seconds of silence at `position`; everything after it moves later.
+ */
+export function insertSilence(segments, position, duration) {
+  if (!(duration > 0)) return segments
+  return insertSegments(segments, position, [{ sourceBuffer: null, duration, outputStart: 0 }])
+}
+
+/**
+ * Where a selection sits after `duration` seconds went in at `position`, so it
+ * still covers the audio it covered: it moves with audio after the insert, and
+ * grows when the insert landed inside it.
+ */
+export function selectionAfterInsert(selection, position, duration) {
+  if (!selection) return null
+  const { start, end } = selection
+  return {
+    start: start >= position - TIME_EPS ? start + duration : start,
+    end: end > position + TIME_EPS ? end + duration : end,
+  }
+}
+
+/**
  * Replace segments in a region [start, end) with a new segment
  * pointing to a processed buffer.
  */

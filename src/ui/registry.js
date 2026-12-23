@@ -1,5 +1,7 @@
 import TrimPanel from '../components/panels/TrimPanel.vue'
 import SilencePanel from '../components/panels/SilencePanel.vue'
+import ChannelsPanel from '../components/panels/ChannelsPanel.vue'
+import InsertSilencePanel from '../components/panels/InsertSilencePanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
 import VolumePanel from '../components/panels/VolumePanel.vue'
 import SplitPanel from '../components/panels/SplitPanel.vue'
@@ -30,6 +32,7 @@ import LoudnessWindow from '../components/panels/windows/LoudnessWindow.vue'
 import VocalSaturationWindow from '../components/panels/windows/VocalSaturationWindow.vue'
 import InflatorWindow from '../components/panels/windows/InflatorWindow.vue'
 import SpectrumAnalyzerWindow from '../components/panels/windows/SpectrumAnalyzerWindow.vue'
+import StatisticsWindow from '../components/panels/windows/StatisticsWindow.vue'
 import PluginChainWindow from '../components/panels/windows/PluginChainWindow.vue'
 import ModulaGalleryWindow from '../components/modula/ModulaGalleryWindow.vue'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
@@ -268,6 +271,33 @@ const ALL_OPERATIONS = [
     quick: editor => {
       if (editor.performSilence()) editor.showToast('Region silenced')
     },
+  },
+  {
+    // Its own entry rather than a mode of Silence: that one mutes what is
+    // there and needs a selection, this one adds time and needs neither.
+    id: 'insert-silence',
+    label: 'Insert Silence',
+    desc: 'Add a pause of any length',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'insertSilence',
+    keywords: ['add silence', 'add pause', 'generate silence', 'gap', 'pause', 'blank', 'space', 'pad'],
+    edits: true,
+    requires: 'file',
+    surface: 'rail',
+    component: InsertSilencePanel,
+  },
+  {
+    id: 'convert-channels',
+    label: 'Convert Channels',
+    desc: 'Make it mono or stereo',
+    category: 'edit',
+    group: 'Channels',
+    icon: 'mono',
+    keywords: ['convert to mono', 'convert to stereo', 'stereo to mono', 'mono to stereo', 'mix down', 'mixdown', 'downmix', 'single channel', 'left channel', 'right channel', 'sum', 'one side'],
+    requires: 'file',
+    surface: 'rail',
+    component: ChannelsPanel,
   },
 
   // ---- Level (windows, plus the Fade and Volume rail views) ----
@@ -681,10 +711,10 @@ const ALL_OPERATIONS = [
     surface: 'window',
     component: HumRemoverModal,
   },
-  // Its own group because it is the one entry here that measures rather than
-  // changes: it needs a file and a transport, not a selection, and it has no
-  // Apply. Filed under Fix because finding a problem is what it is mostly
-  // used for, and last so a row that alters nothing sits apart from the rest.
+  // Their own group because these two measure rather than change: they need a
+  // file, not a selection, and have no Apply. Filed under Fix because finding a
+  // problem is what they are mostly used for, and last so rows that alter
+  // nothing sit apart from the rest.
   {
     id: 'spectrum-analyzer',
     label: 'Spectrum Analyzer',
@@ -699,6 +729,21 @@ const ALL_OPERATIONS = [
     requires: 'file',
     surface: 'window',
     component: SpectrumAnalyzerWindow,
+  },
+  {
+    id: 'statistics',
+    label: 'Statistics',
+    desc: 'Loudness, peaks, noise',
+    category: 'clean',
+    group: 'Analysis',
+    icon: 'statistics',
+    keywords: [
+      'measure', 'stats', 'analysis', 'acx', 'acx check', 'noise floor', 'background noise',
+      'rms', 'peak', 'true peak', 'lufs', 'loudness', 'clipping', 'clipped', 'dc offset',
+    ],
+    requires: 'file',
+    surface: 'window',
+    component: StatisticsWindow,
   },
   // DEV ONLY: every Modula control on one page, for review against the kit
   // (docs/design/modula). Stubbed out of production builds (vite.config.js).

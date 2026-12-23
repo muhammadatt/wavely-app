@@ -1,0 +1,87 @@
+# Cool Edit Pro 2.1 gap analysis and feature backlog
+
+What Cool Edit Pro 2.1 (2003, the last release before it became Adobe Audition 1.0) could do that crisp.fm cannot, as a working list. The focus is audio editing and analysis; effects are listed only where a major one is missing.
+
+First written December 2026 against the features crisp.fm ships in production.
+
+## How to keep this up to date
+
+- Change a row's **Status** in the same commit that starts or ships the feature: `Not started`, `In progress`, `Shipped`, or `Won't do`. Keep shipped and rejected rows, so nobody re-raises them.
+- Put the branch, PR, registry id or the reason for a "won't do" in **Notes**.
+- Keep each **ID** for good. New ideas take the next free number.
+- **Value** and **Size** are judgements, not measurements. Size: S = small, M = medium, L = large. No usage or demand data was checked.
+- **†** = the Cool Edit side comes from general knowledge, not from a source below. Check it before quoting it publicly, and drop the mark once it is confirmed. None are left: the last ones were checked against the manual in December 2026.
+
+## Suggested order
+
+Priorities, not commitments. Move IDs between steps as plans change.
+
+1. **Quick wins:** ~~A2 statistics with noise floor~~ (shipped), ~~E5 insert silence~~ (shipped), ~~E10 mono/stereo conversion~~ (shipped), E6 smooth joins at cuts (larger than first thought)
+2. **Markers and silence:** E1, E2, E3 and E15. One silence detector can drive all of them
+3. **Spectral view:** A1 as display only, then E8 selection by frequency
+4. **Repair and mixing:** X1 click removal, X2 clip restoration, E4 Mix Paste
+5. **Larger projects:** E7 batch processing, E9 recording
+
+## Editing
+
+| ID | Feature in Cool Edit Pro | crisp.fm today | Value | Size | Status | Notes |
+|---|---|---|---|---|---|---|
+| E1 | Cue List: unlimited named markers and ranges | None | High | M | Not started | Also under Marker/Regions in `Crisp.fm To Do List.txt` |
+| E2 | Auto-Cue: finds non-silent phrases and marks them | None | High | M | Not started | Needs E1. The beat-finding half is low value for speech |
+| E3 | Delete Silence: shortens pauses, by threshold and duration | Silence only mutes a selection | High | M | Not started | Also a search phrase in `seo-tool-pages.md` ("remove silence from audio") |
+| E4 | Mix Paste: overlap or modulate the clipboard onto existing audio, with level control | Paste only inserts | High | M | Not started | Music or room tone under a voice |
+| E5 | Generate silence of a set length | **Insert Silence**: 0.01 s to 10 min, at the playhead, the start or the end | High | S | Shipped | Registry `insert-silence` (Edit → Arrange), December 2026; on the branch until merged |
+| E6 | Zero Crossings: move selection edges in or out, or automatically on every edit | None, and no smoothing at cuts, so cuts can click | High | M | Not started | Pair with a short crossfade at joins. Was sized S; a crossfade has to be added everywhere the timeline is read: playback, save and export, and the render behind every effect |
+| E7 | Batch processing and scripts | Bulk export only | High | L | Not started | Sprint 5 in `CLAUDE.md` |
+| E8 | Marquee selection in the spectral view: edit a time and frequency range | None | Medium–high | L | Not started | Needs A1 |
+| E9 | Recording, including timed record | None | Medium–high | L | Not started | |
+| E10 | Mono/stereo conversion | **Convert Channels**: stereo to mono (mix both, or keep left or right only) and mono to stereo. No custom mix percentages | Medium | S | Shipped | Registry `convert-channels` (Edit → Channels), December 2026; on the branch until merged. Custom percentages would fit E13's channel mixer |
+| E11 | Editing the left or right channel alone | Edits always hit every channel | Medium | L | Not started | |
+| E12 | Sample-level zoom, with samples that can be dragged | Zoom stops at 2000 px/s, about 22 samples per pixel at 44.1 kHz | Medium | M | Not started | `MAX_PIXELS_PER_SECOND` in `src/audio/zoom.js`. The zoom alone is the smaller half |
+| E13 | Reverse, Invert, Channel Mixer | None | Low–medium | S | Not started | |
+| E14 | Snapping, five clipboards, Paste to New, Copy to New | One clipboard, no snapping | Low–medium | M | Not started | Copy to New is the most useful of these |
+| E15 | Splitting a file into pieces | Split is built, hidden from production | High | M | In progress | Registry `split`, `release: 'dev'`; waits on the regions and markers work |
+| E16 | Vertical zoom and choice of time formats | Neither | Low–medium | S | Not started | |
+| E17 | Play List of looped cue ranges | Loop plays one selection | Low | M | Not started | Needs E1 |
+| E18 | Tone, noise and DTMF generators | None | Low | S | Not started | |
+| E19 | Import audio from CD | None | Low | — | Won't do | Not possible from a browser |
+| E20 | 128-track multitrack | None | — | L | Not started | Suggested "won't do" (a different product); not decided |
+
+## Analysis
+
+| ID | Feature in Cool Edit Pro | crisp.fm today | Value | Size | Status | Notes |
+|---|---|---|---|---|---|---|
+| A1 | Spectral View: a spectrogram of the whole file | None | High | L | Not started | Makes clicks, hum, breaths and plosives visible. `src/audio/dsp/fft.js` and `stft.js` exist |
+| A2 | Statistics: peak, clipped-sample count, DC offset, min / max / average RMS | **Statistics** window: all of these per channel, plus noise floor, true peak, LUFS and an optional comparison with podcast, music, broadcast or ACX levels | High | S | Shipped | Registry `statistics` (Fix → Analysis), December 2026; on the branch until merged. DSP in `src/audio/dsp/statistics.js` |
+| A3 | Frequency Analysis at the cursor or selection, without playing | Spectrum Analyzer reads only what is playing | Medium–high | M | Not started | |
+| A4 | Phase Analysis for stereo | None | Low–medium | M | Not started | `ModulaCorrelation.vue` is built, used only in the dev gallery |
+| A5 | RMS histogram | None | Low | S | Not started | Could sit inside the Statistics window (A2) |
+| A6 | Statistics extras: ~~copy the figures as text~~ (shipped), adjustable RMS window, leave DC offset out of RMS, choice of sine or square 0 dB reference, actual bit depth | **Copy as text** button in the Statistics window, December 2026; none of the others | Low | S | In progress | Manual pp. 205–207. Text is built in `src/audio/statisticsText.js` |
+
+## Major effects
+
+| ID | Feature in Cool Edit Pro | crisp.fm today | Value | Size | Status | Notes |
+|---|---|---|---|---|---|---|
+| X1 | Click/Pop Eliminator | No dedicated tool. Noise Reduction's Deep Clean (Pro) removes some clicks | High | M | Not started | The server has a `clickRemove` stage, not exposed as an editor tool |
+| X2 | Clip Restoration: rebuilds clipped peaks | None | High | M | Not started | |
+| X3 | Time stretch and pitch shift | None | Medium | L | Not started | Also a search phrase in `seo-tool-pages.md` |
+| X4 | Reverb, delay, chorus, flanger | None | Low | M | Not started | Low priority for narration |
+| X5 | VST plugin hosting | None | — | — | Won't do | Not practical in a browser |
+
+## Where crisp.fm is ahead
+
+Non-destructive editing; LUFS and true-peak targets; AI noise reduction and dereverb; de-essing, plosive control, voice leveling and modeled compressors; before/after share links.
+
+## Sources
+
+The crisp.fm side was read from the code. The Cool Edit side comes from the manual and reviews; the manual was searched for the features listed, not read end to end.
+
+- [Cool Edit Pro 2 manual, full text (Internet Archive)](https://archive.org/details/cool-edit-pro-2-manual). Statistics is on pages 205–207
+- [Cool Edit Pro 2 manual (Scribd)](https://www.scribd.com/document/52610880/Cool-Edit-Pro-2-Manual)
+- [Cool Edit Pro 2 manual (PDFCoffee)](https://pdfcoffee.com/cool-edit-pro-2-manual-pdf-free.html)
+- [Cool Edit Pro 1.2 addendum](https://www.inventati.org/akusmatik/base/tutorials/manual/cep12add.pdf)
+- [zZounds listing for version 2](https://www.zzounds.com/item--THKSYNCP1)
+- [Audition 1 manual (ManualsLib)](https://www.manualslib.com/manual/233438/Adobe-22011292-Audition.html)
+- [KVR forum on marquee selection](https://www.kvraudio.com/forum/viewtopic.php?t=69343&start=15)
+- [Cool Edit 96 review (RAP)](https://rapmag.com/a/98/sep98/cool-edit-96-review)
+- [Adobe Audition (Wikipedia)](https://en.wikipedia.org/wiki/Adobe_Audition)

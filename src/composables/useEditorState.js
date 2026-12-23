@@ -8,6 +8,8 @@ import {
   trimBefore,
   trimAfter,
   silenceRegion,
+  insertSilence,
+  selectionAfterInsert,
   splitAtPlayhead,
   segmentsWithin,
   insertSegments,
@@ -19,6 +21,7 @@ import { createAudioContext, onContextStopped, resumeIfStopped } from '../platfo
 import { bufferBytes, memoryBudget } from '../platform/memoryBudget.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
+import { clipToMono } from '../audio/monoClip.js'
 
 const UNDO_STACK_CAP = 50
 
@@ -248,6 +251,10 @@ function snapshot(doc, label, selection = doc.selection) {
     selection: copySelection(selection),
     label,
     revision: doc.revision,
+    // Mastering and Convert Channels change these; undo must put them back, or
+    // the file reports (and saves) a channel count its audio no longer has.
+    channels: doc.currentFile?.channels,
+    sampleRate: doc.currentFile?.sampleRate,
   }
 }
 
@@ -454,6 +461,8 @@ export function useEditorState() {
     to.push(snapshot(doc, entry.label))
     doc.segments = entry.segments
     doc.revision = entry.revision
+    doc.currentFile.channels = entry.channels
+    doc.currentFile.sampleRate = entry.sampleRate
     doc.selection = copySelection(entry.selection)
     // The playhead is not part of history (restoring it would yank it back
     // after the user has moved on) and is left where it is — it is the paste
@@ -604,6 +613,10 @@ export function useEditorState() {
     doc.bufferId = first?.sourceBufferId ?? doc.bufferId
     doc.segments = segments
     doc.currentFile.duration = getTimelineDuration(segments)
+    // Not the first clip's count: a stereo file can open with a pasted mono
+    // clip, or hold nothing else (Convert Channels). Older snapshots carry no
+    // count, and the widest clip is the closest answer.
+    doc.currentFile.channels = snapshot.channels ?? Math.max(1, ...segments.map(s => s.sourceBuffer?.numberOfChannels ?? 1))
     doc.selection = snapshot.selection
     doc.playhead = Math.min(snapshot.playhead ?? 0, doc.currentFile.duration)
     if (snapshot.selectedPreset) doc.selectedPreset = snapshot.selectedPreset
@@ -829,6 +842,15 @@ export function useEditorState() {
     return true
   }
 
+  /** Put `duration` seconds of silence in at `position`, moving what follows later. */
+  function performInsertSilence(position, duration) {
+    if (!activeDocument.value || !(duration > 0) || editBlockedByProcessing()) return false
+    pushUndo('insert silence')
+    state.segments = insertSilence(state.segments, position, duration)
+    state.selection = selectionAfterInsert(state.selection, position, duration)
+    return true
+  }
+
   function performSplit() {
     if (editBlockedByProcessing()) return false
     pushUndo('split')
@@ -875,14 +897,21 @@ export function useEditorState() {
     // source document. Claim shared ownership so closing that document doesn't
     // free a buffer this one is now rendering from.
     const owned = buffersFor(doc.id)
-    for (const seg of appState.clipboard) {
+    let clip = appState.clipboard
+    if (doc.currentFile.channels === 1) {
+      // The clipboard keeps its stereo, for a paste into a stereo file.
+      const mono = clipToMono(clip, (length, sampleRate) => new AudioBuffer({ length, sampleRate, numberOfChannels: 1 }))
+      clip = mono.segments
+      for (const [id, peaks] of mono.peaks) setPeakCache(id, peaks)
+    }
+    for (const seg of clip) {
       if (!seg.sourceBufferId) continue
       owned.add(seg.sourceBufferId)
       if (!bufferPool.has(seg.sourceBufferId) && seg.sourceBuffer) {
         poolSet(seg.sourceBufferId, seg.sourceBuffer)
       }
     }
-    state.segments = insertSegments(state.segments, position, appState.clipboard)
+    state.segments = insertSegments(state.segments, position, clip)
     return true
   }
 
@@ -910,6 +939,24 @@ export function useEditorState() {
     dropped += enforceHistoryBudget(doc)
     noteHistoryTrim(doc, dropped)
     return bufferId
+  }
+
+  /** Set the file's channel count after a whole-file replace changed it. Undo restores the old one. */
+  function setFileChannels(channels, docId = appState.activeDocumentId) {
+    const doc = getDocument(docId)
+    if (doc) doc.currentFile.channels = channels
+  }
+
+  /**
+   * Make a mono file stereo: the count alone, no audio. A clip with fewer
+   * channels than its file already plays and renders on every one of them
+   * (sourceChannelData), so a second copy of the samples would only cost memory.
+   */
+  function performMakeStereo() {
+    if (activeDocument.value?.currentFile?.channels !== 1 || editBlockedByProcessing()) return false
+    pushUndo('the conversion to stereo')
+    setFileChannels(2)
+    return true
   }
 
   // ── Selection ──────────────────────────────────────────────────────────────
@@ -1157,6 +1204,9 @@ export function useEditorState() {
     performTrimBefore,
     performTrimAfter,
     performSilence,
+    performInsertSilence,
+    setFileChannels,
+    performMakeStereo,
     performSplit,
     performSplitAtSelectionEdges,
     performCut,

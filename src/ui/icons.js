@@ -43,6 +43,10 @@ export const ICONS = {
   // Trim: crop marks. Was a byte-identical copy of the `edit` pencil, so the
   // category and its first row drew the same glyph.
   trim: '<path d="M6 2v14a2 2 0 002 2h14"/><path d="M18 22V8a2 2 0 00-2-2H2"/>',
+  // A waveform with a gap opened in it.
+  insertSilence: '<path d="M2.5 9.5v5M6 6v12M18 6v12M21.5 9.5v5M12 9v6M9 12h6"/>',
+  // Two channels joining into one.
+  mono: '<path d="M3 6h4c4 0 4 6 8 6h6M3 18h4c4 0 4-6 8-6"/><path d="m18 9 3 3-3 3"/>',
   silence: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>',
   fade: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   volume: '<rect x="3" y="8" width="18" height="8" rx="2"/><line x1="12" y1="2" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="22"/>',
@@ -114,6 +118,8 @@ export const ICONS = {
   // with a tall narrow peak so it is not mistaken for `eq`, whose curve is
   // smooth and centred.
   spectrum: '<path d="M3 20V9M6.5 20v-5M10 20V4M13.5 20v-8M17 20V7M20.5 20v-4"/><path d="M2 22h20" opacity=".35"/>',
+  // Statistics: a list of readings, one value marked per line.
+  statistics: '<path d="M4 6h9M4 12h9M4 18h9"/><path d="M17 6h3M17 12h3M17 18h3" opacity=".55"/>',
   // Plugin chain: three units in series joined by the signal line.
   chain: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
 

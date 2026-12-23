@@ -22,6 +22,24 @@ export const SKIP_SECONDS = 5
 // asking playback to jump into it.
 const playingRegion = ref(false)
 
+/** A playhead this close to the selection's end has played it: start over, seconds. */
+const END_MARGIN_S = 0.05
+
+/**
+ * What Play plays: the selection, from the playhead when it sits inside it
+ * (stopped part-way, or put there by a skip or the Statistics window's Go to),
+ * else from its start. With no selection, the file from the playhead.
+ * `loopStart` is where a repeat begins; `endAt` null is the end of the file.
+ */
+export function playRange(selection, playhead, total) {
+  if (selection) {
+    const { start, end } = selection
+    const inside = playhead > start && playhead < end - END_MARGIN_S
+    return { startFrom: inside ? playhead : start, endAt: end, loopStart: start }
+  }
+  return { startFrom: playhead >= total ? 0 : playhead, endAt: null, loopStart: 0 }
+}
+
 export function useTransport() {
   const { state, setPlayhead, getAudioContext, totalDuration } = useEditorState()
 
@@ -29,14 +47,8 @@ export function useTransport() {
     const ctx = getAudioContext()
     state.isPlaying = true
 
-    let startFrom, endAt
-    if (state.selection) {
-      startFrom = state.selection.start
-      endAt = state.selection.end
-    } else {
-      startFrom = state.playhead >= totalDuration.value ? 0 : state.playhead
-      endAt = null
-    }
+    const { startFrom, endAt, loopStart } =
+      playRange(state.selection, state.playhead, totalDuration.value)
 
     playingRegion.value = endAt !== null
 
@@ -56,7 +68,7 @@ export function useTransport() {
       // repeat starts where the selection does, or at zero when the whole
       // file is playing: looping a file from the middle should come back to
       // the top, not to wherever playback happened to begin.
-      { loop: state.isLooping, loopStart: endAt !== null ? startFrom : 0 },
+      { loop: state.isLooping, loopStart },
     )
   }
 

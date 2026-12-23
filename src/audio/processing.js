@@ -1,6 +1,7 @@
-import { getSegmentDuration } from './operations.js'
+import { getSegmentDuration, sourceChannelData } from './operations.js'
 import { applyGainSegments } from './dsp/autoLevel.js'
 import { playedSampleCount } from './dsp/fade.js'
+import { toMono } from './dsp/mono.js'
 import { analysisWindow, analysedWholeRegion, regionPeakDb, voiceProfileSpans, concatChannelParts } from './analysisWindow.js'
 import { ensureLA2AWorklet } from './la2aWorkletLoader.js'
 import { LA2A_PREROLL_S } from './la2aProcessor.js'
@@ -152,7 +153,7 @@ export function renderRegionToBuffer(segments, start, end, sampleRate, channels)
     const copySamples = Math.floor((overlapEnd - overlapStart) * sampleRate)
 
     for (let ch = 0; ch < channels; ch++) {
-      const srcData = seg.sourceBuffer.getChannelData(ch)
+      const srcData = sourceChannelData(seg.sourceBuffer, ch)
       // Clamp to actual buffer bounds, then bulk-copy via TypedArray.set().
       // This is orders of magnitude faster than a per-sample loop with
       // per-iteration bounds checks (effectively a memcpy vs. 32M JS calls).
@@ -389,6 +390,14 @@ export function renderFadeRegion(segments, start, end, { type, curve }, audioCon
       channelData.map(c => c.buffer),
     )
   })
+}
+
+/** The region as one channel (dsp/mono.js), as an AudioBuffer. */
+export function renderMono(segments, start, end, source, audioContext, sampleRate, channels) {
+  const mono = toMono(renderRegionToBuffer(segments, start, end, sampleRate, channels), source)
+  const buffer = audioContext.createBuffer(1, mono.length, sampleRate)
+  buffer.copyToChannel(mono, 0)
+  return buffer
 }
 
 /**
@@ -1252,6 +1261,17 @@ const outputMakeupJob = ownedWorkerJob('phatassOutputMakeup', ['makeupDb', 'outP
 export const measurePhatassOutputMakeup = outputMakeupJob.run
 /** Terminate `owner`'s in-flight output-trim pass, if any; it rejects with `err.cancelled`. */
 export const cancelPhatassOutputMakeup = outputMakeupJob.cancel
+
+/**
+ * Every figure of the Statistics window for a region (`measureStatistics` in
+ * dsp/statistics.js). ⚠ ON A WORKER OF ITS OWN: the window may stay open beside
+ * a plugin, and its uncapped pass (~1 s a minute of stereo) would hold up every
+ * makeup measurement queued behind it in the shared one.
+ */
+const statisticsJob = ownedWorkerJob('measureStatistics', ['statistics'], 'statistics failed')
+export function measureRegionStatistics(segments, start, end, sampleRate, channels) {
+  return statisticsJob.run(segments, start, end, {}, sampleRate, channels).then(d => d.statistics)
+}
 
 /** Apply Air Band to a region. */
 export function applyAirBandRegion(segments, start, end, params, sampleRate, channels) {
