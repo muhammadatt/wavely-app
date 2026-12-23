@@ -15,25 +15,22 @@ import {
  *
  *   - Find Phrases and Mark      → `findPhrasesAndMark`
  *   - Adjust Selection to Phrase → `trimSelectionToPhrase`
- *   - Find Beats and Mark        → no separate command, because there is no
- *     separate algorithm to build. The manual documents ONE Auto-Cue Settings
- *     dialog of four amplitude/duration fields, describes it as customising
- *     "the way the Auto-Cue function works", and carries no beat-specific
- *     parameter anywhere; the two commands differ in the cue TYPE they tag
- *     ("Beat Cues are just like Basic Cues, but they're specifically for
- *     marking musical beats", p. 87), and we deliberately keep one marker
- *     object rather than four cue types. Measured, `Mark phrases` finds every
- *     hit of a 120 BPM drum loop at the SPEECH defaults — a 60 ms hit with a
- *     440 ms gap clears both qualifiers — and shortening the two durations
- *     tightens it onto 16ths (`test/dsp/phraseDetect.test.js`).
+ *   - Find Beats and Mark        → superseded, not reproduced. It is a
+ *     SEPARATE detector: its settings are Decibel Rise (dB) and Rise Time
+ *     (ms), i.e. a rise detector, not the silence/valid pair above (owner,
+ *     December 2026).
  *
- *     ⚠ WHAT IT WILL NOT DO is find beats with no silence between them, such
- *     as a kick under a sustained bassline: the level never falls past the
- *     silence threshold, so no tuning separates them. That needs onset or
- *     tempo analysis, which this has not got and neither had Cool Edit's level
- *     detector — its answer for music was a separate Edit > Find Beats
- *     navigation command (p. 75), for building drum loops by ear. A real
- *     feature, not a label, if music loop work is ever wanted.
+ *     ⚠ AN EARLIER NOTE HERE CLAIMED THE MANUAL SHOWS NO BEAT PARAMETER
+ *     ANYWHERE AND THAT ONE SCAN COVERED BOTH. Both wrong. The scan's OCR of
+ *     the manual holds no "Decibel Rise" text, but it mangles every dialog
+ *     SCREENSHOT — the silence level itself comes through as "Signal is below
+ *     |B dB" — so absence there was never evidence, and it was reported as
+ *     though it were.
+ *
+ *     What replaces it is a real transient slicer (`dsp/transientDetect.js`),
+ *     which is strictly more capable than a rise detector: spectral flux finds
+ *     a kick under a sustained bassline, where any level- or rise-based test
+ *     fails because the level never falls or jumps.
  *
  * ⚠ THE SCAN READS THE SELECTION, NOT THE FILE, and that is Cool Edit's own
  * rule: "first highlight the general region in which you wish to find phrases".

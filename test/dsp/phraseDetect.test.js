@@ -451,10 +451,11 @@ test('every reported edge lands on a real block boundary of that rate', () => {
 
 // ── Beats ───────────────────────────────────────────────────────────────────
 // Cool Edit's Auto-Cue offers "Find Beats and Mark" beside "Find Phrases and
-// Mark", but the manual documents no beat-specific parameter and one settings
-// dialog for both: the commands differ in the cue TYPE they tag (p. 87), not
-// in how they scan. So the claim that this detector covers both is a claim
-// about THIS code, and is pinned here rather than asserted in a comment.
+// Mark", and it is a SEPARATE rise detector (Decibel Rise, Rise Time). These
+// do not claim to replace it — a true transient slicer does, in
+// dsp/transientDetect.js. What they pin is the useful overlap and, more
+// importantly, where this detector STOPS: it finds hits that silence
+// separates, and cannot find hits that nothing separates.
 
 /** A drum-loop-ish signal: a short decaying hit every `beatS`, over a floor. */
 function drumLoop(beats, beatS, hitS = 0.06) {
@@ -475,8 +476,8 @@ function drumLoop(beats, beatS, hitS = 0.06) {
 
 test('the same scan marks every beat of a drum loop, at the SPEECH defaults', () => {
   // 120 BPM: a hit every 0.5 s. A 60 ms hit with a 440 ms gap clears both of
-  // the manual's speech qualifiers, so no second algorithm is needed for the
-  // case Cool Edit's own manual names — "construct drum loops".
+  // the manual's speech qualifiers. Useful on a clean loop, and the reason
+  // this is worth knowing is the next test, not a substitute for slicing.
   const found = findPhrases(drumLoop(8, 0.5), SR)
   assert.equal(found.length, 8)
   found.forEach((p, k) => assert.ok(Math.abs(p.start - k * 0.5) < 0.01,

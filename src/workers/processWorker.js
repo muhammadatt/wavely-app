@@ -17,6 +17,7 @@ import { measureVoiceProfile } from '../audio/voiceProfile.js'
 import { measureLoudness as measureLoudnessOf } from '../audio/dsp/loudness.js'
 import { measureStatistics as measureStatisticsOf } from '../audio/dsp/statistics.js'
 import { findPhrases as findPhrasesOf, suggestLevels } from '../audio/dsp/phraseDetect.js'
+import { findTransients as findTransientsOf, sliceSpans } from '../audio/dsp/transientDetect.js'
 import { renderLoudnessNormalize } from '../audio/dsp/loudnessNormalize.js'
 import { measureTopLossDb, autoAirDb } from '../audio/deEsserAutoAir.js'
 import { measureWarmthReadout, measureWarmthBandsSampled } from '../audio/phatassWarmthReadout.js'
@@ -80,6 +81,9 @@ self.onmessage = function (e) {
       break
     case 'findPhrases':
       findPhrases(channelData, sampleRate, params)
+      break
+    case 'findTransients':
+      findTransients(channelData, sampleRate, params)
       break
     case 'loudnessNormalize':
       loudnessNormalize(channelData, sampleRate, params)
@@ -348,6 +352,20 @@ function findPhrases(channelData, sampleRate, params = {}) {
       : null
     const settings = params.withLevels && levels ? { ...params, ...levels } : params
     postDone({ phrases: findPhrasesOf(channelData, sampleRate, settings), levels })
+  } catch (err) {
+    postReply({ type: 'error', message: err.message })
+  }
+}
+
+/**
+ * The beat slicer's scan: every hit in the region, and the slices they cut it
+ * into. Both in REGION-LOCAL seconds; the caller offsets them.
+ */
+function findTransients(channelData, sampleRate, params = {}) {
+  try {
+    const transients = findTransientsOf(channelData, sampleRate, params)
+    const totalS = (channelData[0]?.length ?? 0) / sampleRate
+    postDone({ transients, slices: sliceSpans(transients, totalS, params) })
   } catch (err) {
     postReply({ type: 'error', message: err.message })
   }

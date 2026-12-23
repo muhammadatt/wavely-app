@@ -1,6 +1,7 @@
 <script setup>
 import { useMarkers } from '../../composables/useMarkers.js'
 import { useAutoCue } from '../../composables/useAutoCue.js'
+import { useSlicer } from '../../composables/useSlicer.js'
 import { formatTimecode, formatDuration } from '../../utils/format.js'
 import ApplyAction from '../ui/ApplyAction.vue'
 import Icon from '../ui/Icon.vue'
@@ -37,6 +38,15 @@ const {
   settings: phrase, limits: phraseLimits, isDefaultSettings, resetSettings,
   scanning, findPhrasesAndMark, trimSelectionToPhrase, findLevels,
 } = useAutoCue()
+
+// The beat slicer. A separate detector (spectral flux, not levels) and so a
+// separate composable — see useSlicer.js for why it replaces Cool Edit's
+// rise-based Find Beats rather than reproducing it.
+const {
+  settings: slice, limits: sliceLimits, scanning: slicing,
+  isDefaultSettings: sliceIsDefault, resetSettings: resetSlice,
+  sliceAtTransients,
+} = useSlicer()
 </script>
 
 <template>
@@ -135,6 +145,48 @@ const {
           Marks each run of audio as a range — phrases in a read, hits in a
           loop. Scans the selection, or the whole file when nothing is
           selected.
+        </p>
+      </div>
+
+      <!-- The beat slicer: ReCycle / Slice-X, replacing Cool Edit's rise-based
+           Find Beats (p. 76) with transient detection -->
+      <div class="mk-card">
+        <div class="flex items-baseline justify-between">
+          <span class="mk-caption">Slice at hits</span>
+          <button
+            v-if="!sliceIsDefault" type="button" class="mk-link"
+            title="Back to the starting settings"
+            @click="resetSlice"
+          >Reset</button>
+        </div>
+        <div class="mk-rule">
+          <label class="mk-sub" for="mk-sens">Sensitivity</label>
+          <input
+            id="mk-sens" v-model.number="slice.sensitivity" type="range"
+            class="mk-range"
+            :min="sliceLimits.sensitivity.min" :max="sliceLimits.sensitivity.max" step="1"
+          >
+          <span class="mk-unit mk-num">{{ slice.sensitivity }}</span>
+        </div>
+        <div class="mk-rule">
+          <label class="mk-sub" for="mk-minslice">Shortest slice</label>
+          <input
+            id="mk-minslice" v-model.number="slice.minSliceMs" type="number"
+            :min="sliceLimits.minSliceMs.min" :max="sliceLimits.minSliceMs.max" step="10"
+          >
+          <span class="mk-unit">ms</span>
+        </div>
+        <button
+          type="button" class="mk-action is-go" :disabled="!hasFile || slicing"
+          @click="sliceAtTransients"
+        >
+          <Icon name="split" :size="13" :stroke-width="2" />
+          <span v-if="slicing">Scanning…</span>
+          <span v-else>Slice at hits</span>
+        </button>
+        <p class="mk-note">
+          Finds each hit and makes the audio between them a range. Works where
+          the level never drops — a kick under a bassline.
         </p>
       </div>
 
@@ -306,6 +358,11 @@ const {
 }
 .mk-rule input:focus { outline: none; border-color: rgba(255, 180, 84, .5); }
 .mk-unit { font-size: 10px; color: rgba(255, 255, 255, .38); }
+.mk-num {
+  min-width: 20px; text-align: right;
+  font-family: 'JetBrains Mono', monospace; color: rgba(255, 255, 255, .6);
+}
+.mk-range { flex: 1; min-width: 0; accent-color: #ffb454; }
 .mk-field input {
   flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px;
   background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .09);

@@ -1325,6 +1325,16 @@ export function findRegionPhrases(segments, start, end, settings, sampleRate, ch
 /** Terminate the in-flight phrase scan, if any; it rejects with `err.cancelled`. */
 export const cancelRegionPhrases = phrasesJob.cancel
 
+/**
+ * The beat slicer's scan over a region: `{ transients, slices }`, both in
+ * REGION-LOCAL seconds.
+ */
+const transientsJob = ownedWorkerJob('findTransients', ['transients', 'slices'], 'the slice scan failed')
+export function findRegionTransients(segments, start, end, settings, sampleRate, channels) {
+  return transientsJob.run(segments, start, end, settings, sampleRate, channels)
+    .then(d => ({ transients: d.transients, slices: d.slices }))
+}
+
 /** Apply Air Band to a region. */
 export function applyAirBandRegion(segments, start, end, params, sampleRate, channels) {
   return applyWorkletRegion(segments, start, end, sampleRate, channels, {
