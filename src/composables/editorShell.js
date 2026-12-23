@@ -31,6 +31,7 @@ export function installEditorShell() {
     closeRail, openCommandPalette, closeCommandPalette, closeContextMenu,
     documents, cycleDocument, setActiveDocument, closeDocument,
     documentHasUnsavedWork, anyUnsavedWork, activeDoc, showToast,
+    dropMarker,
   } = useEditorState()
   installPerFilePluginSettings()
   const { promptForFiles } = useFileImport()
@@ -177,6 +178,17 @@ export function installEditorShell() {
       e.preventDefault()
       if (e.target instanceof HTMLElement && e.target !== document.body) e.target.blur()
       requestTogglePlayback()
+      return
+    }
+
+    // M — drop a marker at the playhead. Unmodified, because it is the one
+    // marker action used often enough mid-listen to deserve a bare letter:
+    // the gesture is "hear the boundary, hit M, keep listening". Cool Edit
+    // gives its Add Cue the same treatment with F8 (manual p. 88).
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && key === 'm') {
+      e.preventDefault()
+      if (totalDuration.value <= 0) return
+      if (dropMarker() === null) showToast('There is already a marker here')
       return
     }
 

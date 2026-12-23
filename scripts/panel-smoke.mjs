@@ -40,6 +40,12 @@ const PANELS = [
   'LA Vintage 2A', 'LA Classic 76', 'Soft Clipper', 'Scheps Parallel',
   'Reso Soothe', 'EQ', 'Air Boost', 'De-Esser', 'Hi-Freq Limiter', 'PHATaSS', 'Saturation Bench', 'Cambridge Inflator', 'Tube Sat',
   'Loudness Normalize', 'Auto Leveler', 'Plosive Tamer', 'Noise Reduction', 'Room Denoise', 'DeReverb', 'VoxPressor',
+  // Rail panels, checked through the data-rail-panel hook ContextPanel tags
+  // the detail level with. They are here because a rail panel can throw at
+  // module scope exactly as a window can, and nothing else in the suite
+  // renders a component at all.
+  { name: 'Markers', rail: 'markers' },
+  { name: 'Split', rail: 'split' },
 ]
 
 function writeProbeWav(path) {
@@ -157,12 +163,17 @@ try {
   await page.getByText('Select All', { exact: false }).first().click()
   await page.waitForTimeout(600)
 
-  for (const name of PANELS) {
+  for (const entry of PANELS) {
+    // A bare name is a floating window; { name, rail } is a rail panel. Most
+    // are windows, so the common case stays a plain string.
+    const { name, rail } = typeof entry === 'string' ? { name: entry, rail: null } : entry
     const before = errors.length
     await page.keyboard.press('Control+k'); await page.waitForTimeout(250)
     await page.keyboard.type(name); await page.waitForTimeout(450)
-    await page.keyboard.press('Enter'); await page.waitForTimeout(3000)
-    const opened = await page.evaluate(() => !!document.querySelector('.win-frame'))
+    await page.keyboard.press('Enter'); await page.waitForTimeout(rail ? 1200 : 3000)
+    const opened = rail
+      ? await page.evaluate(id => !!document.querySelector(`[data-rail-panel="${id}"]`), rail)
+      : await page.evaluate(() => !!document.querySelector('.win-frame'))
     // The preset browser sits on the window's axis (FloatingWindow's header
     // grid + balanceHeader): null where the window has none.
     const offCentre = await page.evaluate(() => {

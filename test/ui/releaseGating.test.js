@@ -49,7 +49,6 @@ test('the work-in-progress plugins are hidden from production builds', () => {
     'modula-kit',
     'saturation-bench',
     'scheps-parallel',
-    'split',
     'vocal-saturation',
     'voicerx',
   ])

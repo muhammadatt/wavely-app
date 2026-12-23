@@ -23,6 +23,24 @@ const LANE_DIVIDER_COLOR = 'rgba(255, 255, 255, 0.14)'
 // that want a ruler-safe waveform pass this as topGutter, so the two stay tied
 // together rather than drifting apart in separate files.
 export const RULER_GUTTER_HEIGHT = 18
+
+// Markers are amber: neither the selection (cyan) nor the playhead (red). A
+// boundary the user placed is a third kind of thing from "what is selected"
+// and "where playback is".
+const MARKER_COLOR = '#ffb454'
+const MARKER_HAIRLINE_COLOR = 'rgba(255, 180, 84, 0.38)'
+const MARKER_LABEL_COLOR = 'rgba(255, 214, 160, 0.95)'
+// A range's two handles are told apart by colour, as Cool Edit's are: "one
+// yellow and one blue" (manual p. 89). Here the end takes the cooler amber so
+// the pair still reads as one object rather than two unrelated marks.
+const RANGE_START_COLOR = '#ffb454'
+const RANGE_END_COLOR = '#ffd79a'
+const RANGE_FILL_COLOR = 'rgba(255, 180, 84, 0.08)'
+
+/** Flag width in the gutter, either side of the marker's own line. */
+const MARKER_FLAG_HALF_W = 5
+/** Below this much clear space to the next marker, a name is not drawn. */
+const MARKER_LABEL_MIN_PX = 34
 const LANE_LABEL_COLOR = 'rgba(255, 255, 255, 0.38)'
 // Stereo is the case worth labelling; anything wider falls back to numbers.
 const LANE_LABELS = ['L', 'R']
@@ -320,6 +338,9 @@ export function renderOverlay(canvas, options) {
     pixelsPerSecond = 100,
     selection = null,
     playhead = 0,
+    markers = [],
+    activeMarkerId = null,
+    hoverMarkerId = null,
   } = options
 
   const dpr = window.devicePixelRatio || 1
@@ -365,6 +386,14 @@ export function renderOverlay(canvas, options) {
     }
   }
 
+  // Markers sit between the selection and the playhead in draw order: over
+  // the selection veil, so a marked boundary stays visible inside a
+  // selection, and under the playhead, which is never hidden by one.
+  drawMarkers(ctx, {
+    markers, scrollLeft, pixelsPerSecond, logicalWidth, logicalHeight,
+    activeMarkerId, hoverMarkerId,
+  })
+
   // Draw playhead
   const playheadPx = (playhead - scrollLeft) * pixelsPerSecond
   if (playheadPx >= 0 && playheadPx <= logicalWidth) {
@@ -384,6 +413,99 @@ export function renderOverlay(canvas, options) {
     ctx.closePath()
     ctx.fill()
   }
+}
+
+
+/** x for a time, in logical pixels. */
+const timeX = (t, scrollLeft, pixelsPerSecond) => (t - scrollLeft) * pixelsPerSecond
+
+/**
+ * Points and ranges.
+ *
+ * A point is one flag on one hairline. A range is a tinted band between two
+ * flags — the band is what makes it read as a piece of audio rather than two
+ * unrelated marks, which is the whole difference the model introduced.
+ *
+ * ⚠ A NAME IS DROPPED BEFORE IT COLLIDES, NOT CLIPPED. Zoomed out on a file
+ * with thirty chapter markers every name overlaps its neighbour and the
+ * result is an unreadable smear — the same failure the ruler's tick ladder
+ * exists to avoid. The panel's list is where names are always legible.
+ */
+function drawMarkers(ctx, {
+  markers, scrollLeft, pixelsPerSecond, logicalWidth, logicalHeight,
+  activeMarkerId, hoverMarkerId,
+}) {
+  if (!markers?.length) return
+
+  ctx.save()
+  ctx.font = '10px Inter, system-ui, sans-serif'
+  ctx.textBaseline = 'middle'
+
+  // Bands first, so every flag sits on top of every band.
+  for (const m of markers) {
+    if (m.end === null || m.end === undefined) continue
+    const x0 = timeX(m.start, scrollLeft, pixelsPerSecond)
+    const x1 = timeX(m.end, scrollLeft, pixelsPerSecond)
+    if (x1 <= 0 || x0 >= logicalWidth) continue
+    const left = Math.max(0, x0)
+    ctx.fillStyle = RANGE_FILL_COLOR
+    ctx.fillRect(left, RULER_GUTTER_HEIGHT, Math.min(x1, logicalWidth) - left,
+      logicalHeight - RULER_GUTTER_HEIGHT)
+  }
+
+  for (let i = 0; i < markers.length; i++) {
+    const m = markers[i]
+    const isRange = m.end !== null && m.end !== undefined
+    const emphasised = m.id === activeMarkerId || m.id === hoverMarkerId
+
+    const edges = isRange
+      ? [{ t: m.start, colour: RANGE_START_COLOR, points: 1 },
+         { t: m.end, colour: RANGE_END_COLOR, points: -1 }]
+      : [{ t: m.start, colour: MARKER_COLOR, points: 1 }]
+
+    for (const { t, colour, points } of edges) {
+      const x = timeX(t, scrollLeft, pixelsPerSecond)
+      // Cull on the flag's own extent, or a marker just off-screen loses half
+      // its flag rather than all of it.
+      if (x < -MARKER_FLAG_HALF_W * 2 || x > logicalWidth + MARKER_FLAG_HALF_W * 2) continue
+
+      ctx.strokeStyle = emphasised ? colour : MARKER_HAIRLINE_COLOR
+      ctx.lineWidth = emphasised ? 1.5 : 1
+      ctx.beginPath()
+      ctx.moveTo(x, RULER_GUTTER_HEIGHT)
+      ctx.lineTo(x, logicalHeight)
+      ctx.stroke()
+
+      // A pennant pointing INTO the range it belongs to, so the pair brackets
+      // its audio and a point's flag always reads forward.
+      const w = MARKER_FLAG_HALF_W * 2 * points
+      ctx.fillStyle = colour
+      ctx.beginPath()
+      ctx.moveTo(x, 1)
+      ctx.lineTo(x + w, 1)
+      ctx.lineTo(x + w, RULER_GUTTER_HEIGHT - 7)
+      ctx.lineTo(x, RULER_GUTTER_HEIGHT - 3)
+      ctx.closePath()
+      ctx.fill()
+    }
+
+    if (!m.name) continue
+    const x = timeX(m.start, scrollLeft, pixelsPerSecond)
+    if (x > logicalWidth) continue
+    // A range's name may use its own width; a point's must stop at the next
+    // marker along.
+    const until = isRange
+      ? timeX(m.end, scrollLeft, pixelsPerSecond)
+      : (i + 1 < markers.length ? timeX(markers[i + 1].start, scrollLeft, pixelsPerSecond) : logicalWidth)
+    const from = x + MARKER_FLAG_HALF_W * 2 + 4
+    const room = Math.min(until, logicalWidth) - from
+    if (room < MARKER_LABEL_MIN_PX || ctx.measureText(m.name).width > room) continue
+
+    ctx.fillStyle = MARKER_LABEL_COLOR
+    ctx.fillText(m.name, from, RULER_GUTTER_HEIGHT / 2)
+  }
+
+  ctx.restore()
 }
 
 /**

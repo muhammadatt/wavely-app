@@ -18,10 +18,47 @@ import {
 } from '../audio/viewGutter.js'
 import { nearScreenEdgeOf, noteEdgeSwipeCancelled } from '../platform/edgeSwipe.js'
 
+import { hitMarker, inMarkerLane } from '../audio/markerDrag.js'
+
 const {
   state, appState, peakCaches, peakCacheVersion, setSelection, setPlayhead, totalDuration,
-  openContextMenu,
+  openContextMenu, setMarkerEdgeTime,
 } = useEditorState()
+
+// Marker interaction. Tracked apart from the selection drag rather than
+// folded into it: the two share no state — no anchor, no threshold — start in
+// different parts of the canvas, and the one thing the selection drag must
+// not gain is another mode to be in.
+const hoverMarker = ref(null)
+const draggingMarker = ref(null)
+// Where a marker drag has reached, before it is committed on release. Held
+// locally so the drag repaints at pointer rate without pushing an undo entry
+// per frame — state.markers is written once, at the end.
+const draggingMarkerTime = ref(0)
+
+/**
+ * What the overlay draws: the committed markers, except that an edge being
+ * dragged shows at the pointer.
+ *
+ * Re-sorted, because the renderer measures a point's label to the next marker
+ * along and so assumes start order. Dragging a marker past its neighbour
+ * breaks that for the one element the user is watching.
+ */
+const displayMarkers = computed(() => {
+  const d = draggingMarker.value
+  if (!d) return state.markers
+  return state.markers
+    .map(m => {
+      if (m.id !== d.id) return m
+      const t = draggingMarkerTime.value
+      if (m.end === null) return { ...m, start: t }
+      // Mirrors setMarkerEdge: an edge dragged past its partner swaps rather
+      // than inverting the range.
+      const other = d.edge === 'start' ? m.end : m.start
+      return { ...m, start: Math.min(t, other), end: Math.max(t, other) }
+    })
+    .sort((a, b) => a.start - b.start)
+})
 
 const canvas = ref(null)
 const overlayCanvas = ref(null)
@@ -206,6 +243,9 @@ function drawOverlay() {
     pixelsPerSecond: pixelsPerSecond.value,
     selection: state.selection,
     playhead: state.playhead,
+    markers: displayMarkers.value,
+    activeMarkerId: draggingMarker.value?.id ?? null,
+    hoverMarkerId: hoverMarker.value?.id ?? null,
   })
 }
 
@@ -264,19 +304,65 @@ function handlePointerDown(e) {
 
 function handlePointerMove(e) {
   if (e.pointerType === 'touch') { touchMove(e); return }
-  if (isSelecting.value) handleMouseMove(e)
+  if (draggingMarker.value) handleMarkerMove(e)
+  else if (isSelecting.value) handleMouseMove(e)
   else handleHover(e)
 }
 
 function handlePointerUp(e) {
   if (e.pointerType === 'touch') { touchUp(e, e.type === 'pointercancel'); return }
-  if (isSelecting.value) handleMouseUp()
+  // A cancelled drag abandons the marker where it was rather than committing
+  // it wherever the pointer died: a cancel is not a drop.
+  if (draggingMarker.value) handleMarkerUp(e.type === 'pointercancel')
+  else if (isSelecting.value) handleMouseUp()
+}
+
+function handleMarkerMove(e) {
+  if (!draggingMarker.value) return
+  const rect = canvas.value.getBoundingClientRect()
+  const x = e.clientX - rect.left
+  draggingMarkerTime.value = Math.max(0, Math.min(pxToTime(x), totalDuration.value))
+  drawOverlay()
+}
+
+function handleMarkerUp(cancelled = false) {
+  const d = draggingMarker.value
+  draggingMarker.value = null
+  if (!d) return
+  // Committed once, at the end of the gesture, so the drag is one undo step
+  // and one snap rather than one of each per frame.
+  if (!cancelled) setMarkerEdgeTime(d.id, d.edge, draggingMarkerTime.value)
+  drawOverlay()
 }
 
 function handleMouseDown(e) {
   if (e.button !== 0) return
   const rect = canvas.value.getBoundingClientRect()
   const x = e.clientX - rect.left
+  const y = e.clientY - rect.top
+
+  // ⚠ THE RULER GUTTER IS THE MARKER LANE AND THE BODY IS THE SELECTION LANE,
+  // split by y rather than by what is under the pointer. Below the gutter
+  // every pointer event behaves exactly as it did before markers existed, so
+  // a marker can never swallow a click meant to start a selection or grab a
+  // selection edge.
+  if (inMarkerLane(y, RULER_GUTTER_HEIGHT)) {
+    const grabbed = hitMarker({
+      markers: state.markers,
+      xPx: x,
+      scrollLeft: scrollLeft.value,
+      pixelsPerSecond: pixelsPerSecond.value,
+    })
+    if (grabbed) {
+      const m = state.markers.find(k => k.id === grabbed.id)
+      draggingMarker.value = grabbed
+      draggingMarkerTime.value = grabbed.edge === 'end' ? m.end : m.start
+      // No window listeners: handlePointerDown has already captured the
+      // pointer, so moves and the release arrive through handlePointerMove
+      // and handlePointerUp even when the drag runs off the element.
+      return
+    }
+  }
   // Clamped: with an edge margin (a touch laptop's mouse) the canvas extends
   // past the file's ends.
   const time = snapped(Math.max(0, Math.min(pxToTime(x), totalDuration.value)))
@@ -581,11 +667,30 @@ function touchUp(e, cancelled) {
 // the pointer routinely runs off the grabbed edge faster than the selection
 // follows it.
 function handleHover(e) {
-  if (isSelecting.value) return
+  if (isSelecting.value || draggingMarker.value) return
   const rect = canvas.value.getBoundingClientRect()
-  hoverEdge.value = hitSelectionEdge({
+  const x = e.clientX - rect.left
+  const y = e.clientY - rect.top
+
+  const was = hoverMarker.value?.id ?? null
+  hoverMarker.value = inMarkerLane(y, RULER_GUTTER_HEIGHT)
+    ? hitMarker({
+        markers: state.markers,
+        xPx: x,
+        scrollLeft: scrollLeft.value,
+        pixelsPerSecond: pixelsPerSecond.value,
+      })
+    : null
+  // A handle lights up under the pointer, so hovering repaints — but only
+  // when it actually changed, or this redraws on every mousemove across the
+  // whole canvas.
+  if (was !== (hoverMarker.value?.id ?? null)) drawOverlay()
+
+  // In the marker lane a selection edge is not grabbable, so it must not
+  // offer its cursor either.
+  hoverEdge.value = hoverMarker.value ? null : hitSelectionEdge({
     selection: state.selection,
-    xPx: e.clientX - rect.left,
+    xPx: x,
     scrollLeft: scrollLeft.value,
     pixelsPerSecond: pixelsPerSecond.value,
   })
@@ -593,11 +698,16 @@ function handleHover(e) {
 
 function handleHoverLeave() {
   hoverEdge.value = null
+  if (hoverMarker.value) {
+    hoverMarker.value = null
+    drawOverlay()
+  }
 }
 
-const cursorClass = computed(() =>
-  (draggingEdge.value || hoverEdge.value) ? 'cursor-ew-resize' : 'cursor-crosshair'
-)
+const cursorClass = computed(() => {
+  if (draggingMarker.value || hoverMarker.value) return 'cursor-grab'
+  return (draggingEdge.value || hoverEdge.value) ? 'cursor-ew-resize' : 'cursor-crosshair'
+})
 
 function handleWheel(e) {
   e.preventDefault()
@@ -807,6 +917,11 @@ watch(
 // → overlay only; peaks are unchanged
 watch(() => state.selection, () => drawOverlay(), { deep: true })
 watch(() => state.playhead, () => drawOverlay())
+
+// Markers change from the panel, the keyboard, a label import and undo, none
+// of which go through this component. Deep, because renaming one or dragging
+// an edge replaces a field rather than the array.
+watch(() => state.markers, () => drawOverlay(), { deep: true })
 
 // Peak cache updated → full redraw. Not drawMain alone: it re-establishes the
 // zoom and scroll bounds, and a processed file that changed duration moves the

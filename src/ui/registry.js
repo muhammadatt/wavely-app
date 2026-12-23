@@ -8,6 +8,7 @@ import ChannelMixerPanel from '../components/panels/ChannelMixerPanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
 import VolumePanel from '../components/panels/VolumePanel.vue'
 import SplitPanel from '../components/panels/SplitPanel.vue'
+import MarkersPanel from '../components/panels/MarkersPanel.vue'
 import PresetsPanel from '../components/panels/PresetsPanel.vue'
 
 import LA2AModal from '../components/panels/LA2AModal.vue'
@@ -301,8 +302,18 @@ const ALL_OPERATIONS = [
     requires: 'file',
     surface: 'rail',
     component: SplitPanel,
-    // Split / regions / markers is being reworked on its own branch.
-    release: 'dev',
+  },
+  {
+    id: 'markers',
+    label: 'Markers',
+    desc: 'Mark places and ranges',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'markers',
+    keywords: ['marker', 'cue', 'range', 'region', 'label', 'chapter', 'slice', 'phrase', 'split'],
+    requires: 'file',
+    surface: 'rail',
+    component: MarkersPanel,
   },
   {
     id: 'silence',

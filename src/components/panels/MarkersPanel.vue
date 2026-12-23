@@ -1,0 +1,276 @@
+<script setup>
+import { useMarkers } from '../../composables/useMarkers.js'
+import { formatTimecode, formatDuration } from '../../utils/format.js'
+import ApplyAction from '../ui/ApplyAction.vue'
+import Icon from '../ui/Icon.vue'
+
+/**
+ * The markers rail panel — Cool Edit Pro's Cue List, at 280 px.
+ *
+ * No header: as a rail operation, ContextPanel draws the title block and the
+ * back chevron from the registry entry.
+ *
+ * ⚠ WHAT COOL EDIT'S WINDOW HAS THAT THIS DOES NOT, and why: its list is a
+ * dockable window with four sortable columns and six buttons (manual
+ * pp. 89–90). Merge and Auto-Play are worth having and are not here — Merge
+ * needs multi-select, Auto-Play needs a transport hook — and a four-column
+ * sortable table does not fit this rail. `mergeMarkerIds` exists in the
+ * editor state and is tested; only the control is missing.
+ */
+const {
+  hasFile, hasSelection, markers, sliceCount, tooManySlices,
+  isRange, markerEnd, markerLength,
+  prefix, seqStart,
+  addPoint, addRange,
+  deleteMarker, clearMarkers, convertToRange, convertToPoint,
+  setPlayhead,
+  editingId, draftName, setNameInput, startRename, commitRename, cancelRename,
+  splitAtMarkers,
+  exportRanges, isExporting, exportProgress,
+  fileInput, exportLabels, importLabels,
+} = useMarkers()
+</script>
+
+<template>
+  <div class="font-['Inter'] pb-4">
+    <!-- Header lives in ContextPanel, which renders it from the registry entry -->
+    <div class="p-4 flex flex-col gap-4">
+      <div class="mk-card">
+        <span class="mk-caption">Add</span>
+        <button type="button" class="mk-action" :disabled="!hasFile" @click="addPoint">
+          <Icon name="markers" :size="13" :stroke-width="2" />
+          Marker at playhead
+          <span class="mk-key">M</span>
+        </button>
+        <button
+          type="button" class="mk-action"
+          :disabled="!hasSelection"
+          :title="hasSelection ? '' : 'Select some audio first'"
+          @click="addRange"
+        >
+          <Icon name="selectAll" :size="13" :stroke-width="2" />
+          Range from selection
+        </button>
+        <p class="mk-note">
+          A marker names a place. A range names a piece of audio — only ranges
+          become files.
+        </p>
+      </div>
+
+      <!-- The list -->
+      <div class="mk-card">
+        <div class="flex items-baseline justify-between">
+          <span class="mk-caption">
+            {{ markers.length }} marker{{ markers.length === 1 ? '' : 's' }}
+            <template v-if="sliceCount">· {{ sliceCount }} range{{ sliceCount === 1 ? '' : 's' }}</template>
+          </span>
+          <button
+            v-if="markers.length" type="button" class="mk-link" @click="clearMarkers"
+          >Clear all</button>
+        </div>
+
+        <p v-if="!markers.length" class="mk-note">
+          Nothing marked yet. Drop a marker to note a place, or select audio
+          and make a range to cut or export it later.
+        </p>
+
+        <ul v-else class="mk-list">
+          <li v-for="m in markers" :key="m.id" class="mk-row" :class="{ 'is-range': isRange(m) }">
+            <button
+              type="button" class="mk-time" title="Move the playhead here"
+              @click="setPlayhead(m.start)"
+            >{{ formatTimecode(m.start) }}</button>
+
+            <input
+              v-if="editingId === m.id"
+              :ref="setNameInput"
+              v-model="draftName"
+              class="mk-name-input" placeholder="Name"
+              @blur="commitRename"
+              @keydown.enter.prevent="commitRename"
+              @keydown.esc.prevent="cancelRename"
+            >
+            <button
+              v-else type="button" class="mk-name"
+              :title="m.name ? 'Rename' : 'Name this marker'"
+              @click="startRename(m)"
+            >{{ m.name || 'Unnamed' }}</button>
+
+            <span v-if="isRange(m)" class="mk-len" :title="`Ends at ${formatTimecode(markerEnd(m))}`">
+              {{ formatDuration(markerLength(m)) }}
+            </span>
+
+            <button
+              type="button" class="mk-convert"
+              :title="isRange(m) ? 'Make Point — keeps the start' : 'Make Range — runs to the next marker'"
+              @click="isRange(m) ? convertToPoint(m.id) : convertToRange(m.id)"
+            >{{ isRange(m) ? '↦' : '↔' }}</button>
+
+            <button type="button" class="mk-del" title="Delete" @click="deleteMarker(m.id)">
+              <Icon name="close" :size="10" :stroke-width="2.5" />
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Acting on them -->
+      <div class="mk-card">
+        <span class="mk-caption">Use them</span>
+        <ApplyAction
+          :met="markers.length > 0"
+          message="Add a marker to split at"
+          label="Split at markers"
+          icon="split"
+          @apply="splitAtMarkers"
+        />
+        <p class="mk-note">Cuts the timeline at every marker, without exporting.</p>
+      </div>
+
+      <div class="mk-card">
+        <span class="mk-caption">Export ranges</span>
+        <div class="mk-field">
+          <label class="mk-sub" for="mk-prefix">Name</label>
+          <input id="mk-prefix" v-model="prefix" type="text" spellcheck="false">
+        </div>
+        <div class="mk-field">
+          <label class="mk-sub" for="mk-seq">Start at</label>
+          <input id="mk-seq" v-model.number="seqStart" type="number" min="0" step="1">
+        </div>
+        <button
+          type="button" class="mk-action is-go"
+          :disabled="sliceCount === 0 || isExporting || tooManySlices"
+          :title="tooManySlices ? 'Too many ranges' : ''"
+          @click="exportRanges"
+        >
+          <Icon name="export" :size="13" :stroke-width="2" />
+          <span v-if="isExporting">
+            Rendering {{ Math.min(exportProgress.done + 1, exportProgress.total) }}
+            of {{ exportProgress.total }}…
+          </span>
+          <span v-else-if="sliceCount">Export {{ sliceCount }} range{{ sliceCount === 1 ? '' : 's' }}</span>
+          <span v-else>No ranges to export</span>
+        </button>
+        <p class="mk-note">One WAV per range, zipped, numbered from the name.</p>
+      </div>
+
+      <div class="mk-card">
+        <span class="mk-caption">Label file</span>
+        <div class="flex gap-2">
+          <button type="button" class="mk-action flex-1 justify-center" @click="fileInput.click()">
+            Import
+          </button>
+          <button
+            type="button" class="mk-action flex-1 justify-center"
+            :disabled="!markers.length" @click="exportLabels"
+          >Export</button>
+        </div>
+        <p class="mk-note">
+          Audacity label format — readable by Audacity and most transcription
+          tools.
+        </p>
+        <input
+          ref="fileInput" type="file" accept=".txt,.tsv,text/plain"
+          class="hidden" @change="importLabels"
+        >
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.mk-card { display: flex; flex-direction: column; gap: 8px; }
+.mk-caption {
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: rgba(255, 255, 255, .42);
+}
+.mk-sub { font-size: 11px; color: rgba(255, 255, 255, .5); }
+.mk-note { font-size: 10.5px; line-height: 1.45; color: rgba(255, 255, 255, .38); }
+.mk-link {
+  padding: 0; background: none; border: none; cursor: pointer;
+  font-size: 10.5px; font-weight: 600; color: rgba(255, 255, 255, .42);
+}
+.mk-link:hover { color: #ff8a80; }
+
+.mk-action {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 10px 13px; border-radius: 10px;
+  background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .07);
+  color: #eaf6f8; font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease;
+}
+.mk-action:hover:not(:disabled) {
+  background: rgba(255, 180, 84, .1); border-color: rgba(255, 180, 84, .4);
+}
+.mk-action.is-go:hover:not(:disabled) {
+  background: rgba(93, 240, 176, .1); border-color: rgba(93, 240, 176, .45);
+}
+.mk-action:disabled { opacity: .4; cursor: default; }
+.mk-key {
+  margin-left: auto; padding: 1px 5px; border-radius: 4px;
+  background: rgba(255, 255, 255, .07);
+  font-family: 'JetBrains Mono', monospace; font-size: 9.5px;
+  color: rgba(255, 255, 255, .45);
+}
+
+.mk-field { display: flex; align-items: center; gap: 8px; }
+.mk-field input {
+  flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px;
+  background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .09);
+  color: #eaf6f8; font-size: 11.5px;
+}
+.mk-field input:focus { outline: none; border-color: rgba(255, 180, 84, .5); }
+
+.mk-list {
+  display: flex; flex-direction: column; gap: 3px;
+  max-height: 240px; overflow-y: auto; margin: 0 -4px; padding: 0 4px;
+}
+.mk-row {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 7px; border-radius: 8px; border: 1px solid transparent;
+}
+.mk-row:hover { background: rgba(255, 255, 255, .04); }
+/* A range is tinted, as its band on the waveform is — the two read as the
+   same object seen twice. */
+.mk-row.is-range {
+  background: rgba(255, 180, 84, .06); border-color: rgba(255, 180, 84, .22);
+}
+
+.mk-time {
+  flex-shrink: 0; padding: 0; background: none; border: none; cursor: pointer;
+  font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #ffb454;
+}
+.mk-time:hover { text-decoration: underline; }
+
+.mk-name, .mk-name-input {
+  flex: 1; min-width: 0; text-align: left; padding: 2px 4px; border-radius: 5px;
+  background: transparent; border: 1px solid transparent;
+  font-family: inherit; font-size: 11.5px; color: #eaf6f8;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mk-name { cursor: text; }
+.mk-name:hover { background: rgba(255, 255, 255, .05); }
+.mk-row:not(:hover) .mk-name { color: rgba(234, 246, 248, .75); }
+.mk-name-input { border-color: rgba(255, 180, 84, .5); outline: none; }
+
+.mk-len {
+  flex-shrink: 0; font-family: 'JetBrains Mono', monospace; font-size: 9.5px;
+  color: rgba(255, 180, 84, .75);
+}
+
+.mk-convert {
+  flex-shrink: 0; width: 20px; padding: 1px 0; border-radius: 5px;
+  background: rgba(255, 255, 255, .05); border: none; cursor: pointer;
+  font-size: 11px; line-height: 1.2; color: rgba(255, 255, 255, .55);
+}
+.mk-convert:hover { background: rgba(255, 180, 84, .2); color: #ffb454; }
+
+.mk-del {
+  flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 5px;
+  background: transparent; border: none; cursor: pointer;
+  color: rgba(255, 255, 255, .3); opacity: 0;
+  transition: opacity .12s ease, color .12s ease;
+}
+.mk-row:hover .mk-del { opacity: 1; }
+.mk-del:hover { color: #ff8a80; }
+</style>
