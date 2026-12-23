@@ -2,7 +2,7 @@
 title: How to do the thing your reader searched for
 description: One or two sentences that answer "what will I get from this post?" — shown under the title, in search results and in link previews. Keep it under 160 characters.
 date: 2026-01-01
-author: crisp.fm team
+author: Crisp.fm team
 category: Guides
 draft: true
 ---
@@ -50,7 +50,7 @@ For readers who want the answer now: two or three sentences, or a short list.
 
 | Option | Best for | Price |
 |---|---|---|
-| crisp.fm | Voice recordings in the browser | Free to start |
+| Crisp.fm | Voice recordings in the browser | Free to start |
 | Another tool | What it is good at | Its price |
 
 ## Frequently asked questions

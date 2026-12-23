@@ -17,7 +17,7 @@
  *                description and the link-preview text (≤ 160 characters)
  *   date: 2026-12-07          publication date, YYYY-MM-DD
  *   updated: 2026-12-20       optional: last meaningful revision
- *   author: crisp.fm team     optional, default 'crisp.fm team'
+ *   author: Crisp.fm team     optional, default 'Crisp.fm team'
  *   category: Comparisons     optional: the breadcrumb, and the eyebrow on index cards
  *   draft: true               optional: shown in dev builds only
  *   ---
@@ -31,7 +31,7 @@
 import { renderMarkdown } from '../legal/markdown.js'
 
 export const BLOG_URL = '/blog/'
-export const DEFAULT_AUTHOR = 'crisp.fm team'
+export const DEFAULT_AUTHOR = 'Crisp.fm team'
 
 const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
@@ -146,7 +146,7 @@ export function blogSlugFromPath(pathname) {
   return slug
 }
 
-export const postPageTitle = post => `${post.title} | crisp.fm`
+export const postPageTitle = post => `${post.title} | Crisp.fm`
 
 /* ---------- HTML: the post template and the index ---------- */
 
@@ -222,7 +222,7 @@ export function postLd(post, origin = '') {
     datePublished: post.date,
     dateModified: post.updated || post.date,
     author: { '@type': 'Organization', name: post.author },
-    publisher: { '@type': 'Organization', name: 'crisp.fm' },
+    publisher: { '@type': 'Organization', name: 'Crisp.fm' },
     ...(url ? { url, mainEntityOfPage: url } : {}),
   }]
   if (post.faq.length) {
