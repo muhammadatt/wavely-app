@@ -500,13 +500,16 @@ function auditionRange(m) {
 }
 .mk-convert:hover { background: rgba(255, 180, 84, .2); color: #ffb454; }
 
+/* ⚠ IT USED TO BE opacity: 0 UNTIL THE ROW WAS HOVERED, which made deleting
+   one marker a thing you had to already know about — and on a touch screen,
+   where there is no hover, made it unreachable altogether. It is the only
+   per-marker delete there is, so it is always drawn. */
 .mk-del {
   flex-shrink: 0; display: flex; align-items: center; justify-content: center;
-  width: 18px; height: 18px; border-radius: 5px;
-  background: transparent; border: none; cursor: pointer;
-  color: rgba(255, 255, 255, .3); opacity: 0;
-  transition: opacity .12s ease, color .12s ease;
+  width: 20px; height: 20px; border-radius: 5px;
+  background: rgba(255, 255, 255, .05); border: none; cursor: pointer;
+  color: rgba(255, 255, 255, .45);
+  transition: background-color .12s ease, color .12s ease;
 }
-.mk-row:hover .mk-del { opacity: 1; }
-.mk-del:hover { color: #ff8a80; }
+.mk-del:hover { background: rgba(255, 138, 128, .22); color: #ff8a80; }
 </style>

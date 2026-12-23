@@ -34,10 +34,24 @@ where a second reference disagrees with it, and what we took.
   built and what we keep; it is the one that can say "this piece and not the
   gap after it". Worth knowing that a shipping editor gets by without it.
 - **Markers are manipulated in the ruler lane** (§11.1), as ours are: add by
-  clicking the ruler, move by dragging. Two we lack: **remove by dragging a
-  marker out of the ruler**, and **double-click a marker to type its position
-  and label**. Both are better than what we have — our double click in the
-  lane does nothing and renaming is a click in the side panel.
+  clicking the ruler, move by dragging. **Remove by dragging a marker out of
+  the ruler is now SHIPPED** (December 2026, `isDropOut` in `markerDrag.js`):
+  drag one more than 48 px clear of the lane, either direction, and it is
+  removed on release. The threshold is generous on purpose — the lane is 18 px
+  tall and a drag along it wanders, so a small one would turn an ordinary
+  nudge into a deletion. The marker VANISHES while the drag is out, so the
+  preview is the warning; dragging back brings it straight back, a cancelled
+  drag removes nothing, and it is one undo step like every marker edit.
+  Still lacking: **double-click a marker to type its position and label** —
+  our double click in the lane does nothing and renaming is a click in the
+  side panel.
+
+  ⚠ THE PANEL'S ✕ WAS THE ONLY ROUTE AND IT WAS HIDDEN (owner, December 2026,
+  asking whether one existed at all): `opacity: 0` until the row was hovered,
+  so removing one marker was something you had to already know about — and on
+  a touch screen, where there is no hover, it could not be reached at all. It
+  is always drawn now. A hover-only control is not a control on a device that
+  cannot hover; the phone shell shows this same panel.
 - **Auto Extend to Crossing** (§4.6) is one switch that moves selection edges
   AND the insertion cursor to the nearest zero crossing. Since markers are
   added at the cursor, that one switch puts every marker on a crossing without

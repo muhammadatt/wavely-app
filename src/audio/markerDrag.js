@@ -82,3 +82,25 @@ export function hitMarker({
 export function inMarkerLane(yPx, gutterHeight) {
   return yPx >= 0 && yPx <= gutterHeight
 }
+
+/**
+ * How far clear of the lane a drag must end to count as throwing the marker
+ * away, in pixels.
+ *
+ * ⚠ GENEROUS ON PURPOSE. The lane is 18 px tall and a drag along it wanders;
+ * a small threshold would turn an ordinary nudge into a deletion. 48 px is a
+ * deliberate movement and still an easy one.
+ */
+export const DROP_OUT_PX = 48
+
+/**
+ * Whether a drag ending at `yPx` should REMOVE the marker rather than move it
+ * — TwistedWave's "Remove a marker by drag and dropping it out of the ruler"
+ * (manual §11.1).
+ *
+ * Either direction counts: down into the waveform, where the room is, or up
+ * off the top of the canvas.
+ */
+export function isDropOut(yPx, gutterHeight) {
+  return yPx > gutterHeight + DROP_OUT_PX || yPx < -DROP_OUT_PX
+}

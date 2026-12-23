@@ -19,11 +19,11 @@ import {
 } from '../audio/viewGutter.js'
 import { nearScreenEdgeOf, noteEdgeSwipeCancelled } from '../platform/edgeSwipe.js'
 
-import { hitMarker, inMarkerLane } from '../audio/markerDrag.js'
+import { hitMarker, inMarkerLane, isDropOut } from '../audio/markerDrag.js'
 
 const {
   state, appState, peakCaches, peakCacheVersion, setSelection, setPlayhead, totalDuration,
-  openContextMenu, setMarkerEdgeTime,
+  openContextMenu, setMarkerEdgeTime, deleteMarker, showToast,
 } = useEditorState()
 
 // Marker interaction. Tracked apart from the selection drag rather than
@@ -36,6 +36,8 @@ const draggingMarker = ref(null)
 // locally so the drag repaints at pointer rate without pushing an undo entry
 // per frame — state.markers is written once, at the end.
 const draggingMarkerTime = ref(0)
+/** True while a marker drag is clear of the lane, i.e. about to be thrown away. */
+const markerDragOut = ref(false)
 
 /**
  * What the overlay draws: the committed markers, except that an edge being
@@ -48,6 +50,10 @@ const draggingMarkerTime = ref(0)
 const displayMarkers = computed(() => {
   const d = draggingMarker.value
   if (!d) return state.markers
+  // ⚠ DRAGGED CLEAR OF THE LANE, IT VANISHES — the preview IS the feedback.
+  // Releasing here removes it, and a destructive gesture with no warning is
+  // not one worth having; dragging back brings it straight back.
+  if (markerDragOut.value) return state.markers.filter(m => m.id !== d.id)
   return state.markers
     .map(m => {
       if (m.id !== d.id) return m
@@ -351,6 +357,7 @@ function handleMarkerMove(e) {
   const x = e.clientX - rect.left
   // Snapped live, not at the drop, so the flag shows where it will land —
   // the reach is 20 ms, far enough to see at a working zoom.
+  markerDragOut.value = isDropOut(e.clientY - rect.top, RULER_GUTTER_HEIGHT)
   const raw = Math.max(0, Math.min(pxToTime(x), totalDuration.value))
   draggingMarkerTime.value = snapMarkerTime(raw, {
     settings: edgeSettings,
@@ -363,8 +370,19 @@ function handleMarkerMove(e) {
 
 function handleMarkerUp(cancelled = false) {
   const d = draggingMarker.value
+  const out = markerDragOut.value
   draggingMarker.value = null
+  markerDragOut.value = false
   if (!d) return
+  // Thrown out of the lane: remove it. One undo step, as every marker edit is.
+  if (out) {
+    if (!cancelled) {
+      deleteMarker(d.id)
+      showToast('Marker removed')
+    }
+    drawOverlay()
+    return
+  }
   // Committed once, at the end of the gesture, so the drag is one undo step
   // and one snap rather than one of each per frame.
   //
