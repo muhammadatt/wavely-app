@@ -15,10 +15,25 @@ import {
  *
  *   - Find Phrases and Mark      → `findPhrasesAndMark`
  *   - Adjust Selection to Phrase → `trimSelectionToPhrase`
- *   - Find Beats and Mark        → NOT BUILT. It marks musical beats as Beat
- *     cues, and this product is for voice; the review of the manual called it
- *     the low-value half, and a Beat cue type is on the list of what not to
- *     copy.
+ *   - Find Beats and Mark        → no separate command, because there is no
+ *     separate algorithm to build. The manual documents ONE Auto-Cue Settings
+ *     dialog of four amplitude/duration fields, describes it as customising
+ *     "the way the Auto-Cue function works", and carries no beat-specific
+ *     parameter anywhere; the two commands differ in the cue TYPE they tag
+ *     ("Beat Cues are just like Basic Cues, but they're specifically for
+ *     marking musical beats", p. 87), and we deliberately keep one marker
+ *     object rather than four cue types. Measured, `Mark phrases` finds every
+ *     hit of a 120 BPM drum loop at the SPEECH defaults — a 60 ms hit with a
+ *     440 ms gap clears both qualifiers — and shortening the two durations
+ *     tightens it onto 16ths (`test/dsp/phraseDetect.test.js`).
+ *
+ *     ⚠ WHAT IT WILL NOT DO is find beats with no silence between them, such
+ *     as a kick under a sustained bassline: the level never falls past the
+ *     silence threshold, so no tuning separates them. That needs onset or
+ *     tempo analysis, which this has not got and neither had Cool Edit's level
+ *     detector — its answer for music was a separate Edit > Find Beats
+ *     navigation command (p. 75), for building drum loops by ear. A real
+ *     feature, not a label, if music loop work is ever wanted.
  *
  * ⚠ THE SCAN READS THE SELECTION, NOT THE FILE, and that is Cool Edit's own
  * rule: "first highlight the general region in which you wish to find phrases".

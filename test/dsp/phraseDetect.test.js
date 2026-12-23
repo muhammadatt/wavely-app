@@ -448,3 +448,63 @@ test('every reported edge lands on a real block boundary of that rate', () => {
     }
   }
 })
+
+// ── Beats ───────────────────────────────────────────────────────────────────
+// Cool Edit's Auto-Cue offers "Find Beats and Mark" beside "Find Phrases and
+// Mark", but the manual documents no beat-specific parameter and one settings
+// dialog for both: the commands differ in the cue TYPE they tag (p. 87), not
+// in how they scan. So the claim that this detector covers both is a claim
+// about THIS code, and is pinned here rather than asserted in a comment.
+
+/** A drum-loop-ish signal: a short decaying hit every `beatS`, over a floor. */
+function drumLoop(beats, beatS, hitS = 0.06) {
+  const n = Math.round(beats * beatS * SR)
+  const ch = new Float32Array(n)
+  let seed = 11
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1
+  for (let i = 0; i < n; i++) ch[i] = rnd() * dbToGain(-66)
+  for (let k = 0; k < beats; k++) {
+    const at = Math.round(k * beatS * SR)
+    for (let i = 0; i < Math.round(hitS * SR); i++) {
+      const env = Math.exp(-i / (0.012 * SR))
+      ch[at + i] += env * 0.6 * Math.sin((2 * Math.PI * 90 * i) / SR) + env * 0.25 * rnd()
+    }
+  }
+  return [ch]
+}
+
+test('the same scan marks every beat of a drum loop, at the SPEECH defaults', () => {
+  // 120 BPM: a hit every 0.5 s. A 60 ms hit with a 440 ms gap clears both of
+  // the manual's speech qualifiers, so no second algorithm is needed for the
+  // case Cool Edit's own manual names — "construct drum loops".
+  const found = findPhrases(drumLoop(8, 0.5), SR)
+  assert.equal(found.length, 8)
+  found.forEach((p, k) => assert.ok(Math.abs(p.start - k * 0.5) < 0.01,
+    `beat ${k} at ${p.start}, expected ${k * 0.5}`))
+})
+
+test('shortening the two durations tightens it onto fast hits', () => {
+  // 16ths at 150 BPM: a hit every 100 ms. Past the 140 ms silence default the
+  // gaps are too short to split, so the whole bar reads as one phrase — and
+  // the fields the manual gives the user are what fix it.
+  const fast = drumLoop(8, 0.1, 0.03)
+  assert.equal(findPhrases(fast, SR).length, 1, 'the defaults weld fast hits')
+  assert.equal(
+    findPhrases(fast, SR, { silenceMs: 30, validMs: 5, silenceDb: -45, validDb: -30 }).length,
+    8, 'shorter durations separate them')
+})
+
+test('beats with no silence between them are NOT found, and that is a real limit', () => {
+  // A kick under a sustained bassline: the level never falls below the silence
+  // threshold, so a level detector reports one phrase however it is tuned.
+  // Finding these needs onset or tempo analysis, which this has not got and
+  // neither had Cool Edit's.
+  const [ch] = drumLoop(8, 0.5)
+  for (let i = 0; i < ch.length; i++) {
+    ch[i] += dbToGain(-24) * Math.SQRT2 * Math.sin((2 * Math.PI * 55 * i) / SR)
+  }
+  for (const s of [{}, { silenceMs: 20, validMs: 5 }, { silenceDb: -20, validDb: -15 }]) {
+    assert.ok(findPhrases([ch], SR, s).length < 8,
+      `tuning cannot separate hits over a sustained tone: ${JSON.stringify(s)}`)
+  }
+})

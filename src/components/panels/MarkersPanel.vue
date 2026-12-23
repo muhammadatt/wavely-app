@@ -92,7 +92,7 @@ const {
           <span class="mk-unit">ms</span>
         </div>
         <div class="mk-rule">
-          <label class="mk-sub" :for="'mk-val-db'">Speech is above</label>
+          <label class="mk-sub" :for="'mk-val-db'">Audio is above</label>
           <input
             id="mk-val-db" v-model.number="phrase.validDb" type="number"
             :min="phraseLimits.validDb.min" :max="phraseLimits.validDb.max" step="1"
@@ -101,7 +101,7 @@ const {
           <input
             id="mk-val-ms" v-model.number="phrase.validMs" type="number"
             :min="phraseLimits.validMs.min" :max="phraseLimits.validMs.max" step="5"
-            aria-label="Speech lasts at least, milliseconds"
+            aria-label="Audio lasts at least, milliseconds"
           >
           <span class="mk-unit">ms</span>
         </div>
@@ -129,11 +129,12 @@ const {
           @click="trimSelectionToPhrase"
         >
           <Icon name="selectAll" :size="13" :stroke-width="2" />
-          Shrink selection to speech
+          Shrink selection to audio
         </button>
         <p class="mk-note">
-          Marks each run of speech as a range. Scans the selection, or the
-          whole file when nothing is selected.
+          Marks each run of audio as a range — phrases in a read, hits in a
+          loop. Scans the selection, or the whole file when nothing is
+          selected.
         </p>
       </div>
 

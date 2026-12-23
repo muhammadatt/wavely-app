@@ -200,11 +200,21 @@ test('the scan pins its document, since it commits after an await', () => {
     'pinned, then checked after the await, then committed')
 })
 
-test('Find Beats is deliberately absent', () => {
+test('there is no separate Find Beats command, and the reason is recorded', () => {
+  // Not "deliberately absent because this is a voice product" — the editor is
+  // not voice-only, and that was the wrong reason. The real one is that Cool
+  // Edit documents no beat-specific parameter and one settings dialog for both
+  // commands, which differ in the cue type they tag; the scan itself is the
+  // same, and test/dsp/phraseDetect.test.js shows ours marking a drum loop.
   const src = readFileSync(
     new URL('../../src/composables/useAutoCue.js', import.meta.url), 'utf8')
-  assert.match(src, /NOT BUILT/, 'and the reason is written down')
   assert.doesNotMatch(src, /function findBeats/)
+  assert.match(src, /no\s+\*\s+separate algorithm to build/,
+    'the reason is the absent algorithm, not the audience')
+  assert.match(src, /WHAT IT WILL NOT DO/,
+    'and the limit of a level detector on dense music is stated')
+  assert.doesNotMatch(src, /this product is for voice/,
+    'the editor is a general audio editor; only the marketing is voice-led')
 })
 
 test('the defaults the panel starts from are the detector\'s own', () => {
