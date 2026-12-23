@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
 
 import {
   makePost, parseFrontmatter, postSlugFromFile, publishedPosts, blogSlugFromPath, extractFaq,
@@ -56,6 +56,22 @@ test('every site link in a post points at a page that exists', () => {
       assert.ok(ok.has(href), `${p.slug}: ${href} is not a published page`)
     }
   }
+})
+
+test('every image in a post is a site path to a file in public/', () => {
+  for (const p of [...posts, makePost('template', read('_template.md'))]) {
+    for (const [, src, alt] of p.html.matchAll(/<img src="([^"]*)" alt="([^"]*)"/g)) {
+      assert.ok(src.startsWith('/'), `${p.slug}: ${src} is not a site path`)
+      assert.ok(existsSync(new URL(`../../public${src}`, import.meta.url)), `${p.slug}: ${src} is not in public/`)
+      assert.ok(alt.length >= 10, `${p.slug}: ${src} needs alt text`)
+    }
+  }
+})
+
+test('the markdown renders an image line as a figure, and refuses other schemes', () => {
+  assert.equal(renderMarkdown('![A shot](/a.jpg "The caption")').html,
+    '<figure><img src="/a.jpg" alt="A shot" loading="lazy" decoding="async" /><figcaption>The caption</figcaption></figure>')
+  assert.equal(renderMarkdown('![x](javascript:void)').html, '')
 })
 
 test('drafts are dev-only and posts sort newest first', () => {
