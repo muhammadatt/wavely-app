@@ -17,6 +17,9 @@ import { computePeakCache } from '../audio/processing.js'
  *      file was edited meanwhile; nothing is committed;
  *   6. commit: replace the region, recording the selection the apply ran on.
  *
+ * A whole-file render that changes the file's channel count says so with
+ * `fileChannels`, set in the same step as the replace.
+ *
  * `render({ segments, start, end, ctx, sampleRate, channels })` resolves
  * `{ buffer, ...anything }`; the whole object comes back on success, null on
  * refusal or failure (which has already been reported).
@@ -50,6 +53,7 @@ export async function applyToRegion(
     const cache = await peakCache(out.buffer, 256)
     pin.check()
     const bufferId = editor.replaceRegion(start, end, out.buffer, label, pin.docId, pin.selection)
+    if (out.fileChannels) editor.setFileChannels(out.fileChannels, pin.docId)
     editor.setPeakCache(bufferId, cache)
     return out
   } catch (err) {

@@ -26,7 +26,7 @@ const menuEl = ref(null)
 const pos = ref({ x: state.contextMenu?.x ?? 0, y: state.contextMenu?.y ?? 0 })
 
 // Order: the clipboard verbs and the instant edits (Trim, Silence) in one block
-// above the fold, then whatever still opens a panel (Split, Insert Silence) alone below.
+// above the fold, then whatever still opens a panel (Split, Insert Silence, Convert to Mono) alone below.
 const groups = computed(() => {
   const out = []
   const byName = new Map()

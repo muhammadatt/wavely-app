@@ -14,7 +14,8 @@ import Icon from '../ui/Icon.vue'
  *
  * The header names the tool and what it would act on — the selection's
  * length, or "Nothing selected" with Select all beside it (left out for a
- * tool that works without a selection: Split, Insert Silence). ‹ goes back to the
+ * tool that works without a selection: Split, Insert
+ * Silence, Convert to Mono). ‹ goes back to the
  * Effects menu; ✕, dragging the handle down or Escape closes it.
  */
 const { state, hasFile, hasSelection, selectAll, closeRail } = useEditorState()

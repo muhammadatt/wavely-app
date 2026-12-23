@@ -255,6 +255,16 @@ export function insertSegments(segments, position, clipboardSegments) {
 }
 
 /**
+ * Channel `ch` of a segment's source. A timeline can hold audio with fewer
+ * channels than the file (a mono clip pasted into a stereo file, or copied
+ * before a conversion to mono was undone); its last channel then stands in, as
+ * it does in playback and on the waveform, where getChannelData would throw.
+ */
+export function sourceChannelData(buffer, ch) {
+  return buffer.getChannelData(Math.min(ch, (buffer.numberOfChannels ?? ch + 1) - 1))
+}
+
+/**
  * Insert `duration` seconds of silence at `position`; everything after it moves later.
  */
 export function insertSilence(segments, position, duration) {

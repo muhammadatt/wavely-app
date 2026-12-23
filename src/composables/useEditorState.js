@@ -250,6 +250,10 @@ function snapshot(doc, label, selection = doc.selection) {
     selection: copySelection(selection),
     label,
     revision: doc.revision,
+    // Mastering and Convert to Mono change these; undo must put them back, or
+    // the file reports (and saves) a channel count its audio no longer has.
+    channels: doc.currentFile?.channels,
+    sampleRate: doc.currentFile?.sampleRate,
   }
 }
 
@@ -456,6 +460,8 @@ export function useEditorState() {
     to.push(snapshot(doc, entry.label))
     doc.segments = entry.segments
     doc.revision = entry.revision
+    doc.currentFile.channels = entry.channels
+    doc.currentFile.sampleRate = entry.sampleRate
     doc.selection = copySelection(entry.selection)
     // The playhead is not part of history (restoring it would yank it back
     // after the user has moved on) and is left where it is — it is the paste
@@ -923,6 +929,12 @@ export function useEditorState() {
     return bufferId
   }
 
+  /** Set the file's channel count after a whole-file replace changed it. Undo restores the old one. */
+  function setFileChannels(channels, docId = appState.activeDocumentId) {
+    const doc = getDocument(docId)
+    if (doc) doc.currentFile.channels = channels
+  }
+
   // ── Selection ──────────────────────────────────────────────────────────────
   function setSelection(start, end) {
     if (start === end) {
@@ -1169,6 +1181,7 @@ export function useEditorState() {
     performTrimAfter,
     performSilence,
     performInsertSilence,
+    setFileChannels,
     performSplit,
     performSplitAtSelectionEdges,
     performCut,

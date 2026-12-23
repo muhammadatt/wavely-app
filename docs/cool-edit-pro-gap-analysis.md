@@ -16,7 +16,7 @@ First written December 2026 against the features crisp.fm ships in production.
 
 Priorities, not commitments. Move IDs between steps as plans change.
 
-1. **Quick wins:** ~~A2 statistics with noise floor~~ (shipped), ~~E5 insert silence~~ (shipped), E10 mono conversion, E6 smooth joins at cuts (larger than first thought)
+1. **Quick wins:** ~~A2 statistics with noise floor~~ (shipped), ~~E5 insert silence~~ (shipped), ~~E10 mono conversion~~ (shipped), E6 smooth joins at cuts (larger than first thought)
 2. **Markers and silence:** E1, E2, E3 and E15. One silence detector can drive all of them
 3. **Spectral view:** A1 as display only, then E8 selection by frequency
 4. **Repair and mixing:** X1 click removal, X2 clip restoration, E4 Mix Paste
@@ -35,7 +35,7 @@ Priorities, not commitments. Move IDs between steps as plans change.
 | E7 | Batch processing and scripts | Bulk export only | High | L | Not started | Sprint 5 in `CLAUDE.md` |
 | E8 | Marquee selection in the spectral view: edit a time and frequency range | None | Medium–high | L | Not started | Needs A1 |
 | E9 | Recording, including timed record | None | Medium–high | L | Not started | |
-| E10 | Mono/stereo conversion | None; Save has no mono option | Medium | S | Not started | ACX wants consistent mono or stereo |
+| E10 | Mono/stereo conversion | **Convert to Mono**: mix both channels, or keep left or right only. No mono to stereo, no custom mix percentages | Medium | S | Shipped | Registry `convert-mono` (Edit → Channels), December 2026; on the branch until merged. Mono to stereo would fit E13's channel mixer |
 | E11 | Editing the left or right channel alone | Edits always hit every channel | Medium | L | Not started | |
 | E12 | Sample-level zoom, with samples that can be dragged | Zoom stops at 2000 px/s, about 22 samples per pixel at 44.1 kHz | Medium | M | Not started | `MAX_PIXELS_PER_SECOND` in `src/audio/zoom.js`. The zoom alone is the smaller half |
 | E13 | Reverse, Invert, Channel Mixer | None | Low–medium | S | Not started | |

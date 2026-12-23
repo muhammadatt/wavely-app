@@ -1,0 +1,93 @@
+/**
+ * Convert to Mono: the mix, the commit with its undo, and timelines that hold
+ * clips with fewer channels than the file. Loader stub as in regionApply.test.js.
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { register } from 'node:module'
+
+const HOOKS = `
+const SRC = ${JSON.stringify(new URL('../../src/', import.meta.url).href)}
+export async function resolve(specifier, context, next) {
+  if (/\\?(worker|url|raw)\\b/.test(specifier)) {
+    return { url: 'data:text/javascript,export default "stub:asset"', shortCircuit: true }
+  }
+  return next(specifier, context)
+}
+export async function load(url, context, next) {
+  const out = await next(url, context)
+  if (url.startsWith(SRC) && out.format === 'module') {
+    out.source = 'if (!import.meta.env) import.meta.env = {};\\n' + String(out.source)
+  }
+  return out
+}`
+register('data:text/javascript,' + encodeURIComponent(HOOKS))
+
+
+const { toMono } = await import('../../src/audio/dsp/mono.js')
+const { renderMono, renderRegionToBuffer } = await import('../../src/audio/processing.js')
+const { regionPeakDb, regionAlignDb } = await import('../../src/audio/analysisWindow.js')
+const { applyToRegion } = await import('../../src/composables/regionApply.js')
+const { useEditorState } = await import('../../src/composables/useEditorState.js')
+
+const SR = 1000
+class FakeBuffer {
+  constructor(channels) {
+    this.data = channels.map(c => Float32Array.from(c))
+    this.numberOfChannels = channels.length
+    this.length = channels[0].length
+    this.sampleRate = SR
+    this.duration = this.length / SR
+  }
+  getChannelData(ch) {
+    if (ch >= this.numberOfChannels) throw new RangeError('IndexSizeError')
+    return this.data[ch]
+  }
+  copyToChannel(src, ch) { this.data[ch].set(src) }
+}
+const ctx = { createBuffer: (n, len) => new FakeBuffer(Array.from({ length: n }, () => new Float32Array(len))) }
+const stereo = () => new FakeBuffer([new Float32Array(SR).fill(0.5), new Float32Array(SR).fill(-0.25)])
+const seg = b => [{ id: 's', sourceBuffer: b, sourceBufferId: 'b', sourceStart: 0, sourceEnd: 1, outputStart: 0 }]
+
+test('the mix averages, and one side is taken as it is', () => {
+  const make = () => [Float32Array.of(1, 0.5), Float32Array.of(1, -0.5)]
+  assert.deepEqual([...toMono(make(), 'all')], [1, 0])
+  assert.deepEqual([...toMono(make(), 'left')], [1, 0.5])
+  assert.deepEqual([...toMono(make(), 'right')], [1, -0.5])
+  assert.deepEqual([...toMono([Float32Array.of(0.3)], 'right')], [Math.fround(0.3)])
+})
+
+test('rendering to mono never writes to the source buffer', () => {
+  const b = stereo()
+  const out = renderMono(seg(b), 0, 1, 'all', ctx, SR, 2)
+  assert.equal(out.numberOfChannels, 1)
+  assert.equal(out.length, SR)
+  assert.equal(out.data[0][10], 0.125)
+  assert.equal(b.data[0][10], 0.5)
+})
+
+test('converting sets the channel count, and undo / redo carry it', async () => {
+  const editor = useEditorState()
+  editor.createDocument('stereo.wav', stereo())
+  const real = { ...editor, getAudioContext: () => ctx }
+  const out = await applyToRegion({
+    what: 'It', label: 'it', busy: '...', start: 0, end: 1,
+    render: async r => ({ buffer: renderMono(r.segments, r.start, r.end, 'all', r.ctx, r.sampleRate, r.channels), fileChannels: 1 }),
+  }, { editor: real, peakCache: async () => ({}) })
+  assert.ok(out)
+  assert.equal(editor.state.currentFile.channels, 1)
+  editor.undo()
+  assert.equal(editor.state.currentFile.channels, 2)
+  assert.equal(editor.state.segments[0].sourceBuffer.numberOfChannels, 2)
+  editor.redo()
+  assert.equal(editor.state.currentFile.channels, 1)
+})
+
+test('a mono clip in a stereo timeline plays on both channels instead of throwing', () => {
+  const segs = seg(new FakeBuffer([new Float32Array(SR).fill(0.5)]))
+  const [l, r] = renderRegionToBuffer(segs, 0, 1, SR, 2)
+  assert.equal(l[5], 0.5)
+  assert.equal(r[5], 0.5)
+  assert.ok(Math.abs(regionPeakDb(segs, 0, 1, SR, 2) + 6.02) < 0.01)
+  assert.ok(Number.isFinite(regionAlignDb(segs, 0, 1, SR, 2)))
+})
