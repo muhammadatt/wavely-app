@@ -57,7 +57,9 @@ export function clipToMono(segments, makeBuffer) {
       ...seg,
       sourceBuffer: buffer,
       sourceBufferId: id,
-      sourceStart: seg.sourceStart - shift,
+      // ⚠ NEVER BELOW ZERO: rounding can leave -3e-18, which a source node
+      // refuses to start at and a render floors to sample -1, copying nothing.
+      sourceStart: Math.max(0, seg.sourceStart - shift),
       sourceEnd: seg.sourceEnd - shift,
     }
   })

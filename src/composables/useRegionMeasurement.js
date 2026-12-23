@@ -18,6 +18,7 @@ export function useRegionMeasurement(measure, what) {
 
   /** The last measurement of the current region, or null while unknown. */
   const measurement = ref(null)
+  /** True from the moment the figures go stale, the debounce included. */
   const measuring = ref(false)
   /**
    * What `measurement` was taken of. NOT the same as `region()`: for the
@@ -62,6 +63,7 @@ export function useRegionMeasurement(measure, what) {
    * the right one.
    */
   async function remeasure() {
+    measureTimer = null
     if (disposed) return
     if (measureInFlight) {
       measureAgain = true
@@ -70,6 +72,7 @@ export function useRegionMeasurement(measure, what) {
     const { start, end } = region()
     if (!(end > start) || !state.currentFile) {
       measurement.value = null
+      measuring.value = false
       return
     }
     const whole = !state.selection
@@ -85,7 +88,7 @@ export function useRegionMeasurement(measure, what) {
       measurement.value = m
       measuredRegion.value = { start, end, whole }
     } catch (err) {
-      if (seq !== measureSeq) return
+      if (seq !== measureSeq || err?.cancelled) return
       console.error(`${what} failed:`, err)
       measurement.value = null
     } finally {
@@ -95,7 +98,9 @@ export function useRegionMeasurement(measure, what) {
         // Straight back round: the region moved while this pass was running, so
         // what it just measured is not what is selected now.
         remeasure()
-      } else if (seq === measureSeq) {
+      } else if (seq === measureSeq && measureTimer === null) {
+        // Not while another pass is waiting out its debounce: that change has
+        // already made this reading stale.
         measuring.value = false
       }
     }
@@ -103,6 +108,7 @@ export function useRegionMeasurement(measure, what) {
 
   /** Debounced, because dragging a selection edge is a stream of these. */
   function scheduleMeasure() {
+    measuring.value = true
     clearTimeout(measureTimer)
     measureTimer = setTimeout(remeasure, 220)
   }

@@ -172,3 +172,18 @@ test('a stereo clip keeps both sides in a mono file made stereo', () => {
   assert.equal(l[1100], 0.5)
   assert.equal(r[1100], -0.25)
 })
+
+test('a pasted clip never starts below zero, whatever its cut time rounds to', async () => {
+  const { clipToMono } = await import('../../src/audio/monoClip.js')
+  const rate = 48000
+  const buffer = chans => Object.assign(new FakeBuffer(chans), { sampleRate: rate })
+  const src = buffer([new Float32Array(rate * 2).fill(0.5), new Float32Array(rate * 2).fill(0.5)])
+  for (const at of [0.028999999999999998, 0.09899999999999999]) {
+    const { segments: [s] } = clipToMono(
+      [{ sourceBuffer: src, sourceBufferId: 's', sourceStart: at, sourceEnd: at + 1, outputStart: 0 }],
+      n => buffer([new Float32Array(n)]))
+    assert.ok(s.sourceStart >= 0, `${at} -> ${s.sourceStart}`)
+    const [out] = renderRegionToBuffer([s], 0, 1, rate, 1)
+    assert.equal(out[1000], 0.5)
+  }
+})

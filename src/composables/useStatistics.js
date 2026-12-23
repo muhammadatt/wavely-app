@@ -64,6 +64,14 @@ export function useStatistics() {
   const { measurement, measuring, measuredRegion } =
     useRegionMeasurement(measureRegionStatistics, 'Statistics')
 
+  /**
+   * Whether the figures on screen are the whole file's. ⚠ Read from what was
+   * MEASURED, not the live selection: until the next reading lands they still
+   * describe the old region, and must not be judged as the new one.
+   */
+  const whole = computed(() =>
+    measurement.value ? measuredRegion.value.whole : !hasSelection.value)
+
   const compareWith = ref(storedCompare())
   function setCompareWith(id) {
     compareWith.value = id
@@ -72,7 +80,7 @@ export function useStatistics() {
 
   const headline = computed(() => {
     const m = measurement.value
-    const against = compareStatistics(compareWith.value, m, !hasSelection.value)
+    const against = compareStatistics(compareWith.value, m, whole.value)
     const card = (id, fields) => ({
       ...fields, limit: against[id]?.limit ?? '', verdict: against[id]?.result ?? null,
     })
@@ -99,7 +107,7 @@ export function useStatistics() {
 
   const compareNote = computed(() => {
     if (compareWith.value !== 'acx') return ''
-    return hasSelection.value
+    return !whole.value
       ? 'ACX checks the whole file. Clear the selection to compare.'
       : 'ACX also listens to every file, so levels in range don’t guarantee acceptance.'
   })
@@ -153,7 +161,7 @@ export function useStatistics() {
   }
 
   return {
-    hasSelection, measurement, measuring,
+    whole, measurement, measuring,
     compareWith, setCompareWith, compareNote,
     headline, rows, channels, clipped, silenceNote, goTo, copyText,
   }

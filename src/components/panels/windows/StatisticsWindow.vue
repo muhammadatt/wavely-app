@@ -15,7 +15,7 @@ import StatisticsGoTo from './StatisticsGoTo.vue'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  hasSelection, measurement, measuring,
+  whole, measurement, measuring,
   compareWith, setCompareWith, compareNote,
   headline, rows, channels, clipped, silenceNote, goTo, copyText,
 } = useStatistics()
@@ -33,7 +33,7 @@ const {
   >
     <div class="st-face">
       <div class="st-head">
-        <span class="m-caption">{{ hasSelection ? 'Selection' : 'Whole file' }}</span>
+        <span class="m-caption">{{ whole ? 'Whole file' : 'Selection' }}</span>
         <span class="st-status" role="status">{{ measuring ? 'Measuring…' : !measurement ? 'No audio to measure' : '' }}</span>
         <!-- Secondary on purpose: the window measures, whoever it is for. -->
         <label class="st-compare" data-help="compare" title="Set the figures beside a delivery target">

@@ -554,13 +554,6 @@ export function measureRegionLoudness(segments, start, end, sampleRate, channels
   ).then(d => d.loudness)
 }
 
-/** Every figure of the Statistics window for a region: `measureStatistics` in dsp/statistics.js. */
-export function measureRegionStatistics(segments, start, end, sampleRate, channels) {
-  return measureWholeRegionInWorker(
-    'measureStatistics', segments, start, end, {}, sampleRate, channels,
-  ).then(d => d.statistics)
-}
-
 /**
  * Normalize a region to a loudness target and resolve `{ buffer, report }`.
  *
@@ -1268,6 +1261,17 @@ const outputMakeupJob = ownedWorkerJob('phatassOutputMakeup', ['makeupDb', 'outP
 export const measurePhatassOutputMakeup = outputMakeupJob.run
 /** Terminate `owner`'s in-flight output-trim pass, if any; it rejects with `err.cancelled`. */
 export const cancelPhatassOutputMakeup = outputMakeupJob.cancel
+
+/**
+ * Every figure of the Statistics window for a region (`measureStatistics` in
+ * dsp/statistics.js). ⚠ ON A WORKER OF ITS OWN: the window may stay open beside
+ * a plugin, and its uncapped pass (~1 s a minute of stereo) would hold up every
+ * makeup measurement queued behind it in the shared one.
+ */
+const statisticsJob = ownedWorkerJob('measureStatistics', ['statistics'], 'statistics failed')
+export function measureRegionStatistics(segments, start, end, sampleRate, channels) {
+  return statisticsJob.run(segments, start, end, {}, sampleRate, channels).then(d => d.statistics)
+}
 
 /** Apply Air Band to a region. */
 export function applyAirBandRegion(segments, start, end, params, sampleRate, channels) {
