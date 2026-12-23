@@ -8,6 +8,8 @@ import {
   trimBefore,
   trimAfter,
   silenceRegion,
+  insertSilence,
+  selectionAfterInsert,
   splitAtPlayhead,
   segmentsWithin,
   insertSegments,
@@ -829,6 +831,15 @@ export function useEditorState() {
     return true
   }
 
+  /** Put `duration` seconds of silence in at `position`, moving what follows later. */
+  function performInsertSilence(position, duration) {
+    if (!activeDocument.value || !(duration > 0) || editBlockedByProcessing()) return false
+    pushUndo('insert silence')
+    state.segments = insertSilence(state.segments, position, duration)
+    state.selection = selectionAfterInsert(state.selection, position, duration)
+    return true
+  }
+
   function performSplit() {
     if (editBlockedByProcessing()) return false
     pushUndo('split')
@@ -1157,6 +1168,7 @@ export function useEditorState() {
     performTrimBefore,
     performTrimAfter,
     performSilence,
+    performInsertSilence,
     performSplit,
     performSplitAtSelectionEdges,
     performCut,

@@ -255,6 +255,28 @@ export function insertSegments(segments, position, clipboardSegments) {
 }
 
 /**
+ * Insert `duration` seconds of silence at `position`; everything after it moves later.
+ */
+export function insertSilence(segments, position, duration) {
+  if (!(duration > 0)) return segments
+  return insertSegments(segments, position, [{ sourceBuffer: null, duration, outputStart: 0 }])
+}
+
+/**
+ * Where a selection sits after `duration` seconds went in at `position`, so it
+ * still covers the audio it covered: it moves with audio after the insert, and
+ * grows when the insert landed inside it.
+ */
+export function selectionAfterInsert(selection, position, duration) {
+  if (!selection) return null
+  const { start, end } = selection
+  return {
+    start: start >= position - TIME_EPS ? start + duration : start,
+    end: end > position + TIME_EPS ? end + duration : end,
+  }
+}
+
+/**
  * Replace segments in a region [start, end) with a new segment
  * pointing to a processed buffer.
  */

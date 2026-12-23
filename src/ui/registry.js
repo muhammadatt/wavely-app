@@ -1,5 +1,6 @@
 import TrimPanel from '../components/panels/TrimPanel.vue'
 import SilencePanel from '../components/panels/SilencePanel.vue'
+import InsertSilencePanel from '../components/panels/InsertSilencePanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
 import VolumePanel from '../components/panels/VolumePanel.vue'
 import SplitPanel from '../components/panels/SplitPanel.vue'
@@ -269,6 +270,21 @@ const ALL_OPERATIONS = [
     quick: editor => {
       if (editor.performSilence()) editor.showToast('Region silenced')
     },
+  },
+  {
+    // Its own entry rather than a mode of Silence: that one mutes what is
+    // there and needs a selection, this one adds time and needs neither.
+    id: 'insert-silence',
+    label: 'Insert Silence',
+    desc: 'Add a pause of any length',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'insertSilence',
+    keywords: ['add silence', 'add pause', 'generate silence', 'gap', 'pause', 'blank', 'space', 'pad'],
+    edits: true,
+    requires: 'file',
+    surface: 'rail',
+    component: InsertSilencePanel,
   },
 
   // ---- Level (windows, plus the Fade and Volume rail views) ----
