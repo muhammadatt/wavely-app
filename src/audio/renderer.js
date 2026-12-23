@@ -188,7 +188,9 @@ export function renderWaveform(canvas, options) {
   // the reference design's layering (grid behind the waveform, inside the
   // same box, rather than a separate ruler strip above it). Spans the full
   // height: the time axis is shared by every lane.
-  if (showTimeGrid) drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration)
+  const rulerStep = showTimeGrid
+    ? drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration)
+    : 0
 
   // The edge margin past either end of the file (audio/viewGutter.js: touch
   // screens only, so a selection edge at the file's end is not in Android's
@@ -224,7 +226,7 @@ export function renderWaveform(canvas, options) {
     }
   }
 
-  if (segments.length === 0 || !sampleRate) return
+  if (segments.length === 0 || !sampleRate) return rulerStep
 
   const samplesPerPx = sampleRate / pixelsPerSecond
 
@@ -277,6 +279,7 @@ export function renderWaveform(canvas, options) {
   // Lane labels last, so they sit above the waveform fill rather than under it.
   if (lanes > 1) drawLaneLabels(ctx, lanes, laneTop, laneHeight)
 
+  return rulerStep
 }
 
 /**
@@ -444,7 +447,7 @@ export function formatRulerTime(seconds, tickInterval = 1) {
 /**
  * Draw vertical time-grid lines + labels inside the waveform box, near the
  * top edge — the reference design overlays these on the waveform itself
- * rather than in a separate ruler strip.
+ * rather than in a separate ruler strip. Returns the seconds between marks.
  */
 function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration = Infinity) {
   ctx.fillStyle = 'rgba(255,255,255,.32)'
@@ -530,6 +533,8 @@ function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSec
     ctx.fillText(label, drawX, 13)
     lastLabelRight = left + width
   }
+
+  return tickInterval
 }
 
 /**

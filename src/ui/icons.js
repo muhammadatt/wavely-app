@@ -45,6 +45,8 @@ export const ICONS = {
   trim: '<path d="M6 2v14a2 2 0 002 2h14"/><path d="M18 22V8a2 2 0 00-2-2H2"/>',
   // A waveform with a gap opened in it.
   insertSilence: '<path d="M2.5 9.5v5M6 6v12M18 6v12M21.5 9.5v5M12 9v6M9 12h6"/>',
+  // A wave between two selection edges.
+  selectionEdges: '<path d="M4 4v16M20 4v16"/><path d="M4 12c2.7-7 5.3-7 8 0s5.3 7 8 0"/>',
   // Two channels joining into one.
   mono: '<path d="M3 6h4c4 0 4 6 8 6h6M3 18h4c4 0 4-6 8-6"/><path d="m18 9 3 3-3 3"/>',
   silence: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>',

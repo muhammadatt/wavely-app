@@ -16,7 +16,7 @@ First written December 2026 against the features crisp.fm ships in production.
 
 Priorities, not commitments. Move IDs between steps as plans change.
 
-1. **Quick wins:** ~~A2 statistics with noise floor~~ (shipped), ~~E5 insert silence~~ (shipped), ~~E10 mono/stereo conversion~~ (shipped), E6 smooth joins at cuts (larger than first thought)
+1. **Quick wins:** ~~A2 statistics with noise floor~~ (shipped), ~~E5 insert silence~~ (shipped), ~~E10 mono/stereo conversion~~ (shipped), ~~E6 smooth joins at cuts~~ (shipped)
 2. **Markers and silence:** E1, E2, E3 and E15. One silence detector can drive all of them
 3. **Spectral view:** A1 as display only, then E8 selection by frequency
 4. **Repair and mixing:** X1 click removal, X2 clip restoration, E4 Mix Paste
@@ -30,8 +30,8 @@ Priorities, not commitments. Move IDs between steps as plans change.
 | E2 | Auto-Cue: finds non-silent phrases and marks them | None | High | M | Not started | Needs E1. The beat-finding half is low value for speech |
 | E3 | Delete Silence: shortens pauses, by threshold and duration | Silence only mutes a selection | High | M | Not started | Also a search phrase in `seo-tool-pages.md` ("remove silence from audio") |
 | E4 | Mix Paste: overlap or modulate the clipboard onto existing audio, with level control | Paste only inserts | High | M | Not started | Music or room tone under a voice |
-| E5 | Generate silence of a set length | **Insert Silence**: 0.01 s to 10 min, at the playhead, the start or the end | High | S | Shipped | Registry `insert-silence` (Edit → Arrange), December 2026; on the branch until merged |
-| E6 | Zero Crossings: move selection edges in or out, or automatically on every edit | None, and no smoothing at cuts, so cuts can click | High | M | Not started | Pair with a short crossfade at joins. Was sized S; a crossfade has to be added everywhere the timeline is read: playback, save and export, and the render behind every effect |
+| E5 | Generate silence of a set length | **Insert Silence**: 0.01 s to 10 min, at the playhead, the start or the end | High | S | Shipped | Registry `insert-silence` (Edit → Arrange), December 2026 |
+| E6 | Zero Crossings: move selection edges in or out, or automatically on every edit | **Selection Edges**: both edges inward or outward, or one edge step by step. Every cut, paste and silence also gets a 5 ms crossfade (on by default), and edges can snap to zero crossings while selecting | High | M | Shipped | Registry `selection-edges` (Edit → Arrange), December 2026; on the branch until merged. The crossfade is baked into a tiny clip at the join (`src/audio/joins.js`), so nothing that reads the timeline had to change. Joins at the edges of an applied effect are not smoothed |
 | E7 | Batch processing and scripts | Bulk export only | High | L | Not started | Sprint 5 in `CLAUDE.md` |
 | E8 | Marquee selection in the spectral view: edit a time and frequency range | None | Medium–high | L | Not started | Needs A1 |
 | E9 | Recording, including timed record | None | Medium–high | L | Not started | |
@@ -52,7 +52,7 @@ Priorities, not commitments. Move IDs between steps as plans change.
 | ID | Feature in Cool Edit Pro | crisp.fm today | Value | Size | Status | Notes |
 |---|---|---|---|---|---|---|
 | A1 | Spectral View: a spectrogram of the whole file | None | High | L | Not started | Makes clicks, hum, breaths and plosives visible. `src/audio/dsp/fft.js` and `stft.js` exist |
-| A2 | Statistics: peak, clipped-sample count, DC offset, min / max / average RMS | **Statistics** window: all of these per channel, plus noise floor, true peak, LUFS and an optional comparison with podcast, music, broadcast or ACX levels | High | S | Shipped | Registry `statistics` (Fix → Analysis), December 2026; on the branch until merged. DSP in `src/audio/dsp/statistics.js` |
+| A2 | Statistics: peak, clipped-sample count, DC offset, min / max / average RMS | **Statistics** window: all of these per channel, plus noise floor, true peak, LUFS and an optional comparison with podcast, music, broadcast or ACX levels | High | S | Shipped | Registry `statistics` (Fix → Analysis), December 2026. DSP in `src/audio/dsp/statistics.js` |
 | A3 | Frequency Analysis at the cursor or selection, without playing | Spectrum Analyzer reads only what is playing | Medium–high | M | Not started | |
 | A4 | Phase Analysis for stereo | None | Low–medium | M | Not started | `ModulaCorrelation.vue` is built, used only in the dev gallery |
 | A5 | RMS histogram | None | Low | S | Not started | Could sit inside the Statistics window (A2) |

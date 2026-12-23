@@ -148,9 +148,14 @@ export function renderRegionToBuffer(segments, start, end, sampleRate, channels)
     const sourceOffset = seg.sourceStart + (overlapStart - seg.outputStart)
     const destOffset = overlapStart - start
 
-    const sourceSampleStart = Math.floor(sourceOffset * sampleRate)
-    const destSampleStart = Math.floor(destOffset * sampleRate)
-    const copySamples = Math.floor((overlapEnd - overlapStart) * sampleRate)
+    // A piece runs from its own first sample to the NEXT piece's, both floored
+    // on the region's grid. Flooring its length by itself lost a sample
+    // whenever the fractions added up, and that hole, one zero between two
+    // pieces, is a click. The epsilon keeps a time that means sample n, and is
+    // stored as n − 1e-12, on n.
+    const sourceSampleStart = Math.floor(sourceOffset * sampleRate + 1e-6)
+    const destSampleStart = Math.floor(destOffset * sampleRate + 1e-6)
+    const copySamples = Math.floor((overlapEnd - start) * sampleRate + 1e-6) - destSampleStart
 
     for (let ch = 0; ch < channels; ch++) {
       const srcData = sourceChannelData(seg.sourceBuffer, ch)

@@ -5,6 +5,8 @@ import { MAX_PIXELS_PER_SECOND } from '../audio/zoom.js'
 import { useEditorState } from '../composables/useEditorState.js'
 import { useCanvasRecovery } from '../composables/useCanvasRecovery.js'
 import WaveformLoupe from './WaveformLoupe.vue'
+import { snapTime } from '../audio/snapping.js'
+import { edgeSettings } from '../composables/edgeSettings.js'
 import { hitSelectionEdge, selectionDragAnchor, playheadAfterEdgeAdjust } from '../audio/selectionDrag.js'
 import {
   TOUCH_EDGE_GRAB_PX, TOUCH_EDGE_INNER_GRAB_PX, TOUCH_DRAG_THRESHOLD_PX, LONG_PRESS_MS,
@@ -152,7 +154,7 @@ function drawMain() {
   // which can leave scrollLeft parked past the end of the audio.
   clampScroll()
 
-  renderWaveform(canvas.value, {
+  rulerStep = renderWaveform(canvas.value, {
     segments: state.segments,
     peakCaches,
     sampleRate: state.currentFile.sampleRate,
@@ -217,6 +219,24 @@ function pxToTime(px) {
   return scrollLeft.value + px / pixelsPerSecond.value
 }
 
+// Where a selection edge at `time` lands with the user's snapping on
+// (Edit > Selection Edges). `anchor` is the edge it is dragged from; without
+// one this is a click, and the playhead is not a target: it would hold every
+// click near it where it already is.
+let rulerStep = 0
+function snapped(time, anchor = null) {
+  return snapTime(time, {
+    settings: edgeSettings,
+    pixelsPerSecond: pixelsPerSecond.value,
+    rulerStep,
+    playhead: state.isPlaying || anchor === null ? null : state.playhead,
+    anchor,
+    segments: state.segments,
+    sampleRate: state.currentFile?.sampleRate ?? 0,
+    duration: totalDuration.value,
+  })
+}
+
 // Right-click opens the edit menu. It deliberately does not move the playhead
 // or clear the selection — the menu's items act on whatever is already
 // selected, so changing that out from under the click would be hostile.
@@ -259,7 +279,7 @@ function handleMouseDown(e) {
   const x = e.clientX - rect.left
   // Clamped: with an edge margin (a touch laptop's mouse) the canvas extends
   // past the file's ends.
-  const time = Math.max(0, Math.min(pxToTime(x), totalDuration.value))
+  const time = snapped(Math.max(0, Math.min(pxToTime(x), totalDuration.value)))
 
   // Grabbing an existing edge adjusts the selection instead of replacing it.
   // The opposite edge becomes the anchor, so from here the drag is the same
@@ -303,7 +323,7 @@ function handleMouseMove(e) {
     dragExceededThreshold.value = true
   }
 
-  const time = Math.max(0, Math.min(pxToTime(x), totalDuration.value))
+  const time = snapped(Math.max(0, Math.min(pxToTime(x), totalDuration.value)), selectionAnchor.value)
 
   setSelection(selectionAnchor.value, time)
   drawOverlay() // Peaks unchanged during selection drag — overlay only
@@ -422,7 +442,7 @@ function touchDown(e) {
       kind: 'pending',
       id: e.pointerId,
       x0: x,
-      time: Math.max(0, Math.min(pxToTime(x), totalDuration.value)),
+      time: snapped(Math.max(0, Math.min(pxToTime(x), totalDuration.value))),
       edge,
       // An edge can be taken from well inside the selection; the drag keeps
       // the finger's distance from it rather than jumping the edge under it.
@@ -503,7 +523,8 @@ function touchMove(e) {
   }
 
   if (touchGesture.kind === 'select' && e.pointerId === touchGesture.id) {
-    const time = Math.max(0, Math.min(pxToTime(p.x) + touchGesture.offset, totalDuration.value))
+    const time = snapped(
+      Math.max(0, Math.min(pxToTime(p.x) + touchGesture.offset, totalDuration.value)), selectionAnchor.value)
     setSelection(selectionAnchor.value, time)
     showLoupe(p, time)
     drawOverlay()

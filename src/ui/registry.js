@@ -2,6 +2,7 @@ import TrimPanel from '../components/panels/TrimPanel.vue'
 import SilencePanel from '../components/panels/SilencePanel.vue'
 import ChannelsPanel from '../components/panels/ChannelsPanel.vue'
 import InsertSilencePanel from '../components/panels/InsertSilencePanel.vue'
+import SelectionEdgesPanel from '../components/panels/SelectionEdgesPanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
 import VolumePanel from '../components/panels/VolumePanel.vue'
 import SplitPanel from '../components/panels/SplitPanel.vue'
@@ -286,6 +287,19 @@ const ALL_OPERATIONS = [
     requires: 'file',
     surface: 'rail',
     component: InsertSilencePanel,
+  },
+  {
+    // Changes the selection and a few editing preferences, never the audio.
+    id: 'selection-edges',
+    label: 'Selection Edges',
+    desc: 'Zero crossings, snapping',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'selectionEdges',
+    keywords: ['zero crossing', 'zero crossings', 'snap', 'snapping', 'magnet', 'click', 'smooth', 'crossfade', 'join', 'adjust selection'],
+    requires: 'file',
+    surface: 'rail',
+    component: SelectionEdgesPanel,
   },
   {
     id: 'convert-channels',

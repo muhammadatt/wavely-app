@@ -9,10 +9,10 @@
 import { v4 as uuidv4 } from 'uuid'
 import { toMono } from './dsp/mono.js'
 
-const PEAK_SAMPLES = 256
+export const PEAK_SAMPLES = 256
 
 /** Peak-cache lane in peakWorker.js's layout: [min0, max0, min1, max1, …]. */
-function peaksOf(data) {
+export function peaksOf(data) {
   const n = Math.ceil(data.length / PEAK_SAMPLES)
   const out = new Float32Array(n * 2)
   for (let i = 0; i < n; i++) {

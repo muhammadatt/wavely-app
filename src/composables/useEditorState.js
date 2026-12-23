@@ -22,6 +22,8 @@ import { bufferBytes, memoryBudget } from '../platform/memoryBudget.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
 import { clipToMono } from '../audio/monoClip.js'
+import { smoothJoins, toSample } from '../audio/joins.js'
+import { edgeSettings } from './edgeSettings.js'
 
 const UNDO_STACK_CAP = 50
 
@@ -803,12 +805,42 @@ export function useEditorState() {
     return true
   }
 
+  /** `time` on the active file's sample grid, where pieces can meet exactly. */
+  function onGrid(time) {
+    const t = toSample(time, state.currentFile?.sampleRate)
+    const dur = getTimelineDuration(state.segments)
+    return time <= dur && t > dur ? dur : t
+  }
+
+  function selectionOnGrid() {
+    return { start: onGrid(state.selection.start), end: onGrid(state.selection.end) }
+  }
+
+  /**
+   * Crossfade the joins an edit just made at `times` (audio/joins.js). Part of
+   * that edit's undo step: call it after the edit, never on its own.
+   */
+  function smoothJoinsAt(times, docId = appState.activeDocumentId) {
+    const doc = getDocument(docId)
+    if (!doc?.currentFile || !edgeSettings.smoothJoins || typeof AudioBuffer === 'undefined') return
+    const { segments, added } = smoothJoins(doc.segments, times, {
+      sampleRate: doc.currentFile.sampleRate,
+      channels: doc.currentFile.channels,
+      makeBuffer: (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate }),
+    })
+    for (const { id, buffer, peaks } of added) {
+      addBuffer(id, buffer, doc.id)
+      setPeakCache(id, peaks)
+    }
+    doc.segments = segments
+  }
+
   // Each returns true when it changed the timeline, false when it refused, so
   // a caller announces only an edit that happened.
   function performTrimToSelection() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('trim to selection')
-    const { start, end } = state.selection
+    const { start, end } = selectionOnGrid()
     state.segments = trimToSelection(state.segments, start, end)
     state.selection = null
     state.playhead = 0
@@ -818,7 +850,7 @@ export function useEditorState() {
   function performTrimBefore() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('trim before selection')
-    state.segments = trimBefore(state.segments, state.selection.start)
+    state.segments = trimBefore(state.segments, onGrid(state.selection.start))
     state.selection = null
     state.playhead = 0
     return true
@@ -827,7 +859,7 @@ export function useEditorState() {
   function performTrimAfter() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('trim after selection')
-    state.segments = trimAfter(state.segments, state.selection.end)
+    state.segments = trimAfter(state.segments, onGrid(state.selection.end))
     const dur = getTimelineDuration(state.segments)
     state.selection = null
     if (state.playhead > dur) state.playhead = dur
@@ -837,8 +869,9 @@ export function useEditorState() {
   function performSilence() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('silence')
-    const { start, end } = state.selection
+    const { start, end } = selectionOnGrid()
     state.segments = silenceRegion(state.segments, start, end)
+    smoothJoinsAt([start, end])
     return true
   }
 
@@ -846,23 +879,26 @@ export function useEditorState() {
   function performInsertSilence(position, duration) {
     if (!activeDocument.value || !(duration > 0) || editBlockedByProcessing()) return false
     pushUndo('insert silence')
+    position = onGrid(position)
+    duration = toSample(duration, state.currentFile?.sampleRate)
     state.segments = insertSilence(state.segments, position, duration)
     state.selection = selectionAfterInsert(state.selection, position, duration)
+    smoothJoinsAt([position, position + duration])
     return true
   }
 
   function performSplit() {
     if (editBlockedByProcessing()) return false
     pushUndo('split')
-    state.segments = splitAtPlayhead(state.segments, state.playhead)
+    state.segments = splitAtPlayhead(state.segments, onGrid(state.playhead))
     return true
   }
 
   function performSplitAtSelectionEdges() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('split at selection edges')
-    let segs = splitAtPlayhead(state.segments, state.selection.start)
-    segs = splitAtPlayhead(segs, state.selection.end)
+    let segs = splitAtPlayhead(state.segments, onGrid(state.selection.start))
+    segs = splitAtPlayhead(segs, onGrid(state.selection.end))
     state.segments = segs
     return true
   }
@@ -870,10 +906,11 @@ export function useEditorState() {
   function performCut() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('cut')
-    const { start, end } = state.selection
+    const { start, end } = selectionOnGrid()
     const inner = segmentsWithin(state.segments, start, end)
     appState.clipboard = inner.map(seg => ({ ...seg, outputStart: seg.outputStart - start }))
     state.segments = deleteRegion(state.segments, start, end)
+    smoothJoinsAt([start])
     state.selection = null
     // Cutting the tail can leave the playhead past the end of the shortened
     // timeline — clamp it back onto the timeline.
@@ -884,7 +921,7 @@ export function useEditorState() {
 
   function performCopy() {
     if (!state.selection) return
-    const { start, end } = state.selection
+    const { start, end } = selectionOnGrid()
     const inner = segmentsWithin(state.segments, start, end)
     appState.clipboard = inner.map(seg => ({ ...seg, outputStart: seg.outputStart - start }))
   }
@@ -893,6 +930,7 @@ export function useEditorState() {
     const doc = activeDocument.value
     if (!appState.clipboard || !doc || editBlockedByProcessing()) return false
     pushUndo('paste')
+    position = onGrid(position)
     // Pasting across documents brings in segments whose buffers belong to the
     // source document. Claim shared ownership so closing that document doesn't
     // free a buffer this one is now rendering from.
@@ -912,6 +950,7 @@ export function useEditorState() {
       }
     }
     state.segments = insertSegments(state.segments, position, clip)
+    smoothJoinsAt([position, position + getTimelineDuration(clip)])
     return true
   }
 
@@ -965,9 +1004,9 @@ export function useEditorState() {
       state.selection = null
       return
     }
-    const s = Math.min(start, end)
-    const e = Math.max(start, end)
-    state.selection = { start: s, end: e }
+    const s = onGrid(Math.min(start, end))
+    const e = onGrid(Math.max(start, end))
+    state.selection = e > s ? { start: s, end: e } : null
   }
 
   function clearSelection() {
@@ -1213,6 +1252,7 @@ export function useEditorState() {
     performCopy,
     performPaste,
     replaceRegion,
+    smoothJoinsAt,
 
     // Selection / Playhead
     setSelection,

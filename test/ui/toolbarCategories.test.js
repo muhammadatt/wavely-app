@@ -35,6 +35,7 @@ test('every operation sits in its menu, in order', () => {
     edit: [
       'Clipboard: cut', 'Clipboard: copy', 'Clipboard: paste', 'Clipboard: select-all',
       'Arrange: trim', 'Arrange: split', 'Arrange: silence', 'Arrange: insert-silence',
+      'Arrange: selection-edges',
       'Channels: convert-channels',
     ],
     level: ['normalize', 'loudness', 'fade', 'volume'],
