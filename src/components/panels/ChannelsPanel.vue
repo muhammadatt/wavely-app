@@ -1,8 +1,9 @@
 <script setup>
 import { MONO_OPTIONS, useChannelConvert } from '../../composables/useChannelConvert.js'
+import { MONO_MIX_MAX_PCT } from '../../audio/dsp/mono.js'
 import ApplyAction from '../ui/ApplyAction.vue'
 
-const { source, toStereo, hasFile, busy, apply } = useChannelConvert()
+const { source, custom, customValid, toStereo, hasFile, busy, canApply, apply } = useChannelConvert()
 </script>
 
 <template>
@@ -37,15 +38,58 @@ const { source, toStereo, hasFile, busy, apply } = useChannelConvert()
         </div>
       </button>
 
+      <div v-if="!toStereo && source === 'custom'" class="flex gap-2">
+        <label v-for="side in ['left', 'right']" :key="side" class="mix-field" :class="{ 'is-bad': !customValid }">
+          <span>{{ side === 'left' ? 'Left' : 'Right' }}</span>
+          <input
+            v-model.number="custom[side]" type="number" step="5" min="0" :max="MONO_MIX_MAX_PCT"
+            :aria-label="`${side} channel, percent`">
+          <span>%</span>
+        </label>
+      </div>
+
       <p class="m-0 text-[11px] leading-[1.45] font-medium text-[rgba(255,255,255,.45)]">Converts the whole file.</p>
 
       <ApplyAction
         :met="hasFile"
         message="Open a file first"
         :label="toStereo ? 'Convert to Stereo' : 'Convert to Mono'"
-        :disabled="busy"
+        :disabled="!canApply"
+        :disabled-hint="busy ? '' : `Enter 0 to ${MONO_MIX_MAX_PCT} percent`"
         @apply="apply"
       />
     </div>
   </div>
 </template>
+
+<style scoped>
+.mix-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .25);
+  font: 500 11px/1 'Inter', sans-serif;
+  color: rgba(255, 255, 255, .5);
+}
+.mix-field:focus-within { border-color: #35d3e6; }
+.mix-field.is-bad { border-color: var(--color-warn); }
+.mix-field input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  height: 34px;
+  border: 0;
+  outline: 0;
+  background: none;
+  text-align: right;
+  font: 700 13px/1 'JetBrains Mono', monospace;
+  color: #eaf6f8;
+  appearance: textfield;
+}
+.mix-field input::-webkit-inner-spin-button { appearance: none; }
+</style>

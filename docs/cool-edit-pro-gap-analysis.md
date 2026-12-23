@@ -35,10 +35,10 @@ Priorities, not commitments. Move IDs between steps as plans change.
 | E7 | Batch processing and scripts | Bulk export only | High | L | Not started | Sprint 5 in `CLAUDE.md` |
 | E8 | Marquee selection in the spectral view: edit a time and frequency range | None | Medium–high | L | Not started | Needs A1 |
 | E9 | Recording, including timed record | None | Medium–high | L | Not started | |
-| E10 | Mono/stereo conversion | **Convert Channels**: stereo to mono (mix both, or keep left or right only) and mono to stereo. No custom mix percentages | Medium | S | Shipped | Registry `convert-channels` (Edit → Channels), December 2026; on the branch until merged. Custom percentages would fit E13's channel mixer |
+| E10 | Mono/stereo conversion | **Convert Channels**: stereo to mono (mix both, keep left or right only, or a custom mix) and mono to stereo | Medium | S | Shipped | Registry `convert-channels` (Edit → Channels), December 2026. The custom mix came with E13 |
 | E11 | Editing the left or right channel alone | Edits always hit every channel | Medium | L | Not started | |
 | E12 | Sample-level zoom, with samples that can be dragged | Zoom stops at 2000 px/s, about 22 samples per pixel at 44.1 kHz | Medium | M | Not started | `MAX_PIXELS_PER_SECOND` in `src/audio/zoom.js`. The zoom alone is the smaller half |
-| E13 | Reverse, Invert, Channel Mixer | None | Low–medium | S | Not started | |
+| E13 | Reverse, Invert, Channel Mixer | **Reverse**, **Invert Polarity** and **Channel Mixer** (left and right shares from −200 to 200 %, eight presets), all on the selection | Low–medium | S | Shipped | Registry `reverse`, `invert`, `channel-mixer` (Edit), December 2026; on the branch until merged. Inverting one side is a mixer preset |
 | E14 | Snapping, five clipboards, Paste to New, Copy to New | One clipboard, no snapping | Low–medium | M | Not started | Copy to New is the most useful of these |
 | E15 | Splitting a file into pieces | Split is built, hidden from production | High | M | In progress | Registry `split`, `release: 'dev'`; waits on the regions and markers work |
 | E16 | Vertical zoom and choice of time formats | Neither | Low–medium | S | Not started | |

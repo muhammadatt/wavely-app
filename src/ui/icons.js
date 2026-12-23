@@ -47,6 +47,10 @@ export const ICONS = {
   insertSilence: '<path d="M2.5 9.5v5M6 6v12M18 6v12M21.5 9.5v5M12 9v6M9 12h6"/>',
   // A wave between two selection edges.
   selectionEdges: '<path d="M4 4v16M20 4v16"/><path d="M4 12c2.7-7 5.3-7 8 0s5.3 7 8 0"/>',
+  reverse: '<path d="M11 6 4 12l7 6V6ZM20 6l-7 6 7 6V6Z"/>',
+  // The two channels crossing over.
+  channelMixer: '<path d="M3 7h4c5 0 5 10 10 10h4M3 17h4c5 0 5-10 10-10h4"/>',
+  invert: '<path d="M3 12h18M3 12c2.5-9 6.5-9 9 0"/><path d="M12 12c2.5 9 6.5 9 9 0"/>',
   // Two channels joining into one.
   mono: '<path d="M3 6h4c4 0 4 6 8 6h6M3 18h4c4 0 4-6 8-6"/><path d="m18 9 3 3-3 3"/>',
   silence: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>',

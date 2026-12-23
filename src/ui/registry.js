@@ -3,6 +3,7 @@ import SilencePanel from '../components/panels/SilencePanel.vue'
 import ChannelsPanel from '../components/panels/ChannelsPanel.vue'
 import InsertSilencePanel from '../components/panels/InsertSilencePanel.vue'
 import SelectionEdgesPanel from '../components/panels/SelectionEdgesPanel.vue'
+import ChannelMixerPanel from '../components/panels/ChannelMixerPanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
 import VolumePanel from '../components/panels/VolumePanel.vue'
 import SplitPanel from '../components/panels/SplitPanel.vue'
@@ -36,6 +37,7 @@ import SpectrumAnalyzerWindow from '../components/panels/windows/SpectrumAnalyze
 import StatisticsWindow from '../components/panels/windows/StatisticsWindow.vue'
 import PluginChainWindow from '../components/panels/windows/PluginChainWindow.vue'
 import ModulaGalleryWindow from '../components/modula/ModulaGalleryWindow.vue'
+import { useRegionFlip } from '../composables/useRegionFlip.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
 
 /**
@@ -132,6 +134,8 @@ const ALL_CATEGORIES = [
  *   feature   optional plan feature (src/auth/plans.js) the operation's Apply
  *             needs. The row stays open to everyone — preview is free — and
  *             shows a PRO tag while the user's plan lacks it
+ *   mobile    true for an 'immediate' op the phone's Effects menu lists anyway,
+ *             having no button in its selection bar
  *   offline   true for an OFFLINE process: no live preview, one button that
  *             processes the selection, Undo to revert. Most of the app is
  *             real-time, so the few that are not say so wherever they appear —
@@ -289,6 +293,20 @@ const ALL_OPERATIONS = [
     component: InsertSilencePanel,
   },
   {
+    id: 'reverse',
+    label: 'Reverse',
+    desc: 'Play it backwards',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'reverse',
+    keywords: ['backwards', 'backward', 'flip'],
+    edits: true,
+    requires: 'selection',
+    surface: 'immediate',
+    mobile: true,
+    action: () => useRegionFlip().reverse(),
+  },
+  {
     // Changes the selection and a few editing preferences, never the audio.
     id: 'selection-edges',
     label: 'Selection Edges',
@@ -312,6 +330,32 @@ const ALL_OPERATIONS = [
     requires: 'file',
     surface: 'rail',
     component: ChannelsPanel,
+  },
+  {
+    id: 'channel-mixer',
+    label: 'Channel Mixer',
+    desc: 'Swap, blend or widen',
+    category: 'edit',
+    group: 'Channels',
+    icon: 'channelMixer',
+    keywords: ['swap channels', 'left', 'right', 'stereo', 'width', 'wider', 'narrower', 'balance', 'pan', 'invert one side', 'copy left to right'],
+    requires: 'selection',
+    surface: 'rail',
+    component: ChannelMixerPanel,
+  },
+  {
+    id: 'invert',
+    label: 'Invert Polarity',
+    desc: 'Flip the wave over',
+    category: 'edit',
+    group: 'Channels',
+    icon: 'invert',
+    keywords: ['phase', 'polarity', 'flip', 'upside down', 'out of phase'],
+    edits: true,
+    requires: 'selection',
+    surface: 'immediate',
+    mobile: true,
+    action: () => useRegionFlip().invert(),
   },
 
   // ---- Level (windows, plus the Fade and Volume rail views) ----

@@ -35,8 +35,8 @@ test('every operation sits in its menu, in order', () => {
     edit: [
       'Clipboard: cut', 'Clipboard: copy', 'Clipboard: paste', 'Clipboard: select-all',
       'Arrange: trim', 'Arrange: split', 'Arrange: silence', 'Arrange: insert-silence',
-      'Arrange: selection-edges',
-      'Channels: convert-channels',
+      'Arrange: reverse', 'Arrange: selection-edges',
+      'Channels: convert-channels', 'Channels: channel-mixer', 'Channels: invert',
     ],
     level: ['normalize', 'loudness', 'fade', 'volume'],
     dynamics: ['auto-leveler', 'soft-clipper', 'opto-smooth', 'fet-punch', 'vox-pressor', 'scheps-parallel', 'inflator'],

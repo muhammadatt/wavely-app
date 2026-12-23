@@ -28,6 +28,10 @@ const { getTimelineDuration } = await import('../../src/audio/operations.js')
 const { zeroCrossingNear, selectionToZero } = await import('../../src/audio/zeroCross.js')
 const { snapTime } = await import('../../src/audio/snapping.js')
 const { edgeSettings } = await import('../../src/composables/edgeSettings.js')
+const { applyToRegion } = await import('../../src/composables/regionApply.js')
+const { renderReversed, renderInverted, renderChannelMix } = await import('../../src/audio/processing.js')
+const { MIX_PRESETS } = await import('../../src/audio/dsp/channelMix.js')
+const { toMono } = await import('../../src/audio/dsp/mono.js')
 const { useEditorState } = await import('../../src/composables/useEditorState.js')
 
 const SR = 44100
@@ -199,4 +203,61 @@ test('snapping: marks and the playhead pull from 8 px, zero crossings take the r
   assert.equal(snapTime(1.53, on({ snapRuler: true }, { anchor: 1.5 })), 1.53, 'never closes the selection')
   const z = snapTime(1.601, on({ snapRuler: true, snapZero: true }))
   assert.ok(z !== 1.601 && Math.abs(z - 1.601) < 0.005)
+})
+
+const ctx = { createBuffer: (n, length, sampleRate) => new globalThis.AudioBuffer({ numberOfChannels: n, length, sampleRate }) }
+async function flip(editor, render) {
+  const { start, end } = editor.state.selection
+  return applyToRegion({
+    what: 'It', label: 'it', busy: '…', start, end, smoothEdges: true,
+    render: async r => ({ buffer: render(r.segments, r.start, r.end, r.ctx, r.sampleRate, r.channels) }),
+  }, { editor: { ...editor, getAudioContext: () => ctx }, peakCache: async () => ({}) })
+}
+
+for (const [name, render, at] of [
+  ['reverse', renderReversed, (x, i0, i1, i) => x[i1 - 1 - (i - i0)]],
+  ['invert', renderInverted, (x, i0, i1, i) => -x[i]],
+]) {
+  test(`${name}: every sample, with both edges smoothed and nothing outside moved`, async () => {
+    const editor = open()
+    const before = render_(editor)
+    editor.setSelection(PEAK, 2 + 0.4 / HZ)
+    const [i0, i1] = [editor.state.selection.start, editor.state.selection.end].map(s => Math.round(s * SR))
+    assert.ok(await flip(editor, render))
+    const after = render_(editor)
+    assert.equal(after.length, before.length)
+    const fade = Math.round(0.005 * SR) + 1
+    for (let i = 0; i < after.length; i++) {
+      if (i >= i0 && i < i0 + fade) continue
+      if (i < i1 && i >= i1 - fade) continue
+      const want = i >= i0 && i < i1 ? at(before, i0, i1, i) : before[i]
+      assert.ok(Math.abs(after[i] - want) < 1e-6, `sample ${i - i0}`)
+    }
+    assert.ok(biggestStep(after) < SLEW + 0.02, `step ${biggestStep(after)}`)
+    editor.undo()
+    assert.deepEqual(render_(editor), before)
+  })
+}
+function render_(editor) { return render(editor.state)[0] }
+
+test('channel mixer: every preset, and the source is never written to', () => {
+  const editor = open([new Float32Array(SR).fill(0.5), new Float32Array(SR).fill(0.25)])
+  const run = (id) => {
+    const out = renderChannelMix(editor.state.segments, 0, 1, MIX_PRESETS.find(p => p.id === id).shares, ctx, SR)
+    return [out.buffer.data[0][9], out.buffer.data[1][9], out.peak]
+  }
+  assert.deepEqual(run('swap'), [0.25, 0.5, 0.5])
+  assert.deepEqual(run('left'), [0.5, 0.5, 0.5])
+  assert.deepEqual(run('right'), [0.25, 0.25, 0.25])
+  assert.deepEqual(run('average'), [0.375, 0.375, 0.375])
+  assert.deepEqual(run('invert-left'), [-0.5, 0.25, 0.5])
+  assert.deepEqual(run('invert-right'), [0.5, -0.25, 0.5])
+  assert.deepEqual(run('narrow'), [0.4375, 0.3125, 0.4375])
+  assert.deepEqual(run('wide'), [0.5625, 0.1875, 0.5625])
+  assert.equal(editor.state.segments[0].sourceBuffer.data[0][9], 0.5)
+})
+
+test('a custom mono mix takes the shares it is given', () => {
+  assert.deepEqual([...toMono([Float32Array.of(0.5), Float32Array.of(0.25)], { left: 100, right: 200 })], [1])
+  assert.deepEqual([...toMono([Float32Array.of(0.5)], { left: 0, right: 200 })], [0.5], 'mono stays as it is')
 })

@@ -20,6 +20,9 @@ import { computePeakCache } from '../audio/processing.js'
  * A whole-file render that changes the file's channel count says so with
  * `fileChannels`, set in the same step as the replace.
  *
+ * `smoothEdges` crossfades the region's two edges with the audio round it
+ * (audio/joins.js), for a render that does not meet it there.
+ *
  * `render({ segments, start, end, ctx, sampleRate, channels })` resolves
  * `{ buffer, ...anything }`; the whole object comes back on success, null on
  * refusal or failure (which has already been reported).
@@ -31,11 +34,12 @@ import { computePeakCache } from '../audio/processing.js'
  * @param {number} o.start
  * @param {number} o.end
  * @param {(r: object) => Promise<{ buffer: AudioBuffer }>} o.render
+ * @param {boolean} [o.smoothEdges]
  * @param {string | ((err: Error) => string)} [o.failed]  the toast on an error
  * @param {object} [deps]  the editor and peak-cache functions (tests pass fakes)
  */
 export async function applyToRegion(
-  { what, label, busy, start, end, render, failed },
+  { what, label, busy, start, end, render, failed, smoothEdges = false },
   deps = defaultDeps(),
 ) {
   const { editor, peakCache } = deps
@@ -55,6 +59,7 @@ export async function applyToRegion(
     const bufferId = editor.replaceRegion(start, end, out.buffer, label, pin.docId, pin.selection)
     if (out.fileChannels) editor.setFileChannels(out.fileChannels, pin.docId)
     editor.setPeakCache(bufferId, cache)
+    if (smoothEdges) editor.smoothJoinsAt([start, end], pin.docId)
     return out
   } catch (err) {
     console.error(`${what} failed:`, err)
