@@ -17,7 +17,7 @@ import OfflineBadge from '../ui/OfflineBadge.vue'
  *
  * A row goes through useOperationDispatch as the desktop rail's do: a plugin
  * opens its window (the desktop faceplate as a bottom sheet, scaled), a rail
- * view — Trim, Split, Silence, Fade, Volume — opens in the shell's tool
+ * view — Fade, Volume, Insert Silence… — opens in the shell's tool
  * sheet. Rows carry the RENDER tag for an offline process and the plan tag.
  */
 const { dispatch, isAvailable, unmetMessage } = useOperationDispatch()

@@ -11,6 +11,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node scripts/run-tests.mjs",
+    "test:all": "node scripts/run-tests.mjs --all",
     "fit:pultec": "node scripts/fit-pultec-curves.mjs",
     "scorecard": "node scripts/voicerx-scorecard.mjs",
     "scorecard:real": "node scripts/voicerx-real.mjs",

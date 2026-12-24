@@ -9,17 +9,18 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { MATERIALS, PLUGINS, SEAM_FLOOR_DBFS, seamDbfs } from './chunkStitch.js'
 
 for (const [name, build] of PLUGINS) {
-  test(`chunks stitch into the continuous render (phrased): ${name}`, () => {
+  test(`chunks stitch into the continuous render (phrased): ${name}`, slow, () => {
     const mat = MATERIALS.phrased()
     const got = seamDbfs(mat, build(mat.xs))
     assert.ok(got < SEAM_FLOOR_DBFS, `worst seam difference ${got.toFixed(1)} dBFS (floor ${SEAM_FLOOR_DBFS})`)
   })
 }
 
-test('⚠ a 2 s run-in is NOT enough here: Scheps Parallel', () => {
+test('⚠ a 2 s run-in is NOT enough here: Scheps Parallel', slow, () => {
   const mat = MATERIALS.phrased()
   const [, build] = PLUGINS.find(([name]) => name === 'Scheps Parallel')
   /**

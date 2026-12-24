@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { readFileSync } from 'node:fs'
 import { istftBins, stftBins, wpeBin, wpeBins, wpeChannel, WPE_STRENGTHS } from '../../src/audio/dsp/wpe.js'
 import { rfftBinCount } from '../../src/audio/dsp/fft.js'
@@ -107,7 +108,7 @@ test('a bin range computes exactly the bins of the whole STFT', () => {
   }
 })
 
-test('WPE takes the room tail down in the gaps and leaves the words', () => {
+test('WPE takes the room tail down in the gaps and leaves the words', slow, () => {
   const { wet, on } = roomScene()
   const y = wpeChannel(wet, WPE_STRENGTHS.medium)
   const gapCut = db(energy(wet, on, 0)) - db(energy(y, on, 0))
@@ -127,7 +128,7 @@ test('a dry signal comes through nearly untouched', () => {
 
 const online = (x, params, block) => processDereverbBuffer([x], SR, params, block).channelData[0]
 
-test('online WPE takes the room tail down in the gaps and leaves the words', () => {
+test('online WPE takes the room tail down in the gaps and leaves the words', slow, () => {
   const { wet, on } = roomScene()
   const y = online(wet)
   const gapCut = db(energy(wet, on, 0)) - db(energy(y, on, 0))
@@ -215,7 +216,7 @@ test('reset forgets the room: the kernel then renders as a fresh one', () => {
  * on the owner's echo clip at 4 s). Both are the same room's filter, so what
  * the pre-roll must buy is the same DEREVERBERATION, which is what is checked.
  */
-test('with the apply pre-roll, a mid-file render removes as much tail as continuous playback', () => {
+test('with the apply pre-roll, a mid-file render removes as much tail as continuous playback', slow, () => {
   const { wet, on } = roomScene(10)
   const full = online(wet)
   const s0 = 6 * SR
@@ -269,7 +270,7 @@ test('P stays exactly Hermitian, so the filter cannot wind itself up', () => {
  * bursts, sound out of silence. Removing reverb only takes energy away, so
  * each bin's output is capped at its input's magnitude.
  */
-test('jumps in the audio never make the output louder than the input', () => {
+test('jumps in the audio never make the output louder than the input', slow, () => {
   const { wet } = roomScene(4)
   const part = (a, b) => wet.subarray(Math.round(a * SR), Math.round(b * SR))
   const pieces = [part(0, 3.7), part(1.13, 2.9), new Float32Array(SR / 2), part(0.31, 3.2), part(2.05, 4)]
@@ -288,7 +289,7 @@ test('jumps in the audio never make the output louder than the input', () => {
   assert.ok(worst < 0.5, `a 50 ms window came out ${worst.toFixed(2)} dB louder than its input`)
 })
 
-test('stereo stays in step through the mono blocks a stopped transport gets', () => {
+test('stereo stays in step through the mono blocks a stopped transport gets', slow, () => {
   // The worklet is built mono and Web Audio hands it ONE channel while its
   // input is silent: play stereo, stop for an odd number of blocks, play again.
   // Left behind, channel 1 came out 128·k samples off channel 0 (phasing).
@@ -313,7 +314,7 @@ test('stereo stays in step through the mono blocks a stopped transport gets', ()
   assert.equal(worst, 0)
 })
 
-test('bench: delay / alpha reach the kernel, and the shipping values change nothing', () => {
+test('bench: delay / alpha reach the kernel, and the shipping values change nothing', slow, () => {
   const x = roomScene(3).wet
   const base = processDereverbBuffer([x], SR).channelData[0]
   const same = processDereverbBuffer([x], SR, { delay: 2, alpha: 0.99 }).channelData[0]

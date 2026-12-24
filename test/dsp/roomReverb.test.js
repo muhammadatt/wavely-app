@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 
 import { processDenoiserBuffer, DenoiserKernel } from '../../src/audio/denoiserProcessor.js'
 import { getFFT } from '../../src/audio/dsp/fft.js'
@@ -119,7 +120,7 @@ test('ROOM 0 renders bit-identically to a kernel that has never heard of it', ()
   assert.deepEqual(a, b)
 })
 
-test('ROOM cuts the late tail and spares the direct sound and early reflections', () => {
+test('ROOM cuts the late tail and spares the direct sound and early reflections', slow, () => {
   // Speech-aware: the tail is weighted by how far the sound has FALLEN from its
   // recent peak, so on this room (tail as loud as the direct sound, mostly
   // under the syllables) ROOM takes much less than it did unweighted — late
@@ -221,7 +222,7 @@ test('ROOM on the spectrum: the tail per band, after under before, above the noi
   assert.ok(r.roomDb > 0)
 })
 
-test('ROOM on the spectrum: more ROOM sinks the area, the dashed line holds still', async () => {
+test('ROOM on the spectrum: more ROOM sinks the area, the dashed line holds still', slow, async () => {
   const { measureVoiceLoss } = await import('../../src/audio/denoiserVoiceLoss.js')
   const { mix } = inRoom(syllables(SR * 8), 0.5)
   const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbDecayS: 0.5 }
@@ -236,7 +237,7 @@ test('ROOM on the spectrum: more ROOM sinks the area, the dashed line holds stil
   assert.ok(after[0] > after[1] && after[1] > after[2], `after ${after.map(v => v.toFixed(2))}`)
 })
 
-test('ECHO available: full at ECHO 0, shrinks as ECHO rises and is gone at ECHO 100', async () => {
+test('ECHO available: full at ECHO 0, shrinks as ECHO rises and is gone at ECHO 100', slow, async () => {
   const { measureVoiceLoss } = await import('../../src/audio/denoiserVoiceLoss.js')
   const { mix } = inRoom(syllables(SR * 8), 0.5)
   const params = { noiseMode: 'adaptive', reductionDb: 30, thresholdDb: 3, smoothing: 100, reverbDecayS: 0.5 }
@@ -275,7 +276,7 @@ test('ECHO 0: VOICE does not hear the predicted tail (it is there for the ECHO a
   assert.ok(long.roomBandsDb && long.roomMaxDb >= long.roomDb, 'the area still shows at ECHO 0')
 })
 
-test('ECHO has its own depth: its cut no longer follows NOISE, and steady noise keeps NOISE’s depth', async () => {
+test('ECHO has its own depth: its cut no longer follows NOISE, and steady noise keeps NOISE’s depth', slow, async () => {
   // Before December 2026 the tail shared Reduction's floor, so a gentle NOISE
   // setting held ECHO back. Now a bin the tail dominates takes ECHO's depth
   // (echoDepthFor), blended by the tail's share of noise + tail.

@@ -25,8 +25,8 @@ import ProcessingOverlay from '../ProcessingOverlay.vue'
  * instead of tabs, the waveform takes the height, the selection's actions sit
  * in a bar instead of a right-click menu, and the toolbar's categories are
  * ONE Effects menu (the chain's picker over every effect) from the bottom
- * bar, beside Chain. A rail view opened from it (Trim, Split, Silence, Fade,
- * Volume) is a tool sheet above the transport.
+ * bar, beside Chain. A rail view opened from it (Fade, Volume, Insert
+ * Silence…) is a tool sheet above the transport.
  *
  * Chosen at startup on a phone (ui/formFactor.js); "Use desktop layout" in the
  * ⋯ menu switches back.
