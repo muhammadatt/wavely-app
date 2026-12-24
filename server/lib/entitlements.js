@@ -19,6 +19,7 @@ import { unlink } from 'fs/promises'
 import { hasFeature, allowsPreview, requiredPlan, FEATURES, FREE_PREVIEW_SECONDS } from '../../src/auth/plans.js'
 import { probeFile } from './ffmpeg.js'
 import { resolvePlan, FREE_PLAN } from './plans.js'
+import { isMissingTable } from './supabaseAdmin.js'
 
 /** Slack on the preview limit: encoders pad, and 30.02 s is not a whole file. */
 const PREVIEW_TOLERANCE_S = 0.5
@@ -44,18 +45,33 @@ export async function probeDurationS(filePath) {
  * subscription, so an upgrade or cancellation lands at once; `ttlMs` only
  * bounds a change made behind the server's back (a hand-edited row).
  */
-export function createPlanResolver(admin, { ttlMs = 60_000, now = Date.now } = {}) {
+export function createPlanResolver(admin, { ttlMs = 60_000, freeTtlMs = 10_000, now = Date.now } = {}) {
   const cache = new Map()
   async function planFor(userId) {
     const hit = cache.get(userId)
-    if (hit && now() - hit.at < ttlMs) return hit.plan
+    if (hit && now() < hit.until) return hit.plan
     const { data, error } = await admin
       .from('subscriptions')
       .select('plan, status')
       .eq('user_id', userId)
     if (error) throw new Error(`plan lookup failed: ${error.message}`)
-    const { plan } = resolvePlan(data ?? [])
-    cache.set(userId, { plan, at: now() })
+    let { plan } = resolvePlan(data ?? [])
+    // A free answer is kept only briefly: an invite trial is claimed in the
+    // database (claim_invite_trial), which never tells this server.
+    let until = now() + ttlMs
+    if (plan === FREE_PLAN) {
+      // No subscription grants anything: a plan grant (the invite trial) may.
+      const grants = await admin
+        .from('plan_grants')
+        .select('plan, starts_at, ends_at')
+        .eq('user_id', userId)
+      if (grants.error && !isMissingTable(grants.error)) throw new Error(`plan lookup failed: ${grants.error.message}`)
+      let grant
+      ;({ plan, grant } = resolvePlan([], grants.data ?? [], now()))
+      // A trial stops at its own end, not up to a TTL later.
+      until = grant ? Math.min(until, Date.parse(grant.ends_at)) : now() + Math.min(ttlMs, freeTtlMs)
+    }
+    cache.set(userId, { plan, until })
     if (cache.size > 10_000) cache.delete(cache.keys().next().value)
     return plan
   }

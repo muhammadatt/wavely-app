@@ -12,6 +12,12 @@
       "peakDb": {
         "off": -1.14,
         "on": -1.14
+      },
+      "peaks": {
+        "cols": 200,
+        "scale": 0.87974,
+        "off": "TllQUOG6pKvno4ar56Sel9KVoanUoYRs4oaSk9d/iqHnfXp534qEt+SRmNfhlKzMxY2N6MqQn9u1kZ3yoqCh2KuMdeKrlaHZr3qi1LWgjMaGj4HQfYeJ03t5itRxl5nYZ5CX1IuStN2WfeW5fpDiwHl/3ZiDmNikhIXOxoW43tWHoeGnlXvZw6KH2KGQouOdmYzSfqKF0Hh+ldttk5/TfWdwT3KUllNni3pYk4alV5p+c1lobpdVg3gvQoB+pER8ddqHUT91OA8=",
+        "on": "eX11dPXp9e/z78Ty9+/v3/fa5uz36cGi8MTZ3Pe81Oz3t7S09MzC9fLR4fXu1Pbw9s/Q9fTg5Pjq19/y5eTm+eLDrvbi2Ob78Lbk9/Pszv3L07b1u8vG+LOwyvep2+j6ltTg99HT9/fatvXsxtH77Li48+HA4f/zx8H58cTx9fjL5PXu3bj65urN8+3S8vTk4c73vPG++rG61Pej2un6u5eieKvX2Xab0rqF2LzWfuazrYWfpuGEwbFGZb668GWzrvfJdl6vUxY="
       }
     },
     "drums": {
@@ -26,6 +32,12 @@
       "peakDb": {
         "off": -0.55,
         "on": -0.55
+      },
+      "peaks": {
+        "cols": 200,
+        "scale": 0.89894,
+        "off": "33sUAigEFBvxNwceH4uGr6kwGi4OIQTuRwkBQQk4CspFCysdHRHwixkEIAuKgbeMNAi5VCAN6j4HNTM9KeKyLgUmDhsG+VMJAiAEhELZOzAhGx8L+WQWBDwWQhDWiRMCIgUZEu01CCAbhY4sETwXQULjsvJP1zueK58k2UwNKhgbC+pwFAQeC5BqwYwzCCkEGQ3rQwctN0QqxK8vBCALEgXpTAsCGwecYLpGTLXHNA/xcSADNBQ9FsSfDwEBAAAAAAAAAAAAAAE=",
+        "on": "2pUjA0IHIyb3YQw0PcemyrBULVEXOQj1fRACbxBiEdl2FEszMx7tnCsINRXCn8ubWw/ShjgX8WkNXV1qR9q0UAhCFzEJ9IcSAzgGvHPYZ1U4MDYU/5IrBmcjdh3nmyEEPAkvIPFbDDcxvbBKI2gtcX7gteiD3GfBTLw9338XSysuFvKVIgY2EseXxZ5bDkgIKxfycAxOaXZI2bFTBzkUHwnqghMDMA3Aj8J4hdbJWxrxlDsGVSBkItKuGwIBAQEBAQEBAQEBAQE="
       }
     },
     "narration": {
@@ -40,6 +52,12 @@
       "peakDb": {
         "off": -1.03,
         "on": -1.03
+      },
+      "peaks": {
+        "cols": 200,
+        "scale": 0.8652,
+        "off": "P3x9lD5qQ4BdQjCGMh2ScAwEAQsKik1kUmqAIHyDHwFIa1ZLY2lmKUeLMRcEAA1hp5pQAQAF/n4gAwMEkJ1uYqVlG1lzmTV7jnqDCQCgKZyPqw6YCSEkLRW8iIBEhntnN5d6XmuFfFQvCAcJbB+LWEN/dSeSdlAfgT0nB0+CIoN8XZmFNDeNlTmmyKs0VVRfpZAtKj8DADYOMgUUDAcfiWd+ZisBAAATS1AyHG5jFQoHPyY3CRQAAARsfF5jXFI0XxFmQikmCwA=",
+        "on": "eObn/nPFfe6telr5XDb+0BcHARUT/o+6mMXvPObzOgOFx5+LuMO9S4P+WyoIARi1/v6VAgEJ/ug7BgUH/v7Mt/+8M6XW/mPk/uLzEQD+S//+/xn+ET5EVCf+/e5/+OS+Zv3jrsb35ZxXDw0QyDr+pX3s2Ub+3JU773FIDpLwQPPmrf72YGb9/mn//v5hnZyx/v9TTnQFAGUaXQkkFw05/r7qvlABAQEki5ZeNMu4KBINdEdnESUBAQjJ5664qphgryC+e01GFQA="
       }
     }
   }

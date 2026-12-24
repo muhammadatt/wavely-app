@@ -31,8 +31,7 @@ const EDITS = {
   performTrimBefore: e => e.performTrimBefore(),
   performTrimAfter: e => e.performTrimAfter(),
   performSilence: e => e.performSilence(),
-  performSplit: e => e.performSplit(),
-  performSplitAtSelectionEdges: e => e.performSplitAtSelectionEdges(),
+  performInsertSilence: e => e.performInsertSilence(0.5, 1),
   performCut: e => e.performCut(),
   performPaste: e => e.performPaste(0.5),
 }
@@ -175,7 +174,7 @@ test('the right-click menu greys out edits while the file renders, not Copy', ()
   // The registry imports every panel's .vue file, which node cannot load, so
   // its flags are read from the source and the ops stood in for by their shape.
   const registry = readFileSync('src/ui/registry.js', 'utf8')
-  for (const id of ['cut', 'paste', 'trim', 'silence']) {
+  for (const id of ['cut', 'paste', 'trim', 'silence', 'insert-silence', 'reverse', 'invert']) {
     const entry = registry.slice(registry.indexOf(`id: '${id}',`))
     const own = entry.slice(0, entry.indexOf('\n  },'))
     assert.match(own, /edits: true,/, `${id} must be marked edits: true`)

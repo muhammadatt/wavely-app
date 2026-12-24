@@ -1,5 +1,6 @@
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useEditorState } from './useEditorState.js'
+import { useRegionMeasurement } from './useRegionMeasurement.js'
 import { applyToRegion } from './regionApply.js'
 import { pendingWindowSettings, takeWindowSettings } from './windowHandoff.js'
 import { loudnessNormalizeRegion, measureRegionLoudness } from '../audio/processing.js'
@@ -56,15 +57,16 @@ export const loudnessSettingsIO = {
  * re-run it and the Applied report live as long as the window that asked for
  * them. Nothing here is live audio, and a measurement re-running on every
  * selection change with the window shut would be pure cost (it is uncapped by
- * design; see `remeasure`). The SETTINGS are the exception: they are module
+ * design; see useRegionMeasurement.js). The SETTINGS are the exception: they are module
  * state, kept per file (see above), so they outlive the window.
  */
 export function useLoudnessNormalize() {
-  const { state, appState, totalDuration, showToast } = useEditorState()
+  const { appState, showToast } = useEditorState()
 
-  /** The last measurement of the current region, or null while unknown. */
-  const measurement = ref(null)
-  const measuring = ref(false)
+  // The reading, and when it re-runs, are shared with the Statistics window.
+  const { measurement, measuring, region, scheduleMeasure } =
+    useRegionMeasurement(measureRegionLoudness, 'Loudness measurement')
+
   /**
    * What the last Apply actually achieved — measured on the render — per file:
    * a report describes the file it was rendered on, so another tab shows its
@@ -72,13 +74,6 @@ export function useLoudnessNormalize() {
    */
   const reports = ref({})
   const lastReport = computed(() => reports.value[appState.activeDocumentId] ?? null)
-
-  /** The region the window works on: the selection, or the whole file. */
-  function region() {
-    const start = state.selection ? state.selection.start : 0
-    const end = state.selection ? state.selection.end : totalDuration.value
-    return { start, end }
-  }
 
   const target = computed(() => ({
     targetDb: targetDb.value,
@@ -125,104 +120,6 @@ export function useLoudnessNormalize() {
   const plan = computed(() => {
     if (!measurement.value) return null
     return planNormalization(measurement.value, target.value, peakMode.value)
-  })
-
-  // ── Measurement ───────────────────────────────────────────────────────────
-
-  let measureSeq = 0
-  let measureTimer = null
-  /** Set while a pass is in the worker, so a second one cannot be started. */
-  let measureInFlight = false
-  /** Set when a request arrives mid-pass; the pass re-runs once, on completion. */
-  let measureAgain = false
-  let disposed = false
-
-  /**
-   * Measure the region.
-   *
-   * ⚠ REPLIES ARE MATCHED TO THE REQUEST THAT ASKED FOR THEM. Dragging a
-   * selection edge starts a measurement per settle, the long region can take
-   * longer than the short one, and without the sequence check an older reply
-   * would land last and leave the readout describing a region nobody has
-   * selected.
-   *
-   * ⚠ AND ONLY ONE PASS IS EVER IN FLIGHT, which the sequence check alone does
-   * NOT give you: a superseded request still renders its whole region to a flat
-   * buffer, transfers it, and runs the full measurement before its reply is
-   * thrown away. Unlike the compressors' measurements this one is uncapped by
-   * design, so on an hour of stereo that is hundreds of megabytes of allocation
-   * and a serialised worker queue per discarded pass — and the worker is shared,
-   * so the queue is in front of every other plugin's measurements too. Anything
-   * asked for mid-pass collapses into a single re-run at the end instead, which
-   * bounds the work at twice the useful amount however hard the selection is
-   * dragged. The re-run reads the CURRENT region, so the last answer is still
-   * the right one.
-   */
-  async function remeasure() {
-    if (disposed) return
-    if (measureInFlight) {
-      measureAgain = true
-      return
-    }
-    const { start, end } = region()
-    if (!(end > start) || !state.currentFile) {
-      measurement.value = null
-      return
-    }
-    const seq = ++measureSeq
-    measureInFlight = true
-    measuring.value = true
-    try {
-      const m = await measureRegionLoudness(
-        state.segments, start, end,
-        state.currentFile.sampleRate, state.currentFile.channels,
-      )
-      if (seq !== measureSeq) return
-      measurement.value = m
-    } catch (err) {
-      if (seq !== measureSeq) return
-      console.error('Loudness measurement failed:', err)
-      measurement.value = null
-    } finally {
-      measureInFlight = false
-      if (measureAgain) {
-        measureAgain = false
-        // Straight back round: the region moved while this pass was running, so
-        // what it just measured is not what is selected now.
-        remeasure()
-      } else if (seq === measureSeq) {
-        measuring.value = false
-      }
-    }
-  }
-
-  /** Debounced, because dragging a selection edge is a stream of these. */
-  function scheduleMeasure() {
-    clearTimeout(measureTimer)
-    measureTimer = setTimeout(remeasure, 220)
-  }
-
-  remeasure()
-  watch(() => state.selection, scheduleMeasure, { deep: true })
-  // A render replaces buffers in the region, so the reading it produced is stale
-  // the moment anything else edits the file.
-  watch(() => state.revision, scheduleMeasure)
-  // Another file: its own reading, at once. Neither watch above fires when both
-  // files have no selection and the same revision count.
-  //
-  // ⚠ THE SEQUENCE IS BUMPED FIRST, so a pass still measuring the file just
-  // left is thrown away when it lands. Without it that pass carried the
-  // current sequence number (remeasure only queues a re-run while one is in
-  // flight) and its reading became the new file's until the re-run replaced it.
-  watch(() => appState.activeDocumentId, () => {
-    measureSeq++
-    measurement.value = null
-    clearTimeout(measureTimer)
-    remeasure()
-  })
-  onScopeDispose(() => {
-    disposed = true
-    clearTimeout(measureTimer)
   })
 
   // ── Setting the target ────────────────────────────────────────────────────

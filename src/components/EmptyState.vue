@@ -123,7 +123,7 @@ function savedAgo(ms) {
 
       <!-- An open-with link from a task page: the visitor's own file and an effect. -->
       <div v-else-if="tryOut.open" class="try" data-testid="open-with" @click.stop>
-        <div class="try-eyebrow">Open with {{ tryOut.open.title }}</div>
+        <div class="try-eyebrow">{{ tryOut.open.title ? `Open with ${tryOut.open.title}` : 'Open your recording' }}</div>
         <!-- A handed-off file opens by itself (useTryOut); this shows while it does. -->
         <template v-if="tryOut.status === 'loading'">
           <div class="try-title">{{ tryOut.open.fileName ?? 'Your recording' }}</div>
@@ -143,7 +143,8 @@ function savedAgo(ms) {
           </BaseButton>
           <input ref="openInput" type="file" accept="audio/*" class="hidden" @change="onOpenChosen" />
         </template>
-        <p class="try-note">Opens the whole file with {{ tryOut.open.title }} ready, then waits for Play. Undo brings the original back.</p>
+        <p v-if="tryOut.open.title" class="try-note">Opens the whole file with {{ tryOut.open.title }} ready, then waits for Play. Undo brings the original back.</p>
+        <p v-else class="try-note">Opens the whole file and selects it, ready for the chain you were sent.</p>
         <button type="button" class="try-own" @click="dismissTryOut()">Just open the editor</button>
       </div>
 

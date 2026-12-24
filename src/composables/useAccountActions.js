@@ -3,7 +3,8 @@ import { useAuth } from './useAuth.js'
 import { useEditorState } from './useEditorState.js'
 import { useBilling } from './useBilling.js'
 import { useAccountScreen } from './useAccountScreen.js'
-import { subscriptionLine as subscriptionLineFor } from '../auth/accountSummary.js'
+import { subscriptionLine as subscriptionLineFor, trialLine as trialLineFor } from '../auth/accountSummary.js'
+import { activeTrial } from '../auth/offers.js'
 
 const PLAN_LABELS = { free: 'Free', pro: 'Pro' }
 
@@ -30,10 +31,12 @@ export function useAccountActions() {
   const hasSubscription = computed(() => !!state.account?.subscription)
   const pastDue = computed(() => state.account?.subscription?.status === 'past_due')
   /** "Renews 21 Nov 2026" / "Ends 21 Nov 2026" / "Payment failed — update your card". */
-  const subscriptionLine = computed(() => subscriptionLineFor(state.account?.subscription))
+  /** The invite trial in effect ({ endsAt, daysLeft }), or null. */
+  const trial = computed(() => activeTrial(state.account))
+  const subscriptionLine = computed(() => (trial.value ? trialLineFor(trial.value) : subscriptionLineFor(state.account?.subscription)))
   const accountError = computed(() => state.accountError)
-  /** Show the way up: a free account whose plan loaded. */
-  const canUpgrade = computed(() => !isPaid.value && !state.accountError && !!state.account)
+  /** Show the way up: a free account whose plan loaded, or one on a trial (nothing paid yet). */
+  const canUpgrade = computed(() => (!isPaid.value || !!trial.value) && !state.accountError && !!state.account)
 
   function signIn() { auth.openDialog('signIn') }
   function signUp() { auth.openDialog('signUp') }
@@ -53,7 +56,7 @@ export function useAccountActions() {
 
   return {
     status, signedIn, displayName, email, initial, planLabel, isPaid, hasSubscription,
-    pastDue, subscriptionLine, accountError, canUpgrade,
+    pastDue, subscriptionLine, accountError, canUpgrade, trial,
     signIn, signUp, upgrade, openAccount, manageBilling, signOut,
   }
 }

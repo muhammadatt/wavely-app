@@ -1,3 +1,4 @@
+import { notifyChainApplied } from '../auth/offerMoments.js'
 import { ref, computed, effectScope, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows, isSoloPluginWindow, isChainGroupWindow } from './useWindows.js'
@@ -504,6 +505,7 @@ export function usePluginChain() {
       chain().setBypassed(true)
       for (const def of defs) def.afterApply?.()
       showToast(`Chain applied — ${names}`)
+      notifyChainApplied()
       return true
     } catch (err) {
       console.error('Plugin chain failed:', err)

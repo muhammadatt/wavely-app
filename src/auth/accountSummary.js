@@ -30,6 +30,12 @@ export function subscriptionLine(sub, locale) {
   return `${sub.cancelAtPeriodEnd ? 'Ends' : 'Renews'} ${date}`
 }
 
+/** The account menu's line for the invite trial: "Trial · 5 days left". */
+export function trialLine(trial) {
+  if (!trial) return ''
+  return `Trial · ${trial.daysLeft === 1 ? '1 day' : `${trial.daysLeft} days`} left`
+}
+
 /**
  * The account dialog's plan card.
  *
@@ -42,9 +48,18 @@ export function subscriptionLine(sub, locale) {
  *   canManage: boolean,     there is a subscription for the portal to open on
  * }}
  */
-export function planSummary(plan, sub, locale) {
+export function planSummary(plan, sub, locale, trial = null) {
   const label = PLAN_LABELS[plan] ?? (plan ? String(plan) : PLAN_LABELS.free)
   const paid = !!plan && plan !== 'free'
+  if (paid && !sub && trial) {
+    // The invite trial (a plan grant): Pro with nothing paid and nothing to cancel.
+    const date = formatPeriodDate(trial.endsAt, locale)
+    return {
+      label, paid, state: 'trialing', canManage: false,
+      status: date ? `Free trial — ${label} until ${date}.` : `Free trial of ${label}.`,
+      detail: `No card on file, so there is nothing to cancel: after the trial you move to the free plan and your saved presets stay. Upgrade any time to keep ${label}.`,
+    }
+  }
   if (!paid || !sub) {
     return {
       label: PLAN_LABELS.free,

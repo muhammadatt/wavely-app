@@ -66,6 +66,7 @@ WORKDIR /app
 COPY --from=node-deps /app/server/node_modules server/node_modules
 COPY src/audio/presets.js src/audio/presets.js
 COPY src/auth/plans.js    src/auth/plans.js
+COPY src/auth/offers.js   src/auth/offers.js
 COPY src/audio/noiseReductionParams.js src/audio/noiseReductionParams.js
 COPY data/reference_curves data/reference_curves
 COPY server server

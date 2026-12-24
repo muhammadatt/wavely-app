@@ -13,7 +13,8 @@ const { slots } = usePluginChain()
 
 const offer = computed(() => state.offer)
 const EYEBROW = { chain: 'Shared chain', project: 'Shared before / after' }
-const eyebrow = computed(() => EYEBROW[offer.value?.kind] ?? `Shared ${offer.value?.pluginLabel} preset`)
+// A chain the invite page built from the visitor's answers (`from: 'setup'`) is theirs, not shared.
+const eyebrow = computed(() => offer.value?.from === 'setup' ? 'Your setup' : EYEBROW[offer.value?.kind] ?? `Shared ${offer.value?.pluginLabel} preset`)
 const hasChain = computed(() => offer.value?.kind === 'chain' || offer.value?.kind === 'project')
 // A project whose effects this build lacks leaves the rack alone (useSharedLink.loadProject).
 const replaces = computed(() => hasChain.value && slots.value.length > 0 && offer.value.plugins.some(p => p.available))

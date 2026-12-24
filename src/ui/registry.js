@@ -1,8 +1,14 @@
 import TrimPanel from '../components/panels/TrimPanel.vue'
 import SilencePanel from '../components/panels/SilencePanel.vue'
+import ChannelsPanel from '../components/panels/ChannelsPanel.vue'
+import InsertSilencePanel from '../components/panels/InsertSilencePanel.vue'
+import ClipboardsPanel from '../components/panels/ClipboardsPanel.vue'
+import SelectionEdgesPanel from '../components/panels/SelectionEdgesPanel.vue'
+import ChannelMixerPanel from '../components/panels/ChannelMixerPanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
 import VolumePanel from '../components/panels/VolumePanel.vue'
-import SplitPanel from '../components/panels/SplitPanel.vue'
+import SlicerPanel from '../components/panels/SlicerPanel.vue'
+import MarkersPanel from '../components/panels/MarkersPanel.vue'
 import PresetsPanel from '../components/panels/PresetsPanel.vue'
 
 import LA2AModal from '../components/panels/LA2AModal.vue'
@@ -30,8 +36,10 @@ import LoudnessWindow from '../components/panels/windows/LoudnessWindow.vue'
 import VocalSaturationWindow from '../components/panels/windows/VocalSaturationWindow.vue'
 import InflatorWindow from '../components/panels/windows/InflatorWindow.vue'
 import SpectrumAnalyzerWindow from '../components/panels/windows/SpectrumAnalyzerWindow.vue'
+import StatisticsWindow from '../components/panels/windows/StatisticsWindow.vue'
 import PluginChainWindow from '../components/panels/windows/PluginChainWindow.vue'
 import ModulaGalleryWindow from '../components/modula/ModulaGalleryWindow.vue'
+import { useRegionFlip } from '../composables/useRegionFlip.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
 
 /**
@@ -122,12 +130,16 @@ const ALL_CATEGORIES = [
  *   edits     true for an instant form that changes the timeline (Cut, Paste,
  *             Trim, Silence): dead while the file renders an apply, which would
  *             splice its result into a timeline that moved under it
+ *   tile      optional short name for the rail's action tile (immediate ops
+ *             only), where the full label would not fit 58 px
  *   quick     optional `editor => …` the right-click menu runs INSTEAD of opening
  *             the rail view (Trim = trim to selection, Silence), so those two act
  *             like Cut / Copy there. The rail and palette still open the panel
  *   feature   optional plan feature (src/auth/plans.js) the operation's Apply
  *             needs. The row stays open to everyone — preview is free — and
  *             shows a PRO tag while the user's plan lacks it
+ *   mobile    true for an 'immediate' op the phone's Effects menu lists anyway,
+ *             having no button in its selection bar
  *   offline   true for an OFFLINE process: no live preview, one button that
  *             processes the selection, Undo to revert. Most of the app is
  *             real-time, so the few that are not say so wherever they appear —
@@ -210,6 +222,50 @@ const ALL_OPERATIONS = [
     },
   },
   {
+    id: 'copy-to-new',
+    label: 'Copy to New File',
+    tile: 'Copy→New',
+    desc: 'Open the selection alone',
+    category: 'edit',
+    group: 'Clipboard',
+    icon: 'copyToNew',
+    keywords: ['new file', 'extract', 'export selection', 'save selection', 'separate', 'clip'],
+    requires: 'selection',
+    surface: 'immediate',
+    mobile: true,
+    action: editor => {
+      if (editor.performCopyToNew()) editor.showToast('Selection opened as a new file')
+    },
+  },
+  {
+    id: 'paste-to-new',
+    label: 'Paste to New File',
+    tile: 'Paste→New',
+    desc: 'Open the clipboard alone',
+    category: 'edit',
+    group: 'Clipboard',
+    icon: 'pasteToNew',
+    keywords: ['new file', 'clipboard'],
+    requires: 'clipboard',
+    surface: 'immediate',
+    mobile: true,
+    action: editor => {
+      if (editor.performPasteToNew()) editor.showToast('Clipboard opened as a new file')
+    },
+  },
+  {
+    id: 'clipboards',
+    label: 'Clipboards',
+    desc: 'Your last five copies',
+    category: 'edit',
+    group: 'Clipboard',
+    icon: 'clipboards',
+    keywords: ['clipboard history', 'multiple clipboards', 'paste special', 'recent copies'],
+    requires: null,
+    surface: 'rail',
+    component: ClipboardsPanel,
+  },
+  {
     id: 'select-all',
     label: 'Select All',
     desc: 'Select the entire track',
@@ -238,20 +294,32 @@ const ALL_OPERATIONS = [
     },
   },
   {
-    // Was a top-level toolbar category of its own; it is one edit among the
-    // others, so it lives in the Edit list now.
-    id: 'split',
-    label: 'Split',
-    desc: 'Split at playhead or edges',
+    id: 'markers',
+    release: 'dev',
+    label: 'Markers',
+    desc: 'Mark places and ranges',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'markers',
+    keywords: ['marker', 'cue', 'range', 'region', 'label', 'chapter', 'slice', 'phrase', 'split'],
+    requires: 'file',
+    surface: 'rail',
+    component: MarkersPanel,
+  },
+  {
+    // Its own tool, not a card inside Markers — see SlicerPanel.vue. It leaves
+    // ordinary ranges behind, so Markers still lists, splits and exports them.
+    id: 'beat-slicer',
+    release: 'dev',
+    label: 'Beat Slicer',
+    desc: 'Mark every hit as a slice',
     category: 'edit',
     group: 'Arrange',
     icon: 'split',
-    keywords: ['divide', 'cut', 'separate', 'clips', 'pieces', 'playhead', 'razor'],
+    keywords: ['beat', 'slice', 'transient', 'hit', 'drum', 'loop', 'onset', 'recycle', 'chop', 'tempo'],
     requires: 'file',
     surface: 'rail',
-    component: SplitPanel,
-    // Split / regions / markers is being reworked on its own branch.
-    release: 'dev',
+    component: SlicerPanel,
   },
   {
     id: 'silence',
@@ -268,6 +336,87 @@ const ALL_OPERATIONS = [
     quick: editor => {
       if (editor.performSilence()) editor.showToast('Region silenced')
     },
+  },
+  {
+    // Its own entry rather than a mode of Silence: that one mutes what is
+    // there and needs a selection, this one adds time and needs neither.
+    id: 'insert-silence',
+    label: 'Insert Silence',
+    desc: 'Add a pause of any length',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'insertSilence',
+    keywords: ['add silence', 'add pause', 'generate silence', 'gap', 'pause', 'blank', 'space', 'pad'],
+    edits: true,
+    requires: 'file',
+    surface: 'rail',
+    component: InsertSilencePanel,
+  },
+  {
+    id: 'reverse',
+    label: 'Reverse',
+    desc: 'Play it backwards',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'reverse',
+    keywords: ['backwards', 'backward', 'flip'],
+    edits: true,
+    requires: 'selection',
+    surface: 'immediate',
+    mobile: true,
+    action: () => useRegionFlip().reverse(),
+  },
+  {
+    // Changes the selection and a few editing preferences, never the audio.
+    id: 'selection-edges',
+    label: 'Selection Edges',
+    desc: 'Zero crossings, snapping',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'selectionEdges',
+    keywords: ['zero crossing', 'zero crossings', 'snap', 'snapping', 'magnet', 'click', 'smooth', 'crossfade', 'join', 'adjust selection'],
+    requires: 'file',
+    surface: 'rail',
+    component: SelectionEdgesPanel,
+  },
+  {
+    id: 'convert-channels',
+    label: 'Convert Channels',
+    desc: 'Make it mono or stereo',
+    category: 'edit',
+    group: 'Channels',
+    icon: 'mono',
+    keywords: ['convert to mono', 'convert to stereo', 'stereo to mono', 'mono to stereo', 'mix down', 'mixdown', 'downmix', 'single channel', 'left channel', 'right channel', 'sum', 'one side'],
+    requires: 'file',
+    surface: 'rail',
+    component: ChannelsPanel,
+  },
+  {
+    id: 'channel-mixer',
+    label: 'Channel Mixer',
+    desc: 'Swap, blend or widen',
+    category: 'edit',
+    group: 'Channels',
+    icon: 'channelMixer',
+    keywords: ['swap channels', 'left', 'right', 'stereo', 'width', 'wider', 'narrower', 'balance', 'pan', 'invert one side', 'copy left to right'],
+    requires: 'selection',
+    surface: 'rail',
+    component: ChannelMixerPanel,
+  },
+  {
+    id: 'invert',
+    label: 'Invert Polarity',
+    tile: 'Invert',
+    desc: 'Flip the wave over',
+    category: 'edit',
+    group: 'Channels',
+    icon: 'invert',
+    keywords: ['phase', 'polarity', 'flip', 'upside down', 'out of phase'],
+    edits: true,
+    requires: 'selection',
+    surface: 'immediate',
+    mobile: true,
+    action: () => useRegionFlip().invert(),
   },
 
   // ---- Level (windows, plus the Fade and Volume rail views) ----
@@ -681,10 +830,10 @@ const ALL_OPERATIONS = [
     surface: 'window',
     component: HumRemoverModal,
   },
-  // Its own group because it is the one entry here that measures rather than
-  // changes: it needs a file and a transport, not a selection, and it has no
-  // Apply. Filed under Fix because finding a problem is what it is mostly
-  // used for, and last so a row that alters nothing sits apart from the rest.
+  // Their own group because these two measure rather than change: they need a
+  // file, not a selection, and have no Apply. Filed under Fix because finding a
+  // problem is what they are mostly used for, and last so rows that alter
+  // nothing sit apart from the rest.
   {
     id: 'spectrum-analyzer',
     label: 'Spectrum Analyzer',
@@ -699,6 +848,21 @@ const ALL_OPERATIONS = [
     requires: 'file',
     surface: 'window',
     component: SpectrumAnalyzerWindow,
+  },
+  {
+    id: 'statistics',
+    label: 'Statistics',
+    desc: 'Loudness, peaks, noise',
+    category: 'clean',
+    group: 'Analysis',
+    icon: 'statistics',
+    keywords: [
+      'measure', 'stats', 'analysis', 'acx', 'acx check', 'noise floor', 'background noise',
+      'rms', 'peak', 'true peak', 'lufs', 'loudness', 'clipping', 'clipped', 'dc offset',
+    ],
+    requires: 'file',
+    surface: 'window',
+    component: StatisticsWindow,
   },
   // DEV ONLY: every Modula control on one page, for review against the kit
   // (docs/design/modula). Stubbed out of production builds (vite.config.js).

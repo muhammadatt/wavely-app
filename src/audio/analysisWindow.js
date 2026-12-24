@@ -1,4 +1,4 @@
-import { getSegmentDuration } from './operations.js'
+import { getSegmentDuration, sourceChannelData } from './operations.js'
 import {
   ALIGN_BLOCK_MS, alignDbForRms, gatedRmsFromBlocks,
 } from './dsp/inputAlign.js'
@@ -201,7 +201,7 @@ export function regionPeakDb(segments, start, end, sampleRate, channels) {
     const copySamples = Math.floor((overlapEnd - overlapStart) * sampleRate)
 
     for (let ch = 0; ch < channels; ch++) {
-      const srcData = seg.sourceBuffer.getChannelData(ch)
+      const srcData = sourceChannelData(seg.sourceBuffer, ch)
       const n = Math.min(copySamples, srcData.length - sourceSampleStart)
       for (let i = 0; i < n; i++) {
         const v = srcData[sourceSampleStart + i]
@@ -279,7 +279,7 @@ export function regionAlignDb(segments, start, end, sampleRate, channels) {
       const outBase = Math.floor((overlapStart - start) * sampleRate) - blockStart
 
       for (let ch = 0; ch < channels; ch++) {
-        const srcData = seg.sourceBuffer.getChannelData(ch)
+        const srcData = sourceChannelData(seg.sourceBuffer, ch)
         const n = Math.min(copySamples, srcData.length - sourceSampleStart)
         for (let i = 0; i < n; i++) {
           const at = outBase + i

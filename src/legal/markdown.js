@@ -10,6 +10,8 @@
  *   > …             a callout
  *   ---             a rule
  *   | a | b |       a table: a header row, a `|---|:---:|` row, then body rows
+ *   ![alt](/src.jpg "caption")   an image, alone on its line: a <figure>, the
+ *                   caption (optional) under it; site paths and https only
  *   **bold**, _italic_ / *italic*, `code`, [text](url), bare https:// links
  *   <!-- … -->      comments — notes for editors, never shown
  *
@@ -102,6 +104,15 @@ export function renderMarkdown(source) {
       flushTable()
     }
     if (t.startsWith('|') && !para.length && !list && !quote.length) { table = { pending: t }; continue }
+    if ((m = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)$/.exec(t))) {
+      flushAll()
+      const src = /^(https:|\/)/i.test(m[2]) ? esc(m[2]) : ''
+      if (src) {
+        const cap = m[3] ? `<figcaption>${inline(m[3])}</figcaption>` : ''
+        out.push(`<figure><img src="${src}" alt="${esc(m[1])}" loading="lazy" decoding="async" />${cap}</figure>`)
+      }
+      continue
+    }
     if ((m = /^(#{1,4})\s+(.*)$/.exec(t))) {
       flushAll()
       const level = m[1].length

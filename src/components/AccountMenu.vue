@@ -13,7 +13,7 @@ import Icon from './ui/Icon.vue'
 const auth = useAuth()
 const { state, user } = auth
 const account = useAccountActions()
-const { displayName, initial, planLabel, isPaid, pastDue, subscriptionLine } = account
+const { displayName, initial, planLabel, isPaid, pastDue, subscriptionLine, trial } = account
 
 const open = ref(false)
 
@@ -78,13 +78,14 @@ function signOut() {
       <!-- Free accounts see the way up at all times, not only inside the menu.
            Outlined rather than filled: Save is the row's one filled button. -->
       <button
-        v-if="!isPaid && !state.accountError && state.account"
+        v-if="(!isPaid || trial) && !state.accountError && state.account"
         class="acct-upgrade inline-flex items-center max-sm:hidden"
-        title="See what Pro unlocks"
+        :title="trial ? 'Keep Pro after your trial' : 'See what Pro unlocks'"
         @click.stop="upgrade"
       >
         <svg viewBox="0 0 24 24" class="w-[12px] h-[12px]" fill="currentColor" aria-hidden="true"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 20.9l1.6-7L2 9.2l7.1-.6z"/></svg>
-        Upgrade
+        <!-- The invite trial says how long is left: the reason to upgrade now. -->
+        {{ trial ? `Pro trial · ${trial.daysLeft === 1 ? '1 day' : `${trial.daysLeft} days`} left` : 'Upgrade' }}
       </button>
       <!-- A failed payment is shown where it can't be missed, not only in
            the menu: Pro lapses if the card isn't fixed. -->
@@ -130,12 +131,12 @@ function signOut() {
         </div>
         <div class="py-1">
           <button
-            v-if="!isPaid"
+            v-if="!isPaid || trial"
             class="w-full text-left cursor-pointer px-4 py-[8px] transition-colors hover:bg-[rgba(255,255,255,.08)]"
             @click="upgrade"
           >
-            <span class="block text-[12px] font-semibold" style="color:#e0b84a">Upgrade to Pro</span>
-            <span class="block text-[11px] text-[rgba(255,255,255,.45)]">Unlock Pro tools and effect chain</span>
+            <span class="block text-[12px] font-semibold" style="color:#e0b84a">{{ trial ? 'Keep Pro' : 'Upgrade to Pro' }}</span>
+            <span class="block text-[11px] text-[rgba(255,255,255,.45)]">{{ trial ? 'Upgrade before your trial ends' : 'Unlock Pro tools and effect chain' }}</span>
           </button>
           <button
             class="w-full text-left cursor-pointer px-4 py-[8px] text-[12px] font-semibold transition-colors hover:bg-[rgba(255,255,255,.08)]"

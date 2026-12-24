@@ -43,6 +43,12 @@ let playbackStartTime = 0   // context time at which the current pass began
 let playbackOffset = 0      // timeline position at which the current pass began
 let animationFrameId = null
 
+// ⚠ A piece is scheduled this fraction of a sample SHORT. Pieces that meet
+// exactly on a sample made Chrome drop or double one there about every other
+// join, by which way the seconds rounded: a click no edit put there. Measured
+// against the source over 15 joins: 7 wrong samples without it, none with.
+const SEAM_GUARD_SAMPLES = 1e-4
+
 // Loop bookkeeping. `loopFrom` is the timeline position each *repeat* starts
 // from, which is not necessarily where the first pass started: playing a whole
 // file from the middle loops back to zero, not back to the middle.
@@ -137,7 +143,7 @@ function scheduleSegments(segments, from, to, at, audioContext, pass) {
       }
     }
 
-    node.start(scheduleAt, offset, playLen)
+    node.start(scheduleAt, offset, playLen - SEAM_GUARD_SAMPLES / seg.sourceBuffer.sampleRate)
     activeNodes.push({ node, endsAt: scheduleAt + playLen, pass })
   }
 }

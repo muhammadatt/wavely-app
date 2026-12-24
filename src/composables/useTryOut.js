@@ -203,6 +203,12 @@ export function useTryOut() {
       }
       selectAll()
       state.open = null
+      // `open=file` (an invite's chain gift): the file alone; the shared-chain
+      // card that came with it loads the chain.
+      if (!open.windowId) {
+        showToast('Your recording is open — load the chain on the card, then press Play')
+        return
+      }
       await openEffect(open.windowId, open.firstStep, 'your audio', true)
     } catch (err) {
       console.error('Open-with failed:', err)

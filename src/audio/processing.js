@@ -1,6 +1,8 @@
-import { getSegmentDuration } from './operations.js'
+import { getSegmentDuration, sourceChannelData } from './operations.js'
 import { applyGainSegments } from './dsp/autoLevel.js'
 import { playedSampleCount } from './dsp/fade.js'
+import { toMono } from './dsp/mono.js'
+import { mixChannels } from './dsp/channelMix.js'
 import { analysisWindow, analysedWholeRegion, regionPeakDb, voiceProfileSpans, concatChannelParts } from './analysisWindow.js'
 import { ensureLA2AWorklet } from './la2aWorkletLoader.js'
 import { LA2A_PREROLL_S } from './la2aProcessor.js'
@@ -147,12 +149,17 @@ export function renderRegionToBuffer(segments, start, end, sampleRate, channels)
     const sourceOffset = seg.sourceStart + (overlapStart - seg.outputStart)
     const destOffset = overlapStart - start
 
-    const sourceSampleStart = Math.floor(sourceOffset * sampleRate)
-    const destSampleStart = Math.floor(destOffset * sampleRate)
-    const copySamples = Math.floor((overlapEnd - overlapStart) * sampleRate)
+    // A piece runs from its own first sample to the NEXT piece's, both floored
+    // on the region's grid. Flooring its length by itself lost a sample
+    // whenever the fractions added up, and that hole, one zero between two
+    // pieces, is a click. The epsilon keeps a time that means sample n, and is
+    // stored as n − 1e-12, on n.
+    const sourceSampleStart = Math.floor(sourceOffset * sampleRate + 1e-6)
+    const destSampleStart = Math.floor(destOffset * sampleRate + 1e-6)
+    const copySamples = Math.floor((overlapEnd - start) * sampleRate + 1e-6) - destSampleStart
 
     for (let ch = 0; ch < channels; ch++) {
-      const srcData = seg.sourceBuffer.getChannelData(ch)
+      const srcData = sourceChannelData(seg.sourceBuffer, ch)
       // Clamp to actual buffer bounds, then bulk-copy via TypedArray.set().
       // This is orders of magnitude faster than a per-sample loop with
       // per-iteration bounds checks (effectively a memcpy vs. 32M JS calls).
@@ -389,6 +396,43 @@ export function renderFadeRegion(segments, start, end, { type, curve }, audioCon
       channelData.map(c => c.buffer),
     )
   })
+}
+
+/** The region as one channel (dsp/mono.js), as an AudioBuffer. */
+export function renderMono(segments, start, end, source, audioContext, sampleRate, channels) {
+  const mono = toMono(renderRegionToBuffer(segments, start, end, sampleRate, channels), source)
+  const buffer = audioContext.createBuffer(1, mono.length, sampleRate)
+  buffer.copyToChannel(mono, 0)
+  return buffer
+}
+
+function bufferOf(channelData, audioContext, sampleRate) {
+  const buffer = audioContext.createBuffer(channelData.length, channelData[0].length, sampleRate)
+  channelData.forEach((data, ch) => buffer.copyToChannel(data, ch))
+  return buffer
+}
+
+/** A region played backwards. */
+export function renderReversed(segments, start, end, audioContext, sampleRate, channels) {
+  // Only the samples that play: a render can carry a spare zero at its end,
+  // which would become a hole at the start.
+  const played = Math.max(1, playedSampleCount(end - start, sampleRate))
+  const data = renderRegionToBuffer(segments, start, end, sampleRate, channels)
+  return bufferOf(data.map(c => c.subarray(0, played).reverse()), audioContext, sampleRate)
+}
+
+/** A region with its polarity flipped. */
+export function renderInverted(segments, start, end, audioContext, sampleRate, channels) {
+  const data = renderRegionToBuffer(segments, start, end, sampleRate, channels)
+  for (const c of data) for (let i = 0; i < c.length; i++) c[i] = -c[i]
+  return bufferOf(data, audioContext, sampleRate)
+}
+
+/** A stereo region through the Channel Mixer. */
+export function renderChannelMix(segments, start, end, shares, audioContext, sampleRate) {
+  const data = renderRegionToBuffer(segments, start, end, sampleRate, 2)
+  const peak = mixChannels(data, shares)
+  return { buffer: bufferOf(data, audioContext, sampleRate), peak }
 }
 
 /**
@@ -1252,6 +1296,44 @@ const outputMakeupJob = ownedWorkerJob('phatassOutputMakeup', ['makeupDb', 'outP
 export const measurePhatassOutputMakeup = outputMakeupJob.run
 /** Terminate `owner`'s in-flight output-trim pass, if any; it rejects with `err.cancelled`. */
 export const cancelPhatassOutputMakeup = outputMakeupJob.cancel
+
+/**
+ * Every figure of the Statistics window for a region (`measureStatistics` in
+ * dsp/statistics.js). ⚠ ON A WORKER OF ITS OWN: the window may stay open beside
+ * a plugin, and its uncapped pass (~1 s a minute of stereo) would hold up every
+ * makeup measurement queued behind it in the shared one.
+ */
+const statisticsJob = ownedWorkerJob('measureStatistics', ['statistics'], 'statistics failed')
+export function measureRegionStatistics(segments, start, end, sampleRate, channels) {
+  return statisticsJob.run(segments, start, end, {}, sampleRate, channels).then(d => d.statistics)
+}
+
+/**
+ * Auto-Cue's scan over a region: `{ phrases, levels }`, phrases in REGION-LOCAL
+ * seconds. Pass `withLevels` to have Find Levels suggest the thresholds from
+ * the region itself and scan with them in the same pass.
+ *
+ * On the shared worker rather than its own: unlike Statistics this does not sit
+ * open beside a plugin — it is one scan on a click, and the user is waiting for
+ * it.
+ */
+const phrasesJob = ownedWorkerJob('findPhrases', ['phrases', 'levels'], 'phrase scan failed')
+export function findRegionPhrases(segments, start, end, settings, sampleRate, channels) {
+  return phrasesJob.run(segments, start, end, settings, sampleRate, channels)
+    .then(d => ({ phrases: d.phrases, levels: d.levels }))
+}
+/** Terminate the in-flight phrase scan, if any; it rejects with `err.cancelled`. */
+export const cancelRegionPhrases = phrasesJob.cancel
+
+/**
+ * The beat slicer's scan over a region: `{ transients, slices }`, both in
+ * REGION-LOCAL seconds.
+ */
+const transientsJob = ownedWorkerJob('findTransients', ['transients', 'slices'], 'the slice scan failed')
+export function findRegionTransients(segments, start, end, settings, sampleRate, channels) {
+  return transientsJob.run(segments, start, end, settings, sampleRate, channels)
+    .then(d => ({ transients: d.transients, slices: d.slices }))
+}
 
 /** Apply Air Band to a region. */
 export function applyAirBandRegion(segments, start, end, params, sampleRate, channels) {

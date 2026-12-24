@@ -41,7 +41,14 @@ function makeFakeContext() {
         connectedTo: null,
         connect(dest) { node.connectedTo = dest },
         disconnect() { disconnected.push(node) },
-        start(at, offset, duration) { started.push({ at, offset, duration, node }) },
+        // Every piece is scheduled 1e-4 of a sample short (SEAM_GUARD_SAMPLES,
+        // playback.js). Checked and put back here, so the tests below still
+        // compare the times that matter exactly.
+        start(at, offset, short) {
+          const duration = Math.round((short + 1e-4 / 48000) * 1e10) / 1e10
+          assert.ok(duration > short && duration - short < 1e-8, 'scheduled a hair short')
+          started.push({ at, offset, duration, node })
+        },
         stop(at) { stopped.push({ at: at ?? ctx.currentTime, node }) },
       }
       return node

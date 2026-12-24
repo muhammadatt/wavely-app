@@ -139,6 +139,12 @@ test('a refusal quotes what opening needs and what is free, not the decoded size
     fileName: 'a.wav', newBytes: 200e6, peakBytes: 900e6, poolBytes: 500e6, budgetBytes: GiB, mobile: true,
   })
   assert.match(crowded, /takes about 400 MB of memory, and about 574 MB is free\. Closing other files frees memory/)
+  assert.doesNotMatch(crowded, /clipboards/)
+  const clipped = importMessage('refuse', {
+    fileName: 'a.wav', newBytes: 200e6, peakBytes: 900e6, poolBytes: 500e6, clipBytes: 490e6, budgetBytes: GiB, mobile: true,
+  })
+  assert.match(clipped, /Clearing your clipboards frees 490 MB/)
+  assert.doesNotMatch(clipped, /Closing other files/, 'only the clipboards hold anything worth freeing')
 })
 
 test('checkImport reports the decode peak alongside the verdict', () => {
@@ -157,7 +163,7 @@ test('a warning names the file and its size', () => {
 
 test('memory warnings and refusals are shown as warnings, not with the success tick', () => {
   const src = readFileSync(new URL('../../src/composables/useFileImport.js', import.meta.url), 'utf8')
-  assert.match(src, /showToast\(message, action === 'refuse' \? 12000 : 9000, \{ tone: 'warn' \}\)/)
+  assert.match(src, /showToast\(message, action === 'refuse' \? 12000 : 9000, \{ tone: 'warn', action: clear \}\)/)
 })
 
 // ── Wiring ───────────────────────────────────────────────────────────────────

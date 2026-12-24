@@ -1,7 +1,12 @@
 <script setup>
 import { useEditorState } from '../composables/useEditorState.js'
 
-const { state } = useEditorState()
+const { state, dismissToast } = useEditorState()
+
+function act(toast) {
+  dismissToast(toast.id)
+  toast.action.run()
+}
 </script>
 
 <template>
@@ -19,12 +24,27 @@ const { state } = useEditorState()
         <svg v-if="toast.tone === 'warn'" viewBox="0 0 24 24" class="w-[15px] h-[15px] fill-none shrink-0" stroke="#e0b84a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></svg>
         <svg v-else viewBox="0 0 24 24" class="w-[15px] h-[15px] fill-none shrink-0" stroke="#5df0b0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
         {{ toast.message }}
+        <button v-if="toast.action" type="button" class="toast-action" @click="act(toast)">{{ toast.action.label }}</button>
       </div>
     </TransitionGroup>
   </div>
 </template>
 
 <style scoped>
+.toast-action {
+  flex-shrink: 0;
+  min-height: 36px;
+  max-width: 96px;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .06);
+  font: 700 12px/1.2 'Inter', sans-serif;
+  color: #7fe9f6;
+  cursor: pointer;
+}
+.toast-action:hover { background: rgba(255, 255, 255, .12); }
+.toast-action:focus-visible { outline: 2px solid #35d3e6; outline-offset: 1px; }
 /* A sentence or two (an import refused for memory): wrap inside the screen
    instead of running off a phone's edge, which a one-line pill would. */
 .toast-long {

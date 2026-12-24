@@ -75,12 +75,14 @@ import removeHum from './remove-hum-from-audio.js'
 import addWarmth from './add-warmth-to-vocals.js'
 import makeVoiceClearer from './make-voice-clearer.js'
 import reduceHarsh from './reduce-harsh-audio.js'
+import removeEcho from './remove-echo-from-audio.js'
 import removeNoise from './remove-background-noise.js'
 import { MARKETING, publishedMarketingIds } from '../marketing/index.js'
 
 /** Slug → page, in the order the index lists them. */
 export const TOOLS = {
   'remove-background-noise': removeNoise,
+  'remove-echo-from-audio': removeEcho,
   'de-ess-audio': deEssAudio,
   'normalize-audio': normalizeAudio,
   'make-audio-louder': makeAudioLouder,
@@ -98,7 +100,7 @@ export const TOOLS = {
  * problem or the goal in the words people use, which doubles as link text.
  */
 export const TOOL_GROUPS = [
-  { id: 'noise', title: 'Noise and hum', slugs: ['remove-background-noise', 'remove-hum-from-audio'] },
+  { id: 'noise', title: 'Noise, echo and hum', slugs: ['remove-background-noise', 'remove-echo-from-audio', 'remove-hum-from-audio'] },
   { id: 'harsh', title: 'Harsh or hissy', slugs: ['de-ess-audio', 'reduce-harsh-audio'] },
   { id: 'level', title: 'Level and dynamics', slugs: ['normalize-audio', 'make-audio-louder', 'compress-vocals'] },
   { id: 'tone', title: 'Tone and warmth', slugs: ['add-warmth-to-vocals', 'make-voice-clearer'] },

@@ -1,6 +1,6 @@
 export default {
   eyebrow: 'Air EQ',
-  headline: 'Open, airy top end — silky, never harsh.',
+  headline: 'Open up a dull voice with smooth, airy top end',
   pitch: [
     'The wide, gentle air lift behind so many polished vocals: sparkle and openness that bring a voice closer, without a hint of harshness.',
   ],

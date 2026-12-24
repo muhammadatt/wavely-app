@@ -33,8 +33,11 @@ test('the toolbar is Edit, Level, Dynamics, Tone, Fix, then Master', () => {
 test('every operation sits in its menu, in order', () => {
   assert.deepEqual(layout(), {
     edit: [
-      'Clipboard: cut', 'Clipboard: copy', 'Clipboard: paste', 'Clipboard: select-all',
-      'Arrange: trim', 'Arrange: split', 'Arrange: silence',
+      'Clipboard: cut', 'Clipboard: copy', 'Clipboard: paste',
+      'Clipboard: copy-to-new', 'Clipboard: paste-to-new', 'Clipboard: clipboards', 'Clipboard: select-all',
+      'Arrange: trim', 'Arrange: markers', 'Arrange: beat-slicer', 'Arrange: silence', 'Arrange: insert-silence',
+      'Arrange: reverse', 'Arrange: selection-edges',
+      'Channels: convert-channels', 'Channels: channel-mixer', 'Channels: invert',
     ],
     level: ['normalize', 'loudness', 'fade', 'volume'],
     dynamics: ['auto-leveler', 'soft-clipper', 'opto-smooth', 'fet-punch', 'vox-pressor', 'scheps-parallel', 'inflator'],
@@ -45,7 +48,7 @@ test('every operation sits in its menu, in order', () => {
       'Noise: dereverb',
       'Harshness: de-esser', 'Harshness: clip-gain-deesser', 'Harshness: hf-limiter',
       'Pops & Hum: plosive', 'Pops & Hum: hum-remover',
-      'Analysis: spectrum-analyzer', 'Analysis: modula-kit',
+      'Analysis: spectrum-analyzer', 'Analysis: statistics', 'Analysis: modula-kit',
     ],
     null: ['plugin-chain'],
   })

@@ -1,6 +1,6 @@
 export default {
   eyebrow: 'High-frequency limiter',
-  headline: 'Tame harshness and keep every bit of sparkle.',
+  headline: 'Tame harshness without losing the sparkle',
   pitch: [
     'Piercing S sounds, sharp clicks and a top end that bites are held down only at the loudest moments — the rest stays bright and detailed.',
   ],

@@ -38,7 +38,7 @@ test('the shape holds: copy, a search description, the overview and its features
     assert.ok(p.overviewTitle.length <= 48 && !/[.]$/.test(p.overviewTitle) && p.overviewTitle !== 'Overview',
       `${id}.overviewTitle: a short line of its own, no full stop`)
     assert.ok(Array.isArray(p.overview) && p.overview.length === 2, `${id}.overview: design 3b is a lead paragraph and one more`)
-    assert.ok(Array.isArray(p.features) && p.features.length >= 8 && p.features.length <= 12, `${id}.features: 8–12 items (owner, December 2026)`)
+    assert.ok(Array.isArray(p.features) && p.features.length >= 7 && p.features.length <= 12, `${id}.features: 7–12 items (owner, December 2026)`)
     assert.equal(new Set(p.features.map(f => f.title)).size, p.features.length, `${id}: a feature title is listed twice`)
     for (const f of p.features) {
       assert.ok(f && typeof f.title === 'string' && typeof f.text === 'string', `${id}: a feature is { title, text }`)
@@ -181,4 +181,26 @@ test('a try-out never auto-plays the dry take of an effect that cannot be heard 
     if (!rendered.length || chainable.has(id)) continue
     assert.ok(TRY_OUT_FIRST_STEP[id], `${id}: no live preview, so its try-out needs a first step`)
   }
+})
+
+test('every rendered clip carries a saved waveform outline that decodes', async () => {
+  const { decodeSavedPeaks, encodeSavedPeaks, SAVED_PEAK_COLS } = await import('../../src/marketing/savedPeaks.js')
+  for (const id of Object.keys(MARKETING)) {
+    const path = `src/content/marketing/audio/${id}.json`
+    if (!existsSync(join(ROOT, path))) continue
+    for (const [sid, a] of Object.entries(json(path).samples)) {
+      assert.ok(a.peaks, `${id}/${sid}: no saved outline — run npm run marketing:peaks`)
+      const p = decodeSavedPeaks(a.peaks, 120)
+      assert.ok(p && p.off.length === 240 && p.on.length === 240, `${id}/${sid}: outline does not decode`)
+      assert.ok(Math.max(...p.off, ...p.on) > 0, `${id}/${sid}: outline is empty`)
+    }
+  }
+  // Round trip: a louder half draws louder, one scale for both takes.
+  const n = 44100, quiet = new Float32Array(n).map((_, i) => 0.1 * Math.sin(i / 7)), loud = quiet.map(v => v * 5)
+  const saved = encodeSavedPeaks([quiet], [loud])
+  assert.equal(saved.cols, SAVED_PEAK_COLS)
+  const p = decodeSavedPeaks(saved, SAVED_PEAK_COLS)
+  assert.ok(Math.abs(p.on[1] - 0.5) < 0.01 && Math.abs(p.off[1] - 0.1) < 0.01)
+  assert.equal(p.on[0], -p.on[1])
+  assert.equal(decodeSavedPeaks({ scale: 1, off: '%%', on: '' }, 10), null)
 })

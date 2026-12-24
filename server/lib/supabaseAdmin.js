@@ -22,8 +22,8 @@ export function getSupabaseAdmin({ supabaseUrl, serviceKey }) {
 }
 
 /**
- * Load the account record for an authenticated user: profile plus
- * subscriptions. Creates the profile if the sign-up trigger never ran (a user
+ * Load the account record for an authenticated user: profile, subscriptions
+ * and plan grants. Creates the profile if the sign-up trigger never ran (a user
  * who signed up before the migration was applied).
  */
 export async function loadAccount(admin, user) {
@@ -49,5 +49,18 @@ export async function loadAccount(admin, user) {
     .eq('user_id', user.id)
   if (subError) throw subError
 
-  return { profile, subscriptions: subscriptions ?? [] }
+  // Grants (the invite trial). A database without the invite-trial migration
+  // has no such table: that is "no grants", not a failed account load.
+  const { data: grants, error: grantError } = await admin
+    .from('plan_grants')
+    .select('plan, source, starts_at, ends_at, offer, offer_ends_at')
+    .eq('user_id', user.id)
+  if (grantError && !isMissingTable(grantError)) throw grantError
+
+  return { profile, subscriptions: subscriptions ?? [], grants: grantError ? [] : (grants ?? []) }
+}
+
+/** PostgREST's "relation does not exist" (a migration not applied yet). */
+export function isMissingTable(error) {
+  return error?.code === '42P01' || error?.code === 'PGRST205'
 }

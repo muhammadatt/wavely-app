@@ -12,7 +12,8 @@ import { readFileSync } from 'node:fs'
 import {
   MANIFEST_VERSION, buildManifest, bufferIdsOf, hasUnsavedEdits, isRestorableManifest,
   orphanedBufferIds, restoreSegments, snapshotDocument,
-} from '../../src/audio/sessionSnapshot.js'
+  holdsUnwritableWork,
+  worthKeeping} from '../../src/audio/sessionSnapshot.js'
 import { useEditorState } from '../../src/composables/useEditorState.js'
 
 const buf = (duration = 4) => ({ duration, sampleRate: 1000, numberOfChannels: 1, length: duration * 1000 })
@@ -108,4 +109,95 @@ test('restoreDocument opens the stored timeline as an unsaved file', () => {
 test('import passes the file so autosave can keep its bytes', () => {
   const src = readFileSync(new URL('../../src/composables/useFileImport.js', import.meta.url), 'utf8')
   assert.match(src, /sourceFile: file,/)
+})
+
+// ── Markers survive a restore ────────────────────────────────────────────────
+// Adding a marker bumps the document's revision, so marker work ALONE makes a
+// file read as unsaved and autosave keeps it. Before this, the snapshot left
+// `markers` out and restoreDocument never set it, so the file came back with
+// its timeline intact and every marker silently gone — autosave keeping a file
+// because of work it then dropped.
+
+test('a snapshot carries markers, points and ranges alike', () => {
+  const d = doc()
+  d.markers = [
+    { id: 'm1', start: 0.5, end: null, name: 'cue' },
+    { id: 'm2', start: 1, end: 3, name: 'Take One' },
+  ]
+  assert.deepEqual(snapshotDocument(d).markers, [
+    { id: 'm1', start: 0.5, end: null, name: 'cue' },
+    { id: 'm2', start: 1, end: 3, name: 'Take One' },
+  ])
+})
+
+test('a document with no markers snapshots an empty list, never undefined', () => {
+  assert.deepEqual(snapshotDocument(doc()).markers, [])
+})
+
+test('restoreDocument brings the markers back', () => {
+  const editor = useEditorState()
+  const A = buf()
+  const snap = snapshotDocument(Object.assign(doc(), {
+    markers: [
+      { id: 'm1', start: 0.5, end: null, name: 'cue' },
+      { id: 'm2', start: 1, end: 3, name: 'Take One' },
+    ],
+  }))
+  const id = editor.restoreDocument(snap, new Map([['A', A], ['B', buf()]]), { activate: true })
+  const back = editor.getDocument(id).markers
+  assert.equal(back.length, 2)
+  assert.deepEqual(back.map(m => m.name), ['cue', 'Take One'])
+  assert.equal(back[1].end, 3, 'a range keeps its end')
+  editor.closeDocument(id)
+})
+
+test('a marker past the restored end is clamped away, as an imported label is', () => {
+  const editor = useEditorState()
+  // The timeline is 4.5 s; a marker at 9 belongs to a longer recording.
+  const snap = snapshotDocument(Object.assign(doc(), {
+    markers: [{ id: 'm1', start: 9, end: null, name: 'gone' }],
+  }))
+  const id = editor.restoreDocument(snap, new Map([['A', buf()], ['B', buf()]]), { activate: true })
+  assert.deepEqual(editor.getDocument(id).markers, [])
+  editor.closeDocument(id)
+})
+
+test('an older manifest with no markers restores as an empty list', () => {
+  const editor = useEditorState()
+  const snap = snapshotDocument(doc())
+  delete snap.markers
+  const id = editor.restoreDocument(snap, new Map([['A', buf()], ['B', buf()]]), { activate: true })
+  assert.deepEqual(editor.getDocument(id).markers, [])
+  editor.closeDocument(id)
+})
+
+// ── Saving audio must not discard marker recovery ───────────────────────────
+// Found by Copilot's review of PR #243, and it is a silent data loss: markers
+// bump the revision, which is what made autosave keep the file; saving clears
+// that signal while writeTo() has written audio only. Add a marker, save,
+// reload — the markers were gone, with no unsaved-work warning.
+
+test('a SAVED document holding markers is still worth keeping', () => {
+  const saved = { revision: 7, savedRevision: 7, markers: [{ id: 'a', start: 1, end: null, name: '' }] }
+  assert.equal(hasUnsavedEdits(saved), false, 'it really is clean')
+  assert.equal(holdsUnwritableWork(saved), true)
+  assert.equal(worthKeeping(saved), true, 'autosave must not drop it')
+})
+
+test('a saved document with no markers is not kept', () => {
+  const saved = { revision: 7, savedRevision: 7, markers: [] }
+  assert.equal(worthKeeping(saved), false)
+  assert.equal(worthKeeping({ revision: 7, savedRevision: 7 }), false, 'markers absent entirely')
+})
+
+test('unsaved edits still decide on their own', () => {
+  assert.equal(worthKeeping({ revision: 8, savedRevision: 7, markers: [] }), true)
+})
+
+test('DIRTINESS IS NOT WIDENED, or a saved file reads as unsaved forever', () => {
+  // hasUnsavedEdits drives the tab dot, the close prompt and beforeunload. No
+  // save path can ever write markers, so folding them in would mark every
+  // saved file with a marker as permanently unsaved.
+  const saved = { revision: 7, savedRevision: 7, markers: [{ id: 'a', start: 1, end: null, name: '' }] }
+  assert.equal(hasUnsavedEdits(saved), false)
 })

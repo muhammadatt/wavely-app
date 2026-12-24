@@ -1,7 +1,7 @@
 export default {
   feature: 'autoLevel',
   eyebrow: 'Phrase leveler',
-  headline: 'Every sentence at the same level — without the squash.',
+  headline: 'Quiet sentences up, loud ones down, nothing squashed',
   pitch: [
     'Quiet sentences come up and loud ones come down, the way an editor rides clip gain by hand, while the life inside each phrase is left alone.',
   ],
@@ -21,7 +21,7 @@ export default {
     { title: 'Sets up the compressor', text: 'a steady level so the next stage works evenly' },
     { title: 'Sensible limits', text: 'caps on boost and cut, and a floor for silences' },
     { title: 'Last-run report', text: 'phrases found and the spread before and after' },
-    { title: 'One click', text: 'analyse, level and write in one Apply' },
+    { title: 'One click', text: 'analyze, level and write in one Apply' },
   ],
   samples: [
     {

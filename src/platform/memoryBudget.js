@@ -109,19 +109,23 @@ export function formatBytes(bytes) {
   return `${Math.max(1, Math.round(bytes / 1e6))} MB`
 }
 
+/** Below this, freeing it would not change a refusal, so the message leaves it out. */
+export const CLOSABLE_BYTES = 50e6
+
 /**
  * The message for a refused or warned import, or null for 'ok'.
  * @param {'ok'|'warn'|'refuse'} action
  */
-export function importMessage(action, { fileName, newBytes, peakBytes = newBytes, poolBytes = 0, budgetBytes, mobile }) {
+export function importMessage(action, { fileName, newBytes, peakBytes = newBytes, poolBytes = 0, clipBytes = 0, budgetBytes, mobile }) {
   if (action === 'refuse') {
     // The figure is what OPENING needs (the decode peak), which is what did
     // not fit; quoting the decoded size alone read as "423 MB of 1.1 GB".
-    const others = poolBytes >= 50e6 ? ' Closing other files frees memory.' : ''
+    const others = poolBytes - clipBytes >= CLOSABLE_BYTES ? ' Closing other files frees memory.' : ''
+    const clips = clipBytes >= CLOSABLE_BYTES ? ` Clearing your clipboards frees ${formatBytes(clipBytes)}.` : ''
     return `${fileName} is too long to open on this ${mobile ? 'phone or tablet' : 'device'}.`
       + ` Opening it takes about ${formatBytes(peakBytes - poolBytes)} of memory, and about`
       + ` ${formatBytes(Math.max(0, budgetBytes - poolBytes))} is free.${others}`
-      + ' Try a shorter file, or open this one on a computer.'
+      + (clips || ' Try a shorter file, or open this one on a computer.')
   }
   if (action === 'warn') {
     return `${fileName} uses about ${formatBytes(newBytes)} of memory. With the files already open,`

@@ -1,5 +1,7 @@
 {
   "rewrites": [
-    { "source": "/s/:id", "destination": "/s/index.html" }
+    { "source": "/s/:id", "destination": "/s/index.html" },
+    { "source": "/hi/:handle", "destination": "/hi/index.html" },
+    { "source": "/hi/:handle/:gift", "destination": "/hi/index.html" }
   ]
 }

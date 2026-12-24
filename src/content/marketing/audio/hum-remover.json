@@ -12,6 +12,12 @@
       "peakDb": {
         "off": -3.02,
         "on": -3.64
+      },
+      "peaks": {
+        "cols": 200,
+        "scale": 0.68454,
+        "off": "MrGZfYCDmFA3Gg4QqlqLfaN7dG1MNYItE5+WX01iVGOPXDVHiEl5cmVYWiZhDw4OzXyQk4lqc0u5vFxgpn6hV33IeyhcFA4ODmXAmIlLSg60uZZ4eFEdDv/LWH6SfWqPbHFXRl8ODg4OqI6jg1EbGKOldJuCf6qRbYygj4ucXDxVeFxkXUIaDg46ak5nYz9OHA4ODg4OK4m3mG0/FA6FMGJBXmR4colWDg4ODtKDqoaMjVt9WIBytVI3XnRgeUpba1JfMXRFFw4=",
+        "on": "Ko6XdmVtm1I4DAIImmF3Z6GBaGk2H2AqCqCXWj5OQ1iDXiA3gklySlQ6Ox9fAwICrGuMbpNVczy2qU5WeXWJU2PCgyBQDgICAmPBW1xCQALBt5pFOksVAu6vPnR+d1eMbVJXQFACAgIClnSVdVgUDYaRYHOehouCdICNgnuWXDRFXWBcSkEPAgIyVjNbUzhGCwICAgICKnmdgFM1CwJdMWI5VldiY4BQAgICAqhej1lef0tmSmZSnTcpYGRQZkBPYkdEK2s8DAI="
       }
     }
   }
