@@ -25,7 +25,6 @@ import { requestTogglePlayback } from '../../ui/transportBus.js'
 const {
   hasFile, hasSelection, markers, sliceCount, tooManySlices,
   isRange, markerEnd, markerLength,
-  prefix, seqStart,
   addPoint, addRange,
   deleteMarker, clearMarkers, convertToRange, convertToPoint,
   setPlayhead, setSelection,
@@ -267,14 +266,6 @@ function auditionRange(m) {
 
       <div class="mk-card">
         <span class="mk-caption">Export ranges</span>
-        <div class="mk-field">
-          <label class="mk-sub" for="mk-prefix">Name</label>
-          <input id="mk-prefix" v-model="prefix" type="text" spellcheck="false">
-        </div>
-        <div class="mk-field">
-          <label class="mk-sub" for="mk-seq">Start at</label>
-          <input id="mk-seq" v-model.number="seqStart" type="number" min="0" step="1">
-        </div>
         <BaseButton color="primary" :pill="false" block size="md" :disabled="sliceCount === 0 || isExporting || tooManySlices"
           :title="tooManySlices ? 'Too many ranges' : ''"
           @click="openExport">
@@ -283,8 +274,8 @@ function auditionRange(m) {
           <span v-else>No ranges to export</span>
         </BaseButton>
         <p class="mk-note">
-          One WAV per range, zipped, numbered from the name. You get the list
-          to check and edit first.
+          One WAV per range, zipped. Names, numbering and which ranges to
+          write are all in the list.
         </p>
       </div>
 

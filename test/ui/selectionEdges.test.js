@@ -133,14 +133,6 @@ test('a mono clip joined to a stereo one keeps both sides', () => {
   assert.ok(l.every((v, i) => Math.abs(v - 2 * r[i]) < 1e-6))
 })
 
-test('a split changes no sample', () => {
-  const editor = open()
-  const before = render(editor.state)[0]
-  editor.setPlayhead(1.23456789)
-  editor.performSplit()
-  assert.equal(editor.state.segments.length, 2)
-  assert.deepEqual(render(editor.state)[0], before)
-})
 
 test('a render has no hole between pieces that meet off the sample grid', () => {
   const ones = new FakeBuffer([new Float32Array(SR).fill(1)])

@@ -80,9 +80,20 @@ place (timeline only)", the cheap stand-in from before file export existed —
 and sat directly above Export ranges, reading like the control that splits a
 file into pieces. Splitting in place would only mean something in an editor
 where clips are objects you can grab and move; ours is selection-based.
-Cool Edit's Split by Markers meaning is Export ranges. ⚠ The plain **Split**
-operation (Edit → Arrange) is the same no-op today and was LEFT ALONE — it
-predates this work and is not ours to drop here.
+Cool Edit's Split by Markers meaning is Export ranges.
+
+⚠ **THE PLAIN SPLIT WENT TOO** (owner, December 2026, once the measurement
+above was in). Both halves were the same no-op: measured on a 6 s file, split
+at the playhead took 1 segment to 2 and split at the selection's edges took
+it to 3, and BOTH renders were bit-identical — same duration, same 264600
+samples. Gone with it: the rail panel, the registry entry, the phone's
+(dev-only) Split button, `useSelectionActions.split`, `performSplit` and
+`performSplitAtSelectionEdges`. `splitAtPlayhead` STAYS — cut and trim are
+built on it; it was the user-facing operation that had nothing to show for
+itself, not the primitive. ⚠ Guarded by `test/ui/splitRemoved.test.js`,
+because "every editor has Split" makes this an obvious-looking gap to
+re-fill and the reason it is absent cannot be seen from the UI. It comes
+back the day clips become objects you can grab and move.
 
 - **Split by Markers** (§11.4) opens a list of the files it will write, named
   from the markers and numbered, **each editable and each with a checkbox to

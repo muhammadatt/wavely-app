@@ -32,8 +32,6 @@ const EDITS = {
   performTrimAfter: e => e.performTrimAfter(),
   performSilence: e => e.performSilence(),
   performInsertSilence: e => e.performInsertSilence(0.5, 1),
-  performSplit: e => e.performSplit(),
-  performSplitAtSelectionEdges: e => e.performSplitAtSelectionEdges(),
   performCut: e => e.performCut(),
   performPaste: e => e.performPaste(0.5),
 }

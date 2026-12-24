@@ -1,6 +1,6 @@
 <script setup>
 import BaseButton from '../ui/BaseButton.vue'
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 
 import { useMarkers } from '../../composables/useMarkers.js'
 import { formatTimecode, formatSpan } from '../../utils/format.js'
@@ -23,7 +23,18 @@ import Icon from '../ui/Icon.vue'
 const {
   exportRows, closeExport, exportRanges, isExporting, exportProgress,
   setRowName, setRowIncluded, setAllIncluded, includedCount, duplicateNames,
+  prefix, seqStart, planExport,
 } = useMarkers()
+
+/**
+ * ⚠ NAMING LIVES HERE, NOT IN THE RAIL (owner, December 2026: a name field
+ * and a counter in the sidebar did not look like they belonged there). They
+ * describe the files in this list, so they sit above it and re-plan it as
+ * they are typed — you see the names you are choosing, not a preview you
+ * have to imagine. `planExport` carries edited rows across by marker id, so
+ * changing the prefix after renaming two rows does not throw those two away.
+ */
+watch([prefix, seqStart], () => planExport())
 
 function onKey(e) {
   if (e.key === 'Escape' && !isExporting.value) { e.stopPropagation(); closeExport() }
@@ -44,6 +55,17 @@ const isDuplicate = row => row.include && duplicateNames.value.has(row.name.trim
           :disabled="isExporting" @click="closeExport"
         ><Icon name="close" :size="12" :stroke-width="2.5" /></button>
       </header>
+
+      <div class="xr-naming">
+        <label class="xr-field">
+          <span>Name</span>
+          <input v-model="prefix" type="text" spellcheck="false" :disabled="isExporting">
+        </label>
+        <label class="xr-field xr-field--num">
+          <span>Start at</span>
+          <input v-model.number="seqStart" type="number" min="0" step="1" :disabled="isExporting">
+        </label>
+      </div>
 
       <div class="xr-bar">
         <span class="xr-count">
@@ -159,4 +181,19 @@ const isDuplicate = row => row.include && duplicateNames.value.has(row.name.trim
 
 .xr-foot { display: flex; justify-content: flex-end; gap: 8px; }
 
+
+.xr-naming { display: flex; gap: 10px; align-items: flex-end; }
+.xr-field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.xr-field--num { flex: 0 0 84px; }
+.xr-field > span {
+  font: 600 9px/1 'JetBrains Mono', monospace; letter-spacing: .14em;
+  text-transform: uppercase; color: rgba(255, 255, 255, .4);
+}
+.xr-field input {
+  width: 100%; padding: 7px 9px; border-radius: 7px;
+  background: rgba(0, 0, 0, .25); border: 1px solid rgba(255, 255, 255, .1);
+  color: #eaf6f8; font-size: 12px;
+}
+.xr-field input:focus { outline: none; border-color: rgba(53, 211, 230, .55); }
+.xr-field input:disabled { opacity: .5; }
 </style>

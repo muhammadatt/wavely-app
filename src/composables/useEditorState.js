@@ -990,22 +990,6 @@ export function useEditorState() {
     return true
   }
 
-  function performSplit() {
-    if (editBlockedByProcessing()) return false
-    pushUndo('split')
-    state.segments = splitAtPlayhead(state.segments, onGrid(state.playhead))
-    return true
-  }
-
-  function performSplitAtSelectionEdges() {
-    if (!state.selection || editBlockedByProcessing()) return false
-    pushUndo('split at selection edges')
-    let segs = splitAtPlayhead(state.segments, onGrid(state.selection.start))
-    segs = splitAtPlayhead(segs, onGrid(state.selection.end))
-    state.segments = segs
-    return true
-  }
-
   /** The audio in [start, end) of the active file, with what a file made of it needs. */
   function clipOf(start, end) {
     const { name, currentFile } = activeDocument.value
@@ -1684,8 +1668,6 @@ export function useEditorState() {
     performInsertSilence,
     setFileChannels,
     performMakeStereo,
-    performSplit,
-    performSplitAtSelectionEdges,
     performCut,
     performCopy,
     performPaste,

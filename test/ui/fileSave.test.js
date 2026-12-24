@@ -52,7 +52,7 @@ test('an edit dirties it and a save cleans it', () => {
   editor.markDocumentSaved(docId)
   assert.equal(editor.documentHasUnsavedWork(docId), false)
 
-  editor.performSplit()
+  editor.performInsertSilence(0.5, 1)
   assert.equal(editor.documentHasUnsavedWork(docId), true)
 })
 
@@ -67,7 +67,7 @@ test('undoing back to the saved state reports clean again, and redo re-dirties',
   editor.performCut()
   editor.markDocumentSaved(docId)
 
-  editor.performSplit()
+  editor.performInsertSilence(0.5, 1)
   assert.equal(editor.documentHasUnsavedWork(docId), true)
 
   editor.undo()
@@ -83,7 +83,7 @@ test('undoing past the save point is still unsaved work', () => {
 
   editor.state.selection = { start: 1, end: 2 }
   editor.performCut()
-  editor.performSplit()
+  editor.performInsertSilence(0.5, 1)
   editor.markDocumentSaved(docId)
 
   editor.undo()
@@ -207,7 +207,7 @@ test('a save marks the revision it rendered, so an edit made while it encoded st
   editor.state.selection = { start: 1, end: 2 }
   editor.performCut()
   const rendered = editor.getDocument(docId).revision
-  editor.performSplit() // an edit landing while the worker encodes
+  editor.performInsertSilence(0.5, 1) // an edit landing while the worker encodes
   editor.markDocumentSaved(docId, rendered)
   assert.equal(editor.documentHasUnsavedWork(docId), true)
   editor.markDocumentSaved(docId)

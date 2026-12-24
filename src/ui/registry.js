@@ -7,7 +7,6 @@ import SelectionEdgesPanel from '../components/panels/SelectionEdgesPanel.vue'
 import ChannelMixerPanel from '../components/panels/ChannelMixerPanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
 import VolumePanel from '../components/panels/VolumePanel.vue'
-import SplitPanel from '../components/panels/SplitPanel.vue'
 import SlicerPanel from '../components/panels/SlicerPanel.vue'
 import MarkersPanel from '../components/panels/MarkersPanel.vue'
 import PresetsPanel from '../components/panels/PresetsPanel.vue'
@@ -289,20 +288,6 @@ const ALL_OPERATIONS = [
     quick: editor => {
       if (editor.performTrimToSelection()) editor.showToast('Trimmed to selection')
     },
-  },
-  {
-    // Was a top-level toolbar category of its own; it is one edit among the
-    // others, so it lives in the Edit list now.
-    id: 'split',
-    label: 'Split',
-    desc: 'Split at playhead or edges',
-    category: 'edit',
-    group: 'Arrange',
-    icon: 'split',
-    keywords: ['divide', 'cut', 'separate', 'clips', 'pieces', 'playhead', 'razor'],
-    requires: 'file',
-    surface: 'rail',
-    component: SplitPanel,
   },
   {
     id: 'markers',
