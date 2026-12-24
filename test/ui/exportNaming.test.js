@@ -33,12 +33,8 @@ test('TYPING A NAME RE-PLANS THE LIST, or the fields would describe nothing', ()
   assert.match(dialog, /watch\(\[prefix, seqStart\], \(\) => planExport\(\)\)/)
 })
 
-test('and a re-plan keeps a row the user renamed', () => {
-  // Otherwise changing the prefix after renaming two rows throws those two
-  // away. planExport carries edits across by marker id.
-  const markers = read('../../src/composables/useMarkers.js')
-  const fn = markers.slice(markers.indexOf('function planExport'))
-  const body = fn.slice(0, fn.indexOf('\n  }\n'))
-  assert.match(body, /r\.edited/)
-  assert.match(body, /edited\.get\(row\.id\)/)
-})
+// What a re-plan keeps — a typed name, an unticked row — is behaviour, not
+// wording, and lives in test/ui/exportPlan.test.js against the real
+// composable. This file asserted the old implementation by name (`r.edited`)
+// and broke when that flag was split in two, which is the wrong thing for a
+// test to notice.

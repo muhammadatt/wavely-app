@@ -120,17 +120,37 @@ export function useMarkers() {
    * prefix after renaming two rows does not throw those two away.
    */
   function planExport() {
-    const edited = new Map(exportRows.value
-      .filter(r => r.edited)
-      .map(r => [r.id, { name: r.name, include: r.include }]))
+    // ⚠ RENAMING A ROW AND TICKING ONE ARE DIFFERENT INTENTIONS, and one flag
+    // for both broke the Name field: ticking marked the row "edited", so a
+    // re-plan kept its OLD name. Untick row 2, type a new prefix, and rows 1
+    // and 3 renamed while 2 did not; worse, All / None flagged every row at
+    // once and the field then did nothing at all. `nameEdited` is set only
+    // where a name is typed. Inclusion is carried across on its own, because
+    // a row you unticked should stay unticked through a rename.
+    const kept = new Map(exportRows.value.map(r => [r.id, r]))
+    // ⚠ AN EMPTY FIELD IS NOT ZERO. `v-model.number` leaves '' in place when
+    // the input is cleared, and Number('') is 0 — so coercing first would
+    // silently renumber the batch from 0 the moment the field was emptied.
+    const raw = typeof seqStart.value === 'string' ? seqStart.value.trim() : seqStart.value
+    const n = raw === '' || raw === null || raw === undefined
+      ? NaN
+      : Math.round(Number(raw))
     exportRows.value = slicePlan({
       markers: state.markers,
       currentFile: state.currentFile,
       prefix: prefix.value,
-      seqStart: Math.max(0, Math.round(seqStart.value) || 1),
+      // ⚠ Number.isFinite, not `|| 1`: zero is falsy, so an explicit 0 was
+      // taken for "no value" and became 1 while the field went on showing 0.
+      seqStart: Number.isFinite(n) && n >= 0 ? n : 1,
     }).map((row) => {
-      const was = edited.get(row.id)
-      return was ? { ...row, ...was, edited: true } : { ...row, edited: false }
+      const was = kept.get(row.id)
+      if (!was) return { ...row, nameEdited: false }
+      return {
+        ...row,
+        name: was.nameEdited ? was.name : row.name,
+        include: was.include,
+        nameEdited: !!was.nameEdited,
+      }
     })
     return exportRows.value
   }
@@ -151,18 +171,17 @@ export function useMarkers() {
     const row = exportRows.value.find(r => r.id === id)
     if (!row) return
     row.name = name
-    row.edited = true
+    row.nameEdited = true
   }
 
   function setRowIncluded(id, include) {
     const row = exportRows.value.find(r => r.id === id)
     if (!row) return
     row.include = include
-    row.edited = true
   }
 
   function setAllIncluded(include) {
-    for (const row of exportRows.value) { row.include = include; row.edited = true }
+    for (const row of exportRows.value) row.include = include
   }
 
   const includedCount = computed(() => exportRows.value.filter(r => r.include).length)
@@ -178,7 +197,16 @@ export function useMarkers() {
   })
 
   async function exportRanges() {
-    if (isExporting.value || sliceCount.value === 0) return
+    if (isExporting.value) return
+    // ⚠ `sliceCount` is live and `exportRows` is a snapshot, so the two can
+    // disagree — and this used to return with no toast and no state change, a
+    // primary button that did nothing and said nothing. Every other refusal
+    // below reports itself; so does this one.
+    if (sliceCount.value === 0) {
+      showToast('Those ranges are gone — nothing to export')
+      closeExport()
+      return
+    }
     if (tooManySlices.value) {
       showToast(`That is ${sliceCount.value} ranges — more than ${MAX_SLICES}`)
       return

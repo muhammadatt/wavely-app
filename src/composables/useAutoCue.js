@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { useEditorState } from './useEditorState.js'
 import { phraseSettings, resetPhraseSettings } from './phraseSettings.js'
@@ -264,6 +264,25 @@ export function useAutoCue() {
       + ` — ${result.seconds.toFixed(1)} s`)
     return result
   }
+
+  /**
+   * ⚠ A SCAN IS ONLY TRUE OF THE TIMELINE IT RAN ON. `silences` holds absolute
+   * timeline seconds, and this rail is not modal — the waveform stays live, so
+   * a cut between Find silences and Delete them left the panel showing counts
+   * for coordinates that had moved. Deleting them then took out speech and
+   * reported success (measured: a 10 s file cut to 2 s first came out at
+   * 3.51 s instead of ~4.5 s).
+   *
+   * ⚠ ON THE SEGMENTS, NOT THE REVISION. The revision counts marker commits
+   * too, and marking phrases moves no audio — keying on it would throw the
+   * scan away the moment its own results were marked. Every timeline edit
+   * assigns a new `segments` array; nothing else does.
+   */
+  watch(() => state.segments, () => {
+    silences.value = []
+    silenceIndex.value = -1
+    lastScan.value = null
+  })
 
   function resetSettings() {
     resetPhraseSettings()

@@ -158,3 +158,51 @@ test('the playhead is pulled back onto the shortened timeline', () => {
   assert.ok(editor.state.playhead <= dur(editor) + 1e-9,
     `playhead ${editor.state.playhead} is past the end ${dur(editor)}`)
 })
+
+// ── A scan is only true of the timeline it ran on ───────────────────────────
+// Found in review of PR #243, and measured: Find silences on a 10 s file,
+// cut 0–2 s on the waveform, then Delete them — the file came out at 3.51 s
+// instead of the ~4.5 s a rescan gives, because the held spans still pointed
+// at the old coordinates. The panel went on reporting "4 silences, 5.49 s".
+
+const { useAutoCue } = await import('../../src/composables/useAutoCue.js')
+const { nextTick } = await import('vue')
+
+test('a timeline edit throws the held silences away', async () => {
+  const editor = tenSeconds()
+  const cue = useAutoCue()
+  cue.silences.value = [{ start: 0, end: 1 }, { start: 2.5, end: 4 }]
+  cue.silenceIndex.value = 1
+
+  editor.performDeleteSpans([{ start: 0, end: 2 }])
+  await nextTick()
+
+  assert.deepEqual(cue.silences.value, [], 'stale spans must not survive an edit')
+  assert.equal(cue.silenceIndex.value, -1)
+  assert.equal(cue.lastScan.value, null, 'and the panel must stop reporting them')
+})
+
+test('ON THE SEGMENTS, NOT THE REVISION — marking phrases keeps the scan', async () => {
+  // The revision counts marker commits too, and marking a phrase moves no
+  // audio. Keyed on the revision, findPhrasesAndMark would throw away the
+  // scan whose results it had just marked.
+  const editor = tenSeconds()
+  const cue = useAutoCue()
+  cue.silences.value = [{ start: 0, end: 1 }]
+  const before = editor.state.revision
+
+  editor.dropMarker(3)
+  await nextTick()
+
+  assert.ok(editor.state.revision !== before, 'a marker commit does bump the revision')
+  assert.deepEqual(cue.silences.value, [{ start: 0, end: 1 }], 'but the audio did not move')
+})
+
+test('deleting with nothing held refuses rather than guessing', () => {
+  const editor = tenSeconds()
+  const cue = useAutoCue()
+  cue.silences.value = []
+  const before = getTimelineDuration(editor.state.segments)
+  assert.equal(cue.deleteSilences(), null)
+  assert.equal(getTimelineDuration(editor.state.segments), before)
+})

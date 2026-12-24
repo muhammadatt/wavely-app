@@ -1,6 +1,6 @@
 <script setup>
 import BaseButton from '../ui/BaseButton.vue'
-import { onMounted, onUnmounted, watch } from 'vue'
+import { watch } from 'vue'
 
 import { useMarkers } from '../../composables/useMarkers.js'
 import { formatTimecode, formatSpan } from '../../utils/format.js'
@@ -36,11 +36,9 @@ const {
  */
 watch([prefix, seqStart], () => planExport())
 
-function onKey(e) {
-  if (e.key === 'Escape' && !isExporting.value) { e.stopPropagation(); closeExport() }
-}
-onMounted(() => window.addEventListener('keydown', onKey, true))
-onUnmounted(() => window.removeEventListener('keydown', onKey, true))
+// Escape is the shell's Escape ladder (editorShell's closeTopModal), which
+// also guards the write in progress. A private capture listener here was a
+// second mechanism for one job, and it hid the dialog from `modalOpen`.
 
 const isDuplicate = row => row.include && duplicateNames.value.has(row.name.trim().toLowerCase())
 </script>

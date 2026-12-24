@@ -17,6 +17,7 @@ import { installPerFilePluginSettings } from './perFilePluginSettings.js'
 import { useMobileSheets } from './useMobileSheets.js'
 import { useFormFactor } from './useFormFactor.js'
 import { useTransientNav } from './useTransientNav.js'
+import { useMarkers } from './useMarkers.js'
 import { requestTogglePlayback } from '../ui/transportBus.js'
 import { createBackGuard } from '../platform/backGuard.js'
 import { takeEdgeSwipe, clearEdgeSwipe } from '../platform/edgeSwipe.js'
@@ -43,6 +44,10 @@ export function installEditorShell() {
   const { closeTopWindow, anyWindowOpen } = useWindows()
   const { fileSheetOpen, closeFileSheet, effectsMenuOpen, closeEffectsMenu } = useMobileSheets()
   const { layout, isPhone } = useFormFactor()
+  // The export dialog is a scrim over everything, so it belongs on the Escape
+  // ladder and in `modalOpen` with the other dialogs. Its refs are
+  // module-level, so this instance sees the one the panel opened.
+  const { exportOpen, closeExport, isExporting } = useMarkers()
 
   const NUDGE_SECONDS = 1
   const NUDGE_SECONDS_COARSE = 5
@@ -63,6 +68,9 @@ export function installEditorShell() {
     // opens without focus, so the ladder closes it too.
     if (effectsMenuOpen.value) { closeEffectsMenu(); return true }
     if (fileSheetOpen.value) { closeFileSheet(); return true }
+    // Not while it is writing files: a half-written archive is worse than a
+    // dialog that will not close.
+    if (exportOpen.value) { if (!isExporting.value) closeExport(); return true }
     if (closeTopWindow()) return true
     if (appState.saveDialog) { appState.saveDialog = null; return true }
     if (appState.filesPanelOpen) { appState.filesPanelOpen = false; return true }
@@ -74,9 +82,13 @@ export function installEditorShell() {
     // throughout or every Shift-modified shortcut silently never fires.
     const key = e.key.toLowerCase()
     const inText = isTextField(e.target)
+    // ⚠ EVERY SCRIM BELONGS HERE. The export dialog was missing, so Ctrl+Z,
+    // M, Space, Delete and the bracket keys all reached the document under
+    // it — four undos took the markers to 0 while the dialog went on listing
+    // three rows and offering to export them.
     const modalOpen = anyWindowOpen.value || appState.commandPaletteOpen ||
       appState.contextMenu || appState.filesPanelOpen ||
-      appState.saveDialog || effectsMenuOpen.value
+      appState.saveDialog || effectsMenuOpen.value || exportOpen.value
 
     // Escape — close the top modal, then the selection, then the rail.
     if (e.key === 'Escape') {
