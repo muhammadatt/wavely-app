@@ -76,6 +76,9 @@ const props = defineProps({
   // second lighter.
   brandLead: { type: String, required: true },
   brandTail: { type: String, default: '' },
+  // A shorter tail for a phone held upright, where a long name pushes the
+  // header's buttons off the sheet. The accessible name keeps the full one.
+  brandTailShort: { type: String, default: null },
   // Run the tail straight on from the lead (no space): one word in two
   // weights, e.g. "VOX" + "PRESSOR".
   brandJoined: { type: Boolean, default: false },
@@ -777,7 +780,7 @@ function requestClose() {
              per-plugin hue tint was dropped). A non-breaking space keeps a
              two-word mark on one line. -->
         <span class="win-brand-m">
-          {{ brandLead }}<template v-if="brandTail">{{ brandSep ? '\u00a0' : '' }}<span class="win-brand-m-tail">{{ brandTail }}</span></template>
+          {{ brandLead }}<template v-if="brandTail">{{ brandSep ? '\u00a0' : '' }}<span class="win-brand-m-tail">{{ narrowSheet && brandTailShort != null ? brandTailShort : brandTail }}</span></template>
         </span>
         <!-- Chain membership: a chain glyph with the slot's number, by the name
              because it says what THIS copy is (owner, November 2026: the

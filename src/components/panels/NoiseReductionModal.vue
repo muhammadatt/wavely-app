@@ -113,6 +113,7 @@ const { applyAndClose } = usePluginWindow({ apply, closeModal, closeOnlyOnSucces
     design="modula"
     brand-lead="VOXCLEAR"
     brand-tail="AI NOISE REDUCTION"
+    brand-tail-short="AI"
     :show-engage="false"
     offline
     show-apply
