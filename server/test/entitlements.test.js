@@ -231,6 +231,24 @@ test('the plan resolver: an invite trial grant gives Pro while it lasts', async 
   assert.equal(await planFor('u1'), 'free', 'the trial simply ends')
 })
 
+test('the plan resolver keeps a free answer only briefly, so a claimed trial lands', async () => {
+  let clock = Date.parse('2026-12-21T00:00:00Z')
+  const tables = { subscriptions: [], plan_grants: [] }
+  const admin = {
+    from: (t) => ({ select: () => ({ eq: async (_c, id) => ({ data: tables[t].filter(r => r.user_id === id), error: null }) }) }),
+  }
+  const planFor = createPlanResolver(admin, { ttlMs: 60_000, freeTtlMs: 10_000, now: () => clock })
+  assert.equal(await planFor('u1'), 'free')
+  // claim_invite_trial runs in the database: the server is never told.
+  tables.plan_grants.push({ user_id: 'u1', plan: 'pro', starts_at: '2026-12-20T00:00:00Z', ends_at: '2026-12-21T00:00:30Z' })
+  clock += 5_000
+  assert.equal(await planFor('u1'), 'free', 'still cached')
+  clock += 6_000
+  assert.equal(await planFor('u1'), 'pro', 'the trial lands within the free TTL')
+  clock = Date.parse('2026-12-21T00:00:31Z')
+  assert.equal(await planFor('u1'), 'free', 'and ends at its own end, not a TTL later')
+})
+
 test('the plan resolver treats a missing plan_grants table as no grants', async () => {
   const admin = {
     from: (t) => ({ select: () => ({ eq: async () => (t === 'plan_grants' ? { data: null, error: { code: '42P01', message: 'relation does not exist' } } : { data: [], error: null }) }) }),

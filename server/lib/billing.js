@@ -315,6 +315,7 @@ export function createBilling({ stripe, admin, prices, coupons = {}, onPlanChang
   async function listOffers({ ttlMs = 10 * 60_000 } = {}) {
     if (offerCache && now() - offerCache.at < ttlMs) return offerCache.list
     const list = []
+    let failed = false
     for (const [id, byInterval] of Object.entries(coupons)) {
       const terms = OFFERS[id]
       if (!terms) continue
@@ -328,10 +329,13 @@ export function createBilling({ stripe, admin, prices, coupons = {}, onPlanChang
           }
         } catch (err) {
           console.warn(`[billing] ${interval} coupon for ${id} could not be read: ${err?.message ?? err}`)
+          failed = true
         }
       }
     }
-    offerCache = { list, at: now() }
+    // A lookup that failed (a network blip) is retried on the next request
+    // rather than hiding the offer from everyone for the whole TTL.
+    if (!failed) offerCache = { list, at: now() }
     return list
   }
 

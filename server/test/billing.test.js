@@ -280,6 +280,17 @@ test('listOffers advertises an offer only when its coupon matches OFFERS', async
   assert.deepEqual(await setup({ coupons: { invite_year_50: { yearly: 'missing' } } }).billing.listOffers(), [])
 })
 
+test('listOffers does not cache a list cut short by a failed coupon lookup', async () => {
+  let fail = true
+  const stripe = fakeStripe({ coupons: { coup_50: { id: 'coup_50', percent_off: 50, duration: 'once', valid: true } } })
+  const retrieve = stripe.coupons.retrieve
+  stripe.coupons.retrieve = async (id) => { if (fail) throw new Error('network'); return retrieve(id) }
+  const { billing } = setup({ coupons: { invite_year_50: { yearly: 'coup_50' } }, stripe })
+  assert.deepEqual(await billing.listOffers(), [])
+  fail = false
+  assert.deepEqual(await billing.listOffers(), [{ id: 'invite_year_50', plan: 'pro', interval: 'yearly', percentOff: 50 }], 'retried, not served from cache')
+})
+
 test('completeCheckout syncs at once, but only for the session’s own user', async () => {
   const stripe = fakeStripe({
     subs: { sub_1: stripeSub() },

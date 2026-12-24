@@ -274,7 +274,9 @@ export function recommend(answers = {}, { gift = null } = {}) {
   const stageOf = effect => (CHAINABLE.has(effect) ? 'chain' : BEFORE_CHAIN.has(effect) ? 'before' : 'after')
   if (gift) add({ effect: gift, painIds: [], why: null, sampleIds: [], stage: stageOf(gift), gift: true })
   let pains = pickedPains(answers).map(id => byId(PAINS, id)).filter(p => p.effect)
-  if (!pickedPains(answers).length) pains = (DEFAULT_PAINS[answers.making] ?? DEFAULT_PAINS['*']).map(id => byId(PAINS, id))
+  // Nothing picked, or only problems with no effect of their own ("editing
+  // takes too long", whose fix is the chain itself): the fixes most voices need.
+  if (!pains.length) pains = (DEFAULT_PAINS[answers.making] ?? DEFAULT_PAINS['*']).map(id => byId(PAINS, id))
   // Uneven loudness and a studio sound share VoxPressor: one step, both problems.
   for (const p of pains) {
     add({ effect: p.effect, painIds: [p.id], why: p.why, sampleIds: sampleIdsFor(p), stage: stageOf(p.effect) })

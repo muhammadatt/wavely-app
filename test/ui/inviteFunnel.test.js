@@ -75,7 +75,9 @@ test('the plan is a chain: each problem’s fix once, in the order the audio goe
   assert.deepEqual(recommend({ pains: ['polish'] }).map(c => c.effect), ['vox-pressor'])
   // "Editing takes too long" is what the chain itself fixes: no step of its own.
   assert.deepEqual(recommend({ pains: ['slow', 'hum'] }).map(c => c.effect), ['hum-remover'])
-  assert.deepEqual(recommend({ pains: ['slow'] }), [])
+  // Only that picked: the default fixes, never an empty plan under a chain headline.
+  assert.deepEqual(recommend({ pains: ['slow'] }).map(c => c.effect), recommend({}).map(c => c.effect))
+  assert.ok(recommend({ pains: ['slow'] }).length > 0)
   // Nothing picked: a default per segment, in chain order.
   assert.deepEqual(recommend({ making: 'podcast', pains: [] }).map(c => c.effect), ['spectral-denoise', 'de-esser', 'vox-pressor'])
   assert.equal(recommend({}).length, 3)
@@ -112,7 +114,6 @@ test('the chain link: the chain steps alone, in order, at their defaults, and it
   })
   assert.equal(chainName({}), 'My crisp.fm setup')
   assert.equal(chainPayload([], {}), null)
-  assert.equal(chainPayload(recommend({ pains: ['slow'] }), {}), null)
   assert.deepEqual(await decodeShare(await encodeShare(payload)), payload)
   // The "Your setup" label survives the link; any other value is dropped.
   assert.equal(payload.from, 'setup')
