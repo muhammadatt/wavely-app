@@ -150,7 +150,41 @@ test('buildMeResponse prefers the profile and exposes only the granting subscrip
     user: { id: USER_ID, email: 'profile@example.com', displayName: 'Ann', createdAt: '2026-10-20T00:00:00Z' },
     plan: 'pro',
     subscription: { plan: 'pro', status: 'active', currentPeriodEnd: '2026-11-20T00:00:00Z', cancelAtPeriodEnd: false },
+    trial: null,
+    offer: null,
   })
+})
+
+test('resolvePlan: a plan grant gives its plan only while it is in effect', () => {
+  const now = Date.parse('2026-12-21T12:00:00Z')
+  const grant = { plan: 'pro', source: 'invite', starts_at: '2026-12-20T00:00:00Z', ends_at: '2026-12-27T00:00:00Z' }
+  assert.equal(resolvePlan([], [grant], now).plan, 'pro')
+  assert.equal(resolvePlan([], [grant], now).grant, grant)
+  assert.equal(resolvePlan([], [grant], Date.parse('2026-12-27T00:00:00Z')).plan, 'free', 'over at ends_at')
+  assert.equal(resolvePlan([], [grant], Date.parse('2026-12-19T00:00:00Z')).plan, 'free', 'not before starts_at')
+  assert.equal(resolvePlan([], [{ ...grant, plan: 'platinum' }], now).plan, 'free', 'an unknown plan grants nothing')
+  const sub = { plan: 'pro', status: 'active' }
+  assert.equal(resolvePlan([sub], [grant], now).subscription, sub, 'a subscription still reports itself')
+})
+
+test('buildMeResponse: the invite trial and its offer, and a subscriber sees neither', () => {
+  const now = Date.parse('2026-12-21T12:00:00Z')
+  const grants = [{ plan: 'pro', source: 'invite', starts_at: '2026-12-20T00:00:00Z', ends_at: '2026-12-27T00:00:00Z', offer: 'invite_year_50', offer_ends_at: '2026-12-27T00:00:00Z' }]
+  const profile = { email: 'a@example.com', display_name: null, created_at: null }
+  const trial = buildMeResponse({ id: USER_ID }, { profile, subscriptions: [], grants }, now)
+  assert.equal(trial.plan, 'pro')
+  assert.equal(trial.subscription, null)
+  assert.deepEqual(trial.trial, { plan: 'pro', source: 'invite', endsAt: '2026-12-27T00:00:00Z' })
+  assert.deepEqual(trial.offer, { id: 'invite_year_50', endsAt: '2026-12-27T00:00:00Z' })
+
+  const after = buildMeResponse({ id: USER_ID }, { profile, subscriptions: [], grants }, Date.parse('2026-12-28T00:00:00Z'))
+  assert.equal(after.plan, 'free')
+  assert.equal(after.trial, null)
+  assert.equal(after.offer, null, 'the offer ends with the trial')
+
+  const paid = buildMeResponse({ id: USER_ID }, { profile, subscriptions: [{ id: 's', plan: 'pro', status: 'active' }], grants }, now)
+  assert.equal(paid.trial, null)
+  assert.equal(paid.offer, null)
 })
 
 async function withServer(router, fn) {

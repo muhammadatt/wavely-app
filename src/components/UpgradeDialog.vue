@@ -7,6 +7,7 @@ import { useModalFocus } from '../composables/useModalFocus.js'
 import { FEATURES, PLAN_LABELS } from '../auth/plans.js'
 import { formatPrice } from '../auth/billing.js'
 import { offerFraming, PRO_BENEFITS } from '../auth/pitch.js'
+import { activeTrial, pricedOffer, deadlineLabel, offerOptionText, guaranteeLine, guaranteeDays } from '../auth/offers.js'
 
 /**
  * "This needs Pro" — or, opened from the account menu with no feature,
@@ -43,17 +44,27 @@ const billing = useBilling()
 const featureId = computed(() => state.upgradeFor)
 const feature = computed(() => FEATURES[featureId.value] ?? null)
 const planLabel = computed(() => PLAN_LABELS[feature.value?.requires ?? 'pro'] ?? 'Pro')
-const isPro = computed(() => plan.value === 'pro')
+// The invite trial is Pro for a week with nothing paid: the dialog still sells
+// (keeping Pro), it does not say "you already have it".
+const trial = computed(() => activeTrial(state.account))
+const isPro = computed(() => plan.value === 'pro' && !trial.value)
 
 const view = ref(isPro.value ? 'success' : 'offer')
 // Opened by an account that already has Pro (a stale prompt): say so plainly.
 const alreadyPro = ref(isPro.value)
 
-const title = computed(() => (feature.value
-  ? `Unlock ${feature.value.label} with ${planLabel.value}`
-  : `Upgrade to ${planLabel.value}`))
+const title = computed(() => {
+  if (trial.value && !feature.value) return `Keep ${planLabel.value} after your trial`
+  return feature.value
+    ? `Unlock ${feature.value.label} with ${planLabel.value}`
+    : `Upgrade to ${planLabel.value}`
+})
 
 const lead = computed(() => {
+  if (trial.value) {
+    const left = trial.value.daysLeft === 1 ? '1 day' : `${trial.value.daysLeft} days`
+    return `Your free ${planLabel.value} trial has ${left} left. After that you’re on the free plan, and your saved work stays.`
+  }
   if (!feature.value) return 'Get Pro tools and streamline your workflow.'
   if (featureId.value === 'pluginChainApply') return 'Upgrade to Pro to render your whole effect chain.'
   return `${feature.value.label} and everything else in ${planLabel.value}.`
@@ -65,10 +76,30 @@ const lead = computed(() => {
 // Resumed after the account dialog: the period picked before it, not the default.
 const interval = ref(state.upgradeInterval ?? 'yearly')
 const framing = computed(() => offerFraming(billing.state.prices))
+// The invite trial's first-year offer, priced — null unless the account holds
+// it open AND the server advertises its coupon (src/auth/offers.js).
+const special = computed(() => pricedOffer(billing.state.prices, billing.state.offers, state.account))
 const offers = computed(() => {
   const f = framing.value
   const out = []
-  if (f.yearly) {
+  const sp = special.value
+  // The invite offer on each billing period it is open for; the rest at list price.
+  const offered = (interval) => {
+    const o = sp?.[interval]
+    if (!o) return null
+    return {
+      interval,
+      ...offerOptionText(o, formatPrice),
+      per: '/mo',
+      // Both rows carry it, so the deadline goes once, in the guarantee line's
+      // place below; here it would wrap on the monthly row.
+      badge: `${sp.percentOff}% off`,
+      offer: sp.id,
+    }
+  }
+  const yearly = offered('yearly')
+  if (yearly) out.push(yearly)
+  else if (f.yearly) {
     // Quoted per month, the SaaS convention (owner, November 2026), so the two
     // rows compare like for like; what is actually charged stays on the row.
     out.push({
@@ -80,7 +111,9 @@ const offers = computed(() => {
       badge: f.savePercent ? `Save ${f.savePercent}%` : null,
     })
   }
-  if (f.monthly) {
+  const monthly = offered('monthly')
+  if (monthly) out.push(monthly)
+  else if (f.monthly) {
     out.push({
       interval: 'monthly',
       label: 'Monthly',
@@ -93,6 +126,10 @@ const offers = computed(() => {
   return out
 })
 const chosen = computed(() => offers.value.find(o => o.interval === interval.value) ?? null)
+// Every first payment can be refunded within the guarantee's window (offers.js),
+// the offer's own if the chosen row carries it.
+const guaranteeOffer = computed(() => (chosen.value?.offer ? special.value : null))
+const guarantee = computed(() => (chosen.value ? guaranteeLine(guaranteeOffer.value) : ''))
 const canCheckout = computed(() => billing.state.enabled && offers.value.length > 0)
 
 const closeBtn = ref(null)
@@ -110,7 +147,7 @@ onMounted(async () => {
 // ── Actions ───────────────────────────────────────────────────────────────
 
 async function checkout() {
-  const { error } = await billing.upgrade(interval.value)
+  const { error } = await billing.upgrade(interval.value, chosen.value?.offer ?? null)
   // Checkout runs in its own tab; this one waits for the plan to change.
   if (!error) view.value = 'waiting'
 }
@@ -271,7 +308,7 @@ function onKeydown(e) {
                   </span>
                   <span class="up-offer-note">{{ o.note }}</span>
                 </span>
-                <span class="up-offer-price">{{ o.price }}<span class="up-offer-per">{{ o.per }}</span></span>
+                <span class="up-offer-price"><s v-if="o.was" class="up-offer-was">{{ o.was }}</s>{{ o.price }}<span class="up-offer-per">{{ o.per }}</span></span>
               </button>
             </div>
 
@@ -295,6 +332,7 @@ function onKeydown(e) {
               {{ billing.state.busy ? 'Opening secure checkout…' : `Get ${planLabel}${chosen ? ` — ${chosen.price}${chosen.per}` : ''}` }}
             </button>
             <button v-else class="up-btn up-btn--gold" data-autofocus @click="createAccount('signUp')">Create account &amp; continue</button>
+            <p v-if="guarantee" class="up-guarantee"><template v-if="guaranteeOffer">Offer ends {{ deadlineLabel(guaranteeOffer.endsAt) }}. </template>{{ guarantee }}: not for you? Ask within {{ guaranteeDays(guaranteeOffer) }} days for a full refund.</p>
           </template>
 
           <template v-else>
@@ -491,6 +529,13 @@ function onKeydown(e) {
   font-size: 11.5px;
   color: rgba(255, 255, 255, 0.5);
 }
+.up-guarantee {
+  margin: -6px 0 0;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.6);
+}
 .up-offer-price {
   margin-left: auto;
   font-size: 19px;
@@ -498,6 +543,12 @@ function onKeydown(e) {
   color: #fff;
   letter-spacing: -0.01em;
   white-space: nowrap;
+}
+.up-offer-was {
+  margin-right: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.4);
 }
 .up-offer-per {
   font-size: 12px;

@@ -94,7 +94,11 @@ export function normalizeShare(raw) {
   if (!params || typeof params !== 'object' || Array.isArray(params)) return null
   if (raw.kind === 'chain') {
     if (!Array.isArray(params.slots) || !params.slots.length) return null
-    return { v: SHARE_VERSION, kind: 'chain', name: cleanName(raw.name, 'Shared chain'), params: { slots: params.slots } }
+    const chain = { v: SHARE_VERSION, kind: 'chain', name: cleanName(raw.name, 'Shared chain'), params: { slots: params.slots } }
+    // A chain the invite page built from the visitor's own answers: the card
+    // says "Your setup", not "Shared chain". A label only — it loads the same.
+    if (raw.from === 'setup') chain.from = 'setup'
+    return chain
   }
   const preset = typeof raw.preset === 'string' ? raw.preset.trim() : ''
   if (!preset || preset.length > 64) return null

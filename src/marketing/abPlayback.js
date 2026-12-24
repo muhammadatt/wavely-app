@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { setPlaybackAudioSession, createAudioContext, resumeIfStopped } from '../platform/audioSession.js'
+import { decodeSavedPeaks } from './savedPeaks.js'
 
 /**
  * The before / after engine: a dry and a processed take playing in LOCK-STEP,
@@ -241,10 +242,23 @@ export function useABPlayback(sample, redraw = () => {}) {
     return out
   }
 
-  /** The current clip's peaks at `cols` columns ({ off, on }), or null before it loads. */
+  /**
+   * The current clip's peaks at `cols` columns ({ off, on }). Before the takes
+   * are decoded, the outline saved in its manifest (`audio.peaks`, savedPeaks.js)
+   * with `saved: true`; null when it has neither.
+   */
+  let savedCache = null // { audio, cols, peaks }
   function peaks(cols) {
     const pair = currentPair()
-    if (!pair) return null
+    if (!pair) {
+      const audio = sample.value?.audio
+      if (!audio?.peaks) return null
+      if (!savedCache || savedCache.audio !== audio || savedCache.cols !== cols) {
+        const p = decodeSavedPeaks(audio.peaks, cols)
+        savedCache = { audio, cols, peaks: p && { ...p, saved: true } }
+      }
+      return savedCache.peaks
+    }
     if (!pair.peaks || pair.peaks.cols !== cols) {
       pair.peaks = { cols, off: columnPeaks(pair.off, cols), on: columnPeaks(pair.on, cols) }
     }

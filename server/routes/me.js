@@ -7,7 +7,9 @@
  * subscription takes effect on the next call rather than when a token expires.
  *
  * Responses:
- *   200 { user: { id, email, displayName, createdAt }, plan, subscription }
+ *   200 { user: { id, email, displayName, createdAt }, plan, subscription,
+ *         trial: { plan, source, endsAt } | null,  a plan grant in effect
+ *         offer: { id, endsAt } | null }           an offer still open (src/auth/offers.js)
  *   401 no token / invalid token
  *   503 accounts not configured on this server
  */
@@ -15,11 +17,14 @@
 import { Router } from 'express'
 import { requireAuth } from '../lib/auth.js'
 import { loadAccount } from '../lib/supabaseAdmin.js'
-import { resolvePlan } from '../lib/plans.js'
+import { resolvePlan, openOffer } from '../lib/plans.js'
 
 /** Shape the response from a loaded account. Exported for tests. */
-export function buildMeResponse(user, { profile, subscriptions }) {
-  const { plan, subscription } = resolvePlan(subscriptions)
+export function buildMeResponse(user, { profile, subscriptions, grants = [] }, now = Date.now()) {
+  const { plan, subscription, grant } = resolvePlan(subscriptions, grants, now)
+  // The open offer: only for an account with no subscription (a subscriber
+  // has nothing left to buy), and only while its window lasts.
+  const offer = subscription ? null : openOffer(grants, now)
   return {
     user: {
       id: user.id,
@@ -36,6 +41,11 @@ export function buildMeResponse(user, { profile, subscriptions }) {
           cancelAtPeriodEnd: !!subscription.cancel_at_period_end,
         }
       : null,
+    // The grant giving the plan when no subscription does (the invite trial).
+    trial: grant && !subscription
+      ? { plan: grant.plan, source: grant.source ?? null, endsAt: grant.ends_at }
+      : null,
+    offer: offer ? { id: offer.offer, endsAt: offer.offer_ends_at } : null,
   }
 }
 

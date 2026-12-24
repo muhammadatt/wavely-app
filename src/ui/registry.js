@@ -130,6 +130,8 @@ const ALL_CATEGORIES = [
  *   edits     true for an instant form that changes the timeline (Cut, Paste,
  *             Trim, Silence): dead while the file renders an apply, which would
  *             splice its result into a timeline that moved under it
+ *   tile      optional short name for the rail's action tile (immediate ops
+ *             only), where the full label would not fit 58 px
  *   quick     optional `editor => …` the right-click menu runs INSTEAD of opening
  *             the rail view (Trim = trim to selection, Silence), so those two act
  *             like Cut / Copy there. The rail and palette still open the panel
@@ -222,6 +224,7 @@ const ALL_OPERATIONS = [
   {
     id: 'copy-to-new',
     label: 'Copy to New File',
+    tile: 'Copy→New',
     desc: 'Open the selection alone',
     category: 'edit',
     group: 'Clipboard',
@@ -237,6 +240,7 @@ const ALL_OPERATIONS = [
   {
     id: 'paste-to-new',
     label: 'Paste to New File',
+    tile: 'Paste→New',
     desc: 'Open the clipboard alone',
     category: 'edit',
     group: 'Clipboard',
@@ -402,6 +406,7 @@ const ALL_OPERATIONS = [
   {
     id: 'invert',
     label: 'Invert Polarity',
+    tile: 'Invert',
     desc: 'Flip the wave over',
     category: 'edit',
     group: 'Channels',
