@@ -18,7 +18,8 @@ import PlanBadge from './PlanBadge.vue'
  *   - everything that OPENS something as one-line rows under its group heading
  *
  * So the shape says what a click does: a tile acts, a row opens — except a
- * `row: true` verb (Select All), which is listed in its group with no chevron. Descriptions
+ * `row: true` verb (Select All), which is listed in its group. A chevron marks
+ * the rows that open in the rail itself; a row without one opens a window. Descriptions
  * are the hover tooltip (and still show in the command palette and at the top
  * of a rail view). While searching, every hit is a row, tiles included.
  */
@@ -128,10 +129,10 @@ function select(op) {
           <!-- No RENDER tag here: the window carries it. -->
           <PlanBadge :feature="op.feature" />
           <span class="flex-1"></span>
-          <!-- A chevron promises "this opens something", so the verbs that just
-               run (search hits only; otherwise they are tiles) don't get one. -->
+          <!-- A chevron means "opens here in the rail": not the windows, nor
+               the verbs that just run. -->
           <Icon
-            v-if="op.surface !== 'immediate'"
+            v-if="op.surface === 'rail'"
             name="chevronRight" :size="14" :stroke-width="2.5" class="text-text-faint"
           />
         </button>
@@ -151,7 +152,6 @@ function select(op) {
         <Icon name="chain" :size="15" class="chain-door-accent" />
         <span class="text-[12.5px] font-semibold text-text">Use several at once?</span>
         <span class="flex-1"></span>
-        <Icon name="chevronRight" :size="14" :stroke-width="2.5" class="chain-door-accent" />
       </button>
     </div>
   </div>
