@@ -7,7 +7,7 @@ import { useMobileSheets, useSheetDrag } from '../../composables/useMobileSheets
 import Icon from '../ui/Icon.vue'
 
 /**
- * The phone's tool sheet: a rail view — Trim, Split, Silence, Fade, Volume,
+ * The phone's tool sheet: a rail view — Fade, Volume, Insert Silence…,
  * opened from the Effects menu — as a bottom sheet over the waveform, above
  * the transport. Plugins open as windows instead; this hosts only the panels
  * the desktop shows in its rail.

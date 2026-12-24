@@ -262,11 +262,11 @@ const ALL_OPERATIONS = [
   {
     id: 'trim',
     label: 'Trim',
-    desc: 'Keep or cut the selection',
+    desc: 'Keep only the selection',
     category: 'edit',
     group: 'Arrange',
     icon: 'trim',
-    keywords: ['crop', 'cut', 'keep', 'remove', 'outside', 'inside'],
+    keywords: ['crop', 'keep'],
     edits: true,
     requires: 'selection',
     surface: 'immediate',
