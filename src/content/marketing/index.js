@@ -127,7 +127,7 @@ export function marketingUrl(windowId) {
 
 /**
  * Every URL segment a page answers to: its slug, then the help page's
- * `oldSlugs` (a product rename, e.g. Spectral Denoise → Room Denoise), so old
+ * `oldSlugs` (a product rename, e.g. Spectral Denoise → SoftRoom Denoiser), so old
  * links and `?try=` / `?open=` links keep working. The build writes a copy of
  * the page at each, its canonical link on the new one.
  */

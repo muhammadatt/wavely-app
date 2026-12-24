@@ -2,13 +2,13 @@ export default {
   eyebrow: 'Home studio cleanup',
   headline: 'Studio-quality sound from the room you already have',
   pitch: [
-    'Record in a spare bedroom, a closet or at the kitchen table. Room Denoise takes out the hiss, the fan and the echo, and keeps your voice clear and close to the mic.',
+    'Record in a spare bedroom, a closet or at the kitchen table. SoftRoom Denoiser takes out the hiss, the fan and the echo, and keeps your voice clear and close to the mic.',
   ],
   description: 'Studio-quality sound from the room you already have: turn down hiss, fan noise and echo in voice recordings. Free, in your browser, nothing uploaded.',
   overviewTitle: 'Made for the room you record in',
   overview: [
-    'For narrators, podcasters and voice actors who record where they can: a spare room, a closet full of coats, a desk next to the computer. Those rooms add hiss from the mic, a fan or air conditioning under every pause, and an echo that makes you sound far away. Room Denoise learns that noise from the quiet moments in your file, turns it down, and takes the echo off your voice so you sound close and clear.',
-    'You stay in control. Each job has its own fader, you hear the change as you move it, and a readout shows how much your settings cut into your voice, so you can stop before it sounds thin or underwater. It runs in your browser, and nothing is uploaded. For traffic, wind or a barking dog, use Noise Reduction.',
+    'For narrators, podcasters and voice actors who record where they can: a spare room, a closet full of coats, a desk next to the computer. Those rooms add hiss from the mic, a fan or air conditioning under every pause, and an echo that makes you sound far away. SoftRoom Denoiser learns that noise from the quiet moments in your file, turns it down, and takes the echo off your voice so you sound close and clear.',
+    'You stay in control. Each job has its own fader, you hear the change as you move it, and a readout shows how much your settings cut into your voice, so you can stop before it sounds thin or underwater. It runs in your browser, and nothing is uploaded. For traffic, wind or a barking dog, use VoxClear AI Noise Reduction.',
   ],
   features: [
     { title: 'Quiet pauses', text: 'hiss, fans and air conditioning pulled well down' },
@@ -70,7 +70,7 @@ export default {
     { label: 'Method', value: 'Spectral noise-profile reduction (MMSE-LSA), online WPE dereverberation and late-reverb suppression' },
     { label: 'Noise from', value: 'A selection, the quietest steady noise in the file, or tracked (Adaptive)' },
     { label: 'Best on', value: 'Home studio voice: hiss, fans, air conditioning, room reverb and echo' },
-    { label: 'Not for', value: 'Noise that comes and goes: wind, traffic, babies, dogs, doors (use Noise Reduction)' },
+    { label: 'Not for', value: 'Noise that comes and goes: wind, traffic, babies, dogs, doors (use VoxClear AI Noise Reduction)' },
     { label: 'Controls', value: 'Noise from, Threshold, Noise, Reverb, Echo' },
     { label: 'Preview', value: 'Real time, while you play' },
     { label: 'Works with', value: 'WAV, FLAC, MP3, AIFF, M4A — mono or stereo' },

@@ -2,8 +2,8 @@ export default {
   summary: 'Cleans up the noise a home studio adds to a voice — steady hiss, fans and room tone, the room’s reverb and its echo — in the browser, using a noise profile learned from the recording.',
 
   intro: [
-    'Room Denoise (called Spectral Denoise until December 2026) is made for the noise of a home studio. It learns what the background noise of a recording sounds like and turns that noise down wherever it is louder than the voice, all in the browser with no upload.',
-    'It works on steady noise: hiss, a computer fan, air conditioning, preamp noise. Noise that changes from moment to moment, such as wind, traffic, a crying baby, keyboards or other voices, passes through. For that, use Noise Reduction. ECHO also turns down the echo a room leaves after each word, the tail that fills the gaps when the mic is a little far away in an untreated room; it shortens that tail, not the boxy colour the room gives the voice itself. REVERB takes the room off the voice while it speaks: it learns how the room rings as the file plays and subtracts the reverberation it predicts, making a voice recorded a little far from the mic sound closer.',
+    'SoftRoom Denoiser (earlier called Room Denoise and Spectral Denoise) is made for the noise of a home studio. It learns what the background noise of a recording sounds like and turns that noise down wherever it is louder than the voice, all in the browser with no upload.',
+    'It works on steady noise: hiss, a computer fan, air conditioning, preamp noise. Noise that changes from moment to moment, such as wind, traffic, a crying baby, keyboards or other voices, passes through. For that, use VoxClear AI Noise Reduction. ECHO also turns down the echo a room leaves after each word, the tail that fills the gaps when the mic is a little far away in an untreated room; it shortens that tail, not the boxy colour the room gives the voice itself. REVERB takes the room off the voice while it speaks: it learns how the room rings as the file plays and subtracts the reverberation it predicts, making a voice recorded a little far from the mic sound closer.',
     'NOISE FROM chooses where the noise comes from: a SELECTION of room tone you pick, AUTO (up to two seconds of the quietest steady noise in the file), or ADAPTIVE, which follows the noise as it plays, for noise that rises and falls or a place in the Effect Chain after a compressor.',
   ],
 
@@ -156,7 +156,7 @@ export default {
   notes: [
     'In the Effect Chain, it learns the noise as it sounds after the effects before it, then keeps that profile for preview and Apply. If you change those effects, the status line says so: press Relearn to learn again. Put it first in the chain for the best result, before any compressor.',
     'The profile is kept for each open file, so every tab is cleaned with its own noise, and so is the room’s measured decay for ECHO.',
-    'REVERB works best on the raw recording: put Room Denoise before any compressor or other denoiser in the chain, since it models a room that does not change.',
+    'REVERB works best on the raw recording: put SoftRoom Denoiser before any compressor or other denoiser in the chain, since it models a room that does not change.',
     'Everything runs on your device. Nothing is uploaded.',
   ],
 }

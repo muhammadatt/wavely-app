@@ -130,7 +130,7 @@ export default {
       shot: 'de-ess-amount',
       text: 'How much the de-esser takes down sibilance the compressors brought up.',
       details: [
-        'It is the De-Esser plugin’s engine, after the LA-2A, with its lisp guard fully on so an S is never pushed below the voice around it.',
+        'It is Satin De-Esser’s engine, after the LA-2A, with its lisp guard fully on so an S is never pushed below the voice around it.',
         'Its threshold follows the level the Body stage delivers, so it acts the same however hard the compressors work. 0 takes the stage out.',
       ],
       range: '0 (OFF) to 100 in steps of 1',

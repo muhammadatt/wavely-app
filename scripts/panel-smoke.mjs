@@ -38,8 +38,8 @@ const URL_ = `http://localhost:${PORT}/`
 /** Command-palette search terms. These are the REGISTRY labels, not our names. */
 const PANELS = [
   'LA Vintage 2A', 'LA Classic 76', 'Soft Clipper', 'Scheps Parallel',
-  'Reso Soothe', 'EQ', 'Air Boost', 'De-Esser', 'Hi-Freq Limiter', 'PHATaSS', 'Saturation Bench', 'Cambridge Inflator', 'Tube Sat',
-  'Loudness Normalize', 'Auto Leveler', 'Plosive Tamer', 'Noise Reduction', 'Room Denoise', 'DeReverb', 'VoxPressor',
+  'Reso Soothe', 'EQ', 'Air Boost', 'Satin De-Esser', 'Hi-Freq Limiter', 'PHATaSS', 'Saturation Bench', 'Cambridge Inflator', 'Tube Sat',
+  'Loudness Normalize', 'Auto Leveler', 'Plosive Tamer', 'VoxClear AI Noise Reduction', 'SoftRoom Denoiser', 'DeReverb', 'VoxPressor',
   // Rail panels, checked through the data-rail-panel hook ContextPanel tags
   // the detail level with. They are here because a rail panel can throw at
   // module scope exactly as a window can, and nothing else in the suite
@@ -355,7 +355,7 @@ try {
     try {
       await openOp('Effect Chain')
       await addFromPicker('Air Boost')
-      await addFromPicker('Room Denoise')
+      await addFromPicker('SoftRoom Denoiser')
       heard = await learned()
       const lamp = chainWin.locator('.pc-row').first().locator('button').filter({ hasText: /ON|BYPASS/ }).first()
       await lamp.dispatchEvent('click'); await page.waitForTimeout(400)

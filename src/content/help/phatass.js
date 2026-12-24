@@ -135,6 +135,6 @@ export default {
   notes: [
     'With DRIVE and WARMTH off, only the tape speed\'s top-end sag remains, and at 30 IPS it only reaches the brightest passages.',
     'The top-end sag is not a limiter, so a single click or S can still get through. For a hard ceiling on the top end, use the Hi-Freq Limiter.',
-    'Looking for Soften? It is now in the De-Esser.',
+    'Looking for Soften? It is now in Satin De-Esser.',
   ],
 }

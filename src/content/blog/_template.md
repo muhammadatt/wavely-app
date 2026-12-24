@@ -41,7 +41,7 @@ For readers who want the answer now: two or three sentences, or a short list.
 ## Step-by-step
 
 1. **First step.** What to do, and what they should hear when it worked.
-2. **Second step.** Link to the effect that does it, e.g. the [De-Esser](/effects/de-esser/).
+2. **Second step.** Link to the effect that does it, e.g. the [Satin De-Esser](/effects/de-esser/).
 3. **Third step.** How to check the result and save.
 
 > A callout for the one tip readers most often miss.

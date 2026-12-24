@@ -700,7 +700,7 @@ const ALL_OPERATIONS = [
     // Server-side (DeepFilterNet3 / RNNoise), so an offline process: no live
     // preview and no chain slot — Process the selection, Undo if it is wrong.
     id: 'noise-reduction',
-    label: 'Noise Reduction',
+    label: 'VoxClear AI Noise Reduction',
     desc: 'AI cleanup for any noise',
     category: 'clean',
     group: 'Noise',
@@ -718,7 +718,7 @@ const ALL_OPERATIONS = [
     // above for steady noise (hiss, fans, room tone). In the chain a slot
     // learns its noise from what the slots ahead of it produce.
     id: 'spectral-denoise',
-    label: 'Room Denoise',
+    label: 'SoftRoom Denoiser',
     desc: 'Hiss, reverb and echo',
     category: 'clean',
     group: 'Noise',
@@ -753,7 +753,7 @@ const ALL_OPERATIONS = [
     // The Sibilance Editor above is the event-based version: it analyses the
     // selection and rides clip gain on each event.
     id: 'de-esser',
-    label: 'De-Esser',
+    label: 'Satin De-Esser',
     desc: 'Soften harsh sibilance',
     category: 'clean',
     group: 'Harshness',

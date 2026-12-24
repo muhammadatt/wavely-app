@@ -8,7 +8,7 @@
  * Both kernels post the detector against its threshold (`det`: `{ lvl, thr,
  * sib }`, dB re the threshold Amount sets; `thr` is the threshold the kernel
  * really used, Sensitivity INCLUDED, and in CLASSIC raised under loud vowels,
- * in SMOOTH riding on the voice around each sound). The meter reads each post
+ * in NATURAL riding on the voice around each sound). The meter reads each post
  * as dB re the threshold AUTO would use at that moment:
  *
  *     reading = lvl − thr − sensitivityAtPost
@@ -44,7 +44,7 @@ export function detReading(det, sensitivity) {
 /**
  * The meter's state: `step(det, sensitivity, dtMs, held)` once a frame, then
  * read `level` (dB on the scale, or −Infinity), `sib` (the reading was an S —
- * SMOOTH judges nothing else, CLASSIC posts every reading as one) and `peak`
+ * NATURAL judges nothing else, CLASSIC posts every reading as one) and `peak`
  * (LAST S on the scale, or null).
  */
 export function createDetMeter() {

@@ -104,11 +104,11 @@ test('every preset collection maps back to the plugin that owns it', () => {
 })
 
 test('an offer names the plugins and marks the ones this build lacks', () => {
-  const ops = { 'de-esser': { id: 'de-esser', label: 'De-Esser' }, 'opto-smooth': { id: 'opto-smooth', label: 'LA Vintage 2A' } }
+  const ops = { 'de-esser': { id: 'de-esser', label: 'Satin De-Esser' }, 'opto-smooth': { id: 'opto-smooth', label: 'LA Vintage 2A' } }
   const ctx = { chainIds: ['de-esser'], getOperation: id => ops[id] ?? null }
   const offer = resolveOffer({ ...chain, params: { slots: [{ plugin: 'de-esser', active: false }, { plugin: 'gone-plugin' }, { plugin: 'opto-smooth' }] } }, ctx)
   assert.deepEqual(offer.plugins.map(p => [p.label, p.available, p.active]),
-    [['De-Esser', true, false], ['gone-plugin', false, true], ['LA Vintage 2A', false, true]])
+    [['Satin De-Esser', true, false], ['gone-plugin', false, true], ['LA Vintage 2A', false, true]])
   assert.equal(resolveOffer({ ...chain, params: { slots: [{ plugin: 'gone-plugin' }] } }, ctx), null)
   assert.equal(resolveOffer({ v: 1, kind: 'preset', preset: 'nope', name: 'x', params: {} }, ctx), null)
   const preset = resolveOffer({ v: 1, kind: 'preset', preset: PLUGIN_SETTINGS['opto-smooth'].presetPlugin, name: 'x', params: {} }, ctx)

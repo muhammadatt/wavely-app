@@ -1,6 +1,6 @@
 <script setup>
 /**
- * The De-Esser's frequency strip: the input's spectrum and the DETECTOR's
+ * The Satin De-Esser's frequency strip: the input's spectrum and the DETECTOR's
  * band - what it listens to - as a shaded range with a LOW and a HIGH handle,
  * plus a LIVE / MONITOR switch on the right, FREQ view only: MONITOR plays only
  * that band (and dims what lies outside it).
@@ -196,7 +196,7 @@ const shade = computed(() => ({
         :held="held"
         :hears-file="hearsFile"
         :height="height"
-        title="De-Esser activity: the waveform, shaded wherever it de-essed — playhead at the centre, played audio to its left, audio about to play to its right"
+        title="Satin De-Esser activity: the waveform, shaded wherever it de-essed — playhead at the centre, played audio to its left, audio about to play to its right"
         @request-play="emit('requestPlay')"
       />
       <template v-else>

@@ -5,7 +5,7 @@ import { computed } from 'vue'
  *
  *   inline  the compact tray under a knob (PHATaSS's CLEAN / PHAT)
  *   tile    the kit's big tiles (GRID / WAVE / SPEC / CLIP)
- *   flat    a section header's mode selector (the De-Esser's CLASSIC / SMOOTH):
+ *   flat    a section header's mode selector (the De-Esser's CLASSIC / NATURAL):
  *           larger, equal-width options in a tray, the lit one a FLAT fill —
  *           no raised cap, so it reads as a setting of the section, not a key
  *

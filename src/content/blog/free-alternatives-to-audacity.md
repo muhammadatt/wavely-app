@@ -67,7 +67,7 @@ It offers three different kind of compressors including the [LA Vintage 2A](/eff
 
 The [Cambridge Inflator](/effects/cambridge-inflator/) offers a bit-identical emulation of the famed Sony Oxford Inflator, while the appropriately named [PHATaSS](/effects/phatass/) (Pro-Harmonic Analog Tape and Soft Saturation) adds low-end weight and warmth to vocals and instruments. 
  
-Crisp.fm also includes an impressive collection of tools for vocal cleanup and vocal enhancement, especially suited to dialogue and vocal content like podcasts, audiobooks, and video voiceovers. [Crisp De-Ess](/effects/de-esser/) is a unique de-esser that tames harsh sibilance, with features like automatic high-frequency restoration and an innovative lisp guard to prevent over-processing artifacts. Crisp's [Room Denoise](/effects/room-denoise/) magically strips out room noise, echo and reverb and can make your cheap home recordings sound like they were recorded in a professional vocal booth.
+Crisp.fm also includes an impressive collection of tools for vocal cleanup and vocal enhancement, especially suited to dialogue and vocal content like podcasts, audiobooks, and video voiceovers. [Satin De-Esser](/effects/de-esser/) is a unique de-esser that tames harsh sibilance, with features like automatic high-frequency restoration and an innovative lisp guard to prevent over-processing artifacts. Crisp's [SoftRoom Denoiser](/effects/room-denoise/) magically strips out room noise, echo and reverb and can make your cheap home recordings sound like they were recorded in a professional vocal booth.
 
 Best of all, most of these effects are completely free to use without the need to install a DAW, download VSTs or manage licenses. And because every effect comes with sensible defaults and works on what you can hear, you don't need to know an effect chain by heart to get a good result — the main reason people find Audacity hard.
 
@@ -237,7 +237,7 @@ It depends on your show. For a single voice track that needs to sound polished, 
 
 ### Can I remove background noise without Audacity?
 
-Yes. In Crisp.fm, Room Denoise learns the steady noise in your recording — hiss, fans, room tone — and reduces it in your browser for free, and the Pro plan adds AI noise reduction for tougher recordings. Hum Remover deals with electrical hum separately.
+Yes. In Crisp.fm, SoftRoom Denoiser learns the steady noise in your recording — hiss, fans, room tone — and reduces it in your browser for free, and the Pro plan adds AI noise reduction for tougher recordings. Hum Remover deals with electrical hum separately.
 
 ### Do browser audio editors upload my files?
 
@@ -245,7 +245,7 @@ Not necessarily. Crisp.fm runs its effects in your browser, so applying an effec
 
 ### Is Crisp.fm really free?
 
-Most effects — the compressors, EQ, De-Esser, saturation and repair tools — are free to apply one at a time, and saving your file is free, with no account needed. The Pro plan adds the Effect Chain for running several effects together, VoxPressor, and professional tools.
+Most effects — the compressors, EQ, Satin De-Esser, saturation and repair tools — are free to apply one at a time, and saving your file is free, with no account needed. The Pro plan adds the Effect Chain for running several effects together, VoxPressor, and professional tools.
 
 ## The bottom line
 

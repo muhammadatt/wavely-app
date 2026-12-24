@@ -493,7 +493,7 @@ export function getCurrentPlaybackTime(audioContext) {
 
 /**
  * How far what is HEARD lags what the transport feeds the chain: the live
- * effects' latency (De-Esser SMOOTH 200 ms, Reso Tame, the denoiser…). The
+ * effects' latency (De-Esser NATURAL 200 ms, Reso Tame, the denoiser…). The
  * sources are scheduled on the transport's clock; the playhead is drawn on the
  * heard one, or it runs ahead of the audio by this much.
  */

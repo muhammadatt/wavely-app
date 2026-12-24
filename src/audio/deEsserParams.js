@@ -103,7 +103,7 @@ export const DE_ESSER_DEFAULTS = {
   airMode: 'voiced',
   // Measured from the whole file, not a user setting — see useDeEsser.
   levelOffset: 0, // dB, file gated RMS minus nominal
-  // 'event' (shown as SMOOTH) ships; 'dynamic' is shown as CLASSIC (owner,
+  // 'event' (shown as NATURAL) ships; 'dynamic' is shown as CLASSIC (owner,
   // December 2026: the panel names say what you hear, the ids stay for
   // presets, chains and links). See DE_ESSER_MODES.
   mode: 'event',

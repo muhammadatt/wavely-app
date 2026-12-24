@@ -81,7 +81,7 @@ export const FEATURES = {
   // are Pro outright. Auto Leveler's analysis still goes through the
   // `audioAnalysis` route; the browser asks for `autoLevel` before it calls it.
   autoLevel: { requires: 'pro', label: 'Auto Leveler', offline: true },
-  noiseReduction: { requires: 'pro', label: 'Noise Reduction', server: true, offline: true },
+  noiseReduction: { requires: 'pro', label: 'VoxClear AI Noise Reduction', server: true, offline: true },
 
   // Server RENDERING: Pro, with a short preview for any other account.
   spotEffects: { requires: 'pro', label: 'Server spot effects', server: true, preview: 'account' },

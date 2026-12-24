@@ -1,7 +1,7 @@
 /**
  * Server jobs that outlive their tab, end to end in a real browser, against a
  * mocked API (uploads, /api/spot/noise_reduction, /api/jobs):
- *   1. open a file (no edits) and start Noise Reduction on it;
+ *   1. open a file (no edits) and start VoxClear AI Noise Reduction on it;
  *   2. reload while the server is still running the job, and check the new tab
  *      picks it up and session autosave kept the (unedited) file;
  *   3. once the server is done, the result offers to open as a new file until
@@ -127,7 +127,7 @@ const peak = (a, b) => page.evaluate(async ([a, b]) => {
 try {
   await page.goto(URL_, { waitUntil: 'networkidle' })
 
-  // 1. Open a file, select 1–3 s, and start Noise Reduction on it.
+  // 1. Open a file, select 1–3 s, and start VoxClear AI Noise Reduction on it.
   const chooser = page.waitForEvent('filechooser')
   await page.getByText('Choose audio files').click()
   await (await chooser).setFiles(wav)
@@ -137,7 +137,7 @@ try {
     useEditorState().state.selection = { start: 1, end: 3 }
   })
   await page.getByRole('button', { name: /^Fix/ }).first().click()
-  await page.getByText('Noise Reduction', { exact: true }).first().click()
+  await page.getByText('VoxClear AI Noise Reduction', { exact: true }).first().click()
   await page.getByRole('button', { name: /Process/ }).last().click()
   check(await until(async () => (await records()).length === 1), 'the job is recorded once the server accepts it')
   const [rec] = await records()
@@ -208,7 +208,7 @@ try {
   })
   toasts.length = 0
   await page.getByRole('button', { name: /^Fix/ }).first().click()
-  await page.getByText('Noise Reduction', { exact: true }).first().click()
+  await page.getByText('VoxClear AI Noise Reduction', { exact: true }).first().click()
   await page.getByRole('button', { name: /Process/ }).last().click()
   check(await until(async () => toasts.some(t => /Noise reduced with/.test(t))), 'a job in its own tab still lands as before')
   check((await records()).length === 0, 'and leaves no record behind')

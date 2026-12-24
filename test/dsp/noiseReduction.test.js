@@ -70,7 +70,7 @@ test('Mix is a linear dry/wet blend, bit-exact at its ends', () => {
 
 test('noise reduction is a Pro-only offline server feature, with no free preview', () => {
   assert.deepEqual(FEATURES.noiseReduction, {
-    requires: 'pro', label: 'Noise Reduction', server: true, offline: true,
+    requires: 'pro', label: 'VoxClear AI Noise Reduction', server: true, offline: true,
   })
 })
 

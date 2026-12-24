@@ -375,7 +375,7 @@ test('a source started before any plugin is open is routed into the effect chain
 
 // ── Chain latency ───────────────────────────────────────────────────────────
 //
-// A live effect with latency (De-Esser SMOOTH: 200 ms) plays its output late.
+// A live effect with latency (De-Esser NATURAL: 200 ms) plays its output late.
 // The playhead is drawn on the HEARD audio, so it has to lag the transport by
 // the chain's latency, or it runs ahead of what the user hears.
 

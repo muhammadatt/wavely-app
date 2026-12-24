@@ -108,7 +108,7 @@ const SETTLE_MS = { 'vox-pressor': 10000 }
  * Controls shown only in another view of the window: after the main pass the
  * script switches to it (a button in `within`, by its text), crops just these,
  * and switches back. Their `at` boxes are where they sit in that view, over the
- * main picture — the De-Esser opens on LEVEL, and LOW / HIGH and MONITOR live
+ * main picture — the Satin De-Esser opens on LEVEL, and LOW / HIGH and MONITOR live
  * in the same display in FREQ.
  */
 const ALT_VIEWS = {
@@ -126,7 +126,7 @@ const PRESS_FIRST = { 'hum-remover': 'Analyse' }
 const TWO_SCREENS = { 'spectral-denoise': { forward: 'Continue →', back: '[data-help="noise-profile"]' } }
 
 /** The rack the Effect Chain's help picture shows: picker queries, in order. */
-const CHAIN_SAMPLE = ['EQ', 'LA Classic 76', 'LA Vintage 2A', 'De-Esser', 'Air Boost']
+const CHAIN_SAMPLE = ['EQ', 'LA Classic 76', 'LA Vintage 2A', 'Satin De-Esser', 'Air Boost']
 
 function writeProbeWav(path, { room = false } = {}) {
   // Speech-like: a pitched, syllabic tone with sibilant bursts and a click per
@@ -222,7 +222,7 @@ async function setPlaying(id, frame, on) {
   if (await button.count() && await button.isEnabled()) { await button.click(); await page.waitForTimeout(300); return }
   // A window that only listens to the editor's own transport (the Spectrum
   // Analyzer) is played with Space's event. Only those: the offline windows
-  // (Noise Reduction, Auto Leveler) and Peak Normalize have no Preview either,
+  // (VoxClear AI Noise Reduction, Auto Leveler) and Peak Normalize have no Preview either,
   // and are not meant to be shot with unprocessed audio playing.
   if (!TRANSPORT_IDS.has(id)) return
   // Its state is read off the time readout (advancing = playing), not assumed:

@@ -306,7 +306,7 @@ const copies = pluginCopies((copy, life) => {
         hfAir.value = airDb
         pushParam('air', airDb)
       } catch (err) {
-        console.error('De-Esser auto Air failed:', err)
+        console.error('Satin De-Esser auto Air failed:', err)
       }
     }
 
@@ -567,24 +567,24 @@ const copies = pluginCopies((copy, life) => {
       const { start, end } = state.selection
       // Pinned to the document Apply was pressed on: tabs stay usable while it
       // renders, and `state` follows the active one (pinActiveDocument).
-      const pin = pinActiveDocument('De-Esser')
+      const pin = pinActiveDocument('Satin De-Esser')
 
       const wasPreviewing = hfPreview.value
       if (wasPreviewing) togglePreview()
       await prepareApply()
 
-      startProcessing('Applying De-Esser...', pin.docId)
+      startProcessing('Applying Satin De-Esser...', pin.docId)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()
-        const bufferId = replaceRegion(start, end, buffer, 'De-Esser', pin.docId, pin.selection)
+        const bufferId = replaceRegion(start, end, buffer, 'Satin De-Esser', pin.docId, pin.selection)
         const cache = await computePeakCache(buffer, 256)
         setPeakCache(bufferId, cache)
-        showToast('De-Esser applied')
+        showToast('Satin De-Esser applied')
         return true
       } catch (err) {
-        console.error('De-Esser failed:', err)
-        showToast(err instanceof DocumentSwitchedError ? err.message : 'De-Esser failed')
+        console.error('Satin De-Esser failed:', err)
+        showToast(err instanceof DocumentSwitchedError ? err.message : 'Satin De-Esser failed')
         // The window stays open on a failure: hand back the preview it had.
         if (wasPreviewing && !hfPreview.value) togglePreview()
         return false
@@ -631,7 +631,7 @@ const copies = pluginCopies((copy, life) => {
     registerChainPlugin({
       id: deEsserEffect.id,
       windowId,
-      label: 'De-Esser',
+      label: 'Satin De-Esser',
       dispose: life.dispose,
       isActive: () => hfPreview.value,
       setActive: (on) => { if (hfPreview.value !== on) togglePreview() },

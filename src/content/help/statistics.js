@@ -90,7 +90,7 @@ export default {
 
   notes: [
     'It measures the file, not what an effect is previewing. Apply the effect first, then read the result.',
-    'If the noise floor is too high, try Room Denoise for a steady hiss or fan, then check it again.',
+    'If the noise floor is too high, try SoftRoom Denoiser for a steady hiss or fan, then check it again.',
     'Making a recording louder raises its background noise by the same amount, so check the noise floor after you set the loudness.',
     'Making audiobooks? Levels in range don’t guarantee that ACX accepts a file: it checks the format too, and listens to the recording. Its meters can also read a little differently from these.',
   ],

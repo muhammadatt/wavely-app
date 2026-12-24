@@ -1,6 +1,6 @@
 <script setup>
 /**
- * Room Denoise (was Spectral Denoise; display name only — ids, files and the `spectral-denoise` keys keep it) — a browser-only noise-profile denoiser.
+ * SoftRoom Denoiser (was Spectral Denoise; display name only — ids, files and the `spectral-denoise` keys keep it) — a browser-only noise-profile denoiser.
  *
  * TWO SCREENS (owner, December 2026, after VoiceRx's analyse-then-results):
  * the NOISE screen — the NOISE FROM card: SELECTION / AUTO / ADAPTIVE tiles,
@@ -467,8 +467,8 @@ const fmtPct = v => `${Math.round(v)}`
     @update:height-delta="heightDelta = $event"
     :accent="ACCENT"
     design="modula"
-    brand-lead="ROOM"
-    brand-tail="DENOISE"
+    brand-lead="SOFTROOM"
+    brand-tail="DENOISER"
     :engaged="engaged"
     show-delta
     :delta="delta"
@@ -480,7 +480,7 @@ const fmtPct = v => `${Math.round(v)}`
     show-apply
     :apply-disabled="!engaged || learning || (needsProfile && noiseSource === 'selection')"
     :apply-disabled-hint="learning ? 'Learning the noise…'
-      : !engaged ? 'Turn Room Denoise on to apply it'
+      : !engaged ? 'Turn SoftRoom Denoiser on to apply it'
         : 'Learn a noise profile first'"
     @toggle-engaged="toggleEngaged"
     @toggle-delta="toggleDelta"
