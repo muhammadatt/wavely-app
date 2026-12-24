@@ -5,11 +5,9 @@
  * Every released effect is in it (owner, November 2026: the phone ships the
  * desktop panels, scaled, so there is no reason to hold any back — the Plugin
  * Chain already offers them all). The one-tap edit verbs (Cut, Copy, Paste,
- * Select All, registry `surface: 'immediate'`) are left out: the selection
- * bar holds them — an immediate op the bar has no button for (Reverse) says
- * `mobile: true` and is listed. Trim, Split and Silence stay, under Edit, for the choices
- * their panels carry (trim before / after, split at the playhead or the
- * selection's edges).
+ * Trim, Silence, Select All, registry `surface: 'immediate'`) are left out: the
+ * selection bar holds them — an immediate op the bar has no button for
+ * (Reverse) says `mobile: true` and is listed.
  *
  * Plain data and pure functions, testable without the registry (which imports
  * every panel's .vue file).

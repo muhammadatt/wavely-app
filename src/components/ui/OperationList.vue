@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { groupedOperations, searchOperations, operationsIn } from '../../ui/registry.js'
+import { groupedOperations, searchOperations, operationsIn, isTile } from '../../ui/registry.js'
 import { useWindows, CHAIN_WINDOW_ID } from '../../composables/useWindows.js'
 import { useEditorState } from '../../composables/useEditorState.js'
 import Icon from './Icon.vue'
@@ -17,7 +17,8 @@ import PlanBadge from './PlanBadge.vue'
  *     icon tiles
  *   - everything that OPENS something as one-line rows under its group heading
  *
- * So the shape says what a click does: a tile acts, a row opens. Descriptions
+ * So the shape says what a click does: a tile acts, a row opens — except a
+ * `row: true` verb (Select All), which is listed in its group with no chevron. Descriptions
  * are the hover tooltip (and still show in the command palette and at the top
  * of a rail view). While searching, every hit is a row, tiles included.
  */
@@ -35,7 +36,7 @@ const query = ref('')
 const searching = computed(() => !!query.value.trim())
 
 const actions = computed(() =>
-  searching.value ? [] : operationsIn(props.categoryId).filter(op => op.surface === 'immediate'),
+  searching.value ? [] : operationsIn(props.categoryId).filter(isTile),
 )
 
 const groups = computed(() => {
@@ -46,7 +47,7 @@ const groups = computed(() => {
     return hits.length ? [{ group: '', operations: hits }] : []
   }
   return groupedOperations(props.categoryId)
-    .map(g => ({ group: g.group, operations: g.operations.filter(op => op.surface !== 'immediate') }))
+    .map(g => ({ group: g.group, operations: g.operations.filter(op => !isTile(op)) }))
     .filter(g => g.operations.length)
 })
 

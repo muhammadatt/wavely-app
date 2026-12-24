@@ -1,5 +1,3 @@
-import TrimPanel from '../components/panels/TrimPanel.vue'
-import SilencePanel from '../components/panels/SilencePanel.vue'
 import ChannelsPanel from '../components/panels/ChannelsPanel.vue'
 import InsertSilencePanel from '../components/panels/InsertSilencePanel.vue'
 import ClipboardsPanel from '../components/panels/ClipboardsPanel.vue'
@@ -132,9 +130,8 @@ const ALL_CATEGORIES = [
  *             splice its result into a timeline that moved under it
  *   tile      optional short name for the rail's action tile (immediate ops
  *             only), where the full label would not fit 58 px
- *   quick     optional `editor => …` the right-click menu runs INSTEAD of opening
- *             the rail view (Trim = trim to selection, Silence), so those two act
- *             like Cut / Copy there. The rail and palette still open the panel
+ *   row       true for an 'immediate' op the rail lists as a row in its group
+ *             rather than as an action tile (Select All)
  *   feature   optional plan feature (src/auth/plans.js) the operation's Apply
  *             needs. The row stays open to everyone — preview is free — and
  *             shows a PRO tag while the user's plan lacks it
@@ -222,30 +219,14 @@ const ALL_OPERATIONS = [
     },
   },
   {
-    id: 'copy-to-new',
-    label: 'Copy to New File',
-    tile: 'Copy→New',
-    desc: 'Open the selection alone',
-    category: 'edit',
-    group: 'Clipboard',
-    icon: 'copyToNew',
-    keywords: ['new file', 'extract', 'export selection', 'save selection', 'separate', 'clip'],
-    requires: 'selection',
-    surface: 'immediate',
-    mobile: true,
-    action: editor => {
-      if (editor.performCopyToNew()) editor.showToast('Selection opened as a new file')
-    },
-  },
-  {
     id: 'paste-to-new',
     label: 'Paste to New File',
-    tile: 'Paste→New',
+    tile: 'Paste+',
     desc: 'Open the clipboard alone',
     category: 'edit',
     group: 'Clipboard',
     icon: 'pasteToNew',
-    keywords: ['new file', 'clipboard'],
+    keywords: ['new file', 'clipboard', 'paste+'],
     requires: 'clipboard',
     surface: 'immediate',
     mobile: true,
@@ -270,11 +251,12 @@ const ALL_OPERATIONS = [
     label: 'Select All',
     desc: 'Select the entire track',
     category: 'edit',
-    group: 'Clipboard',
+    group: 'Arrange',
     icon: 'selectAll',
     keywords: ['everything', 'whole', 'ctrl+a'],
     requires: null,
     surface: 'immediate',
+    row: true,
     action: editor => editor.selectAll(),
   },
   {
@@ -287,9 +269,8 @@ const ALL_OPERATIONS = [
     keywords: ['crop', 'cut', 'keep', 'remove', 'outside', 'inside'],
     edits: true,
     requires: 'selection',
-    surface: 'rail',
-    component: TrimPanel,
-    quick: editor => {
+    surface: 'immediate',
+    action: editor => {
       if (editor.performTrimToSelection()) editor.showToast('Trimmed to selection')
     },
   },
@@ -331,9 +312,8 @@ const ALL_OPERATIONS = [
     keywords: ['mute', 'blank', 'quiet', 'erase'],
     edits: true,
     requires: 'selection',
-    surface: 'rail',
-    component: SilencePanel,
-    quick: editor => {
+    surface: 'immediate',
+    action: editor => {
       if (editor.performSilence()) editor.showToast('Region silenced')
     },
   },
@@ -922,6 +902,12 @@ export function getOperation(id) {
 export function getCategory(id) {
   return CATEGORIES_BY_ID.get(id) ?? null
 }
+
+/**
+ * An edit that runs on a click is an action tile in the rail, unless it says
+ * `row`. The rail and the right-click menu both order by this.
+ */
+export const isTile = op => op.surface === 'immediate' && !op.row
 
 /** Every operation in a category, in declaration order. */
 export function operationsIn(categoryId) {

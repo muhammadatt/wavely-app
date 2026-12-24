@@ -906,7 +906,7 @@ try {
       await pp.waitForTimeout(400)
       if (!(await menu.count())) why.push('Effects did not open the menu; ')
       if (!(await row('LA Classic 76').count())) why.push('the menu does not list LA Classic 76; ')
-      if (!(await row('Trim').count())) why.push('the menu does not list Trim under Edit; ')
+      if (!(await row('Insert Silence').count())) why.push('the menu does not list Insert Silence under Edit; ')
       if (await row('Cut').count()) why.push('the menu lists Cut, which the selection bar holds; ')
       await menu.locator('input').fill('loud')
       await pp.waitForTimeout(150)

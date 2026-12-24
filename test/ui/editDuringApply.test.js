@@ -189,16 +189,14 @@ test('the right-click menu greys out edits while the file renders, not Copy', ()
   editor.state.selection = { start: 1, end: 2 }
   const { isDisabled } = useOperationDispatch()
   const cut = { surface: 'immediate', requires: 'selection', edits: true }
-  const trim = { surface: 'rail', requires: 'selection', edits: true, quick: () => {} }
+  const panel = { surface: 'rail', requires: 'selection', edits: true }
   const copy = { surface: 'immediate', requires: 'selection' }
   assert.equal(isDisabled(cut), false)
-  assert.equal(isDisabled(trim, { quick: true }), false)
   editor.startProcessing('Rendering', docId)
   assert.equal(isDisabled(cut), true)
-  assert.equal(isDisabled(trim, { quick: true }), true)
   assert.equal(isDisabled(copy), false, 'Copy only reads')
   // A rail row still opens its panel, which explains why it cannot apply.
-  assert.equal(isDisabled(trim), false)
+  assert.equal(isDisabled(panel), false)
   editor.endProcessing(docId)
 })
 
@@ -211,18 +209,15 @@ test('dispatch reports a refused edit as not run, and still explains it', () => 
   const { dispatch } = useOperationDispatch()
   let ran = 0
   const cut = { surface: 'immediate', requires: 'selection', edits: true, action: () => { ran++ } }
-  const trim = { surface: 'rail', requires: 'selection', edits: true, quick: () => { ran++ } }
   const copy = { surface: 'immediate', requires: 'selection', action: () => { ran++ } }
 
   editor.startProcessing('Rendering', docId)
   assert.equal(dispatch(cut), false)
-  assert.equal(dispatch(trim, { quick: true }), false)
   assert.equal(ran, 0)
   assert.equal(lastToast(editor), 'Wait for the current process to finish')
   assert.equal(dispatch(copy), true, 'Copy only reads')
   editor.endProcessing(docId)
 
   assert.equal(dispatch(cut), true)
-  assert.equal(dispatch(trim, { quick: true }), true)
-  assert.equal(ran, 3)
+  assert.equal(ran, 2)
 })

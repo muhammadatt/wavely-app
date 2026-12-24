@@ -3,8 +3,8 @@
  * the desktop SelectionBar and the mobile shell's action bar, so both run the
  * same operation with the same toast. Each is a no-op without its
  * precondition, and the toast fires only once the operation has run. Silence
- * and Trim run the registry's `quick` action, which the Trim / Silence panels
- * and the right-click menu use too.
+ * and Trim dispatch the registry's operations, as the rail and the right-click
+ * menu do.
  */
 import { computed, ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
@@ -50,11 +50,11 @@ export function useSelectionActions() {
   }
 
   function silence() {
-    dispatch(getOperation('silence'), { quick: true })
+    dispatch(getOperation('silence'))
   }
 
   function trim() {
-    dispatch(getOperation('trim'), { quick: true })
+    dispatch(getOperation('trim'))
   }
 
 
