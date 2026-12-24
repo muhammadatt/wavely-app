@@ -8,6 +8,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { processPhatassBuffer, PhatassKernel } from '../../src/audio/phatassProcessor.js'
 import {
   toKernelParams as toKernelParamsShipped, phatassLatencySamples, PHATASS_DEFAULTS,
@@ -582,7 +583,7 @@ test('output trim lands the whole chain on the source: PEAK on its peak, RMS on 
   assert.ok(measureOutputMakeup([x], SR, { ...base, tapeMakeupDb, outputMakeup: 'rms' }).makeupDb < 0)
 })
 
-test('output trim preview: exact up to its cap, a close estimate past it', () => {
+test('output trim preview: exact up to its cap, a close estimate past it', slow, () => {
   const short = syllableTrack(2)
   const p0 = { warmth: 5, tape: 2, hf: 'ips15', warmthCeilingDb: db(short.peak), voiceLevelDb: srcMsDb(short.x) }
   for (const outputMakeup of ['peak', 'rms']) {
@@ -896,7 +897,7 @@ test('Warmth readout blocks: one per stratum across the whole selection, each wi
   }
 })
 
-test('Warmth readout sampled bands track the whole render; the guard holds the peak, so a long selection can report its bound', async () => {
+test('Warmth readout sampled bands track the whole render; the guard holds the peak, so a long selection can report its bound', slow, async () => {
   const { measureWarmthReadout, measureWarmthBandsSampled, readoutBlocks } = await import('../../src/audio/phatassWarmthReadout.js')
   // 40 s of syllables with a low-heavy part that swells in and out twice — the
   // material changes across the selection, so a window would misread it.

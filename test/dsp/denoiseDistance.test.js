@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 
 import {
   DenoiserKernel, processDenoiserBuffer, DENOISER_LATENCY_SAMPLES, denoiserPreRollS,
@@ -93,7 +94,7 @@ test('the latency is a frame and a hop, with DISTANCE off or on', () => {
   assert.equal(k.latencySamples, L)
 })
 
-test('DISTANCE off and no profile: a pure delay; DISTANCE on and no profile is dereverb alone', () => {
+test('DISTANCE off and no profile: a pure delay; DISTANCE on and no profile is dereverb alone', slow, () => {
   const { wet, on } = roomScene(4)
   const off = render(wet, { profile: null })
   let err = 0
@@ -122,7 +123,7 @@ test('the noise cut is the same with DISTANCE on: WPE leaves steady noise where 
   assert.ok(Math.abs(ea - eb) < 1, `noise left ${ea.toFixed(2)} vs ${eb.toFixed(2)} dB with DISTANCE`)
 })
 
-test('with a noise profile, DISTANCE takes more tail off the gaps than the noise cut alone', () => {
+test('with a noise profile, DISTANCE takes more tail off the gaps than the noise cut alone', slow, () => {
   const { wet, on } = roomScene(4, 0.002)
   const profile = new Float32Array(DENOISE_FFT_SIZE / 2 + 1).fill((0.004 ** 2 / 12) * (3 * DENOISE_FFT_SIZE) / 8)
   const a = render(wet, { profile, reductionDb: 12 })
@@ -144,7 +145,7 @@ test('DISTANCE: output does not depend on the block size', () => {
   assert.deepEqual(a, render(wet, p, 1000))
 })
 
-test('DELTA with DISTANCE is everything removed: output + delta is the input', () => {
+test('DELTA with DISTANCE is everything removed: output + delta is the input', slow, () => {
   const { wet } = roomScene(2, 0.002)
   const profile = new Float32Array(DENOISE_FFT_SIZE / 2 + 1).fill(1e-6)
   const run = (delta) => {
@@ -164,7 +165,7 @@ test('DELTA with DISTANCE is everything removed: output + delta is the input', (
   assert.ok(err < 1e-5, `out + delta off the input by ${err}`)
 })
 
-test('DISTANCE never makes the output louder than the input, across jumps in the audio', () => {
+test('DISTANCE never makes the output louder than the input, across jumps in the audio', slow, () => {
   const { wet } = roomScene(4)
   const part = (a, b) => wet.subarray(Math.round(a * SR), Math.round(b * SR))
   const pieces = [part(0, 3.7), part(1.13, 2.9), new Float32Array(SR / 2), part(0.31, 3.2), part(2.05, 4)]
@@ -183,7 +184,7 @@ test('DISTANCE never makes the output louder than the input, across jumps in the
   assert.ok(worst < 0.5, `a 50 ms window came out ${worst.toFixed(2)} dB louder than its input`)
 })
 
-test('DISTANCE: stereo stays in step through the mono blocks a stopped transport gets', () => {
+test('DISTANCE: stereo stays in step through the mono blocks a stopped transport gets', slow, () => {
   const x = roomScene(3, 0.002).wet
   const k = new DenoiserKernel(SR)
   k.setParams({ profile: new Float32Array(DENOISE_FFT_SIZE / 2 + 1).fill(1e-6), distanceMix: 1 })
@@ -206,7 +207,7 @@ test('DISTANCE: stereo stays in step through the mono blocks a stopped transport
   assert.equal(worst, 0)
 })
 
-test('turning DISTANCE on starts the filter over; off renders as if it had never run', () => {
+test('turning DISTANCE on starts the filter over; off renders as if it had never run', slow, () => {
   const { wet } = roomScene(3)
   const k = new DenoiserKernel(SR)
   const y = new Float32Array(wet.length)
@@ -235,7 +236,7 @@ test('processDenoiserBuffer reports the new latency', () => {
   assert.equal(latencySamples, L)
 })
 
-test('REVERB on the display: the offline tally runs the filter without touching the audio or the other figures', () => {
+test('REVERB on the display: the offline tally runs the filter without touching the audio or the other figures', slow, () => {
   const { wet } = roomScene(6, 0.002)
   const profile = new Float32Array(DENOISE_FFT_SIZE / 2 + 1).fill((0.004 ** 2 / 12) * (3 * DENOISE_FFT_SIZE) / 8)
   const base = { profile, reductionDb: 12, reverbAmount: 50, reverbDecayS: 0.6 }
