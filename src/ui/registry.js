@@ -701,7 +701,9 @@ const ALL_OPERATIONS = [
     // preview and no chain slot — Process the selection, Undo if it is wrong.
     id: 'noise-reduction',
     label: 'VoxClear AI Noise Reduction',
-    desc: 'AI cleanup for any noise',
+    // The rail's row is too narrow for the full name; the description carries the rest.
+    railLabel: 'VoxClear AI',
+    desc: 'Cleanup for any noise',
     category: 'clean',
     group: 'Noise',
     icon: 'noise',

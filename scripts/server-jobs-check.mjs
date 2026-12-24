@@ -137,7 +137,7 @@ try {
     useEditorState().state.selection = { start: 1, end: 3 }
   })
   await page.getByRole('button', { name: /^Fix/ }).first().click()
-  await page.getByText('VoxClear AI Noise Reduction', { exact: true }).first().click()
+  await page.getByText('VoxClear AI', { exact: true }).first().click()
   await page.getByRole('button', { name: /Process/ }).last().click()
   check(await until(async () => (await records()).length === 1), 'the job is recorded once the server accepts it')
   const [rec] = await records()
@@ -208,7 +208,7 @@ try {
   })
   toasts.length = 0
   await page.getByRole('button', { name: /^Fix/ }).first().click()
-  await page.getByText('VoxClear AI Noise Reduction', { exact: true }).first().click()
+  await page.getByText('VoxClear AI', { exact: true }).first().click()
   await page.getByRole('button', { name: /Process/ }).last().click()
   check(await until(async () => toasts.some(t => /Noise reduced with/.test(t))), 'a job in its own tab still lands as before')
   check((await records()).length === 0, 'and leaves no record behind')

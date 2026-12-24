@@ -96,7 +96,7 @@ function select(op) {
              either: the window carries it. -->
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-[6px] min-w-0">
-            <span class="text-[13px] font-bold text-text truncate">{{ op.label }}</span>
+            <span class="text-[13px] font-bold text-text truncate" :title="op.railLabel ? op.label : undefined">{{ op.railLabel ?? op.label }}</span>
             <PlanBadge :feature="op.feature" />
           </div>
           <div class="text-[11px] font-medium text-text-muted truncate mt-[2px]">{{ op.desc }}</div>
