@@ -72,6 +72,27 @@ export function hasUnsavedEdits(doc) {
 }
 
 /**
+ * Whether a document holds work NO SAVE CAN WRITE, so saving must not retire
+ * its recovery copy.
+ *
+ * ⚠ Markers are the case: they bump the revision, which is what made autosave
+ * keep the file, and `markLastSaved` then clears that signal while
+ * `useFileSave.writeTo()` has written audio only. Add a marker, save, reload,
+ * and the markers were gone — with no unsaved-work warning, because the
+ * document was clean. Deliberately NOT folded into `hasUnsavedEdits`: that
+ * drives the tab dot, the close prompt and `beforeunload`, and a saved file
+ * would read as unsaved forever, since no save path can ever write them.
+ */
+export function holdsUnwritableWork(doc) {
+  return (doc.markers?.length ?? 0) > 0
+}
+
+/** Whether autosave should keep a recovery copy of a document. */
+export function worthKeeping(doc) {
+  return hasUnsavedEdits(doc) || holdsUnwritableWork(doc)
+}
+
+/**
  * The manifest for a tab: its documents with unsaved edits, and how each
  * buffer they use is stored (`describe(id)` → `{ kind: 'file', … }` or
  * `{ kind: 'pcm', … }`, from the store's own record of what it wrote).

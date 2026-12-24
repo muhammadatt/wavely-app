@@ -29,8 +29,23 @@ import { extendTarget, stepTarget } from '../audio/transientNav.js'
 let cache = null
 let pending = null
 
+/**
+ * Whether a pin still describes the live document.
+ *
+ * `pin.check()` throws, which is right for an apply — the toast explains why
+ * nothing was committed. Navigation is different: moving the playhead is not
+ * an edit, and a file switch mid-scan is not worth a toast, so the answer
+ * wanted here is a quiet boolean.
+ */
+function documentStillPinned(pin) {
+  try { pin.check(); return true } catch { return false }
+}
+
 export function useTransientNav() {
-  const { state, hasFile, totalDuration, setPlayhead, setSelection, showToast } = useEditorState()
+  const {
+    state, hasFile, totalDuration, setPlayhead, setSelection, showToast,
+    pinActiveDocument,
+  } = useEditorState()
 
   const finding = ref(false)
   const hits = ref([])
@@ -67,7 +82,11 @@ export function useTransientNav() {
         return transients
       } catch (err) {
         if (!err?.cancelled) showToast(err?.message ?? 'Could not find the hits')
-        return []
+        // ⚠ NOT []. An empty list is a real answer — a file with no hits —
+        // and stepTarget treats the ends of the file as stops, so returning
+        // [] for a FAILED scan jumped the playhead to the end of the file.
+        // null says "no answer", and the callers do nothing with it.
+        return null
       } finally {
         finding.value = false
         if (pending?.key === k) pending = null
@@ -80,7 +99,11 @@ export function useTransientNav() {
   /** Move the playhead to the next or previous hit. */
   async function step(dir) {
     if (!hasFile.value || totalDuration.value <= 0) return null
+    // ⚠ Pinned: the scan is an await and the file can be switched or edited
+    // while it runs, which would apply one timeline's hits to another.
+    const pin = pinActiveDocument('Go to hit')
     const list = await ensureHits()
+    if (!list || !documentStillPinned(pin)) return null
     const at = stepTarget(list, state.playhead, dir, totalDuration.value)
     if (at === null) return null
     setPlayhead(at)
@@ -94,7 +117,9 @@ export function useTransientNav() {
    */
   async function extend(dir) {
     if (!hasFile.value || totalDuration.value <= 0) return null
+    const pin = pinActiveDocument('Extend to hit')
     const list = await ensureHits()
+    if (!list || !documentStillPinned(pin)) return null
     const next = extendTarget(list, {
       selection: state.selection, playhead: state.playhead, dir, duration: totalDuration.value,
     })

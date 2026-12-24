@@ -14,6 +14,23 @@ import { readFileSync } from 'node:fs'
 import { rangeAtTime, createMarker } from '../../src/audio/markers.js'
 import { snapTime, snapMarkerTime, SNAP_PX, SNAP_ZERO_REACH_S } from '../../src/audio/snapping.js'
 import { EDGE_DEFAULTS } from '../../src/composables/edgeSettings.js'
+import { register } from 'node:module'
+
+// Lets the editor's composables load under node:test: stubs the `?worker|url`
+// imports and injects import.meta.env. The same block as the other composable
+// tests in this directory.
+const HOOKS = `
+const SRC = ${JSON.stringify(new URL('../../src/', import.meta.url).href)}
+export async function resolve(s, c, n) {
+  if (/\\?(worker|url|raw)\\b/.test(s)) return { url: 'data:text/javascript,export default "x"', shortCircuit: true }
+  return n(s, c)
+}
+export async function load(u, c, n) {
+  const o = await n(u, c)
+  if (u.startsWith(SRC) && o.format === 'module') o.source = 'if (!import.meta.env) import.meta.env = {};\\n' + String(o.source)
+  return o
+}`
+register('data:text/javascript,' + encodeURIComponent(HOOKS))
 
 const read = f => readFileSync(new URL(f, import.meta.url), 'utf8')
 const waveform = read('../../src/components/WaveformArea.vue')
@@ -179,12 +196,58 @@ test('the selection drag passes the markers in, or they could not be magnets', (
   assert.match(waveform, /markers: state\.markers/)
 })
 
-test('auditioning selects and asks the transport — it owns no playback', () => {
-  const fn = panel.slice(panel.indexOf('function auditionRange'))
-  const body = fn.slice(0, fn.indexOf('\n}'))
-  assert.match(body, /setSelection\(m\.start, m\.end\)/)
-  assert.match(body, /requestTogglePlayback\(\)/)
-  assert.match(body, /isRange\(m\)/, 'a point has nothing to play')
+test('AUDITION PLAYS THE ROW: from its start, and never stops instead', async () => {
+  // ⚠ The panel used to do this with requestTogglePlayback, so clicking a row
+  // while anything played STOPPED it rather than auditioning that row; and
+  // playRange starts from the playhead when it sits inside the selection, so
+  // a row containing the playhead started midway. Found by Copilot's review
+  // of PR #243. Tested as behaviour, against the real composable.
+  const events = []
+  globalThis.window = {
+    dispatchEvent: e => { events.push(e.type); return true },
+    addEventListener() {}, removeEventListener() {},
+  }
+  globalThis.CustomEvent = class { constructor(type) { this.type = type } }
+
+  const { useEditorState } = await import('../../src/composables/useEditorState.js')
+  const { useMarkers } = await import('../../src/composables/useMarkers.js')
+  const { PLAY_EVENT, TOGGLE_PLAY_EVENT } = await import('../../src/ui/transportBus.js')
+
+  const SR = 44100
+  const editor = useEditorState()
+  editor.createDocument('aud.wav', {
+    duration: 10, sampleRate: SR, numberOfChannels: 1,
+    getChannelData: () => new Float32Array(SR * 10),
+  })
+  const m = useMarkers()
+  editor.setSelection(2, 5)
+  editor.addRangeFromSelection()
+  const range = editor.state.markers.find(k => k.end != null)
+
+  // The playhead starts INSIDE the range: the case that used to start midway.
+  editor.setPlayhead(3.5)
+  assert.equal(m.auditionRange(range), true)
+
+  assert.equal(editor.state.playhead, range.start, 'it must play from the start')
+  assert.deepEqual(
+    { start: editor.state.selection.start, end: editor.state.selection.end },
+    { start: range.start, end: range.end })
+  assert.deepEqual(events, [PLAY_EVENT], 'a plain Play, not a toggle')
+  assert.ok(!events.includes(TOGGLE_PLAY_EVENT))
+
+  // A point has nothing to play, and must not disturb the transport.
+  events.length = 0
+  assert.equal(m.auditionRange(editor.state.markers.find(k => k.end == null) ?? null), false)
+  assert.deepEqual(events, [])
+
+  delete globalThis.window
+  delete globalThis.CustomEvent
+})
+
+test('the panel decides none of that itself', () => {
+  // "Panels draw; composables decide" — the .vue must not reach the transport.
+  assert.doesNotMatch(panel, /requestTogglePlayback/)
+  assert.match(panel, /auditionRange/, 'it calls the composable')
 })
 
 test('the Play button is only on range rows', () => {

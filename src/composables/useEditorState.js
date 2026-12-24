@@ -1236,15 +1236,23 @@ export function useEditorState() {
    * fall between two samples; left sub-sample it is rounded by every consumer
    * in turn, and a slice export came out a sample long per cut.
    *
-   * Zero-crossing snapping rides on `edgeSettings.snapZero` — the same switch
-   * that moves a dragged selection edge — rather than a toggle of its own.
-   * Two controls for "put my edges where it will not click" is one too many,
-   * and the marker-only one implied the setting did less than it does.
+   * Zero-crossing snapping rides on `edgeSettings.snapMarkersZero`, the
+   * markers' own switch in Selection Edges — NOT `snapZero`, which is the
+   * selection's. They are separate settings with separate defaults (markers
+   * on, selection off), and the waveform's drag preview resolves a dragged
+   * marker with `snapMarkerTime`, which reads the markers' switch; reading
+   * the selection's here made the preview and the commit disagree in both
+   * directions at once.
    */
   function placeMarkerTime(time) {
     const dur = totalDuration.value
     const clamped = Math.max(0, Math.min(time, dur))
-    if (!edgeSettings.snapZero) return onGrid(clamped)
+    // ⚠ snapMarkersZero, NOT snapZero. This read the SELECTION's switch, so
+    // with the shipping defaults (markers on, selection off) a drag snapped
+    // in the preview and committed the raw pointer time — and with the two
+    // the other way round a marker followed the pointer and then jumped to a
+    // zero crossing on release, ignoring its own switch either way.
+    if (!edgeSettings.snapMarkersZero) return onGrid(clamped)
     const sampleRate = state.currentFile?.sampleRate
     if (!(sampleRate > 0)) return onGrid(clamped)
     const zero = zeroCrossingNear(state.segments, clamped, 'nearest', { sampleRate, duration: dur })

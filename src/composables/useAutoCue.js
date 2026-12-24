@@ -82,15 +82,26 @@ export function useAutoCue() {
    * here. Forgetting that would put every range at the top of the file
    * whenever the user had scrolled in and selected a passage.
    */
-  async function scan({ withLevels = false } = {}) {
+  async function scan({ withLevels = false, what = 'That scan' } = {}) {
     const span = scanSpan.value
     if (!span) return null
     const { sampleRate, channels } = state.currentFile ?? {}
+    // ⚠ PINNED HERE, NOT IN THE CALLERS. Every caller awaits this worker, and
+    // file tabs stay usable while it runs — so a scan that returns after a
+    // switch or an edit describes a timeline that is no longer on screen.
+    // findPhrasesAndMark pinned and findSilences did not, which is how Find
+    // silences could publish spans for the wrong file; Delete them would then
+    // cut at those positions. Pinning the await itself covers every caller,
+    // including any added later.
+    const pin = pinActiveDocument(what)
     const result = await findRegionPhrases(
       state.segments, span.start, span.end,
       { ...normalizePhraseSettings(settings), withLevels },
       sampleRate, channels,
     )
+    // Throws if the file was switched or edited meanwhile; `guarded` turns
+    // that into a toast, and nothing is published.
+    pin.check()
     const offset = p => ({ start: span.start + p.start, end: span.start + p.end })
     // The gaps are computed in REGION-LOCAL seconds and offset with the
     // phrases, so a gap can never be derived against the wrong origin.
@@ -184,7 +195,7 @@ export function useAutoCue() {
    */
   function findLevels() {
     return guarded(async () => {
-      const found = await scan({ withLevels: true })
+      const found = await scan({ withLevels: true, what: 'Set levels from audio' })
       if (!found) return null
       if (!found.levels) {
         showToast('That selection is silent — nothing to measure')
@@ -220,7 +231,7 @@ export function useAutoCue() {
    */
   function findSilences() {
     return guarded(async () => {
-      const found = await scan()
+      const found = await scan({ what: 'Find silences' })
       if (!found) return null
       noteScan(found)
       if (!found.silences.length) showToast('No silences found at these levels')

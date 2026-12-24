@@ -12,6 +12,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { useEditorState } from '../../src/composables/useEditorState.js'
 import { edgeSettings } from '../../src/composables/edgeSettings.js'
 import { isRange } from '../../src/audio/markers.js'
@@ -272,7 +273,13 @@ test('a marker lands on a sample, because a cut can only happen at one', () => {
   assert.equal(t * 48000, Math.round(t * 48000), `${t} is not a whole sample`)
 })
 
-test('zero-crossing snapping rides on the shared edge setting', () => {
+test('ZERO-CROSSING SNAPPING RIDES ON THE MARKERS\' OWN SWITCH', () => {
+  // ⚠ It read `snapZero` — the SELECTION's switch — which is a different
+  // setting with a different default (markers on, selection off). The
+  // waveform's drag preview resolves a marker with snapMarkerTime, which
+  // reads snapMarkersZero, so the preview and the commit disagreed: with the
+  // shipping defaults a drag snapped on screen and committed the raw pointer
+  // time. Found by Copilot's review of PR #243.
   const editor = useEditorState()
   const sampleRate = 48000
   const duration = 1
@@ -285,30 +292,37 @@ test('zero-crossing snapping rides on the shared edge setting', () => {
     duration, sampleRate, numberOfChannels: 1, getChannelData: () => data,
   })
 
-  edgeSettings.snapZero = false
-  editor.dropMarker(0.0503)
-  const unsnapped = editor.state.markers[0].start
-  // Half a sample is the most onGrid may move it; a zero crossing here is
+  // Half a sample is the most onGrid may move it; the zero crossing here is
   // 300 µs away, fifteen times that, so this distinguishes the two.
-  assert.ok(Math.abs(unsnapped - 0.0503) <= 0.5 / sampleRate, `off: ${unsnapped}`)
+  const grid = 0.5 / sampleRate
+  const at = 0.0503
+
+  edgeSettings.snapMarkersZero = false
+  editor.dropMarker(at)
+  assert.ok(Math.abs(editor.state.markers[0].start - at) <= grid,
+    `markers off should not snap: ${editor.state.markers[0].start}`)
 
   editor.clearMarkers()
-  edgeSettings.snapZero = true
-  editor.dropMarker(0.0503)
+  edgeSettings.snapMarkersZero = true
+  editor.dropMarker(at)
   const snapped = editor.state.markers[0].start
-  assert.ok(Math.abs(snapped - 0.05) < 1e-3, `on: expected ~0.05, got ${snapped}`)
+  assert.ok(Math.abs(snapped - at) > grid, `markers on should snap: ${snapped}`)
+  // The detector returns the nearest SAMPLE to the crossing, not an exact
+  // zero, so this is loose where the grid check above is tight.
+  assert.ok(Math.abs(snapped - 0.05) < 1e-3, `to the crossing at 50 ms: ${snapped}`)
+
+  // And the selection's switch must not reach a marker, either way round.
+  editor.clearMarkers()
+  edgeSettings.snapMarkersZero = false
+  edgeSettings.snapZero = true
+  editor.dropMarker(at)
+  assert.ok(Math.abs(editor.state.markers[0].start - at) <= grid,
+    'the selection\'s switch must not snap a marker')
 
   edgeSettings.snapZero = false
+  edgeSettings.snapMarkersZero = true
 })
 
-// ── A refused edit is not "there is already a marker here" ───────────────────
-// dropMarker returns null both for a duplicate and for an edit refused while
-// the file is processing, and setMarkers returns 0 the same way. Read off the
-// null, the panel reported the wrong cause — and reported it SECOND, under the
-// correct toast editBlockedByProcessing raises itself. The callers now ask
-// about processing first.
-
-import { readFileSync } from 'node:fs'
 const useMarkersSrc = readFileSync(
   new URL('../../src/composables/useMarkers.js', import.meta.url), 'utf8')
 const shellSrc = readFileSync(

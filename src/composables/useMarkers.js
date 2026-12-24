@@ -1,6 +1,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { useExport } from './useExport.js'
+import { requestPlayback } from '../ui/transportBus.js'
 import {
   formatAudacityLabels, parseAudacityLabels, toLabelFileName,
 } from '../audio/labels.js'
@@ -38,7 +39,7 @@ export function useMarkers() {
     dropMarker, addRangeFromSelection, deleteMarker, clearMarkers,
     renameMarkerById, convertToRange, convertToPoint,
     setMarkers, setPlayhead, setSelection, hasSelection, showToast,
-    editBlockedByProcessing,
+    editBlockedByProcessing, pinActiveDocument,
   } = useEditorState()
   const { exportDocuments, isExporting, exportProgress, exportSizeLimit } = useExport()
 
@@ -119,6 +120,26 @@ export function useMarkers() {
    * a name the user typed is carried across by marker id, so changing the
    * prefix after renaming two rows does not throw those two away.
    */
+  /**
+   * Select a range and play it from its start.
+   *
+   * ⚠ THE PANEL DID THIS, AND DID IT WRONG TWICE. It called
+   * requestTogglePlayback, so clicking a row while anything was playing
+   * STOPPED it rather than auditioning that row; and `playRange` starts from
+   * the playhead when the playhead sits inside the selection, so clicking a
+   * row whose range contained the playhead started midway through it. The
+   * playhead is put at the start and the transport is asked for a plain Play.
+   * Living here also keeps the decision out of the .vue, which the panel
+   * guard requires.
+   */
+  function auditionRange(m) {
+    if (!m || !isRange(m)) return false
+    setSelection(m.start, m.end)
+    setPlayhead(m.start)
+    requestPlayback()
+    return true
+  }
+
   function planExport() {
     // ⚠ RENAMING A ROW AND TICKING ONE ARE DIFFERENT INTENTIONS, and one flag
     // for both broke the Name field: ticking marked the row "edited", so a
@@ -230,8 +251,12 @@ export function useMarkers() {
       return
     }
 
-    await exportDocuments(docs, { zipName: `${prefix.value} ranges.zip` })
-    exportOpen.value = false
+    // ⚠ Only close on success. exportDocuments answers false when every
+    // render failed or the archive came out over the zip limit — and closing
+    // regardless threw away the file list the user would correct and retry
+    // from, on exactly the occasions they need it.
+    const delivered = await exportDocuments(docs, { zipName: `${prefix.value} ranges.zip` })
+    if (delivered) exportOpen.value = false
   }
 
   // ── Label files ────────────────────────────────────────────────────────────
@@ -256,7 +281,21 @@ export function useMarkers() {
     // past the end of the file.
     if (editBlockedByProcessing()) return
 
-    const { markers: imported, skipped } = parseAudacityLabels(await file.text())
+    // ⚠ Pinned: reading the file is an await, and file tabs stay usable
+    // while it runs — without this, switching files mid-read replaced the
+    // NEWLY ACTIVE file's whole marker list with the other file's labels, and
+    // an edit during the read left the coordinates tied to an older timeline.
+    const pin = pinActiveDocument('Import labels')
+    let text
+    try {
+      text = await file.text()
+      pin.check()
+    } catch (err) {
+      showToast(err?.message ?? 'That file could not be read')
+      return
+    }
+
+    const { markers: imported, skipped } = parseAudacityLabels(text)
     if (!imported.length) {
       showToast(skipped ? `No usable rows in that file (${skipped} skipped)` : 'That file has no labels')
       return
@@ -279,7 +318,7 @@ export function useMarkers() {
     prefix, seqStart,
     addPoint, addRange,
     deleteMarker, clearMarkers, convertToRange, convertToPoint,
-    setPlayhead, setSelection,
+    setPlayhead, setSelection, auditionRange,
     editingId, draftName, setNameInput, startRename, commitRename, cancelRename,
     exportRanges, isExporting, exportProgress,
     exportOpen, exportRows, openExport, closeExport, planExport,

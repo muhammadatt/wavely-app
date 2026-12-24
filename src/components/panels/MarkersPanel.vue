@@ -7,7 +7,6 @@ import { useAutoCue } from '../../composables/useAutoCue.js'
 import { formatTimecode, formatSpan } from '../../utils/format.js'
 import Icon from '../ui/Icon.vue'
 import ExportRangesDialog from './ExportRangesDialog.vue'
-import { requestTogglePlayback } from '../../ui/transportBus.js'
 
 /**
  * The markers rail panel — Cool Edit Pro's Cue List, at 280 px.
@@ -27,7 +26,7 @@ const {
   isRange, markerEnd, markerLength,
   addPoint, addRange,
   deleteMarker, clearMarkers, convertToRange, convertToPoint,
-  setPlayhead, setSelection,
+  setPlayhead, setSelection, auditionRange,
   editingId, draftName, setNameInput, startRename, commitRename, cancelRename,
   exportOpen, openExport, isExporting,
   fileInput, exportLabels, importLabels,
@@ -48,18 +47,7 @@ const {
 // mode" (manual §4.7.1).
 const showPhraseSettings = ref(false)
 
-/**
- * Select a range and play it.
- *
- * ⚠ NO NEW TRANSPORT PATH: Play already starts at the selection, so
- * auditioning is select-then-play and nothing here knows about playback.
- * TwistedWave's clip list has the same per-row play button (manual §4.12).
- */
-function auditionRange(m) {
-  if (!isRange(m)) return
-  setSelection(m.start, m.end)
-  requestTogglePlayback()
-}
+// Auditioning a range is useMarkers().auditionRange — the panel only draws.
 
 </script>
 

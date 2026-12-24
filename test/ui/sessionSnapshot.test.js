@@ -12,7 +12,8 @@ import { readFileSync } from 'node:fs'
 import {
   MANIFEST_VERSION, buildManifest, bufferIdsOf, hasUnsavedEdits, isRestorableManifest,
   orphanedBufferIds, restoreSegments, snapshotDocument,
-} from '../../src/audio/sessionSnapshot.js'
+  holdsUnwritableWork,
+  worthKeeping} from '../../src/audio/sessionSnapshot.js'
 import { useEditorState } from '../../src/composables/useEditorState.js'
 
 const buf = (duration = 4) => ({ duration, sampleRate: 1000, numberOfChannels: 1, length: duration * 1000 })
@@ -168,4 +169,35 @@ test('an older manifest with no markers restores as an empty list', () => {
   const id = editor.restoreDocument(snap, new Map([['A', buf()], ['B', buf()]]), { activate: true })
   assert.deepEqual(editor.getDocument(id).markers, [])
   editor.closeDocument(id)
+})
+
+// ── Saving audio must not discard marker recovery ───────────────────────────
+// Found by Copilot's review of PR #243, and it is a silent data loss: markers
+// bump the revision, which is what made autosave keep the file; saving clears
+// that signal while writeTo() has written audio only. Add a marker, save,
+// reload — the markers were gone, with no unsaved-work warning.
+
+test('a SAVED document holding markers is still worth keeping', () => {
+  const saved = { revision: 7, savedRevision: 7, markers: [{ id: 'a', start: 1, end: null, name: '' }] }
+  assert.equal(hasUnsavedEdits(saved), false, 'it really is clean')
+  assert.equal(holdsUnwritableWork(saved), true)
+  assert.equal(worthKeeping(saved), true, 'autosave must not drop it')
+})
+
+test('a saved document with no markers is not kept', () => {
+  const saved = { revision: 7, savedRevision: 7, markers: [] }
+  assert.equal(worthKeeping(saved), false)
+  assert.equal(worthKeeping({ revision: 7, savedRevision: 7 }), false, 'markers absent entirely')
+})
+
+test('unsaved edits still decide on their own', () => {
+  assert.equal(worthKeeping({ revision: 8, savedRevision: 7, markers: [] }), true)
+})
+
+test('DIRTINESS IS NOT WIDENED, or a saved file reads as unsaved forever', () => {
+  // hasUnsavedEdits drives the tab dot, the close prompt and beforeunload. No
+  // save path can ever write markers, so folding them in would mark every
+  // saved file with a marker as permanently unsaved.
+  const saved = { revision: 7, savedRevision: 7, markers: [{ id: 'a', start: 1, end: null, name: '' }] }
+  assert.equal(hasUnsavedEdits(saved), false)
 })
