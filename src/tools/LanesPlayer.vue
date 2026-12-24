@@ -8,7 +8,8 @@
  *
  * The audio works as `src/marketing/ABPlayer.vue`'s does, and for the same
  * reasons: both takes are decoded up front (on an OfflineAudioContext, so the
- * waveforms draw before any gesture), started by two AudioBufferSourceNodes on
+ * waveforms draw before any gesture — and before the decode, from the clip's
+ * saved outline), started by two AudioBufferSourceNodes on
  * the SAME `when` and offset, and the switch is a 25 ms equal-power-ish gain
  * ramp — two <audio> elements drift and could not do this. The realtime
  * context is created on the first Play (no AudioContext before a gesture).
@@ -17,6 +18,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { createAudioContext, resumeIfStopped, setPlaybackAudioSession } from '../platform/audioSession.js'
 import { getIcon } from '../ui/icons.js'
+import { decodeSavedPeaks } from '../marketing/savedPeaks.js'
 
 const props = defineProps({
   /** { id, title, text, audio: { on, off } } — an effect page's rendered sample. */
@@ -36,6 +38,20 @@ const failed = ref(false)
 const position = ref(0)
 const duration = ref(0)
 const paths = ref({ off: '', on: '' })
+
+// Until the takes are decoded, the lanes draw the outline saved in the clip's
+// manifest (src/marketing/savedPeaks.js) at its own resolution; the decode
+// then replaces it with the full 480 columns.
+function drawSaved() {
+  const secs = props.sample.audio?.seconds
+  if (Number.isFinite(secs)) duration.value = secs // the clock's length, until the decode measures it
+  const saved = props.sample.audio?.peaks
+  const p = saved && decodeSavedPeaks(saved, saved.cols)
+  if (!p) return
+  let max = 1e-6
+  for (const v of [...p.off, ...p.on]) max = Math.max(max, Math.abs(v))
+  paths.value = { off: wavePath(p.off, max), on: wavePath(p.on, max) }
+}
 
 let pair = null
 let loading = null
@@ -94,14 +110,16 @@ function columnPeaks(buf) {
 
 /** One filled path over a 1000 × 100 viewBox: the tops left to right, the bottoms back. */
 function wavePath(peaks, max) {
-  const x = i => (i / (COLS - 1) * 1000).toFixed(1)
+  const cols = peaks.length / 2
+  const x = i => (i / (cols - 1) * 1000).toFixed(1)
   const y = v => (50 - (v / max) * 48).toFixed(1)
   let d = `M0,${y(peaks[1])}`
-  for (let i = 1; i < COLS; i++) d += `L${x(i)},${y(peaks[2 * i + 1])}`
-  for (let i = COLS - 1; i >= 0; i--) d += `L${x(i)},${y(peaks[2 * i])}`
+  for (let i = 1; i < cols; i++) d += `L${x(i)},${y(peaks[2 * i + 1])}`
+  for (let i = cols - 1; i >= 0; i--) d += `L${x(i)},${y(peaks[2 * i])}`
   return `${d}Z`
 }
 
+drawSaved()
 onMounted(() => { load().catch(err => console.error('Sample failed to load:', err)) })
 
 // ── Transport ───────────────────────────────────────────────────────────────

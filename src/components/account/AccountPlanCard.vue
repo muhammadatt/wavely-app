@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useAuth } from '../../composables/useAuth.js'
 import { useBilling } from '../../composables/useBilling.js'
 import { planSummary } from '../../auth/accountSummary.js'
+import { activeTrial } from '../../auth/offers.js'
 
 /**
  * The plan, its state and the one action that matters for it: Manage
@@ -16,7 +17,7 @@ const emit = defineEmits(['details'])
 const auth = useAuth()
 const { state, plan } = auth
 const billing = useBilling()
-const summary = computed(() => planSummary(plan.value, state.account?.subscription))
+const summary = computed(() => planSummary(plan.value, state.account?.subscription, undefined, activeTrial(state.account)))
 </script>
 
 <template>

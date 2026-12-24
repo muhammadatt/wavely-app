@@ -373,6 +373,30 @@ function listenPage() {
   }
 }
 
+/**
+ * The personal invite page (`hi/index.html`, `src/invite/`) at `/hi/@<handle>`
+ * and `/hi/@<handle>/<gift>`. Handles are anyone's, so there is no copy per
+ * page: dev and preview rewrite here, production through `vercel.json`. A
+ * handle may hold a dot (`john.doe`), so only the entry file itself is let
+ * through unrewritten.
+ */
+export function isInvitePath(path) {
+  return /^\/hi(\/[^/]+){0,2}\/?$/.test(path) && path !== '/hi/index.html'
+}
+
+function invitePage() {
+  const rewrite = (req, _res, next) => {
+    const path = (req.url || '').split('?')[0]
+    if (isInvitePath(path)) req.url = '/hi/index.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '')
+    next()
+  }
+  return {
+    name: 'wavely:invite-page',
+    configureServer(server) { server.middlewares.use(rewrite) },
+    configurePreviewServer(server) { server.middlewares.use(rewrite) },
+  }
+}
+
 function legalPages() {
   const rewrite = (req, _res, next) => {
     const path = (req.url || '').split('?')[0]
@@ -462,6 +486,7 @@ export default defineConfig(({ mode }) => {
       blogPages(devPanels, env.SITE_URL),
       legalPages(),
       listenPage(),
+      invitePage(),
       plausibleTag(env.VITE_PLAUSIBLE_SRC, env.VITE_PLAUSIBLE_DOMAIN),
       vue(),
       tailwindcss(),
@@ -476,6 +501,7 @@ export default defineConfig(({ mode }) => {
           blog: fileURLToPath(new URL('./blog/index.html', import.meta.url)),
           legal: fileURLToPath(new URL('./legal/index.html', import.meta.url)),
           listen: fileURLToPath(new URL('./s/index.html', import.meta.url)),
+          invite: fileURLToPath(new URL('./hi/index.html', import.meta.url)),
         },
       },
     },

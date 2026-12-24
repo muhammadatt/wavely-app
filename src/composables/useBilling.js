@@ -23,6 +23,8 @@ export function useBilling() {
   const state = reactive({
     enabled: false,
     prices: [],
+    // Offers the server can apply (/api/billing/prices; src/auth/offers.js).
+    offers: [],
     loading: false,
     busy: false,
     error: null,
@@ -37,6 +39,7 @@ export function useBilling() {
       const data = await client.prices()
       state.enabled = !!data.enabled
       state.prices = data.prices ?? []
+      state.offers = data.offers ?? []
     } finally {
       state.loading = false
     }
@@ -51,8 +54,11 @@ export function useBilling() {
     return { error }
   }
 
-  /** Start Checkout for Pro, billed `interval` ('monthly' | 'yearly'). Call from a click. */
-  const upgrade = (interval) => run(() => client.checkoutUrl(interval, returnUrl()))
+  /**
+   * Start Checkout for Pro, billed `interval` ('monthly' | 'yearly'), with an
+   * offer's discount when `offer` names one (the server checks it). Call from a click.
+   */
+  const upgrade = (interval, offer = null) => run(() => client.checkoutUrl(interval, returnUrl(), 'pro', offer))
 
   /** Open the Stripe customer portal (card, invoices, switch interval, cancel). Call from a click. */
   const manage = () => run(() => client.portalUrl(returnUrl()))

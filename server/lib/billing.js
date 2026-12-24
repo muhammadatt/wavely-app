@@ -21,7 +21,9 @@
  * which `resolvePlan` ignores — a misconfigured product grants nothing.
  */
 
-import { ENTITLED_STATUSES, PAID_PLANS } from './plans.js'
+import { ENTITLED_STATUSES, PAID_PLANS, openOffer } from './plans.js'
+import { OFFERS, couponMatches } from '../../src/auth/offers.js'
+import { isMissingTable } from './supabaseAdmin.js'
 
 export const UNKNOWN_PLAN = 'unknown'
 
@@ -40,6 +42,12 @@ export const SUBSCRIPTION_EVENTS = new Set([
  *
  *   STRIPE_PRICE_PRO_MONTHLY=price_…
  *   STRIPE_PRICE_PRO_YEARLY=price_…
+ *
+ * and an offer's coupons, one per billing period, by the variables its OFFERS
+ * entry names:
+ *
+ *   STRIPE_COUPON_INVITE_YEAR_50=…    (percent_off 50, duration once)
+ *   STRIPE_COUPON_INVITE_MONTH_50=…   (percent_off 50, duration repeating, 12 months)
  */
 export function readBillingConfig(env = process.env) {
   const prices = []
@@ -49,10 +57,20 @@ export function readBillingConfig(env = process.env) {
       if (id) prices.push({ id, plan, interval })
     }
   }
+  // Offers (src/auth/offers.js): each billing period names the variable
+  // holding its coupon. coupons = { offerId: { yearly?, monthly? } }
+  const coupons = {}
+  for (const [id, offer] of Object.entries(OFFERS)) {
+    for (const [interval, terms] of Object.entries(offer.intervals)) {
+      const coupon = (env[terms.couponEnv] ?? '').trim()
+      if (coupon) (coupons[id] ??= {})[interval] = coupon
+    }
+  }
   return {
     secretKey: (env.STRIPE_SECRET_KEY ?? '').trim() || null,
     webhookSecret: (env.STRIPE_WEBHOOK_SECRET ?? '').trim() || null,
     prices,
+    coupons,
   }
 }
 
@@ -99,7 +117,7 @@ export class BillingError extends Error {
  * @param {Array}    deps.prices          [{ id, plan, interval }]
  * @param {Function} [deps.onPlanChanged] (userId) => void — drop cached plans
  */
-export function createBilling({ stripe, admin, prices, onPlanChanged = () => {} }) {
+export function createBilling({ stripe, admin, prices, coupons = {}, onPlanChanged = () => {}, now = Date.now }) {
   const priceToPlan = new Map(prices.map(p => [p.id, p.plan]))
 
   async function customerIdFor(userId) {
@@ -206,13 +224,14 @@ export function createBilling({ stripe, admin, prices, onPlanChanged = () => {} 
    * A Checkout session for `plan` billed `interval`; resolves its URL.
    * `returnUrl` must already be validated by the caller (an allowed origin).
    */
-  async function createCheckout(user, { plan = 'pro', interval, returnUrl }) {
+  async function createCheckout(user, { plan = 'pro', interval, returnUrl, offer = null }) {
     const price = prices.find(p => p.plan === plan && p.interval === interval)
     if (!price) throw new BillingError(`No ${interval} price is configured for ${plan}`, 400, 'unknown_price')
     // A second subscription would bill twice; send them to the portal instead.
     if (await hasEntitledSubscription(user.id)) {
       throw new BillingError('You already have an active subscription — manage it from the billing portal', 409, 'already_subscribed')
     }
+    const coupon = offer ? await couponFor(user.id, offer, { plan, interval }) : null
     const customer = await ensureCustomer(user)
     const session = await stripe.checkout.sessions.create({
       // The Checkout Studio parameters (SDK >= 21 names the hosted page `hosted_page`)
@@ -220,7 +239,8 @@ export function createBilling({ stripe, admin, prices, onPlanChanged = () => {} 
       billing_address_collection: 'auto',
       phone_number_collection: { enabled: false },
       automatic_tax: { enabled: false },
-      allow_promotion_codes: false,
+      // Stripe takes discounts OR allow_promotion_codes, never both.
+      ...(coupon ? { discounts: [{ coupon }] } : { allow_promotion_codes: false }),
       payment_method_collection: 'always',
       submit_type: 'auto',
       integration_identifier: 'hosted_web_0001',
@@ -229,7 +249,7 @@ export function createBilling({ stripe, admin, prices, onPlanChanged = () => {} 
       customer,
       client_reference_id: user.id,
       line_items: [{ price: price.id, quantity: 1 }],
-      subscription_data: { metadata: { user_id: user.id } },
+      subscription_data: { metadata: { user_id: user.id, ...(coupon ? { offer } : {}) } },
       success_url: withParams(returnUrl, { checkout: 'success', session_id: '{CHECKOUT_SESSION_ID}' }),
       cancel_url: withParams(returnUrl, { checkout: 'cancel' }),
     })
@@ -261,9 +281,67 @@ export function createBilling({ stripe, admin, prices, onPlanChanged = () => {} 
     return session.url
   }
 
+  /**
+   * The Stripe coupon for `offerId`, after checking the user may have it NOW:
+   * the offer exists, fits this plan and interval, has a coupon configured,
+   * and one of the user's plan grants still holds it open. Anything else is
+   * refused (403 / 400), never quietly charged at full price — the page the
+   * user clicked promised the discount.
+   */
+  async function couponFor(userId, offerId, { plan, interval }) {
+    const terms = OFFERS[offerId]
+    if (!terms || !coupons[offerId]) throw new BillingError('That offer is not available', 400, 'unknown_offer')
+    const coupon = coupons[offerId][interval]
+    if (terms.plan !== plan || !terms.intervals[interval] || !coupon) {
+      throw new BillingError(`That offer is not available for ${interval} ${plan}`, 400, 'offer_mismatch')
+    }
+    const { data, error } = await admin
+      .from('plan_grants')
+      .select('offer, offer_ends_at')
+      .eq('user_id', userId)
+    if (error && !isMissingTable(error)) throw error
+    const open = openOffer((data ?? []).filter(g => g.offer === offerId), now())
+    if (!open) throw new BillingError('That offer has ended', 403, 'offer_expired')
+    return coupon
+  }
+
+  /**
+   * Offers this server can apply, for the page to show, one entry per billing
+   * period: only those whose Stripe coupon really takes off what OFFERS says
+   * (percent_off and duration). A coupon that drifted from the table is left
+   * out, not advertised wrongly.
+   */
+  let offerCache = null
+  async function listOffers({ ttlMs = 10 * 60_000 } = {}) {
+    if (offerCache && now() - offerCache.at < ttlMs) return offerCache.list
+    const list = []
+    let failed = false
+    for (const [id, byInterval] of Object.entries(coupons)) {
+      const terms = OFFERS[id]
+      if (!terms) continue
+      for (const [interval, coupon] of Object.entries(byInterval)) {
+        try {
+          const c = await stripe.coupons.retrieve(coupon)
+          if (couponMatches(c, id, interval)) {
+            list.push({ id, plan: terms.plan, interval, percentOff: terms.percentOff })
+          } else {
+            console.warn(`[billing] ${interval} coupon for ${id} does not match OFFERS; not shown`)
+          }
+        } catch (err) {
+          console.warn(`[billing] ${interval} coupon for ${id} could not be read: ${err?.message ?? err}`)
+          failed = true
+        }
+      }
+    }
+    // A lookup that failed (a network blip) is retried on the next request
+    // rather than hiding the offer from everyone for the whole TTL.
+    if (!failed) offerCache = { list, at: now() }
+    return list
+  }
+
   /** Public price list for the upgrade prompt, read from Stripe and cached. */
   let priceCache = null
-  async function listPrices({ ttlMs = 10 * 60_000, now = Date.now } = {}) {
+  async function listPrices({ ttlMs = 10 * 60_000 } = {}) {
     if (priceCache && now() - priceCache.at < ttlMs) return priceCache.list
     const list = await Promise.all(prices.map(async ({ id, plan, interval }) => {
       const p = await stripe.prices.retrieve(id)
@@ -275,7 +353,7 @@ export function createBilling({ stripe, admin, prices, onPlanChanged = () => {} 
 
   return {
     ensureCustomer, syncSubscription, handleEvent,
-    createCheckout, completeCheckout, createPortal, listPrices,
+    createCheckout, completeCheckout, createPortal, listPrices, listOffers,
   }
 }
 

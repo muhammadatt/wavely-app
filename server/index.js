@@ -97,6 +97,7 @@ const billing = stripe && supabaseAdmin && verifyAccessToken && billingConfig.pr
       stripe,
       admin: supabaseAdmin,
       prices: billingConfig.prices,
+      coupons: billingConfig.coupons,
       // A plan change must reach the entitlement gate now, not after its cache expires.
       onPlanChanged: (userId) => planFor?.invalidate(userId),
     })

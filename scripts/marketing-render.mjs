@@ -44,6 +44,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { MARKETING, marketingSlug } from '../src/content/marketing/index.js'
+import { encodeSavedPeaks } from '../src/marketing/savedPeaks.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SR = 44100
@@ -162,6 +163,8 @@ for (const id of ids) {
         // For the page's optional level-matched A/B, so it needs no analysis of its own.
         levelDb: { off: round2(gatedRmsDb(dry)), on: round2(gatedRmsDb(wet.channels)) },
         peakDb: { off: round2(peakDb(dry)), on: round2(peakDb(wet.channels)) },
+        // The waveform's outline, so players draw it before fetching the takes.
+        peaks: encodeSavedPeaks(dry, wet.channels),
       }
       const m = manifest.samples[sample.id]
       console.log(`ok    ${id}/${sample.id}: ${m.seconds} s, level ${m.levelDb.off} → ${m.levelDb.on} dB, peak ${m.peakDb.off} → ${m.peakDb.on} dBFS (${wet.note}; ${Date.now() - t0} ms)`)
