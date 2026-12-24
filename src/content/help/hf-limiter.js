@@ -124,7 +124,7 @@ export default {
 
   notes: [
     'Click any amber value to type an exact one, and double-click a knob to reset it.',
-    'For sibilance on its own, the De-Esser is the better tool. Use this as a general-purpose ceiling on the top end.',
+    'For sibilance on its own, Satin De-Esser is the better tool. Use this as a general-purpose ceiling on the top end.',
     'If an S that starts abruptly after silence sounds blunted, lower Transient.',
     'For a Fatso-style Warmth sound, start from WARM, Freq 2.30 kHz, Threshold −1.0 dB, Range −16.0 dB, Release 30 ms and Output +0.7 dB.',
   ],

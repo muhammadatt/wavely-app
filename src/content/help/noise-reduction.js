@@ -2,7 +2,7 @@ export default {
   summary: 'Removes background noise, hiss and room tone in one or two cleaning passes.',
 
   intro: [
-    'Noise Reduction removes steady background noise, hiss and room tone from the selection using neural-network noise removal running on our servers. Clean is the transparent first choice for hiss and fans; Deep Clean takes away more, including lip smacks, clicks and bumps, at some cost to the voice.',
+    'VoxClear AI Noise Reduction removes steady background noise, hiss and room tone from the selection using neural-network noise removal running on our servers. Clean is the transparent first choice for hiss and fans; Deep Clean takes away more, including lip smacks, clicks and bumps, at some cost to the voice.',
     'Use it on a hiss, fan or air conditioner under the voice, room tone too loud for ACX, or mouth noise left after a first pass. It is an offline process: Process cleans the whole selection, and Undo takes it back.',
   ],
 
@@ -82,6 +82,6 @@ export default {
     'Run it before compression or loudness normalization, since both bring the noise floor up.',
     'Start with CLEAN. Switch to BOTH only if mouth noise or bumps remain, and listen for the voice thinning.',
     'There is no preview: listen after Process, and use Undo to try other settings. While it runs you can Cancel without changing anything.',
-    'Noise Reduction is a Pro feature.',
+    'VoxClear AI Noise Reduction is a Pro feature.',
   ],
 }

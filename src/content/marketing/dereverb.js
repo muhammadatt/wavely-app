@@ -9,7 +9,7 @@ export default {
   overviewTitle: 'A closer voice from an echoey room',
   overview: [
     'A voice recorded in an untreated room arrives with the room attached: every word rings on into the next one and into the pauses, and the voice sounds far from the mic. DeReverb predicts that ring from what the voice has just said and takes it out, under the words as well as between them, so the voice sounds closer and drier.',
-    'It does one job, the reverb, and touches nothing else: no noise reduction, no EQ. If the recording also has hiss or a fan under it, Room Denoise has the same reverb reduction as its REVERB fader, beside its noise controls. DeReverb learns the room as the audio plays, so you hear the result in real time.',
+    'It does one job, the reverb, and touches nothing else: no noise reduction, no EQ. If the recording also has hiss or a fan under it, SoftRoom Denoiser has the same reverb reduction as its REVERB fader, beside its noise controls. DeReverb learns the room as the audio plays, so you hear the result in real time.',
   ],
   features: [
     { title: 'A closer voice', text: 'the room’s ring taken off the voice' },
@@ -41,7 +41,7 @@ export default {
   specs: [
     { label: 'Method', value: 'Online weighted prediction error (WPE) dereverberation' },
     { label: 'Best on', value: 'Voice in an untreated room, a kitchen or a live space' },
-    { label: 'Leaves', value: 'Early reflections that arrive with the voice, and any noise (use Room Denoise)' },
+    { label: 'Leaves', value: 'Early reflections that arrive with the voice, and any noise (use SoftRoom Denoiser)' },
     { label: 'Controls', value: 'Mix' },
     { label: 'Preview', value: 'Real time, while you play' },
     { label: 'Works with', value: 'WAV, FLAC, MP3, AIFF, M4A — mono or stereo' },

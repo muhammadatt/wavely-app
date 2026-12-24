@@ -1,5 +1,5 @@
 /**
- * De-Esser — real-time effect chain wrapper.
+ * Satin De-Esser — real-time effect chain wrapper.
  *
  * The DSP lives in ../deEsserProcessor.js (dynamic 4.5 kHz shelf, HF
  * detector with an optional phase rotator, adaptive threshold from low/mid
@@ -150,7 +150,7 @@ export function createDeEsser(audioContext) {
         rewire()
       })
       .catch((err) => {
-        console.error('De-Esser ResoTame pre-stage failed to load, running without it:', err)
+        console.error('Satin De-Esser ResoTame pre-stage failed to load, running without it:', err)
       })
   }
 
@@ -184,7 +184,7 @@ export function createDeEsser(audioContext) {
         rewire()
       })
       .catch((err) => {
-        console.error('De-Esser EVENT stage failed to load, running without it:', err)
+        console.error('Satin De-Esser EVENT stage failed to load, running without it:', err)
       })
   }
 
@@ -202,7 +202,7 @@ export function createDeEsser(audioContext) {
         rewire()
       })
       .catch((err) => {
-        console.error('De-Esser Soften stage failed to load, running without it:', err)
+        console.error('Satin De-Esser Soften stage failed to load, running without it:', err)
       })
   }
 
@@ -230,7 +230,7 @@ export function createDeEsser(audioContext) {
       rewire()
     })
     .catch((err) => {
-      console.error('De-Esser worklet failed to load, running bypassed:', err)
+      console.error('Satin De-Esser worklet failed to load, running bypassed:', err)
     })
 
   const inputTap = createLevelTap(audioContext, inputMonitor)
@@ -402,7 +402,7 @@ export function createDeEsser(audioContext) {
 
 export const deEsserEffect = {
   id: 'de-esser',
-  name: 'De-Esser',
+  name: 'Satin De-Esser',
   createNodes(audioContext) {
     return createDeEsser(audioContext)
   },

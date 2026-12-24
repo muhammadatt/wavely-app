@@ -163,7 +163,7 @@ onUnmounted(() => clearInterval(timer))
           <div class="row">
             <ModulaSegmented v-model="v.tape" :options="[{ value: 'clean', label: 'CLEAN' }, { value: 'phat', label: 'PHAT' }]" />
             <ModulaLedPill v-model="v.pill" label="BAND SPLIT" />
-            <ModulaSegmented v-model="v.mode" variant="flat" :options="[{ value: 'dynamic', label: 'CLASSIC' }, { value: 'event', label: 'SMOOTH' }]" />
+            <ModulaSegmented v-model="v.mode" variant="flat" :options="[{ value: 'dynamic', label: 'CLASSIC' }, { value: 'event', label: 'NATURAL' }]" />
             <ModulaDetent v-model="v.speed" :options="[{ value: 'ips7', label: '7.5' }, { value: 'ips15', label: '15' }, { value: 'ips30', label: '30' }]" label="Tape speed (IPS)" />
           </div>
         </div>

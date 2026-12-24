@@ -659,7 +659,7 @@ const copies = pluginCopies((copy, life) => {
           showToast('Select a stretch with no speech and press Learn first')
           return false
         }
-        const pin = pinActiveDocument('Room Denoise')
+        const pin = pinActiveDocument('SoftRoom Denoiser')
         await learn('auto')
         try {
           pin.check()
@@ -674,7 +674,7 @@ const copies = pluginCopies((copy, life) => {
       // The shared render-and-commit (pin, processing overlay, peak cache,
       // refusal on a tab switch): CLAUDE.md, "Pin every apply to its document".
       const out = await applyToRegion({
-        what: 'Room Denoise',
+        what: 'SoftRoom Denoiser',
         label: 'spectral denoise',
         busy: 'Removing noise...',
         start,
@@ -932,7 +932,7 @@ const copies = pluginCopies((copy, life) => {
     registerChainPlugin({
       id: effect.id,
       windowId,
-      label: 'Room Denoise',
+      label: 'SoftRoom Denoiser',
       dispose: life.dispose,
       isActive: () => engaged.value,
       setActive: (on) => { if (engaged.value !== on) toggleEngaged() },

@@ -50,7 +50,7 @@ gone), but most clips are still synthetic. Three kinds of source:
   snare, the Hi-Freq Limiter's brightened instruments). The commit that added
   each one records its source, voice and processing.
 
-- **Room Denoise** (was Spectral Denoise; December 2026): built by `add-noise.mjs`
+- **SoftRoom Denoiser** (was Room Denoise, and Spectral Denoise before it; December 2026): built by `add-noise.mjs`
   into `room-denoise/` — three clips
   used as they are, each carrying its own room noise: the editor's demo drum loop
   (`public/samples/drum-loop.mp3`, looped to ~21 s) and two of the owner's

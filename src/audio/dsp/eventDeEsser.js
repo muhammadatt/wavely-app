@@ -434,7 +434,7 @@ export class EventDeEsserKernel {
    * The DETECT display since the last call, at output time: { lvl, thr, sib }
    * — the loudest full-band peak (an S's, if one was heard), the threshold it
    * met (context + threshold, Sensitivity included), both dB re _detRefDb, and
-   * whether the detector was hearing an S. SMOOTH cuts an S whose peak passes
+   * whether the detector was hearing an S. NATURAL cuts an S whose peak passes
    * the line; a louder vowel is never cut.
    */
   takeDet() {

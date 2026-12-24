@@ -7,9 +7,9 @@
  * readout on top, the bar, a caption under it; `compact` tightens the margins.
  *
  *   bar      — the detector's reading, dB re the threshold AUTO uses
- *              (deEsserDetMeter.js); coral above the handle. In SMOOTH a
+ *              (deEsserDetMeter.js); coral above the handle. In NATURAL a
  *              reading the detector did not call an S is drawn dim and never
- *              coral, since SMOOTH cuts nothing else
+ *              coral, since NATURAL cuts nothing else
  *   tick     — LAST S, held 1.5 s; the readout shows how far over (+) or
  *              under (−) the line it was
  *   handle   — the amber threshold: drag it (relative, so a press never

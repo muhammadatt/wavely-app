@@ -20,7 +20,7 @@ import {
 export const NOISE_REDUCTION_WINDOW_ID = 'noise-reduction'
 
 /**
- * Noise Reduction — DeepFilterNet3 and/or RNNoise on the selection, run on the
+ * VoxClear AI Noise Reduction — DeepFilterNet3 and/or RNNoise on the selection, run on the
  * server (see src/audio/noiseReductionParams.js for what each setting means).
  *
  * AN OFFLINE PROCESS, NOT A REAL-TIME PLUGIN. The models do not run in the
@@ -66,7 +66,7 @@ const HOLD_MAX_SECONDS = 10 * 60
 const SAME_TIME_EPS = 1e-6
 
 /**
- * Noise Reduction's settings, for per-file save and restore. Known keys only,
+ * VoxClear AI Noise Reduction's settings, for per-file save and restore. Known keys only,
  * written straight in: a run in flight took its own copy when it started.
  */
 export const noiseReductionSettingsIO = {
@@ -193,7 +193,7 @@ export function useNoiseReduction() {
     if (!entitlements.request('noiseReduction')) return false
     const { start, end } = state.selection
     const { sampleRate, channels } = state.currentFile
-    const pin = pinActiveDocument('Noise Reduction')
+    const pin = pinActiveDocument('VoxClear AI Noise Reduction')
     const revision = state.revision
     const settings = { ...params }
     const paramsKey = serverParamsKey(settings)

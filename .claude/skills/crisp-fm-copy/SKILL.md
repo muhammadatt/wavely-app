@@ -96,7 +96,7 @@ A phrase being common is not a reason to avoid it. Common often means it works. 
 - Easy, fast, powerful as the whole pitch. They don't say what the reader gets.
 - Flawless, pristine, perfect, unparalleled, state-of-the-art, secret weapon, elevate your voice.
 - Music talk on spoken-voice pages: sits in the mix, shines in the mix, screaming, punish. A narrator usually has no mix.
-- AI, except for effects that run a trained model, such as Noise Reduction.
+- AI, except for effects that run a trained model, such as VoxClear AI Noise Reduction.
 - Sub-bass, for bass enhancement that works by adding harmonics. Say "sounds fuller on phones and earbuds".
 - Official-sounding links to vintage gear. LA-2A and 1176 are other companies' names, so describe the sound and use our names, LA Vintage 2A and LA Classic 76.
 
@@ -105,7 +105,7 @@ A phrase being common is not a reason to avoid it. Common often means it works. 
 - **ACX:** never promise acceptance. ACX also reviews by ear, and its meter readings can differ from ours. Say what the setting aims for. Check any ACX number against ACX's own requirements page.
 - **Unique, first, only, best:** don't use them unless it has been checked. Adaptive thresholds exist in other de-essers, for example. The combination is our advantage.
 - **Every click, all echo, all noise:** avoid. Some always survives.
-- **Free:** say it early when it's true. "Free, in your browser." is the standard close for a free tool page. Don't use it for Pro features. In December 2026 these were Noise Reduction, DeReverb, Auto Leveler, VoxPressor and applying a Plugin Chain; check `plans.js`.
+- **Free:** say it early when it's true. "Free, in your browser." is the standard close for a free tool page. Don't use it for Pro features. In December 2026 these were VoxClear AI Noise Reduction, DeReverb, Auto Leveler, VoxPressor and applying a Plugin Chain; check `plans.js`.
 - **Unreleased features:** don't promote anything that isn't live. Server mastering wasn't live in December 2026, so don't offer one-click mastering.
 - **Forum quotes:** use them to learn wording, never as testimonials.
 
@@ -113,10 +113,10 @@ A phrase being common is not a reason to avoid it. Common often means it works. 
 
 **Tool page (`/tools/`).** Symptom or plain task in the headline. The subhead names the cause, then the outcome, then "Free, in your browser." if it is. Steps are drop in, adjust, apply and save. FAQs use questions people actually ask, including the worry about damage. The field limits and page rules are in `src/content/tools/index.js`.
 
-**Effect page (`/effects/`).** A rule of thumb, not a hard rule: tool pages start from the problem, because that's what people search for, and effect pages often work better starting from the result. Say what they get, where they record and who it's for: "Studio-quality sound from the room you already have", then "Record in a spare bedroom, a closet or at the kitchen table." Use judgment. When what sets ours apart is the reason to choose it, as with the De-Esser and the lisp, lead with that instead. Either way, keep the place honest: "record anywhere" would oversell Room Denoise, which is made for home noise.
+**Effect page (`/effects/`).** A rule of thumb, not a hard rule: tool pages start from the problem, because that's what people search for, and effect pages often work better starting from the result. Say what they get, where they record and who it's for: "Studio-quality sound from the room you already have", then "Record in a spare bedroom, a closet or at the kitchen table." Use judgment. When what sets ours apart is the reason to choose it, as with the De-Esser and the lisp, lead with that instead. Either way, keep the place honest: "record anywhere" would oversell SoftRoom Denoiser, which is made for home noise.
 
 Effect pages sell the product. Leave out usage tips and possible weaknesses; those belong on the help page. Mention a worry only when one of our features answers it.
-- Before: "Background noise comes up too, so run Room Denoise first."
+- Before: "Background noise comes up too, so run SoftRoom Denoiser first."
 - After: "Protects your voice: checks that what it found is hum, not the pitch of your voice."
 
 Lead with what ours does that others don't. Order features by how directly they answer a worry. Give each one a short benefit title, then a sentence naming the feature: "No lisp", then "Lisp Guard stops any S from being cut so far that it sounds like a TH".
@@ -137,11 +137,13 @@ Lead with what ours does that others don't. Order features by how directly they 
 
 ## Effect facts
 
+Three effects carry a brand name in front of the literal one (December 2026): Satin De-Esser, SoftRoom Denoiser and VoxClear AI Noise Reduction. Use the full name on first mention; their page addresses keep the literal term (`/effects/de-esser/`, `/effects/room-denoise/`).
+
 These were true in December 2026. Confirm them in the repo before publishing.
 
-- **De-Esser:** the adaptive threshold judges each S against the voice around it, and Lisp Guard limits how deep any cut goes. Together they allow deep cuts on the S sounds that need it without a lisp or a dull voice. Treat this as a main selling point. HF Restore puts brightness back on the vowels only, so the S sounds don't come back with it. Band is a slider from wideband to split-band (like a dynamic EQ), not a mode. Modes are Natural (one steady cut per S; labelled Smooth in the app until renamed) and Classic (follows each S moment by moment).
+- **Satin De-Esser:** the adaptive threshold judges each S against the voice around it, and Lisp Guard limits how deep any cut goes. Together they allow deep cuts on the S sounds that need it without a lisp or a dull voice. Treat this as a main selling point. HF Restore puts brightness back on the vowels only, so the S sounds don't come back with it. Band is a slider from wideband to split-band (like a dynamic EQ), not a mode. Modes are Natural (one steady cut per S) and Classic (follows each S moment by moment).
 - **ClickTame:** a mouth de-clicker that also works on clicks inside words. Not shipped yet. Its line about leaving Ds and Ts alone depends on the consonant fix being finished, so check that before publishing it.
-- **Room Denoise:** for home studio noise, meaning hiss, fans and room echo. Not for wind, traffic or a dog; send those to Noise Reduction. Free.
+- **SoftRoom Denoiser:** for home studio noise, meaning hiss, fans and room echo. Not for wind, traffic or a dog; send those to VoxClear AI Noise Reduction. Free.
 - **DeReverb:** learns how the room rings and turns that down, under the words as well as between them. Pro.
 - **Loudness Normalize:** one level change plus a peak ceiling. It does not even out two speakers; that is Auto Leveler's job, which is Pro and hasn't been tried on a two-person recording.
 

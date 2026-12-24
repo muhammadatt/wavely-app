@@ -8,7 +8,7 @@ export default {
   overviewTitle: 'Sibilance under control, clarity intact',
   overview: [
     'Harsh S, SH and CH sounds are among the most tiring things in spoken audio, and the usual fix — a high cut — dulls the whole voice. A good de-esser turns the sibilance down only while it sounds, so the S sounds stop jumping out and everything else keeps its clarity.',
-    'The De-Esser does exactly that, then puts a little air back on the vowels so the voice stays bright. A lisp guard stops it from ever pulling an S so far down that it sounds like a TH, and the detector view shows what it hears against the threshold, with every place it acted.',
+    'Satin De-Esser does exactly that, then puts a little air back on the vowels so the voice stays bright. A lisp guard stops it from ever pulling an S so far down that it sounds like a TH, and the detector view shows what it hears against the threshold, with every place it acted.',
   ],
   features: [
     { title: 'No lisp', text: 'Lisp Guard stops any S from being cut so far that it sounds like a TH' },

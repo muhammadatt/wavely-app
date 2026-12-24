@@ -123,7 +123,7 @@ function select(op) {
           @click="select(op)"
         >
           <Icon :name="op.icon" :size="15" class="op-icon" />
-          <span class="text-[12.5px] font-semibold text-text truncate">{{ op.label }}</span>
+          <span class="text-[12.5px] font-semibold text-text truncate">{{ op.railLabel ?? op.label }}</span>
           <!-- No RENDER tag here: the window carries it. -->
           <PlanBadge :feature="op.feature" />
           <span class="flex-1"></span>

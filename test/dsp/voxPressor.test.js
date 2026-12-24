@@ -1074,7 +1074,7 @@ test('Measurement caches are kept per owner: another copy measuring in between e
 })
 
 test('the De-ess stage keeps the CLASSIC (DYNAMIC) de-esser whatever the De-Esser plugin defaults to', async () => {
-  // The De-Esser ships SMOOTH (mode 'event'), whose softener params zero the
+  // The De-Esser ships NATURAL (mode 'event'), whose softener params zero the
   // Duck and EQ; VoxPressor runs no EVENT stage, so it must pin 'dynamic'.
   const { toKernelParams: voxKernel, VOX_DEFAULTS } = await import('../../src/audio/effects/voxPressorParams.js')
   const k = voxKernel({ ...VOX_DEFAULTS, alignDb: 0 })

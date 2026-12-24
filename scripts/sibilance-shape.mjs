@@ -276,7 +276,7 @@ const eventDeEss = (extra = {}) => (clip, ratio) => renderEventDeEsserAligned([c
 }).channelData[0]
 
 // CLASSIC (DYNAMIC) explicitly: the renderer takes the panel defaults, and
-// SMOOTH (EVENT) ships, so a bare Duck / EQ pair would render EVENT at its
+// NATURAL (EVENT) ships, so a bare Duck / EQ pair would render EVENT at its
 // own Amount and ignore them.
 const DYN = { mode: 'dynamic' }
 const deEss = (total, split) => (x) => renderDeEsser([x], { ...DYN, ...splitAmount(total, split) }).channels[0]

@@ -20,9 +20,9 @@ Laid out after the owner's design canvas, "Crisp.fm tool landing page template" 
 
 | Slug | Primary phrase | Effect | Status |
 |---|---|---|---|
-| `remove-background-noise` | remove background noise from audio | Noise Reduction (free option) | **dev-only** until the free noise reduction ships |
-| `remove-echo-from-audio` | remove echo from audio | Room Denoise | live (December 2026) |
-| `de-ess-audio` | de-ess audio online | De-Esser | live |
+| `remove-background-noise` | remove background noise from audio | VoxClear AI Noise Reduction (free option) | **dev-only** until the free noise reduction ships |
+| `remove-echo-from-audio` | remove echo from audio | SoftRoom Denoiser | live (December 2026) |
+| `de-ess-audio` | de-ess audio online | Satin De-Esser | live |
 | `normalize-audio` | normalize audio online | Loudness Normalize | live |
 | `make-audio-louder` | make audio louder online | Peak Normalize | live |
 | `compress-vocals` | compress vocals online | LA Vintage 2A | live |
@@ -40,8 +40,8 @@ These are ranked by judgement of intent and likely demand. **No search-volume da
 | # | Phrase | What would serve it | Status |
 |---|---|---|---|
 | 1 | convert wav to mp3 / audio converter online | Save dialog (WAV / FLAC / MP3, sample rate) | **Shipped** — a converter page needs no new DSP |
-| 2 | remove echo / reverb from audio | Room Denoise's Reverb and Echo faders (free) | **Live**: `remove-echo-from-audio` |
-| 3 | remove mouth clicks / mouth sounds | Noise Reduction's Deep Clean pass | Shipped as part of a Pro effect; a dedicated tool is not |
+| 2 | remove echo / reverb from audio | SoftRoom Denoiser's Reverb and Echo faders (free) | **Live**: `remove-echo-from-audio` |
+| 3 | remove mouth clicks / mouth sounds | VoxClear AI Noise Reduction's Deep Clean pass | Shipped as part of a Pro effect; a dedicated tool is not |
 | 4 | isolate voice / remove background music from speech | Demucs separation (Noise Eraser) | Server only, not exposed as a spot tool |
 | 5 | fade in / fade out audio online | Fade (Level → Fade) | **Shipped**; needs open-with support for rail tools (Fade, Trim, Volume) |
 | 6 | trim / cut audio online | Edit tools | **Shipped**; same rail-tool caveat |

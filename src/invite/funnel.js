@@ -91,7 +91,7 @@ export const PAINS = Object.freeze([
 export const TOOLS = Object.freeze([
   { id: 'audacity', title: 'Audacity', line: 'Coming from Audacity? Every effect here plays live while you adjust it, with a switch to hear the before and after, so there’s no apply, listen, undo.' },
   { id: 'daw', title: 'A DAW (Reaper, Logic, Audition…)', line: 'Keep your DAW for the edit. Use crisp.fm for the cleanup and the voice chain, then take the file back.' },
-  { id: 'rx', title: 'iZotope RX', line: 'If you know RX, Room Denoise and DeReverb will feel familiar, in a browser tab.' },
+  { id: 'rx', title: 'iZotope RX', line: 'If you know RX, SoftRoom Denoiser and DeReverb will feel familiar, in a browser tab.' },
   { id: 'online', title: 'An online enhancer', line: 'Unlike one-click enhancers, you choose each fix and how much of it, and you hear the before and after of every one.' },
   { id: 'nothing', title: 'Nothing yet', line: 'Starting fresh is the easy case: every fix is one effect, with a switch to hear the before and after.' },
 ])

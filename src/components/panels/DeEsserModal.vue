@@ -1,6 +1,6 @@
 <script setup>
 /**
- * De-Esser — Modula, laid out after the SSL DeEss.
+ * Satin De-Esser — Modula, laid out after the SSL DeEss.
  *
  * The chain runs Duck → EQ → Air → [Reso] → Soften. Duck turns the whole "s"
  * down with its shape intact; EQ cuts the top of what the duck left (its
@@ -24,7 +24,7 @@
  * "when" lives; the strip only says "where and how far".
  * DELTA sits in the header and never reaches the apply path.
  *
- * MODE (December 2026; shown as CLASSIC / SMOOTH, SMOOTH ships): DYNAMIC is the above. EVENT gives each "s" ONE gain,
+ * MODE (December 2026; shown as CLASSIC / NATURAL, NATURAL ships): DYNAMIC is the above. EVENT gives each "s" ONE gain,
  * decided with lookahead (dsp/eventDeEsser.js), so it keeps its shape and tone;
  * the Amount and Split then drive EVENT's own decision (Amount lowers its
  * threshold as DYNAMIC's does — no Threshold knob, owner), and the readout shows EVENT's cut. EVENT plays EVENT_LOOKAHEAD_MS late.
@@ -147,9 +147,9 @@ const GR_FULL_DB = 24
 // each stage actually got, as a note under the knob.
 const isEvent = computed(() => hfMode.value === 'event')
 const MODE_OPTIONS = [
-  // Shown as SMOOTH / CLASSIC (owner, December 2026); the ids stay. SMOOTH,
+  // Shown as NATURAL / CLASSIC (owner, December 2026); the ids stay. NATURAL,
   // the default, comes first.
-  { value: 'event', label: 'SMOOTH', title: `Turns each whole S down by one steady amount, so it keeps its shape and tone. Preview plays ${EVENT_LOOKAHEAD_MS} ms late` },
+  { value: 'event', label: 'NATURAL', title: `Turns each whole S down by one steady amount, so it keeps its shape and tone. Preview plays ${EVENT_LOOKAHEAD_MS} ms late` },
   { value: 'dynamic', label: 'CLASSIC', title: 'A classic de-esser: the cut follows the S as it rises and falls. No delay' },
 ]
 // The Amount knob and the Split slider drive whichever mode is on.
@@ -232,10 +232,11 @@ function formatGuard(v) {
     @update:height-delta="heightDelta = $event"
     :accent="ACCENT"
     design="modula"
-    brand-lead="DE-ESSER"
+    brand-lead="SATIN"
+    brand-tail="DE-ESSER"
     :presets="presets"
     :presets-disabled="!hfPreview"
-    presets-disabled-hint="Turn De-Esser on to use presets"
+    presets-disabled-hint="Turn Satin De-Esser on to use presets"
     :engaged="hfPreview"
     show-delta
     :delta="hfDelta"
@@ -246,7 +247,7 @@ function formatGuard(v) {
     :previewing="isPlaying"
     show-apply
     :apply-disabled="!hfPreview"
-    apply-disabled-hint="Turn De-Esser on to apply it"
+    apply-disabled-hint="Turn Satin De-Esser on to apply it"
     @toggle-engaged="togglePreview"
     @toggle-delta="toggleDelta"
     @toggle-preview="togglePlayback"
@@ -309,10 +310,10 @@ function formatGuard(v) {
                 <span class="m-caption de-total-cap" title="The deepest cut in the last second (held 1 s, then it falls). The GR meter beside THR shows the cut right now">Peak reduction</span>
                 <span class="de-total-num">{{ fmtCut(shown.total) }}</span>
                 <span class="de-well de-stage">
-                  <!-- SMOOTH has one stage, so its cut IS the peak figure: the
+                  <!-- NATURAL has one stage, so its cut IS the peak figure: the
                        chip says only what the figure cannot, the latency. -->
                   <template v-if="isEvent">
-                    <span :title="`SMOOTH plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard. Apply lines it back up`"><span class="de-dim">LATENCY</span> {{ EVENT_LOOKAHEAD_MS }} ms</span>
+                    <span :title="`NATURAL plays ${EVENT_LOOKAHEAD_MS} ms late: it decides each S before it is heard. Apply lines it back up`"><span class="de-dim">LATENCY</span> {{ EVENT_LOOKAHEAD_MS }} ms</span>
                   </template>
                   <template v-else>
                     <span class="de-cyan">DUCK {{ fmtCut(shown.duck) }}</span>

@@ -42,7 +42,7 @@ const AUDIO = { 'spectral-denoise': { samples: { fan: { on: '/on.mp3', off: '/of
 test('the link’s effect slug resolves in the build, old slugs included, with no lookup', () => {
   const e = effectForSlug('room-denoise', { audio: AUDIO })
   assert.equal(e.id, 'spectral-denoise')
-  assert.equal(e.name, 'Room Denoise')
+  assert.equal(e.name, 'SoftRoom Denoiser')
   assert.equal(e.href, '/effects/room-denoise/')
   assert.equal(e.face, '/help/shots/room-denoise/face.jpg')
   assert.equal(e.sample.id, 'fan')

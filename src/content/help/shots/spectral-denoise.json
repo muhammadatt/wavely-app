@@ -30,12 +30,12 @@
     },
     "status": {
       "src": "/help/shots/room-denoise/status.png",
-      "w": 204,
+      "w": 196,
       "h": 27,
       "at": {
         "x": 252,
         "y": 378,
-        "w": 192,
+        "w": 184,
         "h": 15
       }
     },
@@ -189,7 +189,7 @@
     },
     "continue": {
       "src": "/help/shots/room-denoise/continue.png",
-      "w": 109,
+      "w": 110,
       "h": 42
     },
     "strip": {

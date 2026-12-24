@@ -42,18 +42,20 @@ export const HELP_META = {
   'manual-eq': { title: 'EQ', category: 'tone' },
   voicerx: { title: 'VoiceRx', category: 'tone', release: 'dev' },
   'air-band': { title: 'Air Boost', category: 'tone' },
+  // `slug`: a URL kept across a rename (December 2026: the three branded names
+  // below keep the literal search term in their address).
   // `oldSlugs`: the URLs a page had under an earlier product name, so old
   // links keep working (the build writes a copy there too).
   phatass: { title: 'PHATaSS', category: 'tone', oldSlugs: ['phatss'] },
   'vocal-saturation': { title: 'Tube Saturation', category: 'tone', release: 'dev' },
   'saturation-bench': { title: 'Saturation Workbench', category: 'tone', release: 'dev' },
-  'noise-reduction': { title: 'Noise Reduction', category: 'clean' },
-  'de-esser': { title: 'De-Esser', category: 'clean' },
+  'noise-reduction': { title: 'VoxClear AI Noise Reduction', category: 'clean', slug: 'noise-reduction' },
+  'de-esser': { title: 'Satin De-Esser', category: 'clean', slug: 'de-esser' },
   'clip-gain-deesser': { title: 'Sibilance Editor', category: 'clean', release: 'dev' },
   'hf-limiter': { title: 'Hi-Freq Limiter', category: 'clean' },
   'resonance-suppressor': { title: 'Reso Tame', category: 'tone', oldSlugs: ['reso-soothe'] },
   plosive: { title: 'Plosive Tamer', category: 'clean' },
-  'spectral-denoise': { title: 'Room Denoise', category: 'clean', oldSlugs: ['spectral-denoise'] },
+  'spectral-denoise': { title: 'SoftRoom Denoiser', category: 'clean', slug: 'room-denoise', oldSlugs: ['spectral-denoise'] },
   dereverb: { title: 'DeReverb', category: 'clean' },
   'hum-remover': { title: 'Hum Remover', category: 'clean' },
   'spectrum-analyzer': { title: 'Spectrum Analyzer', category: 'clean' },
@@ -73,9 +75,10 @@ export function listedHelpIds() {
 
 /**
  * A page's URL segment, from its product name: `LA Vintage 2A` →
- * `la-vintage-2a`, `PHATaSS` → `phatass`.
+ * `la-vintage-2a`, `PHATaSS` → `phatass` — unless the entry pins a `slug`.
  */
 export function helpSlug(windowId) {
+  if (HELP_META[windowId].slug) return HELP_META[windowId].slug
   return HELP_META[windowId].title
     .toLowerCase()
     .replace(/[*']/g, '')

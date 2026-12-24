@@ -4,7 +4,7 @@ import { useMeterFrame } from './ballistics.js'
 import { kindRuns, shadeColumns } from '../../audio/deEsserScope.js'
 
 /**
- * De-Esser's activity scope: the waveform, with every stretch the
+ * Satin De-Esser's activity scope: the waveform, with every stretch the
  * Softener worked on SHADED full height — the way most de-essers mark the
  * regions they treat.
  *
@@ -31,7 +31,7 @@ import { kindRuns, shadeColumns } from '../../audio/deEsserScope.js'
  *   accent wash    — de-essed by the Duck and EQ; stronger the deeper the cut
  *   plosive wash   — the same, where the ring's plosive mark is set. Only the
  *                    Plosive Tamer sets it (a T/K/P burst cut; its accent wash
- *                    is then a pop cut), since the De-Esser's burst treatment
+ *                    is then a pop cut), since the Satin De-Esser's burst treatment
  *                    moved there
  *   bar on bottom  — the lisp guard held the cut back somewhere in the region
  */
@@ -62,7 +62,7 @@ const props = defineProps({
   /** The key's words for each mark; a null entry leaves that mark out of the key. */
   legend: { type: Object, default: () => ({ treated: 'DE-ESSED', plosive: null, guard: 'GUARD' }) },
   height: { type: Number, default: 140 },
-  title: { type: String, default: 'De-Esser activity' },
+  title: { type: String, default: 'Satin De-Esser activity' },
 })
 
 const emit = defineEmits(['requestPlay'])
@@ -339,7 +339,7 @@ function drawLegend(ctx, h) {
     [props.plosiveColor, props.legend.plosive, false],
     ['rgba(255,255,255,.85)', props.legend.guard, true],
   ].filter(e => e[1])
-  // A caller that draws its own key (the De-Esser's timeline header) blanks every entry.
+  // A caller that draws its own key (the Satin De-Esser's timeline header) blanks every entry.
   if (entries.length === 0) return
   // A dark backing, so the key reads over a shaded region.
   let width = 8

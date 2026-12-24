@@ -21,7 +21,7 @@ export default {
   ],
   faq: [
     { q: 'How is this different from turning the treble down?', a: 'A treble cut dulls the whole recording. The Hi-Freq Limiter only turns the top end down while it is too loud, so quiet passages keep their brightness.' },
-    { q: 'Is this a de-esser?', a: 'It is broader: a de-esser listens for S sounds, this limits any loud high-frequency energy. For sibilance specifically, use the De-Esser.' },
+    { q: 'Is this a de-esser?', a: 'It is broader: a de-esser listens for S sounds, this limits any loud high-frequency energy. For sibilance specifically, use Satin De-Esser.' },
     { q: 'Is it free?', a: 'Yes, free with no account, and it runs in your browser.' },
   ],
   related: ['de-ess-audio', 'add-warmth-to-vocals', 'make-voice-clearer'],

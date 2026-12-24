@@ -82,7 +82,7 @@ export function featureVerb(featureId) {
  * checks them against plans.js.
  */
 export const PRO_BENEFITS = [
-  { id: 'effects', icon: 'star', title: 'Pro Effects', desc: 'VoxPressor, AI Noise Reduction, Auto Leveler & more', features: ['voxPressor', 'noiseReduction', 'autoLevel'] },
+  { id: 'effects', icon: 'star', title: 'Pro Effects', desc: 'VoxPressor, VoxClear AI Noise Reduction, Auto Leveler & more', features: ['voxPressor', 'noiseReduction', 'autoLevel'] },
   { id: 'chain', icon: 'chain', title: 'Effect Chain', desc: 'Stack and reorder multiple effects like a Pro', features: ['pluginChainApply'] },
   { id: 'support', icon: 'heart', title: 'Big love', desc: 'Support our work and back future development', features: [] },
 ]
