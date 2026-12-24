@@ -14,7 +14,7 @@ import { DEV_TUNING_PANELS } from '../../devFlags.js'
  * The edges and their nudges live in MobileSelectionReadout.
  */
 const { state, hasClipboard, selectAll, clearSelection } = useEditorState()
-const { busy, cut, copy, paste, silence, trim, split } = useSelectionActions()
+const { busy, cut, copy, paste, silence, trim } = useSelectionActions()
 </script>
 
 <template>
@@ -43,17 +43,6 @@ const { busy, cut, copy, paste, silence, trim, split } = useSelectionActions()
       <button type="button" class="m-act" :disabled="!hasClipboard || busy" @click="paste"><Icon name="paste" :size="17" />Paste</button>
       <button type="button" class="m-act" :disabled="!state.selection || busy" @click="silence"><Icon name="silence" :size="17" />Silence</button>
       <button type="button" class="m-act" :disabled="!state.selection || busy" @click="trim"><Icon name="trim" :size="17" />Trim</button>
-      <!-- Split is dev-only while the split / regions / markers work is on
-           its own branch (the registry's Split is gated the same way). -->
-      <button
-        v-if="DEV_TUNING_PANELS"
-        type="button"
-        class="m-act"
-        :disabled="busy"
-        :title="state.selection ? 'Split at the selection’s edges' : 'Split at the playhead'"
-        data-testid="mobile-split"
-        @click="split"
-      ><Icon name="split" :size="17" />Split</button>
     </div>
   </div>
 </template>

@@ -49,6 +49,12 @@ export function snapshotDocument(doc) {
     playhead: doc.playhead ?? 0,
     selectedPreset: doc.selectedPreset,
     selectedOutputProfile: doc.selectedOutputProfile,
+    // ⚠ MARKERS ARE UNSAVED WORK LIKE ANY OTHER. Adding one bumps the
+    // document's revision, so marker work alone is enough to make autosave
+    // keep the file — and without this line it kept the file and dropped
+    // exactly the work that made it worth keeping. A marker is four plain
+    // fields, so it snapshots as itself.
+    markers: (doc.markers ?? []).map(m => ({ id: m.id, start: m.start, end: m.end, name: m.name })),
     segments: doc.segments.map(snapshotSegment),
   }
 }
@@ -63,6 +69,27 @@ export function bufferIdsOf(docs) {
 /** Whether a document has edits that are not on disk. */
 export function hasUnsavedEdits(doc) {
   return doc.revision !== doc.savedRevision
+}
+
+/**
+ * Whether a document holds work NO SAVE CAN WRITE, so saving must not retire
+ * its recovery copy.
+ *
+ * ⚠ Markers are the case: they bump the revision, which is what made autosave
+ * keep the file, and `markLastSaved` then clears that signal while
+ * `useFileSave.writeTo()` has written audio only. Add a marker, save, reload,
+ * and the markers were gone — with no unsaved-work warning, because the
+ * document was clean. Deliberately NOT folded into `hasUnsavedEdits`: that
+ * drives the tab dot, the close prompt and `beforeunload`, and a saved file
+ * would read as unsaved forever, since no save path can ever write them.
+ */
+export function holdsUnwritableWork(doc) {
+  return (doc.markers?.length ?? 0) > 0
+}
+
+/** Whether autosave should keep a recovery copy of a document. */
+export function worthKeeping(doc) {
+  return hasUnsavedEdits(doc) || holdsUnwritableWork(doc)
 }
 
 /**

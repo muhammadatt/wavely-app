@@ -1,0 +1,138 @@
+/**
+ * The beat slicer's wiring (src/composables/useSlicer.js).
+ *
+ * The detector itself is tested in test/dsp/transientDetect.test.js; the scan
+ * runs on a worker and the composable needs a browser, so what is pinned here
+ * is the contract between them. `npm run smoke` opens the panel.
+ *
+ * Run with:  npm test
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+import {
+  TRANSIENT_DEFAULTS, sliceSpans, findTransients,
+} from '../../src/audio/dsp/transientDetect.js'
+import { findPhrases } from '../../src/audio/dsp/phraseDetect.js'
+
+const src = readFileSync(
+  new URL('../../src/composables/useSlicer.js', import.meta.url), 'utf8')
+
+test('the slicer marks RANGES, not points — only ranges become files', () => {
+  // Points would give a producer something that cannot be exported or split
+  // without a second step.
+  assert.match(src, /addPhraseRanges\(spans/)
+  assert.match(src, /IT MARKS SLICES, NOT HITS/)
+})
+
+test('region-local times are offset back into timeline time', () => {
+  // The same trap as the phrase scan: the worker reports from the region's
+  // start, so without this every slice would land at the top of the file.
+  assert.match(src, /start: span\.start \+ s\.start/)
+  assert.match(src, /end: span\.start \+ s\.end/)
+})
+
+test('the scan pins its document, since it commits after an await', () => {
+  const pin = src.indexOf('pinActiveDocument')
+  const check = src.indexOf('pin.check()')
+  const commit = src.indexOf('addPhraseRanges(')
+  assert.ok(pin > -1 && check > pin && commit > check)
+})
+
+test('a refused edit is checked before the scan, not read off the result', () => {
+  // Scoped to the function: `findRegionTransients` also appears in the import
+  // at the top of the file, which is before everything.
+  const body = src.slice(src.indexOf('function sliceAtTransients'))
+  const guard = body.indexOf('editBlockedByProcessing()')
+  const scan = body.indexOf('await findRegionTransients')
+  assert.ok(guard > -1, 'the guard is there')
+  assert.ok(scan > -1, 'and the scan')
+  assert.ok(guard < scan, 'and the guard comes first')
+})
+
+test('the settings are kept per browser and validated on the way back', () => {
+  // The store lives in its own module because TWO things read it — this panel
+  // and transient navigation — and the hits you step through have to be the
+  // slices you would get.
+  const store = readFileSync(
+    new URL('../../src/composables/slicerSettings.js', import.meta.url), 'utf8')
+  assert.match(store, /wavely:slicer-settings/)
+  assert.match(store, /normalizeTransientSettings/)
+  assert.match(src, /slicerSettings/, 'and the slicer reads that one')
+  const nav = readFileSync(
+    new URL('../../src/composables/useTransientNav.js', import.meta.url), 'utf8')
+  assert.match(nav, /slicerSettings/, 'and so does navigation')
+})
+
+test('it records that it replaces Cool Edit\'s rise detector, and why', () => {
+  assert.match(src, /Decibel Rise/, 'what the old one was')
+  assert.match(src, /sustained bassline/, 'and the case it could not do')
+})
+
+test('one scan is one undo step', () => {
+  // addPhraseRanges commits once; autoCue.test.js pins that behaviour. Here,
+  // that the slicer uses it rather than committing per slice.
+  assert.equal((src.match(/addPhraseRanges\(/g) ?? []).length, 1)
+})
+
+// ── The claim the feature exists for, end to end on the two detectors ───────
+
+test('THE SLICER FINDS WHAT THE LEVEL DETECTOR CANNOT, and both are real here', () => {
+  // Hits over a sustained tone: a level detector sees one unbroken phrase, a
+  // rise detector would see no rise, spectral flux sees eight hits. Measured in
+  // the browser too: 1 range against 8 on the same file.
+  const SR = 48000
+  let seed = 11
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1
+  const n = Math.round(4 * SR)
+  const ch = new Float32Array(n)
+  for (let i = 0; i < n; i++) ch[i] = rnd() * 10 ** (-66 / 20)
+  for (let k = 0; k < 8; k++) {
+    const at = Math.round(k * 0.5 * SR)
+    for (let i = 0; i < Math.round(0.06 * SR) && at + i < n; i++) {
+      const e = Math.exp(-i / (0.012 * SR))
+      ch[at + i] += e * 0.6 * Math.sin((2 * Math.PI * 90 * i) / SR) + e * 0.25 * rnd()
+    }
+  }
+  for (let i = 0; i < n; i++) ch[i] += 10 ** (-12 / 20) * Math.SQRT2 * Math.sin((2 * Math.PI * 55 * i) / SR)
+
+  assert.ok(findPhrases([ch], SR).length <= 1,
+    'the level detector cannot separate these')
+  const hits = findTransients([ch], SR, TRANSIENT_DEFAULTS)
+  assert.equal(hits.length, 7, 'the transient detector finds them (beat 0 aside)')
+  assert.equal(sliceSpans(hits, 4).length, 8, 'and they slice the bar into eight')
+})
+
+// ── Its own tool, not a card in Markers (owner, December 2026) ──────────────
+
+test('the Beat Slicer is a rail tool of its own', async () => {
+  const reg = readFileSync(
+    new URL('../../src/ui/registry.js', import.meta.url), 'utf8')
+  assert.match(reg, /id: 'beat-slicer'/)
+  assert.match(reg, /component: SlicerPanel/)
+})
+
+test('and the markers panel no longer carries it', () => {
+  const panel = readFileSync(
+    new URL('../../src/components/panels/MarkersPanel.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(panel, /useSlicer/,
+    'slicing a loop and annotating a read are different jobs')
+  assert.doesNotMatch(panel, /sliceAtTransients/)
+})
+
+test('the slices are ORDINARY RANGES, so Markers still owns them', () => {
+  // The separation is of the way in, not of the model: a second kind of
+  // object would need its own list, split and export.
+  assert.match(src, /addPhraseRanges/)
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /useMarkers/, 'it reads the shared marker list')
+})
+
+test('its settings are collapsed until asked for', () => {
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /const showSettings = ref\(false\)/)
+  assert.match(panel, /v-if="showSettings"/)
+})

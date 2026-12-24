@@ -56,7 +56,13 @@ const operation = computed(() => (state.railOperation ? getOperation(state.railO
           :back-label="category.label"
           @back="setRailOperation(null)"
         />
-        <component :is="operation.component" />
+        <!-- data-rail-panel is a test hook: scripts/panel-smoke.mjs asserts
+             that the panel it asked for is the one that rendered. Without it
+             the smoke run sees only floating windows, and a rail panel can
+             throw at module scope exactly as a window can. -->
+        <div :data-rail-panel="operation.id">
+          <component :is="operation.component" />
+        </div>
       </template>
 
       <!-- List level -->

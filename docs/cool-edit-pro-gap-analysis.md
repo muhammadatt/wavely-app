@@ -22,13 +22,92 @@ Priorities, not commitments. Move IDs between steps as plans change.
 4. **Repair and mixing:** X1 click removal, X2 clip restoration, E4 Mix Paste
 5. **Larger projects:** E7 batch processing, E9 recording
 
+## TwistedWave, for comparison
+
+Read December 2026 (manual at `https://twistedwave.com/doc/`, §4.6–4.8, §4.12,
+§11). Cool Edit remains the model this backlog tracks; these are the places
+where a second reference disagrees with it, and what we took.
+
+- **TwistedWave HAS NO RANGES.** A marker is a point, full stop, and "an area
+  between a pair of markers corresponds to a track" (§11.4) — ranges are
+  implied by consecutive markers. Cool Edit's point-or-range object is what we
+  built and what we keep; it is the one that can say "this piece and not the
+  gap after it". Worth knowing that a shipping editor gets by without it.
+- **Markers are manipulated in the ruler lane** (§11.1), as ours are: add by
+  clicking the ruler, move by dragging. **Remove by dragging a marker out of
+  the ruler is now SHIPPED** (December 2026, `isDropOut` in `markerDrag.js`):
+  drag one more than 48 px clear of the lane, either direction, and it is
+  removed on release. The threshold is generous on purpose — the lane is 18 px
+  tall and a drag along it wanders, so a small one would turn an ordinary
+  nudge into a deletion. The marker VANISHES while the drag is out, so the
+  preview is the warning; dragging back brings it straight back, a cancelled
+  drag removes nothing, and it is one undo step like every marker edit.
+  Still lacking: **double-click a marker to type its position and label** —
+  our double click in the lane does nothing and renaming is a click in the
+  side panel.
+
+  ⚠ THE PANEL'S ✕ WAS THE ONLY ROUTE AND IT WAS HIDDEN (owner, December 2026,
+  asking whether one existed at all): `opacity: 0` until the row was hovered,
+  so removing one marker was something you had to already know about — and on
+  a touch screen, where there is no hover, it could not be reached at all. It
+  is always drawn now. A hover-only control is not a control on a device that
+  cannot hover; the phone shell shows this same panel.
+- **Auto Extend to Crossing** (§4.6) is one switch that moves selection edges
+  AND the insertion cursor to the nearest zero crossing. Since markers are
+  added at the cursor, that one switch puts every marker on a crossing without
+  the user thinking about it. Ours is two switches (`snapZero` for selection,
+  `snapMarkersZero` for marker drags, December 2026) because we also let a
+  marker be dragged directly, which TwistedWave's cursor rule does not cover.
+- **The silence detector analyses on open and sets its own threshold**, with
+  the parameters behind an **"Expert mode"** (§4.7.1). That is the argument for
+  collapsing ours (done, December 2026). Its result also offers a menu of
+  ACTIONS — Select Silences, Select Sounds, Place Markers, Delete Silences,
+  Delete Silences and Mark — and **auto-selects what it found so you can hear
+  it before committing**. We have none of that; it is the shape E3 should take.
+- **Transients: Tab moves the cursor to the next transient, Shift-Tab selects
+  to it** (§4.8), and the detection threshold lives in Preferences, off the
+  panel entirely. Keyboard stepping between hits is a better auditioning
+  gesture than our double click and we do not have it — see **E22**.
+⚠ **"SPLIT AT MARKERS" WAS REMOVED** (owner, December 2026, asking what it
+did). It cut the EDL's segment list at every marker and nothing else:
+measured on a 6 s file with four markers, 1 segment became 5 and the render
+was BIT-IDENTICAL — same duration, same samples, zero difference. Nor was it
+visible: the waveform renderer reads segments only for peaks and never draws
+a boundary, nothing snaps to a segment edge, zero-crossing search reads
+straight across them, and no count is shown anywhere. It cost an undo step
+and changed nothing perceptible. It came from the first plan's "split in
+place (timeline only)", the cheap stand-in from before file export existed —
+and sat directly above Export ranges, reading like the control that splits a
+file into pieces. Splitting in place would only mean something in an editor
+where clips are objects you can grab and move; ours is selection-based.
+Cool Edit's Split by Markers meaning is Export ranges.
+
+⚠ **THE PLAIN SPLIT WENT TOO** (owner, December 2026, once the measurement
+above was in). Both halves were the same no-op: measured on a 6 s file, split
+at the playhead took 1 segment to 2 and split at the selection's edges took
+it to 3, and BOTH renders were bit-identical — same duration, same 264600
+samples. Gone with it: the rail panel, the registry entry, the phone's
+(dev-only) Split button, `useSelectionActions.split`, `performSplit` and
+`performSplitAtSelectionEdges`. `splitAtPlayhead` STAYS — cut and trim are
+built on it; it was the user-facing operation that had nothing to show for
+itself, not the primitive. ⚠ Guarded by `test/ui/splitRemoved.test.js`,
+because "every editor has Split" makes this an obvious-looking gap to
+re-fill and the reason it is absent cannot be seen from the UI. It comes
+back the day clips become objects you can grab and move.
+
+- **Split by Markers** (§11.4) opens a list of the files it will write, named
+  from the markers and numbered, **each editable and each with a checkbox to
+  skip it**. Our Export ranges writes all of them blind. See **E23**.
+- **The clip list** (§12) has per-row **play / paste / delete** buttons — the
+  per-row Play we added to the marker list in December 2026.
+
 ## Editing
 
 | ID | Feature in Cool Edit Pro | crisp.fm today | Value | Size | Status | Notes |
 |---|---|---|---|---|---|---|
-| E1 | Cue List: unlimited named markers and ranges | None | High | M | Not started | Also under Marker/Regions in `Crisp.fm To Do List.txt` |
-| E2 | Auto-Cue: finds non-silent phrases and marks them | None | High | M | Not started | Needs E1. The beat-finding half is low value for speech |
-| E3 | Delete Silence: shortens pauses, by threshold and duration | Silence only mutes a selection | High | M | Not started | Also a search phrase in `seo-tool-pages.md` ("remove silence from audio") |
+| E1 | Cue List: unlimited named markers and ranges | **Markers**: one object that is a point **or** a range (manual p. 87), named, dragged by either edge, Make Range / Make Point, label import and export, slice export | High | M | In progress | Registry `markers` (Edit → Arrange), December 2026; merged on `claude/auto-cue`. ⚠ HIDDEN FROM PRODUCTION (`release: 'dev'`, December 2026, owner) pending a few more tweaks. No Merge or Auto-Play control yet (`mergeMarkerIds` exists and is tested); no sortable columns — see `docs/markers-cool-edit-review.md` |
+| E2 | Auto-Cue: finds non-silent phrases and marks them | **Find phrases** in the Markers panel: Mark phrases (a range per phrase), Shrink selection to speech, and Set levels from audio | High | M | In progress | December 2026; on `claude/auto-cue` until merged. The detector is `src/audio/dsp/phraseDetect.js`, the four fields of the manual's dialog (p. 76) kept per browser in `phraseSettings.js`. **Find Beats and Mark is superseded, not reproduced**: it is a separate RISE detector (settings Decibel Rise in dB and Rise Time in ms — owner, December 2026; the manual's OCR mangles every dialog screenshot, so an earlier claim here that no beat parameter existed was reading OCR noise as absence). In its place E21 is a true transient slicer, which finds a kick under a sustained bassline where a rise detector cannot. ⚠ Reasoned and tested on synthetic material only; no real narration has been through it | ⚠ HIDDEN FROM PRODUCTION (`release: 'dev'`, December 2026, owner): built and merged, waiting on a few more tweaks. The gate is the registry entry PLUS the `M` shortcut, the `]` `[` `}` `{` keys and the Selection Edges marker-snap card, each of which reaches the user on its own.
+| E3 | Delete Silence (Cool Edit p. 73; TwistedWave §4.7) | **Shipped** — Find silences, step through them, Delete them / Delete and mark the cuts | High | S | In progress | December 2026, `claude/auto-cue`. `performDeleteSpans` removes many spans as ONE undo step, back to front (a forward pass leaves every later span pointing past where its audio now is), and `mark` puts a marker at each cut — which is the span's start MINUS everything removed before it, not the span's start. ⚠ WHAT WE CANNOT COPY: TwistedWave previews by SELECTING every silence at once ("In order to preview the silences detected, they will automatically be selected") and offers Select Silences / Select Sounds. Our selection is a single range — it has no disjoint form — so the preview is serial instead: ‹ Hear / Hear › steps through them one at a time. Same check, made one at a time. ⚠ Deletes WHAT THE PANEL IS SHOWING rather than re-scanning, so a settings change after the scan cannot quietly delete something else. Remaining from Cool Edit: `Limit Continuous Silence to` and `Mark Deletions in Cue List` as named options. | ⚠ HIDDEN FROM PRODUCTION (`release: 'dev'`, December 2026, owner): built and merged, waiting on a few more tweaks. The gate is the registry entry PLUS the `M` shortcut, the `]` `[` `}` `{` keys and the Selection Edges marker-snap card, each of which reaches the user on its own.
 | E4 | Mix Paste: overlap or modulate the clipboard onto existing audio, with level control | Paste only inserts | High | M | Not started | Music or room tone under a voice |
 | E5 | Generate silence of a set length | **Insert Silence**: 0.01 s to 10 min, at the playhead, the start or the end | High | S | Shipped | Registry `insert-silence` (Edit → Arrange), December 2026 |
 | E6 | Zero Crossings: move selection edges in or out, or automatically on every edit | **Selection Edges**: both edges inward or outward, or one edge step by step. Every cut, paste and silence also gets a 5 ms crossfade (on by default), and edges can snap to zero crossings while selecting | High | M | Shipped | Registry `selection-edges` (Edit → Arrange), December 2026; on the branch until merged. The crossfade is baked into a tiny clip at the join (`src/audio/joins.js`), so nothing that reads the timeline had to change. Joins at the edges of an applied effect are not smoothed |
@@ -40,12 +119,15 @@ Priorities, not commitments. Move IDs between steps as plans change.
 | E12 | Sample-level zoom, with samples that can be dragged | Zoom stops at 2000 px/s, about 22 samples per pixel at 44.1 kHz | Medium | M | Not started | `MAX_PIXELS_PER_SECOND` in `src/audio/zoom.js`. The zoom alone is the smaller half |
 | E13 | Reverse, Invert, Channel Mixer | **Reverse**, **Invert Polarity** and **Channel Mixer** (left and right shares from −200 to 200 %, eight presets), all on the selection | Low–medium | S | Shipped | Registry `reverse`, `invert`, `channel-mixer` (Edit), December 2026; on the branch until merged. Inverting one side is a mixer preset |
 | E14 | Snapping, five clipboards, Paste to New, Copy to New | **Copy to New File**, **Paste to New File**, **Clipboards** (the last five cuts and copies, any of which can be kept), and snapping to zero crossings, ruler marks and the playhead | Low–medium | M | Shipped | Registry `copy-to-new`, `paste-to-new`, `clipboards` (Edit → Clipboard); snapping is in `selection-edges`. December 2026; on the branch until merged. Snapping to cues waits for markers |
-| E15 | Splitting a file into pieces | Split is built, hidden from production | High | M | In progress | Registry `split`, `release: 'dev'`; waits on the regions and markers work |
+| E15 | Splitting a file into pieces | **Export ranges** turns marker ranges into files; the standalone Split action is gone | High | M | In progress | December 2026: the no-op `split` operation was REMOVED (measured bit-identical — splitting changed no audio, and segment boundaries are invisible in this editor), and splitting now means exporting marker ranges as files, which is hidden with Markers. `splitAtPlayhead` stays, since cut and trim are built on it |
 | E16 | Vertical zoom and choice of time formats | Neither | Low–medium | S | Not started | |
 | E17 | Play List of looped cue ranges | Loop plays one selection | Low | M | Not started | Needs E1 |
 | E18 | Tone, noise and DTMF generators | None | Low | S | Not started | |
 | E19 | Import audio from CD | None | Low | — | Won't do | Not possible from a browser |
 | E20 | 128-track multitrack | None | — | L | Not started | Suggested "won't do" (a different product); not decided |
+| E21 | — (**beyond Cool Edit**: its beat finder was a rise detector) | **Slice at hits**: transient detection by spectral flux, in the Markers panel — one Sensitivity control, slices that tile the scan, ReCycle / Slice-X style | Medium | M | In progress | December 2026, on `claude/auto-cue` until merged. `src/audio/dsp/transientDetect.js`. Supersedes E2's Find Beats half. Finds a kick under a sustained bassline, where every level- or rise-based test fails: measured in the browser, the level detector marks 1 range on that file and this marks 8. ⚠ Synthetic material only. ⚠ Known wart: flux measures spectral CHANGE, not loudness, so a faint broadband tick out-fluxes a loud narrowband kick (measured 587 against 315) — on a record, crackle can take a slice point off the kick beside it. A band-weighted flux is the real answer and needs real material to tune against. ⚠ A hit at sample 0 is never reported (its rise is in the frame-0 artifact), which costs nothing for slicing because the slices always cut at 0. | ⚠ HIDDEN FROM PRODUCTION (`release: 'dev'`, December 2026, owner): built and merged, waiting on a few more tweaks. The gate is the registry entry PLUS the `M` shortcut, the `]` `[` `}` `{` keys and the Selection Edges marker-snap card, each of which reaches the user on its own.
+| E22 | Transient navigation (TwistedWave §4.8: Tab to next transient, Shift-Tab to select to it) | **Shipped** — `]` / `[` step the playhead by hit, `}` / `{` extend the selection to one | Medium | S | In progress | December 2026, `claude/auto-cue`. `audio/transientNav.js` (pure) + `composables/useTransientNav.js`; buttons on the Beat Slicer panel so the keys are findable. ⚠ NOT ON TAB: Tab is focus navigation in a browser — the tab row runs a roving tabindex and a keyboard user entering the app presses Tab first, so taking it globally locks them out and taking it only when nothing is focused takes exactly the press that lets them in. Uses the Beat Slicer's own detector and settings, so the hits you step through are the slices you would get. Marks nothing. | ⚠ HIDDEN FROM PRODUCTION (`release: 'dev'`, December 2026, owner): built and merged, waiting on a few more tweaks. The gate is the registry entry PLUS the `M` shortcut, the `]` `[` `}` `{` keys and the Selection Edges marker-snap card, each of which reaches the user on its own.
+| E23 | Split by Markers' file list (TwistedWave §11.4) | **Shipped** — Export ranges opens the list first | High | M | In progress | December 2026, `claude/auto-cue`. `slicePlan()` / `sliceDocumentsFromPlan()` + `ExportRangesDialog.vue`: every range as a row with a tick, an editable name, its start and its length, plus a duplicate-name warning. ⚠ NUMBERS ARE NOT CLOSED UP after an untick — a row's number came from its place in the file, and renumbering would make "take 03" mean different audio depending on what else was exported. ⚠ An edited name survives a re-plan, matched by marker id. | ⚠ HIDDEN FROM PRODUCTION (`release: 'dev'`, December 2026, owner): built and merged, waiting on a few more tweaks. The gate is the registry entry PLUS the `M` shortcut, the `]` `[` `}` `{` keys and the Selection Edges marker-snap card, each of which reaches the user on its own.
 
 ## Analysis
 

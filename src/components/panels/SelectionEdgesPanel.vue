@@ -1,8 +1,14 @@
 <script setup>
-import { SNAP_OPTIONS, useSelectionEdges } from '../../composables/useSelectionEdges.js'
+import { MARKER_SNAP_OPTIONS, SNAP_OPTIONS, useSelectionEdges } from '../../composables/useSelectionEdges.js'
+import { OPERATIONS } from '../../ui/registry.js'
 
 const { settings, hasSelection, times, moveBoth, stepEdge } = useSelectionEdges()
 const EDGES = [{ id: 'start', label: 'Start' }, { id: 'end', label: 'End' }]
+
+// Markers are release: 'dev', so the card about dragging one has nothing to
+// describe in a production build. Read from the registry's own gated list
+// rather than a second copy of the flag, so this follows whatever it says.
+const showMarkerSnap = OPERATIONS.some(op => op.id === 'markers')
 </script>
 
 <template>
@@ -29,6 +35,14 @@ const EDGES = [{ id: 'start', label: 'Start' }, { id: 'end', label: 'End' }]
       <section class="se-card" aria-labelledby="se-snap">
         <h3 id="se-snap" class="se-caption">Snap to, while selecting</h3>
         <label v-for="o in SNAP_OPTIONS" :key="o.id" class="se-check">
+          <input v-model="settings[o.id]" type="checkbox">
+          <span>{{ o.label }}<small>{{ o.desc }}</small></span>
+        </label>
+      </section>
+
+      <section v-if="showMarkerSnap" class="se-card" aria-labelledby="se-marker-snap">
+        <h3 id="se-marker-snap" class="se-caption">Snap to, while dragging a marker</h3>
+        <label v-for="o in MARKER_SNAP_OPTIONS" :key="o.id" class="se-check">
           <input v-model="settings[o.id]" type="checkbox">
           <span>{{ o.label }}<small>{{ o.desc }}</small></span>
         </label>

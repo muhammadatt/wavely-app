@@ -11,7 +11,7 @@
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { startPlayback, stopPlayback, setPlaybackLoop, setPlaybackRegion } from '../audio/playback.js'
-import { onTogglePlaybackRequest } from '../ui/transportBus.js'
+import { onTogglePlaybackRequest, onPlaybackRequest } from '../ui/transportBus.js'
 
 /** Seconds the skip buttons move the playhead. */
 export const SKIP_SECONDS = 5
@@ -107,7 +107,7 @@ export function useTransport() {
  */
 export function installTransport() {
   const { state } = useEditorState()
-  const { stop, togglePlay } = useTransport()
+  const { play, stop, togglePlay } = useTransport()
 
   // The loop button is live during playback, so the engine has to hear about
   // a toggle mid-pass rather than only at the next play().
@@ -134,6 +134,12 @@ export function installTransport() {
   }, { deep: true })
 
   let off = null
-  onMounted(() => { off = onTogglePlaybackRequest(togglePlay) })
-  onUnmounted(() => off?.())
+  // A plain Play, for callers that mean "play this", not "toggle": starting
+  // over when something is already sounding.
+  let offPlay = null
+  onMounted(() => {
+    off = onTogglePlaybackRequest(togglePlay)
+    offPlay = onPlaybackRequest(() => { if (state.isPlaying) stop(); play() })
+  })
+  onUnmounted(() => { off?.(); offPlay?.() })
 }

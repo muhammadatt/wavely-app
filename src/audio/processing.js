@@ -1308,6 +1308,33 @@ export function measureRegionStatistics(segments, start, end, sampleRate, channe
   return statisticsJob.run(segments, start, end, {}, sampleRate, channels).then(d => d.statistics)
 }
 
+/**
+ * Auto-Cue's scan over a region: `{ phrases, levels }`, phrases in REGION-LOCAL
+ * seconds. Pass `withLevels` to have Find Levels suggest the thresholds from
+ * the region itself and scan with them in the same pass.
+ *
+ * On the shared worker rather than its own: unlike Statistics this does not sit
+ * open beside a plugin — it is one scan on a click, and the user is waiting for
+ * it.
+ */
+const phrasesJob = ownedWorkerJob('findPhrases', ['phrases', 'levels'], 'phrase scan failed')
+export function findRegionPhrases(segments, start, end, settings, sampleRate, channels) {
+  return phrasesJob.run(segments, start, end, settings, sampleRate, channels)
+    .then(d => ({ phrases: d.phrases, levels: d.levels }))
+}
+/** Terminate the in-flight phrase scan, if any; it rejects with `err.cancelled`. */
+export const cancelRegionPhrases = phrasesJob.cancel
+
+/**
+ * The beat slicer's scan over a region: `{ transients, slices }`, both in
+ * REGION-LOCAL seconds.
+ */
+const transientsJob = ownedWorkerJob('findTransients', ['transients', 'slices'], 'the slice scan failed')
+export function findRegionTransients(segments, start, end, settings, sampleRate, channels) {
+  return transientsJob.run(segments, start, end, settings, sampleRate, channels)
+    .then(d => ({ transients: d.transients, slices: d.slices }))
+}
+
 /** Apply Air Band to a region. */
 export function applyAirBandRegion(segments, start, end, params, sampleRate, channels) {
   return applyWorkletRegion(segments, start, end, sampleRate, channels, {

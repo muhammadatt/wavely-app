@@ -6,7 +6,7 @@ import Icon from './ui/Icon.vue'
 import AccountMenu from './AccountMenu.vue'
 import { useFormFactor } from '../composables/useFormFactor.js'
 
-const { state, undo, redo, canUndo, canRedo } = useEditorState()
+const { state, undo, redo, canUndo, canRedo, totalDuration } = useEditorState()
 // On a phone someone switched to this layout: the way back to the phone one.
 const { isPhone, chooseLayout } = useFormFactor()
 
@@ -18,7 +18,11 @@ const fileMeta = computed(() => {
   if (!f) return null
   return {
     format: f.name.split('.').pop().toUpperCase(),
-    duration: formatDuration(f.duration),
+    // ⚠ THE TIMELINE, NOT THE SOURCE FILE. `currentFile.duration` is the
+    // decoded import and never moves again, so after deleting five seconds
+    // the header still claimed the original length. The Files panel already
+    // reads the timeline; this is the same number.
+    duration: formatDuration(totalDuration.value),
     channels: f.channels === 1 ? 'Mono' : f.channels === 2 ? 'Stereo' : `${f.channels} ch`,
     sampleRate: `${+(f.sampleRate / 1000).toFixed(1)} kHz`,
   }

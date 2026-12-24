@@ -23,14 +23,25 @@ export const SNAP_ZERO_REACH_S = 0.02
  * @param {number | null} [o.anchor]  the edge being dragged from; never a target, or the selection would close
  * @param {object[]} o.segments
  * @param {number} o.sampleRate
+ * @param {object[]} [o.markers]   marker and range edges, when they are magnets
  * @param {number} o.duration
  */
 export function snapTime(time, {
-  settings, pixelsPerSecond, rulerStep = 0, playhead = null, anchor = null, segments, sampleRate, duration,
+  settings, pixelsPerSecond, rulerStep = 0, playhead = null, anchor = null,
+  markers = [], segments, sampleRate, duration,
 }) {
   const targets = []
   if (settings.snapRuler && rulerStep > 0) targets.push(Math.round(time / rulerStep) * rulerStep)
   if (settings.snapPlayhead && playhead !== null) targets.push(playhead)
+  // Marker and range edges are magnets too. Cool Edit snaps a selection drawn
+  // near a range's edge to it, which is how you select a range to audition it
+  // without having to hit two boundaries by hand.
+  if (settings.snapToMarkers) {
+    for (const m of markers) {
+      targets.push(m.start)
+      if (m.end !== null && m.end !== undefined) targets.push(m.end)
+    }
+  }
   if (targets.length) targets.push(0, duration)
   const onAnchor = t => anchor !== null && Math.abs(t - anchor) * sampleRate < 1
   let best = null
@@ -45,4 +56,21 @@ export function snapTime(time, {
     if (zero !== null && !onAnchor(zero)) return zero
   }
   return time
+}
+
+/**
+ * Where a dragged MARKER edge lands.
+ *
+ * Deliberately NOT snapTime with another flag: a marker has different magnets.
+ * The ruler and the playhead are not among them (a marker is usually placed
+ * against the audio, not the grid), and other markers are not either — pulling
+ * one marker onto another would make a zero-length range out of a slip. What
+ * is left is the zero crossing, under its own switch.
+ */
+export function snapMarkerTime(time, { settings, segments, sampleRate, duration }) {
+  if (!settings.snapMarkersZero || !(sampleRate > 0)) return time
+  const zero = zeroCrossingNear(segments, time, 'nearest', {
+    sampleRate, duration, reach: SNAP_ZERO_REACH_S,
+  })
+  return zero === null ? time : zero
 }

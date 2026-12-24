@@ -116,3 +116,59 @@ test('every apply passes the selection it started on, so Undo can put it back', 
   }
   assert.deepEqual(offenders, [])
 })
+
+// ── Awaited scans are pinned too ────────────────────────────────────────────
+// Copilot's review of PR #243 found three unpinned awaits: the phrase/silence
+// scan, the label import's file read, and the transient-hit scan. Each could
+// publish one file's results into another, and Delete them would then cut at
+// those positions. A scan is not an "apply", so these are not caught by the
+// docId rule above; they are caught here.
+
+const srcOf = n => readFileSync(new URL(`../../src/composables/${n}`, import.meta.url), 'utf8')
+
+/** The body of `name` in `src`, up to its closing brace at that indent. */
+function bodyOf(src, name) {
+  const i = src.indexOf(name)
+  assert.ok(i !== -1, `${name} not found`)
+  const rest = src.slice(i)
+  const end = rest.search(/\n  \}\n/)
+  return rest.slice(0, end === -1 ? rest.length : end)
+}
+
+test('the phrase/silence scan pins the document around its worker', () => {
+  // findPhrasesAndMark pinned and findSilences did not, so Find silences
+  // could publish spans for a file the user had switched away from.
+  const body = bodyOf(srcOf('useAutoCue.js'), 'async function scan(')
+  assert.match(body, /pinActiveDocument\(/, 'pinned where the await is')
+  const pinAt = body.indexOf('pinActiveDocument(')
+  const awaitAt = body.indexOf('await findRegionPhrases')
+  const checkAt = body.indexOf('pin.check()')
+  assert.ok(pinAt < awaitAt, 'pinned before the await')
+  assert.ok(checkAt > awaitAt, 'checked after it, before anything is returned')
+  assert.ok(body.indexOf('return {') > checkAt, 'nothing is published before the check')
+})
+
+test('the label import pins the document around reading the file', () => {
+  const body = bodyOf(srcOf('useMarkers.js'), 'async function importLabels(')
+  const pinAt = body.indexOf('pinActiveDocument(')
+  const readAt = body.indexOf('await file.text()')
+  const checkAt = body.indexOf('pin.check()')
+  const commitAt = body.indexOf('setMarkers(')
+  assert.ok(pinAt !== -1 && pinAt < readAt, 'pinned before the read')
+  assert.ok(checkAt > readAt, 'checked after it')
+  assert.ok(commitAt > checkAt, 'and nothing replaces the markers before the check')
+})
+
+test('hit navigation pins, and tells an aborted scan from an empty one', () => {
+  // ensureHits returned [] for a FAILED scan, and the ends of the file count
+  // as stops — so a failure jumped the playhead to the end of the file.
+  const src = srcOf('useTransientNav.js')
+  for (const fn of ['async function step(', 'async function extend(']) {
+    const body = bodyOf(src, fn)
+    assert.match(body, /pinActiveDocument\(/, `${fn} pins`)
+    assert.match(body, /!list \|\| !documentStillPinned\(pin\)/, `${fn} refuses both`)
+  }
+  const ensure = src.slice(src.indexOf('const promise = (async ()'))
+  assert.match(ensure.slice(0, ensure.indexOf('finally')), /return null/,
+    'a failed scan answers null, never an empty hit list')
+})
