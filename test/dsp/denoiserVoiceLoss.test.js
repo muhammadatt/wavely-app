@@ -29,7 +29,10 @@ const run = (c, over) => measureVoiceLoss(c.x, SR, {
 
 test('voice loss: none at Reduction 0, and it grows with Sensitivity', () => {
   const c = clip()
-  assert.equal(run(c, { reductionDb: 0 }).totalDb, 0)
+  // Zero to rounding, not bit-exact: the gain at a 0 dB floor comes out one
+  // ulp off 1 on some machines (4e-19 dB read here), which is no loss at all.
+  const none = run(c, { reductionDb: 0 }).totalDb
+  assert.ok(Math.abs(none) < 1e-9, `Reduction 0 takes nothing off the voice (${none} dB)`)
   const lo = run(c, { thresholdDb: -6 }).totalDb
   const mid = run(c, { thresholdDb: 3 }).totalDb
   const hi = run(c, { thresholdDb: 12 }).totalDb
