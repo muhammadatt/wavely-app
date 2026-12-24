@@ -17,6 +17,7 @@ import { installPerFilePluginSettings } from './perFilePluginSettings.js'
 import { useMobileSheets } from './useMobileSheets.js'
 import { useFormFactor } from './useFormFactor.js'
 import { useTransientNav } from './useTransientNav.js'
+import { DEV_TUNING_PANELS } from '../devFlags.js'
 import { useMarkers } from './useMarkers.js'
 import { requestTogglePlayback } from '../ui/transportBus.js'
 import { createBackGuard } from '../platform/backGuard.js'
@@ -202,6 +203,12 @@ export function installEditorShell() {
     // the gesture is "hear the boundary, hit M, keep listening". Cool Edit
     // gives its Add Cue the same treatment with F8 (manual p. 88).
     if (!e.ctrlKey && !e.metaKey && !e.altKey && key === 'm') {
+      // ⚠ GATED WITH THE PANELS. Markers are release: 'dev' in the registry,
+      // which hides the rail panel — but this shortcut and the waveform's
+      // marker lane reach the user on their own, so without this a production
+      // build let you drop markers you could see and drag but had no panel to
+      // name, list or export. A feature is hidden only when every way in is.
+      if (!DEV_TUNING_PANELS) return
       e.preventDefault()
       if (totalDuration.value <= 0) return
       // Before the null, or a refusal during a render reports the wrong
@@ -216,6 +223,9 @@ export function installEditorShell() {
     // Shift-Tab (manual §4.8), on different keys: see useTransientNav.js for
     // why Tab itself is not available in a browser.
     if (!e.ctrlKey && !e.metaKey && !e.altKey && '[]{}'.includes(e.key)) {
+      // Hit navigation is the Beat Slicer's detector and calibration, so it
+      // is hidden with it.
+      if (!DEV_TUNING_PANELS) return
       e.preventDefault()
       if (editBlockedByProcessing()) return
       const forward = e.key === ']' || e.key === '}'

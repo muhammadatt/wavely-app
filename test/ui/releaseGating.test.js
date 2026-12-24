@@ -45,7 +45,9 @@ test('the work-in-progress plugins are hidden from production builds', () => {
     .map(([id]) => id)
     .sort()
   assert.deepEqual(hidden, [
+    'beat-slicer',
     'clip-gain-deesser',
+    'markers',
     'modula-kit',
     'saturation-bench',
     'scheps-parallel',
@@ -88,4 +90,35 @@ test('the Master category is hidden from production builds', () => {
   assert.match(registry, /id: 'master',[\s\S]*?release: 'dev',\s*\n\s*\},\s*\n\]/)
   assert.match(registry, /^const ALL_CATEGORIES = \[/m)
   assert.match(registry, /export const CATEGORIES = ALL_CATEGORIES\.filter\(c => isReleased\(c\)\)/)
+})
+
+test('HIDING MARKERS CLOSES EVERY WAY IN, not just the rail panel', () => {
+  // ⚠ The registry flag hides the panel. It does NOT hide the M shortcut, the
+  // hit-navigation keys, or the Selection Edges card about dragging a marker —
+  // each reaches the user on its own, so gating only the registry left a
+  // production build where you could drop markers you had no panel to name,
+  // list or export. A feature is hidden only when every way in is.
+  const ops = operationReleases(registry)
+  if (ops.markers !== 'dev' && ops['beat-slicer'] !== 'dev') return // both shipped
+
+  const shell = readFileSync(new URL('src/composables/editorShell.js', ROOT), 'utf8')
+  assert.match(shell, /import \{ DEV_TUNING_PANELS \}/, 'the shell reads the same flag')
+
+  const after = (src, marker) => {
+    const i = src.indexOf(marker)
+    assert.ok(i !== -1, `${marker} not found`)
+    return src.slice(i, i + 900)
+  }
+  if (ops.markers === 'dev') {
+    assert.match(after(shell, "key === 'm'"), /!DEV_TUNING_PANELS/,
+      'the M shortcut must be gated with the panel')
+    const panel = readFileSync(new URL('src/components/panels/SelectionEdgesPanel.vue', ROOT), 'utf8')
+    assert.match(panel, /v-if="showMarkerSnap"/, 'the marker-snap card must be gated')
+    assert.match(panel, /OPERATIONS\.some\(op => op\.id === 'markers'\)/,
+      'and from the registry, not a second copy of the flag')
+  }
+  if (ops['beat-slicer'] === 'dev') {
+    assert.match(after(shell, "'[]{}'.includes(e.key)"), /!DEV_TUNING_PANELS/,
+      'hit navigation is the slicer’s detector, so it is hidden with it')
+  }
 })

@@ -291,6 +291,7 @@ const ALL_OPERATIONS = [
   },
   {
     id: 'markers',
+    release: 'dev',
     label: 'Markers',
     desc: 'Mark places and ranges',
     category: 'edit',
@@ -305,6 +306,7 @@ const ALL_OPERATIONS = [
     // Its own tool, not a card inside Markers — see SlicerPanel.vue. It leaves
     // ordinary ranges behind, so Markers still lists, splits and exports them.
     id: 'beat-slicer',
+    release: 'dev',
     label: 'Beat Slicer',
     desc: 'Mark every hit as a slice',
     category: 'edit',
