@@ -253,33 +253,6 @@ test('only ranges are slices', () => {
   assert.equal(editor.ranges.value[0].name, 'Take')
 })
 
-test('splitting cuts at every marker edge and does not move the markers', () => {
-  const editor = useEditorState()
-  freshDocument(editor, 'split.wav')
-
-  editor.dropMarker(3)
-  editor.setSelection(5, 8)
-  editor.addRangeFromSelection()
-  assert.equal(editor.state.segments.length, 1)
-
-  // One point and one range: three distinct cut points, so four segments.
-  assert.equal(editor.performSplitAtMarkers(), 3)
-  assert.equal(editor.state.segments.length, 4)
-  assert.deepEqual(spans(editor), [[3, null], [5, 8]], 'a split changes no durations')
-
-  editor.undo()
-  assert.equal(editor.state.segments.length, 1)
-})
-
-test('a split that cuts nothing costs no undo step', () => {
-  const editor = useEditorState()
-  freshDocument(editor, 'nocut.wav')
-  editor.dropMarker(0)
-  const depth = editor.state.undoCount
-  assert.equal(editor.performSplitAtMarkers(), 0)
-  assert.equal(editor.state.undoCount, depth)
-})
-
 test('setMarkers reports what it kept, not what it was handed', () => {
   const editor = useEditorState()
   freshDocument(editor, 'clamp.wav', 5)

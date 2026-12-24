@@ -68,6 +68,22 @@ where a second reference disagrees with it, and what we took.
   to it** (§4.8), and the detection threshold lives in Preferences, off the
   panel entirely. Keyboard stepping between hits is a better auditioning
   gesture than our double click and we do not have it — see **E22**.
+⚠ **"SPLIT AT MARKERS" WAS REMOVED** (owner, December 2026, asking what it
+did). It cut the EDL's segment list at every marker and nothing else:
+measured on a 6 s file with four markers, 1 segment became 5 and the render
+was BIT-IDENTICAL — same duration, same samples, zero difference. Nor was it
+visible: the waveform renderer reads segments only for peaks and never draws
+a boundary, nothing snaps to a segment edge, zero-crossing search reads
+straight across them, and no count is shown anywhere. It cost an undo step
+and changed nothing perceptible. It came from the first plan's "split in
+place (timeline only)", the cheap stand-in from before file export existed —
+and sat directly above Export ranges, reading like the control that splits a
+file into pieces. Splitting in place would only mean something in an editor
+where clips are objects you can grab and move; ours is selection-based.
+Cool Edit's Split by Markers meaning is Export ranges. ⚠ The plain **Split**
+operation (Edit → Arrange) is the same no-op today and was LEFT ALONE — it
+predates this work and is not ours to drop here.
+
 - **Split by Markers** (§11.4) opens a list of the files it will write, named
   from the markers and numbered, **each editable and each with a checkbox to
   skip it**. Our Export ranges writes all of them blind. See **E23**.

@@ -26,7 +26,6 @@ import {
   makePoint,
   mergeMarkers,
   rangesOf,
-  markerEnd,
   isRange,
   markersAfterDelete,
   markersAfterTrimTo,
@@ -1429,16 +1428,6 @@ export function useEditorState() {
    * recalcOutputStarts — which writes outputStart in place — off the live
    * segments until there is something worth undoing.
    */
-  function performSplitAtMarkers() {
-    if (state.markers.length === 0 || editBlockedByProcessing()) return 0
-    const times = [...new Set(state.markers.flatMap(m => (isRange(m) ? [m.start, markerEnd(m)] : [m.start])))]
-    const segs = times.reduce((acc, t) => splitAtPlayhead(acc, t), cloneSegments(state.segments))
-    const cuts = segs.length - state.segments.length
-    if (cuts === 0) return 0
-    pushUndo('split at markers')
-    state.segments = segs
-    return cuts
-  }
 
   // ── Selection ──────────────────────────────────────────────────────────────
   function setSelection(start, end) {
@@ -1723,7 +1712,6 @@ export function useEditorState() {
     mergeMarkerIds,
     setMarkers,
     addPhraseRanges,
-    performSplitAtMarkers,
     smoothJoinsAt,
 
     // Selection / Playhead

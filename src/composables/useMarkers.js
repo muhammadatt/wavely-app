@@ -37,7 +37,7 @@ export function useMarkers() {
     state, hasFile, totalDuration, ranges,
     dropMarker, addRangeFromSelection, deleteMarker, clearMarkers,
     renameMarkerById, convertToRange, convertToPoint,
-    performSplitAtMarkers, setMarkers, setPlayhead, setSelection, hasSelection, showToast,
+    setMarkers, setPlayhead, setSelection, hasSelection, showToast,
     editBlockedByProcessing,
   } = useEditorState()
   const { exportDocuments, isExporting, exportProgress, exportSizeLimit } = useExport()
@@ -109,13 +109,6 @@ export function useMarkers() {
   }
 
   const cancelRename = () => { editingId.value = null }
-
-  // ── Splitting ──────────────────────────────────────────────────────────────
-
-  function splitAtMarkers() {
-    const n = performSplitAtMarkers()
-    showToast(n ? `Split at ${n} point${n === 1 ? '' : 's'}` : 'Nothing to split')
-  }
 
   // ── Slice export ───────────────────────────────────────────────────────────
 
@@ -260,7 +253,6 @@ export function useMarkers() {
     deleteMarker, clearMarkers, convertToRange, convertToPoint,
     setPlayhead, setSelection,
     editingId, draftName, setNameInput, startRename, commitRename, cancelRename,
-    splitAtMarkers,
     exportRanges, isExporting, exportProgress,
     exportOpen, exportRows, openExport, closeExport, planExport,
     setRowName, setRowIncluded, setAllIncluded, includedCount, duplicateNames,

@@ -5,7 +5,6 @@ import { ref } from 'vue'
 import { useMarkers } from '../../composables/useMarkers.js'
 import { useAutoCue } from '../../composables/useAutoCue.js'
 import { formatTimecode, formatSpan } from '../../utils/format.js'
-import ApplyAction from '../ui/ApplyAction.vue'
 import Icon from '../ui/Icon.vue'
 import ExportRangesDialog from './ExportRangesDialog.vue'
 import { requestTogglePlayback } from '../../ui/transportBus.js'
@@ -31,7 +30,6 @@ const {
   deleteMarker, clearMarkers, convertToRange, convertToPoint,
   setPlayhead, setSelection,
   editingId, draftName, setNameInput, startRename, commitRename, cancelRename,
-  splitAtMarkers,
   exportOpen, openExport, isExporting,
   fileInput, exportLabels, importLabels,
 } = useMarkers()
@@ -265,19 +263,6 @@ function auditionRange(m) {
             </button>
           </li>
         </ul>
-      </div>
-
-      <!-- Acting on them -->
-      <div class="mk-card">
-        <span class="mk-caption">Use them</span>
-        <ApplyAction
-          :met="markers.length > 0"
-          message="Add a marker to split at"
-          label="Split at markers"
-          icon="split"
-          @apply="splitAtMarkers"
-        />
-        <p class="mk-note">Cuts the timeline at every marker, without exporting.</p>
       </div>
 
       <div class="mk-card">
