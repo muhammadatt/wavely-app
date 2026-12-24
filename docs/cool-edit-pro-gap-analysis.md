@@ -17,10 +17,15 @@ First written December 2026 against the features crisp.fm ships in production.
 Priorities, not commitments. Move IDs between steps as plans change.
 
 1. **Quick wins:** ~~A2 statistics with noise floor~~ (shipped), ~~E5 insert silence~~ (shipped), ~~E10 mono/stereo conversion~~ (shipped), ~~E6 smooth joins at cuts~~ (shipped)
-2. **Markers and silence:** E1, E2, E3 and E15. One silence detector can drive all of them
-3. **Spectral view:** A1 as display only, then E8 selection by frequency
-4. **Repair and mixing:** X1 click removal, X2 clip restoration, E4 Mix Paste
-5. **Larger projects:** E7 batch processing, E9 recording
+2. **Markers and silence:** E1, E2, E3 and E15. One silence detector can drive all of them. Built, hidden from production pending tweaks
+3. **Next up** (owner, December 2026), in this order:
+   1. **E4 Mix Paste**: overlap with a level control only; Cool Edit's modulate mode is left out. Settle first what happens when the clip runs past the end of the file, and mono/stereo mismatches
+   2. **E16 vertical zoom**: the zoom alone; time formats wait until someone asks
+   3. **A3 frequency analysis of the selection**, without playing. Builds the STFT worker A1 needs
+   4. **A1 spectral view**, display only
+4. **After the spectral view:** E8 selection by frequency
+5. **Repair:** X1 click removal, X2 clip restoration
+6. **Larger projects:** E7 batch processing (left out of the next round, owner, December 2026), E9 recording (undecided: it changes the pitch from "upload a file" to "record here")
 
 ## TwistedWave, for comparison
 
