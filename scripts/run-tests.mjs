@@ -18,16 +18,22 @@
  * `npm run test:all` (`--all`) runs everything; run it before merging. Files
  * named on the command line always run whole, slow tests included.
  *
- * Extra arguments are passed through, so a single file still works:
+ * Extra arguments are passed through, so a single file still works, and so
+ * does a Node option on the whole (fast) suite:
  *   node scripts/run-tests.mjs test/dsp/scheps.test.js
+ *   npm test -- --test-reporter=dot
  */
 import { spawn } from 'node:child_process'
 import { availableParallelism } from 'node:os'
 
-const args = process.argv.slice(2)
-const passthrough = args.filter(a => a !== '--all')
-const targets = passthrough.length > 0 ? passthrough : ['test/**/*.test.js']
-const runSlow = args.includes('--all') || passthrough.length > 0 || process.env.TEST_ALL === '1'
+// Files and options are told apart by the leading dash, so give an option its
+// value with `=` (`--test-reporter=dot`, not `--test-reporter dot`): an option
+// alone must neither drop the default glob nor switch the slow tier on.
+const args = process.argv.slice(2).filter(a => a !== '--all')
+const options = args.filter(a => a.startsWith('-'))
+const files = args.filter(a => !a.startsWith('-'))
+const targets = [...options, ...(files.length > 0 ? files : ['test/**/*.test.js'])]
+const runSlow = process.argv.includes('--all') || files.length > 0 || process.env.TEST_ALL === '1'
 
 const child = spawn(
   process.execPath,
