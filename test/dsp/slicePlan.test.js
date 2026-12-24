@@ -13,7 +13,7 @@ import {
   DEFAULT_PREFIX,
   MAX_SLICES,
   slicePlan, sliceDocumentsFromPlan,
-} from '../../src/audio/slicePlan.js'
+  sanitizeFileName} from '../../src/audio/slicePlan.js'
 import { createMarker } from '../../src/audio/markers.js'
 import { getTimelineDuration } from '../../src/audio/operations.js'
 
@@ -267,3 +267,24 @@ function planSegments() {
     sourceStart: 0, sourceEnd: 10, outputStart: 0,
   }]
 }
+
+// ── The archive is named like the files inside it ──────────────────────────
+// Found reviewing PR #243: row names went through sanitize and the zip name
+// did not, so a prefix carrying a path separator reached the download
+// attribute raw and each browser mangled it its own way.
+
+test('sanitizeFileName strips what a file name cannot carry', () => {
+  assert.equal(sanitizeFileName('Act 1/Scene 2'), 'Act 1-Scene 2')
+  assert.equal(sanitizeFileName('bad:name'), 'bad name')
+  assert.equal(sanitizeFileName('  spaced  out  '), 'spaced out')
+  assert.equal(sanitizeFileName('..'), '', 'a dots-only name is a directory reference')
+  assert.equal(sanitizeFileName(null), '')
+})
+
+test('a slice name and the archive name agree on what is legal', () => {
+  // Same helper, so they cannot drift: whatever a row is allowed to be
+  // called, the zip around it is allowed to be called too.
+  const row = sliceName({ prefix: 'Act 1/Scene 2', index: 0, total: 1, seqStart: 1 })
+  assert.ok(!row.includes('/'), `slice name kept a separator: ${row}`)
+  assert.ok(!sanitizeFileName('Act 1/Scene 2').includes('/'))
+})

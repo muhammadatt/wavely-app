@@ -7,7 +7,8 @@ import {
 } from '../audio/labels.js'
 import { downloadBlob } from '../audio/download.js'
 import {
-  MAX_SLICES, prefixFromFileName, resolvePrefix, slicePlan, sliceDocumentsFromPlan,
+  DEFAULT_PREFIX, MAX_SLICES, prefixFromFileName, resolvePrefix, sanitizeFileName, slicePlan,
+  sliceDocumentsFromPlan,
 } from '../audio/slicePlan.js'
 import { isRange, markerEnd, markerLength } from '../audio/markers.js'
 
@@ -111,15 +112,6 @@ export function useMarkers() {
 
   const cancelRename = () => { editingId.value = null }
 
-  // ── Slice export ───────────────────────────────────────────────────────────
-
-  /**
-   * The files an export would write — the list the dialog shows.
-   *
-   * ⚠ RE-PLANNED WHENEVER THE RANGES OR THE NAMING CHANGE, but EDITS SURVIVE:
-   * a name the user typed is carried across by marker id, so changing the
-   * prefix after renaming two rows does not throw those two away.
-   */
   /**
    * Select a range and play it from its start.
    *
@@ -140,6 +132,15 @@ export function useMarkers() {
     return true
   }
 
+  // ── Slice export ───────────────────────────────────────────────────────────
+
+  /**
+   * The files an export would write — the list the dialog shows.
+   *
+   * ⚠ RE-PLANNED WHENEVER THE RANGES OR THE NAMING CHANGE, but EDITS SURVIVE:
+   * a name the user typed is carried across by marker id, so changing the
+   * prefix after renaming two rows does not throw those two away.
+   */
   function planExport() {
     // ⚠ RENAMING A ROW AND TICKING ONE ARE DIFFERENT INTENTIONS, and one flag
     // for both broke the Name field: ticking marked the row "edited", so a
@@ -255,7 +256,8 @@ export function useMarkers() {
     // render failed or the archive came out over the zip limit — and closing
     // regardless threw away the file list the user would correct and retry
     // from, on exactly the occasions they need it.
-    const delivered = await exportDocuments(docs, { zipName: `${prefix.value} ranges.zip` })
+    const zipName = `${sanitizeFileName(prefix.value) || DEFAULT_PREFIX} ranges.zip`
+    const delivered = await exportDocuments(docs, { zipName })
     if (delivered) exportOpen.value = false
   }
 

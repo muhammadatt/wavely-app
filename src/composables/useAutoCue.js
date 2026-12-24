@@ -83,6 +83,7 @@ export function useAutoCue() {
    * whenever the user had scrolled in and selected a passage.
    */
   async function scan({ withLevels = false, what = 'That scan' } = {}) {
+    // Every caller passes `what`; the default only shows if one forgets.
     const span = scanSpan.value
     if (!span) return null
     const { sampleRate, channels } = state.currentFile ?? {}
@@ -140,7 +141,7 @@ export function useAutoCue() {
       // when it returns. A marker commit is cheap but it is still an edit to a
       // document, and the rule is every one of them.
       const pin = pinActiveDocument('Find phrases')
-      const found = await scan()
+      const found = await scan({ what: 'Find phrases' })
       if (!found) return null
       pin.check()
       noteScan(found)
@@ -173,7 +174,7 @@ export function useAutoCue() {
         return null
       }
       const pin = pinActiveDocument('Trim to phrase')
-      const found = await scan()
+      const found = await scan({ what: 'Trim to phrase' })
       if (!found) return null
       pin.check()
       const bounds = phraseBounds(found.phrases)

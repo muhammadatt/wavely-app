@@ -32,8 +32,15 @@ export const MAX_SLICES = 500
 /** Cool Edit's default prefix in the Batch Process Phrases dialog (p. 90). */
 export const DEFAULT_PREFIX = 'phrase'
 
-/** Characters a file name cannot carry, plus leading and trailing junk. */
-function sanitize(name) {
+/**
+ * Characters a file name cannot carry, plus leading and trailing junk.
+ *
+ * Exported because the ARCHIVE needs it too, not just the files inside it: the
+ * zip is named after the user's prefix, and sanitising the rows while leaving
+ * the container raw let "Act 1/Scene 2" reach the download attribute, where
+ * each browser mangles it its own way.
+ */
+export function sanitizeFileName(name) {
   return String(name ?? '')
     // Path separators first: a range named "Act 1/Scene 2" must not become a
     // directory inside the zip.
@@ -61,11 +68,11 @@ function sanitize(name) {
  * chapters over.
  */
 export function sliceName(prefix, index, count, seqStart = 1, rangeName = '') {
-  const base = sanitize(prefix) || DEFAULT_PREFIX
+  const base = sanitizeFileName(prefix) || DEFAULT_PREFIX
   const last = seqStart + count - 1
   const width = String(Math.max(last, 1)).length
   const n = String(seqStart + index).padStart(width, '0')
-  const label = sanitize(rangeName)
+  const label = sanitizeFileName(rangeName)
   return label ? `${base} ${n} ${label}` : `${base} ${n}`
 }
 
@@ -86,7 +93,7 @@ export function resolvePrefix(override, fallback) {
 
 /** A file name's stem, for use as the default prefix. */
 export function prefixFromFileName(fileName) {
-  return sanitize(String(fileName ?? '').replace(/\.[^.]+$/, '')) || DEFAULT_PREFIX
+  return sanitizeFileName(String(fileName ?? '').replace(/\.[^.]+$/, '')) || DEFAULT_PREFIX
 }
 
 /**
@@ -155,7 +162,7 @@ export function sliceDocumentsFromPlan({ segments, currentFile, rows }) {
   return (rows ?? [])
     .filter(r => r.include !== false && r.end > r.start)
     .map(row => ({
-      name: sanitize(row.name) || DEFAULT_PREFIX,
+      name: sanitizeFileName(row.name) || DEFAULT_PREFIX,
       segments: trimToSelection(cloneSegments(segments), onGrid(row.start), onGrid(row.end)),
       currentFile,
     }))
