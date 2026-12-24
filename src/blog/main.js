@@ -36,7 +36,7 @@ const post = slug ? posts.find(p => p.slug === slug) : null
 
 if (slug === '' || slug === null) {
   root.innerHTML = renderIndexPage(posts)
-  document.title = 'Blog | crisp.fm'
+  document.title = 'Blog | Crisp.fm'
 } else if (post) {
   root.innerHTML = renderPostPage(post, posts)
   document.title = postPageTitle(post)
@@ -47,6 +47,6 @@ if (slug === '' || slug === null) {
     document.getElementById(target)?.scrollIntoView()
   }
 } else if (!root.children.length) {
-  document.title = 'Not found | crisp.fm'
+  document.title = 'Not found | Crisp.fm'
   root.innerHTML = `<header class="bl-head"><h1>Post not found</h1><p class="bl-lead"><a href="${BLOG_URL}">See every post</a></p></header>`
 }

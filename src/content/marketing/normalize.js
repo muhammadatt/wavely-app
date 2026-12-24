@@ -26,7 +26,7 @@ export default {
     {
       id: 'quiet',
       title: 'Quiet male narration',
-      text: 'A take recorded with too much headroom comes up to full level: the same voice, just louder and closer.',
+      text: 'A take recorded with too much headroom comes up to full level: the same voice, just louder.',
       settings: {},
       setting: 'Factory default (peak at −1 dB)',
       brief: '20–30 s of narration recorded quietly (peaks around −18 dBFS), otherwise untreated.',

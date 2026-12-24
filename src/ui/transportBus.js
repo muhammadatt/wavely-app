@@ -22,3 +22,23 @@ export function onTogglePlaybackRequest(fn) {
   window.addEventListener(TOGGLE_PLAY_EVENT, fn)
   return () => window.removeEventListener(TOGGLE_PLAY_EVENT, fn)
 }
+
+export const PLAY_EVENT = 'wavely:play'
+
+/**
+ * Ask the transport to PLAY — starting over if it is already playing.
+ *
+ * ⚠ Not every caller wants a toggle. Auditioning a range from a list is the
+ * case that forced this: with a toggle, clicking one row while another was
+ * playing STOPPED the audio instead of playing the row, so the second click
+ * of any two in a row did the opposite of what the button says.
+ */
+export function requestPlayback() {
+  window.dispatchEvent(new CustomEvent(PLAY_EVENT))
+}
+
+/** Listen for Play requests. Returns the unsubscribe. */
+export function onPlaybackRequest(fn) {
+  window.addEventListener(PLAY_EVENT, fn)
+  return () => window.removeEventListener(PLAY_EVENT, fn)
+}

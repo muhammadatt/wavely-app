@@ -11,7 +11,7 @@
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { startPlayback, stopPlayback, setPlaybackLoop, setPlaybackRegion } from '../audio/playback.js'
-import { onTogglePlaybackRequest } from '../ui/transportBus.js'
+import { onTogglePlaybackRequest, onPlaybackRequest } from '../ui/transportBus.js'
 
 /** Seconds the skip buttons move the playhead. */
 export const SKIP_SECONDS = 5
@@ -22,6 +22,24 @@ export const SKIP_SECONDS = 5
 // asking playback to jump into it.
 const playingRegion = ref(false)
 
+/** A playhead this close to the selection's end has played it: start over, seconds. */
+const END_MARGIN_S = 0.05
+
+/**
+ * What Play plays: the selection, from the playhead when it sits inside it
+ * (stopped part-way, or put there by a skip or the Statistics window's Go to),
+ * else from its start. With no selection, the file from the playhead.
+ * `loopStart` is where a repeat begins; `endAt` null is the end of the file.
+ */
+export function playRange(selection, playhead, total) {
+  if (selection) {
+    const { start, end } = selection
+    const inside = playhead > start && playhead < end - END_MARGIN_S
+    return { startFrom: inside ? playhead : start, endAt: end, loopStart: start }
+  }
+  return { startFrom: playhead >= total ? 0 : playhead, endAt: null, loopStart: 0 }
+}
+
 export function useTransport() {
   const { state, setPlayhead, getAudioContext, totalDuration } = useEditorState()
 
@@ -29,14 +47,8 @@ export function useTransport() {
     const ctx = getAudioContext()
     state.isPlaying = true
 
-    let startFrom, endAt
-    if (state.selection) {
-      startFrom = state.selection.start
-      endAt = state.selection.end
-    } else {
-      startFrom = state.playhead >= totalDuration.value ? 0 : state.playhead
-      endAt = null
-    }
+    const { startFrom, endAt, loopStart } =
+      playRange(state.selection, state.playhead, totalDuration.value)
 
     playingRegion.value = endAt !== null
 
@@ -56,7 +68,7 @@ export function useTransport() {
       // repeat starts where the selection does, or at zero when the whole
       // file is playing: looping a file from the middle should come back to
       // the top, not to wherever playback happened to begin.
-      { loop: state.isLooping, loopStart: endAt !== null ? startFrom : 0 },
+      { loop: state.isLooping, loopStart },
     )
   }
 
@@ -95,7 +107,7 @@ export function useTransport() {
  */
 export function installTransport() {
   const { state } = useEditorState()
-  const { stop, togglePlay } = useTransport()
+  const { play, stop, togglePlay } = useTransport()
 
   // The loop button is live during playback, so the engine has to hear about
   // a toggle mid-pass rather than only at the next play().
@@ -122,6 +134,12 @@ export function installTransport() {
   }, { deep: true })
 
   let off = null
-  onMounted(() => { off = onTogglePlaybackRequest(togglePlay) })
-  onUnmounted(() => off?.())
+  // A plain Play, for callers that mean "play this", not "toggle": starting
+  // over when something is already sounding.
+  let offPlay = null
+  onMounted(() => {
+    off = onTogglePlaybackRequest(togglePlay)
+    offPlay = onPlaybackRequest(() => { if (state.isPlaying) stop(); play() })
+  })
+  onUnmounted(() => { off?.(); offPlay?.() })
 }

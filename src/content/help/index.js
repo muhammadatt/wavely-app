@@ -106,6 +106,7 @@ import saturationBench from './saturation-bench.js'
 import schepsParallel from './scheps-parallel.js'
 import softClipper from './soft-clipper.js'
 import spectrumAnalyzer from './spectrum-analyzer.js'
+import statistics from './statistics.js'
 import inflator from './inflator.js'
 import vocalSaturation from './vocal-saturation.js'
 import voicerx from './voicerx.js'
@@ -134,6 +135,7 @@ export const HELP = {
   'scheps-parallel': schepsParallel,
   'soft-clipper': softClipper,
   'spectrum-analyzer': spectrumAnalyzer,
+  statistics,
   'plugin-chain': pluginChain,
   'inflator': inflator,
   'vocal-saturation': vocalSaturation,

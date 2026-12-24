@@ -1,0 +1,58 @@
+/**
+ * Where stepping by hit lands — the arithmetic behind `]` / `[` and `}` / `{`.
+ *
+ * Pure, and its own module so it can be tested without the editor around it;
+ * `composables/useTransientNav.js` supplies the hits and moves the playhead.
+ */
+
+/** Closer than this to the playhead and a hit is the one you are already on. */
+export const SAME_HIT_S = 0.002
+
+/**
+ * The hit before or after `from`, or null when there is none that way.
+ *
+ * ⚠ A HIT UNDER `SAME_HIT_S` AWAY IS SKIPPED. Without it, stepping forward
+ * onto a hit and stepping forward again would find that same hit and stop
+ * dead, because the playhead is now exactly on it.
+ */
+export function hitFrom(hits, from, dir) {
+  if (dir > 0) {
+    for (const t of hits) if (t > from + SAME_HIT_S) return t
+    return null
+  }
+  for (let i = hits.length - 1; i >= 0; i--) if (hits[i] < from - SAME_HIT_S) return hits[i]
+  return null
+}
+
+/**
+ * Where the playhead goes.
+ *
+ * ⚠ THE ENDS OF THE FILE ARE STOPS, NOT HITS. Stepping forward past the last
+ * hit goes to the end, which is where the last slice finishes — without that
+ * the final slice could not be reached by stepping at all. Returns null when
+ * the move would not go anywhere.
+ */
+export function stepTarget(hits, from, dir, duration) {
+  const at = hitFrom(hits, from, dir) ?? (dir > 0 ? duration : 0)
+  if (Math.abs(at - from) < SAME_HIT_S) return null
+  return at
+}
+
+/**
+ * The selection after extending it towards the next hit.
+ *
+ * ⚠ IT GROWS AN EXISTING SELECTION RATHER THAN REPLACING IT, so repeated
+ * presses take in slice after slice; the edge that moves is the one the step
+ * heads towards, so a backward press after a forward one shrinks rather than
+ * turning the selection inside out. With nothing selected it starts at the
+ * playhead, which is the first press of that same gesture.
+ */
+export function extendTarget(hits, { selection, playhead, dir, duration }) {
+  const anchor = selection ? (dir > 0 ? selection.start : selection.end) : playhead
+  const moving = selection ? (dir > 0 ? selection.end : selection.start) : playhead
+  const at = hitFrom(hits, moving, dir) ?? (dir > 0 ? duration : 0)
+  if (Math.abs(at - moving) < SAME_HIT_S) return null
+  const start = Math.min(anchor, at)
+  const end = Math.max(anchor, at)
+  return end - start < SAME_HIT_S ? null : { start, end }
+}

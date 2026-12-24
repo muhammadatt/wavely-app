@@ -81,8 +81,8 @@ const QUERY = { 'saturation-bench': 'Saturation Workbench', 'plugin-chain': 'Eff
 
 /** Effects shot on the drum loop rather than the voice (tape and density read best on drums). */
 const DRUM_IDS = new Set(['phatass', 'inflator'])
-/** Shot on the ROOM probe (steady hiss, real pauses) when there is no voice.wav: the plain probe's pauses are digital silence, so a denoiser has no noise to learn. */
-const ROOM_IDS = new Set(['spectral-denoise'])
+/** Shot on the ROOM probe (steady hiss, real pauses) when there is no voice.wav: the plain probe's pauses are digital silence, so a denoiser has no noise to learn and Statistics no noise floor to read. */
+const ROOM_IDS = new Set(['spectral-denoise', 'statistics'])
 
 /**
  * Settings dialled in before a window opens, for effects whose factory default

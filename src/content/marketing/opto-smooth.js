@@ -9,7 +9,7 @@ export default {
   overviewTitle: 'The sound of countless great vocals',
   overview: [
     'For over 50 years, studio mix engineers have reached for the LA-2A compressor to give vocals warmth, fullness and polish. Its optical cell eases into loud phrases and releases slowly — adding warmth and fullness while remaining remarkably transparent.',
-    'LA Vintage 2A was painstakingly modeled to re-create the classic creamy opto-compression and rich tube harmonics of the original hardware - right in your browser.',
+    'LA Vintage 2A is modeled on the way that classic opto compressor eases into loud phrases and lets them go slowly, with a warm tube color of its own, right in your browser.',
   ],
 
   features: [

@@ -57,6 +57,7 @@ export const HELP_META = {
   dereverb: { title: 'DeReverb', category: 'clean' },
   'hum-remover': { title: 'Hum Remover', category: 'clean' },
   'spectrum-analyzer': { title: 'Spectrum Analyzer', category: 'clean' },
+  statistics: { title: 'Statistics', category: 'clean' },
   'plugin-chain': { title: 'Effect Chain', category: null },
 }
 
