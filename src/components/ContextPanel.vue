@@ -59,15 +59,16 @@ const operation = computed(() => (state.railOperation ? getOperation(state.railO
         <component :is="operation.component" />
       </template>
 
-      <!-- List level -->
-      <template v-else>
-        <PanelHeader :title="category.label" :desc="category.desc" />
-        <OperationList
-          :category-id="category.id"
-          :is-disabled="isDisabled"
-          @select="dispatch"
-        />
-      </template>
+      <!-- List level: the list draws its own one-line header (title + search),
+           so the whole menu fits the rail without scrolling. -->
+      <OperationList
+        v-else
+        :category-id="category.id"
+        :title="category.label"
+        :desc="category.desc"
+        :is-disabled="isDisabled"
+        @select="dispatch"
+      />
     </template>
   </div>
 </template>

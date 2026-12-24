@@ -9,6 +9,10 @@ import { readFileSync } from 'node:fs'
  * and the rows are not allowed to grow taller (owner, November 2026). The plan
  * badge sits on the NAME line, so it takes nothing from the description.
  *
+ * Since December 2026 the rail's rows are one line and the description is
+ * their tooltip; the limit stays, for the palette and for a layout that shows
+ * it again.
+ *
  * Node cannot measure a font, so the width is the sum of each character's
  * advance in Inter Medium at 11 px (measured in Chromium; kerning ignored,
  * which reads within ~1 px on the shipped set). A description over the limit
