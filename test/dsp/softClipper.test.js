@@ -17,6 +17,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import {
   SoftClipperKernel, processSoftClipperBuffer, softClip, SOFT_CLIPPER_LATENCY_SAMPLES,
   MAX_REDUCTION_DB, KNEE_DB, SHAPE_EXPONENT, SHAPE_MIN_KNEE_DB,
@@ -1582,7 +1583,7 @@ test('emphasis still aims the stage at HF peaks and away from LF ones', () => {
     lf.map(v => v.toFixed(2)).join(' -> '))
 })
 
-test('depth holds across the emphasis knob on synthetic beds', () => {
+test('depth holds across the emphasis knob on synthetic beds', slow, () => {
   // ⚠ SCOPED TO SYNTHETIC MATERIAL DELIBERATELY, and the name says so. On two
   // of three real narrators the depth does NOT hold across the knob, because
   // their peak reduction is set by a single event far more HF-rich than the
@@ -1872,7 +1873,7 @@ test('the residual readout bottoms out at the oversampler, not at zero', () => {
   assert.ok(Number.isFinite(r), 'the readout reached an infinity instead of its floor')
 })
 
-test('the residual readout tracks the emphasis knob the way the offline sweep does', () => {
+test('the residual readout tracks the emphasis knob the way the offline sweep does', slow, () => {
   // The reason the readout was built: on real narration the residual has a
   // minimum partway up the HF Emphasis knob on some material and falls
   // monotonically on other material, and neither the lamp nor ENGAGED can see

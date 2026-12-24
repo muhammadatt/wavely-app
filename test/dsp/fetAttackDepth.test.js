@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { FET1176Kernel, FET1176_KERNEL_DEFAULTS } from '../../src/audio/fet1176Processor.js'
 
 const SR = 96000
@@ -85,7 +86,7 @@ test('on, a deeper reduction attacks faster; off, it barely moves', () => {
  * 13.87 % — two separately-correct fits that do not compose, the same trap the
  * release endpoints hit. This pins that they are still a matched pair.
  */
-test('the FETish ladder is calibrated for the schedule, not without it', async () => {
+test('the FETish ladder is calibrated for the schedule, not without it', slow, async () => {
   const { curveFor, rmsResidual } = await import('../../scripts/fet-attack-depth.mjs')
   const rms = p => rmsResidual(curveFor(p)).rms
   const pair = rms({ attackRange: 'fetish', attackSchedule: 'depth' })

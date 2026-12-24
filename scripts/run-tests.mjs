@@ -13,19 +13,26 @@
  * file rather than by packing, and it would have meant carrying a hand-kept
  * list of slow files that goes stale silently. Ordering is left to the glob.
  *
+ * ⚠ TWO TIERS (test/slow.js). Plain `npm test` skips the tests marked `slow`
+ * — 3 % of the tests, three quarters of the CPU — and reports them as skipped.
+ * `npm run test:all` (`--all`) runs everything; run it before merging. Files
+ * named on the command line always run whole, slow tests included.
+ *
  * Extra arguments are passed through, so a single file still works:
  *   node scripts/run-tests.mjs test/dsp/scheps.test.js
  */
 import { spawn } from 'node:child_process'
 import { availableParallelism } from 'node:os'
 
-const passthrough = process.argv.slice(2)
+const args = process.argv.slice(2)
+const passthrough = args.filter(a => a !== '--all')
 const targets = passthrough.length > 0 ? passthrough : ['test/**/*.test.js']
+const runSlow = args.includes('--all') || passthrough.length > 0 || process.env.TEST_ALL === '1'
 
 const child = spawn(
   process.execPath,
   ['--test', `--test-concurrency=${Math.max(1, availableParallelism())}`, ...targets],
-  { stdio: 'inherit' },
+  { stdio: 'inherit', env: { ...process.env, TEST_ALL: runSlow ? '1' : '0' } },
 )
 const parentSignalHandlers = new Map()
 

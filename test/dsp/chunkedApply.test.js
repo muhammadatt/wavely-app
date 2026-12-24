@@ -9,6 +9,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import {
   chunkCount, planChunks, RENDER_BLOCK, MIN_CHUNK_S, MAX_CHUNK_WORKERS, CHUNK_RUN_IN_S,
 } from '../../src/audio/chunkedApply.js'
@@ -64,14 +65,14 @@ test('the worker refuses a renderer it does not know (Tube Saturation is not chu
 })
 
 for (const [name, build] of PLUGINS) {
-  test(`chunks stitch into the continuous render (bursts): ${name}`, () => {
+  test(`chunks stitch into the continuous render (bursts): ${name}`, slow, () => {
     const mat = MATERIALS.bursts()
     const got = seamDbfs(mat, build(mat.xs))
     assert.ok(got < SEAM_FLOOR_DBFS, `worst seam difference ${got.toFixed(1)} dBFS (floor ${SEAM_FLOOR_DBFS})`)
   })
 }
 
-test('⚠ Reso Soothe cut on the render-block grid alone does NOT stitch — the hop grid is load-bearing', () => {
+test('⚠ Reso Soothe cut on the render-block grid alone does NOT stitch — the hop grid is load-bearing', slow, () => {
   const mat = MATERIALS.bursts()
   const reso = {
     stages: [{ renderer: 'resonance', kernelParams: toResonanceKernelParams(RESONANCE_DEFAULTS) }],
