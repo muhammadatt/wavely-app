@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   SPEC_ROWS, SPEC_TOP_DB, SPEC_FLOOR_DB, specFftSize, specMaxHz, fracToHz, hzToFrac, spectrogramTile,
+  byteToDb, clampBoost, boostBytes, SPEC_BOOST_MAX_DB,
 } from '../../src/audio/dsp/spectrogram.js'
 import {
   TILE_COLS, framesPerColumn, visibleTiles, tileSpan, frameStarts, readTimeline, gatherFrames,
@@ -112,4 +113,32 @@ test('frequency marks stay inside the lane, fewer with two lanes', () => {
   assert.deepEqual(spectralTicks('log', SR, 2).map(t => t.label), ['100', '1k', '10k'])
   assert.deepEqual(spectralTicks('linear', SR, 1).map(t => t.label), ['5k', '10k', '15k', '20k'])
   assert.deepEqual(spectralTicks('linear', 16000, 1).map(t => t.label), ['5k'])
+})
+
+test('a low tone between two bins is drawn where it is, not on the nearer bin', () => {
+  // Bins are 21.5 Hz apart; on the log axis a row near 100 Hz is ~2.5 Hz.
+  // Tones 4 Hz apart inside one bin must land on rows that rise with them.
+  const rows = []
+  for (const hz of [96, 100, 104, 108, 112]) {
+    const tile = spectrogramTile(sineFrames(hz, 0.5, 1), { cols: 1, fftSize: N, sampleRate: SR, scale: 'log' })
+    // A byte is 0.35 dB, so the peak is a few equal rows: take their middle.
+    const top = Math.max(...tile)
+    const peak = [...tile].map((v, r) => (v === top ? r : -1)).filter(r => r >= 0)
+    const row = (peak[0] + peak[peak.length - 1]) / 2
+    assert.ok(Math.abs(row - rowOf('log', hz)) <= 2, `${hz} Hz drawn at row ${row}, belongs at ${rowOf('log', hz)}`)
+    rows.push(row)
+  }
+  for (let i = 1; i < rows.length; i++) assert.ok(rows[i] < rows[i - 1], `rows ${rows} do not rise with the tone`)
+})
+
+test('bytes read back as dB, and brightness is whole steps inside its range', () => {
+  assert.equal(byteToDb(0), null)
+  assert.equal(byteToDb(255), SPEC_TOP_DB)
+  assert.ok(Math.abs(byteToDb(128) - (SPEC_FLOOR_DB + (128 / 255) * 90)) < 1e-9)
+  assert.equal(clampBoost(-6), 0)
+  assert.equal(clampBoost(7), 6)
+  assert.equal(clampBoost(999), SPEC_BOOST_MAX_DB)
+  assert.equal(clampBoost('junk'), 0)
+  assert.equal(boostBytes(0), 0)
+  assert.equal(boostBytes(18), 51)
 })

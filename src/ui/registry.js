@@ -35,7 +35,7 @@ import LoudnessWindow from '../components/panels/windows/LoudnessWindow.vue'
 import VocalSaturationWindow from '../components/panels/windows/VocalSaturationWindow.vue'
 import InflatorWindow from '../components/panels/windows/InflatorWindow.vue'
 import SpectrumAnalyzerWindow from '../components/panels/windows/SpectrumAnalyzerWindow.vue'
-import { toggleSpectralView } from './waveformView.js'
+import { toggleSpectralView, waveformView } from './waveformView.js'
 import StatisticsWindow from '../components/panels/windows/StatisticsWindow.vue'
 import PluginChainWindow from '../components/panels/windows/PluginChainWindow.vue'
 import ModulaGalleryWindow from '../components/modula/ModulaGalleryWindow.vue'
@@ -876,6 +876,8 @@ const ALL_OPERATIONS = [
     requires: 'file',
     surface: 'immediate',
     row: true,
+    // The row shows ON while the view is: it is a switch, not an opener.
+    active: () => waveformView.value === 'spectral',
     action: () => toggleSpectralView(),
   },
   // DEV ONLY: every Modula control on one page, for review against the kit

@@ -136,6 +136,8 @@ export function useWindows() {
   return {
     windows: openIds,
     anyWindowOpen: computed(() => openIds.length > 0),
+    /** Only windows that sit beside the waveform (the analyzer, Statistics) are open. */
+    onlyAlongsideOpen: computed(() => openIds.length > 0 && openIds.every(id => ALONGSIDE_WINDOW_IDS.has(id))),
     isOpen,
     openWindow,
     closeWindow,

@@ -129,6 +129,8 @@ function select(op) {
           <!-- No RENDER tag here: the window carries it. -->
           <PlanBadge :feature="op.feature" />
           <span class="flex-1"></span>
+          <!-- A row that switches something says which way it is. -->
+          <span v-if="op.active?.()" class="op-on" data-testid="op-on">ON</span>
           <!-- A chevron means "opens here in the rail": not the windows, nor
                the verbs that just run. -->
           <Icon
@@ -187,6 +189,15 @@ function select(op) {
 }
 .op-row:hover .op-icon {
   color: var(--color-accent-bright);
+}
+
+.op-on {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  color: var(--color-accent-bright);
+  font: 700 9.5px/1.2 'JetBrains Mono', monospace;
+  letter-spacing: .06em;
 }
 
 .op-tile {

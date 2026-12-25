@@ -2,10 +2,12 @@
 import { ref, reactive, watch, onMounted, onUnmounted, computed, toRaw } from 'vue'
 import { renderWaveform, renderSpectrogram, renderOverlay, RULER_GUTTER_HEIGHT } from '../audio/renderer.js'
 import { createSpectrogramCache } from '../audio/spectrogramCache.js'
-import { specFftSize } from '../audio/dsp/spectrogram.js'
+import { specFftSize, fracToHz, SPEC_BOOST_MAX_DB } from '../audio/dsp/spectrogram.js'
 import { spectralTicks } from '../audio/spectralTicks.js'
 import { timelineKey } from '../audio/serverJobRecord.js'
-import { waveformView, spectralScale, setWaveformView, setSpectralScale } from '../ui/waveformView.js'
+import {
+  waveformView, spectralScale, spectralBoost, setWaveformView, setSpectralScale, setSpectralBoost, stepSpectralBoost,
+} from '../ui/waveformView.js'
 import { MAX_PIXELS_PER_SECOND } from '../audio/zoom.js'
 import {
   VERTICAL_ZOOM_WHEEL_STEP, VERTICAL_ZOOM_MIN, VERTICAL_ZOOM_MAX,
@@ -209,33 +211,75 @@ const { layout } = useFormFactor()
 const spectral = computed(() => waveformView.value === 'spectral' && layout.value !== 'mobile')
 let spectrogram = null
 let tileFrame = 0
+const spectralFailed = ref(false)
 function onTileReady() {
+  spectralFailed.value = !!spectrogram?.failed
   if (tileFrame) return
   tileFrame = requestAnimationFrame(() => {
     tileFrame = 0
     if (spectral.value) drawMain()
   })
 }
-// What the tiles were made from: the audio (not the revision, which an undo
-// followed by another edit reuses) and the frequency axis.
-const spectralBase = computed(() =>
-  `${appState.activeDocumentId}|${timelineKey(state.segments)}|${spectralScale.value}`)
+function retrySpectral() {
+  spectrogram?.retry()
+  spectralFailed.value = false
+  drawMain()
+}
+// A tile belongs to a file and a frequency axis (its family) and was made from
+// the audio as it then was (the timeline, not the revision, which an undo
+// followed by another edit reuses). After an edit the family's older tiles
+// stay on screen until the new ones land.
+const spectralFamily = computed(() => `${appState.activeDocumentId}|${spectralScale.value}`)
+const spectralBase = computed(() => `${spectralFamily.value}|${timelineKey(state.segments)}`)
+// Tile columns per CSS pixel: 2 on a high-density screen, or the picture is
+// drawn at half the screen's sharpness.
+const tileDensity = () => ((window.devicePixelRatio || 1) >= 1.5 ? 2 : 1)
+
+// What is under the pointer in the spectral view: frequency, level, time.
+const readoutHz = hz => (hz >= 1000 ? `${(hz / 1000).toFixed(2)} kHz` : `${Math.round(hz)} Hz`)
+function readoutTime(seconds) {
+  const ms = Math.round(seconds * 1000)
+  const mins = Math.floor(ms / 60000)
+  return `${mins}:${((ms - mins * 60000) / 1000).toFixed(3).padStart(6, '0')}`
+}
+const spectralReadout = ref(null)
+function updateSpectralReadout(x, y) {
+  const file = state.currentFile
+  if (!spectral.value || !file || !spectrogram || y < RULER_GUTTER_HEIGHT) { spectralReadout.value = null; return }
+  const time = scrollLeft.value + x / pixelsPerSecond.value
+  if (time < 0 || time >= totalDuration.value) { spectralReadout.value = null; return }
+  const lanes = Math.min(file.channels ?? 1, 2)
+  const laneHeight = (canvas.value.clientHeight - RULER_GUTTER_HEIGHT) / lanes
+  const lane = Math.min(lanes - 1, Math.floor((y - RULER_GUTTER_HEIGHT) / laneHeight))
+  const frac = 1 - ((y - RULER_GUTTER_HEIGHT) - lane * laneHeight) / laneHeight
+  const db = spectrogram.levelAt(time, lane, frac)
+  spectralReadout.value = {
+    hz: readoutHz(fracToHz(spectralScale.value, file.sampleRate, frac)),
+    level: db === undefined ? '' : db === null ? 'below −110 dB' : `${db.toFixed(0).replace('-', '−')} dB`,
+    time: readoutTime(time),
+    channel: lanes > 1 ? (lane === 0 ? 'L' : 'R') : '',
+  }
+}
 
 function drawSpectral(lanes) {
   spectrogram ??= createSpectrogramCache(onTileReady)
   const sampleRate = state.currentFile.sampleRate
+  const density = tileDensity()
   const tiles = spectrogram.collect({
+    family: spectralFamily.value,
     base: spectralBase.value,
+    boost: spectralBoost.value,
     segments: toRaw(state.segments),
     sampleRate,
     channels: lanes,
     fftSize: specFftSize(sampleRate),
     scale: spectralScale.value,
-    pixelsPerSecond: pixelsPerSecond.value,
+    pixelsPerSecond: pixelsPerSecond.value * density,
     scrollLeft: scrollLeft.value,
-    widthPx: containerWidth.value,
+    widthPx: containerWidth.value * density,
     totalDuration: totalDuration.value,
   })
+  spectralFailed.value = spectrogram.failed
   return renderSpectrogram(canvas.value, {
     tiles,
     scrollLeft: scrollLeft.value,
@@ -802,6 +846,7 @@ function handleHover(e) {
   const rect = canvas.value.getBoundingClientRect()
   const x = e.clientX - rect.left
   const y = e.clientY - rect.top
+  if (spectral.value && e.pointerType !== 'touch') updateSpectralReadout(x, y)
 
   const was = hoverMarker.value?.id ?? null
   hoverMarker.value = inMarkerLane(y, RULER_GUTTER_HEIGHT)
@@ -828,6 +873,7 @@ function handleHover(e) {
 }
 
 function handleHoverLeave() {
+  spectralReadout.value = null
   hoverEdge.value = null
   if (hoverMarker.value) {
     hoverMarker.value = null
@@ -847,8 +893,10 @@ function setVerticalZoom(zoom) {
   verticalZoom.value = next
   drawAll()
 }
-const verticalZoomIn = () => setVerticalZoom(stepVerticalZoom(verticalZoom.value, 1))
-const verticalZoomOut = () => setVerticalZoom(stepVerticalZoom(verticalZoom.value, -1))
+// Up / Down and Alt + wheel: the waveform's height, or the spectral view's
+// brightness — the one vertical thing each view has to turn up.
+const verticalZoomIn = () => (spectral.value ? stepSpectralBoost(1) : setVerticalZoom(stepVerticalZoom(verticalZoom.value, 1)))
+const verticalZoomOut = () => (spectral.value ? stepSpectralBoost(-1) : setVerticalZoom(stepVerticalZoom(verticalZoom.value, -1)))
 const verticalZoomReset = () => setVerticalZoom(VERTICAL_ZOOM_MIN)
 
 function handleWheel(e) {
@@ -856,6 +904,7 @@ function handleWheel(e) {
 
   // Alt + wheel → vertical zoom. Wheel up makes the waveform taller.
   if (e.altKey && e.deltaY !== 0) {
+    if (spectral.value) { stepSpectralBoost(e.deltaY < 0 ? 1 : -1); return }
     setVerticalZoom(stepVerticalZoom(verticalZoom.value, e.deltaY < 0 ? 1 : -1, VERTICAL_ZOOM_WHEEL_STEP))
     return
   }
@@ -1079,7 +1128,7 @@ watch(() => state.markers, () => drawOverlay(), { deep: true })
 // fit scale, which would leave the overlay's selection and playhead painted at
 // the previous scale.
 watch(peakCacheVersion, () => drawAll())
-watch([spectral, spectralScale], () => drawAll())
+watch([spectral, spectralScale, spectralBoost], () => { spectralReadout.value = null; drawAll() })
 
 // scrollLeft is always changed by an event handler that already calls drawAll(),
 // so no separate watch is needed here.
@@ -1183,6 +1232,27 @@ onUnmounted(() => {
             : 'Linear frequency scale: more room for the top end. Click for log.'"
           @click="setSpectralScale(spectralScale === 'log' ? 'linear' : 'log')"
         >{{ spectralScale === 'log' ? 'LOG' : 'LIN' }}</button>
+        <template v-if="spectral">
+        <span class="vz-rule" aria-hidden="true"></span>
+        <button
+          type="button" class="vz-btn" data-testid="spectral-dimmer"
+          :disabled="spectralBoost <= 0"
+          title="Dimmer (Down)" aria-label="Dimmer"
+          @click="stepSpectralBoost(-1)"
+        >−</button>
+        <button
+          v-if="spectralBoost > 0"
+          type="button" class="vz-label" data-testid="spectral-boost-reset"
+          title="Brightness: quiet sounds are drawn this much louder. Click for none."
+          @click="setSpectralBoost(0)"
+        >+{{ spectralBoost }} dB</button>
+        <button
+          type="button" class="vz-btn" data-testid="spectral-brighter"
+          :disabled="spectralBoost >= SPEC_BOOST_MAX_DB"
+          title="Brighter: shows quieter sounds (Up, or Alt + wheel)" aria-label="Brighter"
+          @click="stepSpectralBoost(1)"
+        >+</button>
+        </template>
         <template v-else>
         <button
           type="button" class="vz-btn" data-testid="vzoom-out"
@@ -1203,6 +1273,17 @@ onUnmounted(() => {
           @click="verticalZoomIn"
         >+</button>
         </template>
+      </div>
+      <div v-if="spectral && spectralReadout" class="spec-readout" data-testid="spectral-readout" aria-hidden="true">
+        <span v-if="spectralReadout.channel" class="spec-dim">{{ spectralReadout.channel }}</span>
+        <span>{{ spectralReadout.hz }}</span>
+        <span v-if="spectralReadout.level">{{ spectralReadout.level }}</span>
+        <span class="spec-dim">{{ spectralReadout.time }}</span>
+      </div>
+      <div v-if="spectral && spectralFailed" class="spec-failed" role="status" data-testid="spectral-failed">
+        <span>The spectral view could not be drawn.</span>
+        <button type="button" @click="retrySpectral">Try again</button>
+        <button type="button" @click="setWaveformView('wave')">Show the waveform</button>
       </div>
       <WaveformLoupe
         v-if="loupe.active"
@@ -1227,12 +1308,55 @@ onUnmounted(() => {
   gap: 2px;
   padding: 2px;
   border-radius: 7px;
-  background: rgba(10, 13, 17, 0.72);
-  opacity: 0.45;
-  transition: opacity 0.12s;
+  /* Opaque: it sits on the audio, and a loud waveform showed through it. */
+  background: #0a0d11;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   cursor: default;
 }
-.vz:hover, .vz:focus-within, .vz-on { opacity: 1; }
+.vz > * { opacity: 0.6; transition: opacity 0.12s; }
+.vz:hover > *, .vz:focus-within > *, .vz-on > * { opacity: 1; }
+.spec-readout {
+  position: absolute;
+  top: 30px;
+  right: 8px;
+  display: flex;
+  gap: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0a0d11;
+  color: #7fe9f6;
+  font: 600 10.5px 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.spec-dim { color: rgba(255, 255, 255, 0.55); }
+.spec-failed {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0a0d11;
+  color: rgba(255, 255, 255, 0.85);
+  font: 500 12.5px 'Inter', sans-serif;
+  cursor: default;
+}
+.spec-failed button {
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #7fe9f6;
+  font-weight: 600;
+  cursor: pointer;
+}
+.spec-failed button:hover { background: rgba(255, 255, 255, 0.08); }
 .vz-btn, .vz-label {
   height: 20px;
   border-radius: 5px;

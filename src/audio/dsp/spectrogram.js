@@ -18,6 +18,8 @@ export const SPEC_TOP_DB = -20
 export const SPEC_FLOOR_DB = -110
 /** The bottom of the LOG axis. Mains hum's fundamental sits above it. */
 export const SPEC_LOG_MIN_HZ = 30
+/** Below anything drawn; keeps the between-bin curve away from −Infinity. */
+const DB_MIN = SPEC_FLOOR_DB - 30
 export const SPEC_SCALES = ['log', 'linear']
 
 /** 46 ms at 44.1 kHz: 21 Hz bins, enough to tell hum's harmonics apart. */
@@ -83,6 +85,7 @@ export function spectrogramTile(frames, { cols, framesPerCol = 1, fftSize, sampl
   const re = new Float64Array(bins)
   const im = new Float64Array(bins)
   const power = new Float64Array(bins)
+  const db = new Float64Array(bins)
   const out = new Uint8Array(rows * cols)
   const norm = 1 / (fftSize * fftSize)
   const span = SPEC_TOP_DB - SPEC_FLOOR_DB
@@ -107,21 +110,45 @@ export function spectrogramTile(frames, { cols, framesPerCol = 1, fftSize, sampl
       }
     }
     if (!any) continue
+    for (let k = 0; k < bins; k++) db[k] = power[k] > 0 ? Math.max(DB_MIN, 10 * Math.log10(power[k])) : DB_MIN
     for (let r = 0; r < rows; r++) {
-      let p
+      let level
       if (first[r] === -1) {
-        const k = Math.floor(at[r])
-        const a = power[k]
-        const b = power[Math.min(bins - 1, k + 1)]
-        p = a + (b - a) * (at[r] - k)
+        // Between bins: a curve through the four nearest, in dB. A windowed
+        // tone's peak is close to a parabola there, which this curve follows
+        // exactly, so a tone between two bins is drawn where it is rather
+        // than snapped to the nearer bin (stair-steps on a gliding voice).
+        const k = Math.min(bins - 2, Math.floor(at[r]))
+        const u = at[r] - k
+        const p0 = db[Math.max(0, k - 1)]
+        const p1 = db[k]
+        const p2 = db[k + 1]
+        const p3 = db[Math.min(bins - 1, k + 2)]
+        level = p1 + 0.5 * u * (p2 - p0 + u * (2 * p0 - 5 * p1 + 4 * p2 - p3 + u * (3 * (p1 - p2) + p3 - p0)))
       } else {
-        p = 0
-        for (let k = first[r]; k <= last[r]; k++) if (power[k] > p) p = power[k]
+        level = DB_MIN
+        for (let k = first[r]; k <= last[r]; k++) if (db[k] > level) level = db[k]
       }
-      if (p <= 0) continue
-      const t = (10 * Math.log10(p) - SPEC_FLOOR_DB) / span
+      const t = (level - SPEC_FLOOR_DB) / span
       out[r * cols + c] = t <= 0 ? 0 : t >= 1 ? 255 : Math.round(t * 255)
     }
   }
   return out
+}
+
+/** The level a tile byte stands for, in dB; null at the floor (that or quieter). */
+export function byteToDb(byte) {
+  return byte > 0 ? SPEC_FLOOR_DB + (byte / 255) * (SPEC_TOP_DB - SPEC_FLOOR_DB) : null
+}
+
+/** Brightness: dB added to every level before it is coloured. Display only. */
+export const SPEC_BOOST_MAX_DB = 36
+export const SPEC_BOOST_STEP_DB = 6
+export function clampBoost(db) {
+  const v = Math.round((Number(db) || 0) / SPEC_BOOST_STEP_DB) * SPEC_BOOST_STEP_DB
+  return Math.max(0, Math.min(SPEC_BOOST_MAX_DB, v))
+}
+/** Tile bytes a boost adds. */
+export function boostBytes(db) {
+  return Math.round((db / (SPEC_TOP_DB - SPEC_FLOOR_DB)) * 255)
 }
