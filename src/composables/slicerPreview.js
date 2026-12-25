@@ -47,6 +47,29 @@ export function noteNavSelection(span) {
 /** Whether `selection` is the one navigation made, untouched since. */
 export function isNavSelection(selection) {
   if (!selection || navSelection.start === null) return false
-  return Math.abs(selection.start - navSelection.start) < 1e-6
-    && Math.abs(selection.end - navSelection.end) < 1e-6
+  return Math.abs(selection.start - navSelection.start) < NAV_TOLERANCE_S
+    && Math.abs(selection.end - navSelection.end) < NAV_TOLERANCE_S
+}
+
+/**
+ * How close a selection must be to the noted one to count as it. The note is
+ * taken BEFORE setSelection (see useTransientNav), which then lands the edges
+ * on the sample grid — under a sample away, far inside this.
+ */
+const NAV_TOLERANCE_S = 5e-4
+
+/**
+ * The slice "Play slice" last selected, so pressing it again replays that
+ * slice. Cleared by Prev / Next / Extend, which mean "somewhere else now".
+ *
+ * ⚠ WITHOUT IT A SECOND PRESS PLAYED THE NEXT SLICE. Playback leaves the
+ * playhead at the slice's end, which is the next slice's start, and the
+ * button reads the slice from the playhead.
+ */
+let playedSlice = null
+export function notePlayedSlice(span) { playedSlice = span ? { start: span.start, end: span.end } : null }
+export function playedSliceFor(selection) {
+  if (!selection || !playedSlice) return null
+  return Math.abs(selection.start - playedSlice.start) < NAV_TOLERANCE_S
+    && Math.abs(selection.end - playedSlice.end) < NAV_TOLERANCE_S ? playedSlice : null
 }

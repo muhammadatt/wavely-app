@@ -179,5 +179,32 @@ test('a selection the step buttons made is not taken for a region to slice', asy
   assert.match(src, /!isNavSelection\(sel\)/)
   const nav = readFileSync(
     new URL('../../src/composables/useTransientNav.js', import.meta.url), 'utf8')
-  assert.equal((nav.match(/noteNavSelection\(state\.selection\)/g) ?? []).length, 2, 'Extend and Play slice both note theirs')
+  assert.match(nav, /noteNavSelection\(next\)[\s\S]*?setSelection\(next\.start/, 'Extend notes its selection BEFORE setting it')
+  assert.match(nav, /noteNavSelection\(slice\)[\s\S]*?setSelection\(slice\.start/, 'and so does Play: noted after, every press re-scanned')
+})
+
+test('Play pressed again replays the slice; Prev / Next let go of it', async () => {
+  // Playback leaves the playhead at the slice's end, which is the next
+  // slice's start, so a second press played the NEXT slice.
+  const { notePlayedSlice, playedSliceFor } = await import('../../src/composables/slicerPreview.js')
+  notePlayedSlice({ start: 0, end: 0.5 })
+  assert.deepEqual(playedSliceFor({ start: 0, end: 0.5 }), { start: 0, end: 0.5 })
+  assert.equal(playedSliceFor({ start: 0.2, end: 0.5 }), null, 'a different selection is not it')
+  assert.equal(playedSliceFor(null), null)
+  notePlayedSlice(null)
+  assert.equal(playedSliceFor({ start: 0, end: 0.5 }), null)
+  const nav = readFileSync(
+    new URL('../../src/composables/useTransientNav.js', import.meta.url), 'utf8')
+  assert.match(nav, /playedSliceFor\(state\.selection\)\s*\?\? sliceAround\(/)
+  // …and Next after a Play is the slice AFTER the played one, not two on.
+  assert.match(nav, /const from = playedSliceFor\(state\.selection\)\?\.start \?\? state\.playhead/)
+})
+
+test('the slicer panel exports, and its count line never collapses', () => {
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /<ExportRangesDialog v-if="exportOpen" \/>/)
+  assert.match(panel, /@click="openExport"/)
+  assert.match(panel, /\.sl-last \{[^}]*min-height/s, 'the line keeps its height while a scan runs')
+  assert.match(panel, /class="sl-step"[\s\S]*?Prev[\s\S]*?Play[\s\S]*?Next/, 'Prev, Play, Next on one row')
 })

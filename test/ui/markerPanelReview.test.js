@@ -174,8 +174,8 @@ test('converting a marker is said in words, not a bare glyph', () => {
 
 test('the slicer names its step buttons and can play one slice', () => {
   const panel = read('../../src/components/panels/SlicerPanel.vue')
-  assert.match(panel, /Play this slice/)
+  assert.match(panel, /@click="playSlice"/)
   assert.match(panel, /‹ Extend/)
   assert.doesNotMatch(panel, /‹ Select/)
-  assert.match(panel, /About \{\{ tempo \}\} BPM/)
+  assert.match(panel, /About \{\{ shown\.tempo \}\} BPM/)
 })

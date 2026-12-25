@@ -87,6 +87,10 @@ already there (it replaced the list). Beat Slicer: Prev / Next, Play this
 slice (`sliceAround`), Extend ‹ ›, and a rough tempo from the previewed hits
 (`audio/tempoEstimate.js`, null when they sit on no grid). A selection made by
 Play this slice / Extend does not bound the slicer's scan (`navSelection`).
+Later the same month (owner): Prev / Play / Next are one row; Play pressed
+again REPLAYS its slice (`playedSliceFor`) and Next after it is the following
+slice; the count line holds its height and its last figure during a re-scan;
+and the panel has its own Export ranges button (the Markers dialog).
 Still not built: Merge (needs multi-select), and Shrink selection to audio
 still lives under Find phrases.
 
