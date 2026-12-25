@@ -12,6 +12,7 @@ import {
   clampVerticalZoom, stepVerticalZoom, isVerticallyZoomed, verticalZoomLabel,
 } from '../audio/verticalZoom.js'
 import { useEditorState } from '../composables/useEditorState.js'
+import { useFormFactor } from '../composables/useFormFactor.js'
 import { useCanvasRecovery } from '../composables/useCanvasRecovery.js'
 import WaveformLoupe from './WaveformLoupe.vue'
 import { snapTime, snapMarkerTime } from '../audio/snapping.js'
@@ -202,7 +203,10 @@ function setZoom(pps) {
 
 // The spectral view (ui/waveformView.js): display only. Its tiles are made on
 // a worker and each one that lands asks for a redraw, at most once a frame.
-const spectral = computed(() => waveformView.value === 'spectral')
+// Never in the phone layout: its switch and its Hz scale are not there, so a
+// view chosen in the desktop layout on the same phone could not be left.
+const { layout } = useFormFactor()
+const spectral = computed(() => waveformView.value === 'spectral' && layout.value !== 'mobile')
 let spectrogram = null
 let tileFrame = 0
 function onTileReady() {

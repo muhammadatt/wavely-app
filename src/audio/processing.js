@@ -2,6 +2,7 @@ import { getSegmentDuration, sourceChannelData } from './operations.js'
 import { applyGainSegments } from './dsp/autoLevel.js'
 import { playedSampleCount } from './dsp/fade.js'
 import { mixClipInto } from './dsp/mixPaste.js'
+import { resample } from './dsp/resample.js'
 import { toMono } from './dsp/mono.js'
 import { mixChannels } from './dsp/channelMix.js'
 import { analysisWindow, analysedWholeRegion, regionPeakDb, voiceProfileSpans, concatChannelParts } from './analysisWindow.js'
@@ -447,7 +448,11 @@ export function renderMixPaste(segments, start, clip, levelDb, audioContext, sam
   const data = renderRegionToBuffer(segments, start, start + clip.duration, sampleRate, channels)
   // The clip at its OWN channel count: rendered at a mono file's one channel,
   // a stereo clip would lose its right side.
-  let add = renderRegionToBuffer(clip.segments, 0, clip.duration, sampleRate, Math.max(1, clip.channels))
+  // And at its OWN sample rate, converted afterwards: read at the file's rate,
+  // a clip copied from a 48 kHz file into a 44.1 kHz one played slow and short.
+  const clipRate = clip.sampleRate || sampleRate
+  let add = renderRegionToBuffer(clip.segments, 0, clip.duration, clipRate, Math.max(1, clip.channels))
+  if (clipRate !== sampleRate) add = add.map(ch => resample(ch, clipRate, sampleRate))
   if (add.length > channels) add = [toMono(add, 'all')]
   const peak = mixClipInto(data, add, levelDb)
   return { buffer: bufferOf(data, audioContext, sampleRate), peak }

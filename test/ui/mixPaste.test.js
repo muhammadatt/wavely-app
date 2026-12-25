@@ -106,3 +106,22 @@ test('a stereo clip in a mono file is mixed to mono, and a mono clip plays on bo
   near(up.buffer.getChannelData(0)[10], 0.6)
   near(up.buffer.getChannelData(1)[10], 0.4)
 })
+
+test('a clip from a file at another sample rate keeps its length and pitch', () => {
+  // 1 s of a 50 Hz sine recorded at twice the file's rate.
+  const clipRate = 2 * SR
+  const sine = Float32Array.from({ length: clipRate }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 50 * i) / clipRate))
+  const buffer2 = new FakeBuffer([sine])
+  buffer2.sampleRate = clipRate
+  buffer2.duration = 1
+  const clip = { segments: whole(buffer2, 'clip'), duration: 1, channels: 1, sampleRate: clipRate }
+  const file = whole(new FakeBuffer([flat(2 * SR, 0)]), 'file')
+  const { buffer } = renderMixPaste(file, 0, clip, 0, ctx, SR, 1)
+  assert.equal(buffer.length, SR)
+  const data = buffer.getChannelData(0)
+  // Still 50 Hz at the file's rate, all the way to the clip's end.
+  for (const i of [205, 505, 905]) {
+    const want = 0.5 * Math.sin((2 * Math.PI * 50 * i) / SR)
+    assert.ok(Math.abs(data[i] - want) < 0.01, `${data[i]} is not ${want} at ${i}`)
+  }
+})
