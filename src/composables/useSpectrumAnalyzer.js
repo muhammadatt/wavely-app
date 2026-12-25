@@ -117,6 +117,9 @@ export function useSpectrumAnalyzer() {
     readingScope?.stop()
     readingScope = null
     reading.value = null
+    // A hold belongs to the source it was made on: left on, LIVE came back
+    // frozen on the selection's average.
+    frozen.value = false
     if (v !== 'selection') return
     readingScope = effectScope()
     readingScope.run(() => {

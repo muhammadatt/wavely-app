@@ -77,3 +77,14 @@ export function gatherFrames(segments, sampleRate, ch, starts, fftSize) {
   }
   return out
 }
+
+/**
+ * Which audio a tile was made from, to the sample. serverJobRecord's
+ * `timelineKey` rounds to the millisecond, so an edge moved a few samples (to
+ * a zero crossing) left the old tiles marked as current.
+ */
+export function audioKey(segments) {
+  return JSON.stringify((segments ?? []).map(s => s.sourceBuffer === null || s.silence
+    ? ['s', s.duration]
+    : [s.sourceBufferId, s.sourceStart, s.sourceEnd]))
+}

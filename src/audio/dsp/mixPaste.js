@@ -3,6 +3,9 @@
  * audio later. Music or room tone under a voice.
  */
 
+import { resample } from './resample.js'
+import { toMono } from './mono.js'
+
 /** Panel range for the clip's level, dB. Low enough to tuck a music bed far under a voice. */
 export const MIX_LEVEL_MIN_DB = -40
 export const MIX_LEVEL_MAX_DB = 12
@@ -31,4 +34,21 @@ export function mixClipInto(base, clip, levelDb) {
     }
   })
   return peak
+}
+
+/**
+ * The whole mix, from two renders: the clip converted to the file's sample
+ * rate, mixed to mono when it has more channels than the file, then added.
+ * The slow part of a Mix Paste, so it runs in a worker (processWorker's
+ * `mixPaste`).
+ *
+ * @param {Float32Array[]} base  the region at the file's rate, changed IN PLACE
+ * @param {Float32Array[]} clip  the clip at its own rate and channel count
+ * @returns {number} the loudest sample of the result
+ */
+export function mixPasteChannels(base, clip, clipRate, sampleRate, levelDb) {
+  let add = clip
+  if (clipRate !== sampleRate) add = add.map(ch => resample(ch, clipRate, sampleRate))
+  if (add.length > base.length) add = [toMono(add, 'all')]
+  return mixClipInto(base, add, levelDb)
 }

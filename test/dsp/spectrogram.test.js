@@ -7,6 +7,7 @@ import {
 } from '../../src/audio/dsp/spectrogram.js'
 import {
   TILE_COLS, framesPerColumn, visibleTiles, tileSpan, frameStarts, readTimeline, gatherFrames,
+  audioKey,
 } from '../../src/audio/spectrogramTiles.js'
 import { spectralTicks } from '../../src/audio/spectralTicks.js'
 
@@ -141,4 +142,12 @@ test('bytes read back as dB, and brightness is whole steps inside its range', ()
   assert.equal(clampBoost('junk'), 0)
   assert.equal(boostBytes(0), 0)
   assert.equal(boostBytes(18), 51)
+})
+
+test('the audio key changes when an edge moves by one sample', () => {
+  const seg = (start, end) => [{ sourceBufferId: 'a', sourceBuffer: {}, sourceStart: start, sourceEnd: end }]
+  assert.notEqual(audioKey(seg(0, 1)), audioKey(seg(1 / 48000, 1)))
+  assert.equal(audioKey(seg(0.5, 1)), audioKey(seg(0.5, 1)))
+  const gap = d => [{ sourceBuffer: null, silence: true, duration: d }]
+  assert.notEqual(audioKey(gap(1)), audioKey(gap(1 + 1 / 48000)))
 })

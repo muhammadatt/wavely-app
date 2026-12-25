@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   useSpectrumAnalyzer, FFT_OPTIONS, SLOPE_OPTIONS, SOURCE_OPTIONS, SMOOTHING_DEFAULT, FLOOR_DEFAULT_DB,
 } from '../../../composables/useSpectrumAnalyzer.js'
@@ -35,6 +35,9 @@ const ACCENT = '#3fd0de'
 const display = ref(null)
 /** A measured average has no moment to hold and nothing to average over. */
 const live = computed(() => source.value === 'live')
+
+// The peak outline of one source says nothing about the other.
+watch(source, () => display.value?.resetPeaks())
 
 onMounted(start)
 onUnmounted(detach)

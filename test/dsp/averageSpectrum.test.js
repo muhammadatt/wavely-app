@@ -50,3 +50,15 @@ test('a region shorter than one frame is still measured, and none is silence', (
   assert.equal(none.frames, 0)
   assert.ok(none.db.every(v => v === -200))
 })
+
+test('a sound in the last samples, past the hop grid, is still measured', () => {
+  // One whole frame, then 1000 samples the half-frame grid does not reach.
+  const x = new Float32Array(N + 1000)
+  const tone = sine(100, 1)
+  x.set(tone.subarray(0, 1000), N)
+  const s = averageSpectrum([x], SR, N)
+  assert.equal(s.frames, 2)
+  assert.ok(s.peakDb[100] > -60, `peak ${s.peakDb[100]}`)
+  // A region that ends on the grid gets no extra frame.
+  assert.equal(averageSpectrum([new Float32Array(N + N / 2)], SR, N).frames, 2)
+})

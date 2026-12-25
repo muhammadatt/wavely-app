@@ -26,6 +26,7 @@ import { renderChunk } from '../audio/chunkRender.js'
 import { measureTapeMakeup } from '../audio/phatassTapeMakeup.js'
 import { measureOutputMakeup } from '../audio/phatassOutputMakeup.js'
 import { fadeRegionChannels } from '../audio/dsp/fade.js'
+import { mixPasteChannels } from '../audio/dsp/mixPaste.js'
 
 /**
  * ⚠ EVERY REPLY MUST CARRY `__id` BACK. The worker is shared and long-lived
@@ -104,6 +105,14 @@ self.onmessage = function (e) {
       try {
         fadeRegionChannels(channelData, params.type, params.curve, params.played)
         postDoneTransfer({ channelData }, channelData.map(c => c.buffer))
+      } catch (err) {
+        postReply({ type: 'error', message: err.message })
+      }
+      break
+    case 'mixPaste':
+      try {
+        const peak = mixPasteChannels(channelData, params.clip, params.clipRate, sampleRate, params.levelDb)
+        postDoneTransfer({ channelData, peak }, channelData.map(c => c.buffer))
       } catch (err) {
         postReply({ type: 'error', message: err.message })
       }

@@ -4,7 +4,7 @@ import { renderWaveform, renderSpectrogram, renderOverlay, RULER_GUTTER_HEIGHT }
 import { createSpectrogramCache } from '../audio/spectrogramCache.js'
 import { specFftSize, fracToHz, SPEC_BOOST_MAX_DB, SPEC_FLOOR_DB, SPEC_TOP_DB } from '../audio/dsp/spectrogram.js'
 import { spectralTicks } from '../audio/spectralTicks.js'
-import { timelineKey } from '../audio/serverJobRecord.js'
+import { audioKey } from '../audio/spectrogramTiles.js'
 import {
   waveformView, spectralScale, spectralBoost, setWaveformView, setSpectralScale, setSpectralBoost, stepSpectralBoost,
 } from '../ui/waveformView.js'
@@ -230,7 +230,7 @@ function retrySpectral() {
 // followed by another edit reuses). After an edit the family's older tiles
 // stay on screen until the new ones land.
 const spectralFamily = computed(() => `${appState.activeDocumentId}|${spectralScale.value}`)
-const spectralBase = computed(() => `${spectralFamily.value}|${timelineKey(state.segments)}`)
+const spectralBase = computed(() => `${spectralFamily.value}|${audioKey(state.segments)}`)
 // Tile columns per CSS pixel: 2 on a high-density screen, or the picture is
 // drawn at half the screen's sharpness.
 const tileDensity = () => ((window.devicePixelRatio || 1) >= 1.5 ? 2 : 1)
@@ -242,6 +242,7 @@ function readoutTime(seconds) {
   const mins = Math.floor(ms / 60000)
   return `${mins}:${((ms - mins * 60000) / 1000).toFixed(3).padStart(6, '0')}`
 }
+const dbText = db => `${db.toFixed(0).replace('-', '−')} dB`
 const spectralReadout = ref(null)
 function updateSpectralReadout(x, y) {
   const file = state.currentFile
@@ -255,7 +256,12 @@ function updateSpectralReadout(x, y) {
   const db = spectrogram.levelAt(time, lane, frac)
   spectralReadout.value = {
     hz: readoutHz(fracToHz(spectralScale.value, file.sampleRate, frac)),
-    level: db === undefined ? '' : db === null ? 'below −110 dB' : `${db.toFixed(0).replace('-', '−')} dB`,
+    // The tile's top byte is every level from its top up, as its bottom is
+    // every level down from its floor.
+    level: db === undefined ? ''
+      : db === null ? `below ${dbText(SPEC_FLOOR_DB)}`
+        : db >= SPEC_TOP_DB ? `${dbText(SPEC_TOP_DB)} or more`
+          : dbText(db),
     time: readoutTime(time),
     channel: lanes > 1 ? (lane === 0 ? 'L' : 'R') : '',
   }

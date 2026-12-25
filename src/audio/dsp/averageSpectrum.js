@@ -41,7 +41,11 @@ export function averageSpectrum(channelData, sampleRate, fftSize) {
   const length = channelData[0]?.length ?? 0
   const hop = fftSize >>> 1
   // A region shorter than a frame is one zero-padded frame.
-  const frames = length <= fftSize ? (length > 0 ? 1 : 0) : 1 + Math.floor((length - fftSize) / hop)
+  const whole = length <= fftSize ? (length > 0 ? 1 : 0) : 1 + Math.floor((length - fftSize) / hop)
+  // What the hop grid leaves over at the end gets a frame of its own, aligned
+  // to the region's end: dropped, a sound in the last samples read as silence.
+  const tail = length > fftSize && (length - fftSize) % hop !== 0
+  const frames = whole + (tail ? 1 : 0)
 
   const frame = new Float64Array(fftSize)
   const re = new Float64Array(bins + 1)
@@ -52,7 +56,7 @@ export function averageSpectrum(channelData, sampleRate, fftSize) {
   const scale = 1 / (fftSize * fftSize)
 
   for (let f = 0; f < frames; f++) {
-    const at = f * hop
+    const at = tail && f === frames - 1 ? length - fftSize : f * hop
     const n = Math.min(fftSize, length - at)
     for (let i = 0; i < n; i++) {
       let s = 0

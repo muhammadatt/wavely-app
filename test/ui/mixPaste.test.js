@@ -55,9 +55,9 @@ test('the clip is added at its level and the loudest sample is reported', () => 
   near(mixClipInto([flat(2, 0.8)], [flat(2, 0.8)], 0), 1.6)
 })
 
-test('a mix inside the file leaves its length alone', () => {
+test('a mix inside the file leaves its length alone', async () => {
   const file = whole(new FakeBuffer([flat(4 * SR, 0.25)]), 'file')
-  const { buffer, peak } = renderMixPaste(file, 1, clipOf(flat(SR, 0.5)), 0, ctx, SR, 1)
+  const { buffer, peak } = await renderMixPaste(file, 1, clipOf(flat(SR, 0.5)), 0, ctx, SR, 1)
   assert.equal(buffer.length, SR)
   near(peak, 0.75)
   const out = replaceRegionWithBuffer(file, 1, 2, buffer, 'mix')
@@ -69,10 +69,10 @@ test('a mix inside the file leaves its length alone', () => {
   near(data[2000], 0.25)
 })
 
-test('a clip that runs past the end makes the file longer', () => {
+test('a clip that runs past the end makes the file longer', async () => {
   const file = whole(new FakeBuffer([flat(2 * SR, 0.25)]), 'file')
   const clip = clipOf(flat(SR, 0.5))
-  const { buffer } = renderMixPaste(file, 1.5, clip, 0, ctx, SR, 1)
+  const { buffer } = await renderMixPaste(file, 1.5, clip, 0, ctx, SR, 1)
   const out = replaceRegionWithBuffer(file, 1.5, 2.5, buffer, 'mix')
   assert.equal(getTimelineDuration(out), 2.5)
   const [data] = renderRegionToBuffer(out, 0, 2.5, SR, 1)
@@ -82,9 +82,9 @@ test('a clip that runs past the end makes the file longer', () => {
   near(data[2499], 0.5)
 })
 
-test('with the playhead at the very end the clip goes on the end', () => {
+test('with the playhead at the very end the clip goes on the end', async () => {
   const file = whole(new FakeBuffer([flat(2 * SR, 0.25)]), 'file')
-  const { buffer } = renderMixPaste(file, 2, clipOf(flat(SR, 0.5)), -6.0206, ctx, SR, 1)
+  const { buffer } = await renderMixPaste(file, 2, clipOf(flat(SR, 0.5)), -6.0206, ctx, SR, 1)
   const out = replaceRegionWithBuffer(file, 2, 3, buffer, 'mix')
   assert.equal(out.length, 2)
   assert.equal(getTimelineDuration(out), 3)
@@ -95,19 +95,19 @@ test('with the playhead at the very end the clip goes on the end', () => {
   assert.equal(replaceRegionWithBuffer(file, 0.5, 0.5, buffer, 'x'), file)
 })
 
-test('a stereo clip in a mono file is mixed to mono, and a mono clip plays on both sides', () => {
+test('a stereo clip in a mono file is mixed to mono, and a mono clip plays on both sides', async () => {
   const mono = whole(new FakeBuffer([flat(SR, 0)]), 'file')
-  const down = renderMixPaste(mono, 0, clipOf(flat(SR, 0.2), flat(SR, 0.6)), 0, ctx, SR, 1)
+  const down = await renderMixPaste(mono, 0, clipOf(flat(SR, 0.2), flat(SR, 0.6)), 0, ctx, SR, 1)
   assert.equal(down.buffer.numberOfChannels, 1)
   near(down.buffer.getChannelData(0)[10], 0.4)
 
   const stereo = whole(new FakeBuffer([flat(SR, 0.1), flat(SR, -0.1)]), 'file')
-  const up = renderMixPaste(stereo, 0, clipOf(flat(SR, 0.5)), 0, ctx, SR, 2)
+  const up = await renderMixPaste(stereo, 0, clipOf(flat(SR, 0.5)), 0, ctx, SR, 2)
   near(up.buffer.getChannelData(0)[10], 0.6)
   near(up.buffer.getChannelData(1)[10], 0.4)
 })
 
-test('a clip from a file at another sample rate keeps its length and pitch', () => {
+test('a clip from a file at another sample rate keeps its length and pitch', async () => {
   // 1 s of a 50 Hz sine recorded at twice the file's rate.
   const clipRate = 2 * SR
   const sine = Float32Array.from({ length: clipRate }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 50 * i) / clipRate))
@@ -116,7 +116,7 @@ test('a clip from a file at another sample rate keeps its length and pitch', () 
   buffer2.duration = 1
   const clip = { segments: whole(buffer2, 'clip'), duration: 1, channels: 1, sampleRate: clipRate }
   const file = whole(new FakeBuffer([flat(2 * SR, 0)]), 'file')
-  const { buffer } = renderMixPaste(file, 0, clip, 0, ctx, SR, 1)
+  const { buffer } = await renderMixPaste(file, 0, clip, 0, ctx, SR, 1)
   assert.equal(buffer.length, SR)
   const data = buffer.getChannelData(0)
   // Still 50 Hz at the file's rate, all the way to the clip's end.
