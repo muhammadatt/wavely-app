@@ -38,7 +38,8 @@ import { zeroCrossingNear } from '../audio/zeroCross.js'
 import { stopPlayback } from '../audio/playback.js'
 import { getDefaultOutputProfile, isOutputProfileLocked } from '../audio/presets.js'
 import { createAudioContext, onContextStopped, resumeIfStopped } from '../platform/audioSession.js'
-import { bufferBytes, memoryBudget } from '../platform/memoryBudget.js'
+import { memoryBudget } from '../platform/memoryBudget.js'
+import { createBufferStore } from '../platform/bufferStore.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
 import { clipToMono } from '../audio/monoClip.js'
@@ -131,31 +132,41 @@ const appState = reactive({
   toasts: [],
 })
 
-// Buffer pool — Map<bufferId, AudioBuffer>. App-level and shared across
-// documents; ownership is tracked separately so closing a document can free
-// the buffers no other document still references.
-const bufferPool = new Map()
+// Buffer store — every decoded AudioBuffer the editor holds, by buffer id
+// (platform/bufferStore.js; design in docs/disk-backed-audio.md). App-level and
+// shared across documents; ownership is tracked separately so closing a
+// document can free the buffers no other document still references. RAM only
+// for now: every buffer is resident, exactly as the Map this replaced.
+const bufferStore = createBufferStore()
 
-// Bytes of decoded audio in the pool, kept in step by poolSet / poolDelete —
-// the ONLY ways the pool changes. Read by the import check (memoryBudget.js)
-// before a file is decoded; a phone's tab is killed, not warned, when it runs
-// out. A buffer leaves the pool when its document closes, or when nothing
-// reaches it any more (releaseUnreferencedBuffers, after each undo step).
+// Read-only view of the store for code that only looks buffers up.
+const bufferPool = {
+  get: id => bufferStore.resident(id),
+  has: id => bufferStore.has(id),
+  keys: () => bufferStore.ids(),
+}
+
+// Bytes of decoded audio in memory, mirrored from the store's counters. Read
+// by the import check (memoryBudget.js) before a file is decoded; a phone's tab
+// is killed, not warned, when it runs out. poolSet / poolDelete are the ONLY
+// ways buffers enter and leave the store. A buffer leaves when its document
+// closes, or when nothing reaches it any more (releaseUnreferencedBuffers,
+// after each undo step).
 const poolBytes = ref(0)
+bufferStore.on('stats', (stats) => { poolBytes.value = stats.residentBytes })
 
 function poolSet(id, buffer) {
-  const prev = bufferPool.get(id)
-  if (prev === buffer) return
-  poolBytes.value += bufferBytes(buffer) - bufferBytes(prev)
-  bufferPool.set(id, buffer)
+  bufferStore.put(id, buffer)
 }
 
 function poolDelete(id) {
-  const prev = bufferPool.get(id)
-  if (!prev) return
-  poolBytes.value -= bufferBytes(prev)
-  bufferPool.delete(id)
+  if (!bufferStore.delete(id)) return
   bufferSourceFiles.delete(id)
+}
+
+/** Decoded size of a pooled buffer, in memory or not; 0 when unknown. */
+function poolBytesOf(id) {
+  return bufferStore.meta(id)?.bytes ?? 0
 }
 
 // Map<bufferId, File> — the file an opened document's original buffer was
@@ -368,7 +379,7 @@ function enforceHistoryBudget(doc) {
     undo: h.undo,
     redo: h.redo,
     liveIds: liveBufferIds(),
-    bytesOf: id => bufferBytes(bufferPool.get(id)),
+    bytesOf: id => poolBytesOf(id),
     budgetBytes: historyBudgetBytes,
   })
   if (drop > 0) h.undo.splice(0, drop)
@@ -396,7 +407,7 @@ function clipOnlyBytes() {
   const ids = new Set()
   for (const c of appState.clips) segmentBufferIds(c.segments, ids)
   let bytes = 0
-  for (const id of ids) if (!held.has(id)) bytes += bufferBytes(bufferPool.get(id))
+  for (const id of ids) if (!held.has(id)) bytes += poolBytesOf(id)
   return bytes
 }
 
@@ -419,11 +430,11 @@ function enforceClipBudget() {
     if (added.length) peakCacheVersion.value++
   }
   let history = 0
-  for (const id of held) if (!playing.has(id)) history += bufferBytes(bufferPool.get(id))
+  for (const id of held) if (!playing.has(id)) history += poolBytesOf(id)
   const fitted = clipsWithinBudget(appState.clips, {
     currentId: appState.clipId,
     liveIds: held,
-    bytesOf: id => bufferBytes(bufferPool.get(id)),
+    bytesOf: id => poolBytesOf(id),
     budgetBytes: Math.max(0, historyBudgetBytes - history),
   })
   if (fitted.length < appState.clips.length) appState.clips = fitted
@@ -1614,6 +1625,7 @@ export function useEditorState() {
     state,
     appState,
     bufferPool,
+    bufferStore,
     peakCaches,
     /** Bytes of decoded audio held by every open document (read-only). */
     poolBytes: readonly(poolBytes),

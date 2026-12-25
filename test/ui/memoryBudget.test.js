@@ -174,6 +174,10 @@ test('every change to the buffer pool goes through the counting helpers', () => 
     .replace(/function poolSet[\s\S]*?\n}\n/, '')
     .replace(/function poolDelete[\s\S]*?\n}\n/, '')
   assert.doesNotMatch(outsideHelpers, /bufferPool\.(set|delete|clear)\(/)
+  assert.doesNotMatch(outsideHelpers, /bufferStore\.(put|delete)\(/)
+  // The helpers themselves must reach the store, or the check above proves nothing.
+  assert.match(src, /function poolSet[\s\S]*?bufferStore\.put\(/)
+  assert.match(src, /function poolDelete[\s\S]*?bufferStore\.delete\(/)
 })
 
 test('import checks the memory budget before it decodes', () => {

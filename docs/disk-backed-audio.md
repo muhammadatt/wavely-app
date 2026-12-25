@@ -1,6 +1,8 @@
 # Disk-backed audio — stage 1 design and the buffer store interface
 
-> Status: DESIGN, nothing built. December 2026.
+> Status: step 1 of section 8 BUILT (December 2026): `src/platform/bufferStore.js`
+> in RAM-only mode, with the editor's pool routed through it and no behaviour
+> change. Steps 2 to 6 are design only.
 > Stage 1 moves audio nothing is playing ("cold" audio) out of RAM and onto disk.
 > Stage 2 (streaming playback and paged reads, needed for multi-track) is out of
 > scope here except for the store interface, which is specified for it.
@@ -282,8 +284,11 @@ anything depends on it.
 
 ## 8. Build order
 
-1. **`bufferStore.js` in RAM-only mode**, with the pool routed through it. No
-   behaviour change. Unit tests with a fake disk.
+1. **DONE. `bufferStore.js` in RAM-only mode**, with the pool routed through
+   it. No behaviour change. `test/ui/bufferStore.test.js`. The store emits
+   plain events rather than holding reactive state, so it has no framework
+   import; `useEditorState` mirrors `stats.residentBytes` into `poolBytes`.
+   A disk backend passed to `createBufferStore` is refused until step 2.
 2. **Disk backend**: the worker's `read` op, spill directory, start-up
    clean-up, `persist` / `evict` / `ensureResident` / `read`, failure paths.
    Tested against a fake OPFS in Node and against real OPFS in Chromium
