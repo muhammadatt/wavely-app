@@ -132,6 +132,8 @@ export const ICONS = {
   // with a tall narrow peak so it is not mistaken for `eq`, whose curve is
   // smooth and centred.
   spectrum: '<path d="M3 20V9M6.5 20v-5M10 20V4M13.5 20v-8M17 20V7M20.5 20v-4"/><path d="M2 22h20" opacity=".35"/>',
+  // Spectral view: bands of frequency over time.
+  spectral: '<path d="M3 6h4M9 6h6M17 6h4" opacity=".45"/><path d="M3 12h7M12 12h3M17 12h4" opacity=".7"/><path d="M3 18h18"/>',
   // Statistics: a list of readings, one value marked per line.
   statistics: '<path d="M4 6h9M4 12h9M4 18h9"/><path d="M17 6h3M17 12h3M17 18h3" opacity=".55"/>',
   // Plugin chain: three units in series joined by the signal line.

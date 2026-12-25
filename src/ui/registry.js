@@ -35,6 +35,7 @@ import LoudnessWindow from '../components/panels/windows/LoudnessWindow.vue'
 import VocalSaturationWindow from '../components/panels/windows/VocalSaturationWindow.vue'
 import InflatorWindow from '../components/panels/windows/InflatorWindow.vue'
 import SpectrumAnalyzerWindow from '../components/panels/windows/SpectrumAnalyzerWindow.vue'
+import { toggleSpectralView } from './waveformView.js'
 import StatisticsWindow from '../components/panels/windows/StatisticsWindow.vue'
 import PluginChainWindow from '../components/panels/windows/PluginChainWindow.vue'
 import ModulaGalleryWindow from '../components/modula/ModulaGalleryWindow.vue'
@@ -860,6 +861,22 @@ const ALL_OPERATIONS = [
     requires: 'file',
     surface: 'window',
     component: StatisticsWindow,
+  },
+  {
+    // Changes how the audio is drawn, never the audio.
+    id: 'spectral-view',
+    label: 'Spectral View',
+    desc: 'See frequencies over time',
+    category: 'clean',
+    group: 'Analysis',
+    icon: 'spectral',
+    keywords: [
+      'spectrogram', 'spectral', 'frequency', 'spectrum', 'waveform view', 'clicks', 'hum', 'breaths',
+    ],
+    requires: 'file',
+    surface: 'immediate',
+    row: true,
+    action: () => toggleSpectralView(),
   },
   // DEV ONLY: every Modula control on one page, for review against the kit
   // (docs/design/modula). Stubbed out of production builds (vite.config.js).

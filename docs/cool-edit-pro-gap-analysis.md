@@ -22,7 +22,7 @@ Priorities, not commitments. Move IDs between steps as plans change.
    1. ~~**E4 Mix Paste**~~ (shipped): overlap with a level control only; Cool Edit's modulate mode is left out
    2. ~~E16 vertical zoom~~ (shipped): the zoom alone; time formats wait until someone asks
    3. ~~**A3 frequency analysis of the selection**~~ (shipped), without playing. Its framed FFT (`dsp/averageSpectrum.js`) is the start of what A1 needs
-   4. **A1 spectral view**, display only
+   4. ~~**A1 spectral view**~~ (shipped), display only
 4. **After the spectral view:** E8 selection by frequency
 5. **Repair:** X1 click removal, X2 clip restoration
 6. **Larger projects:** E7 batch processing (left out of the next round, owner, December 2026), E9 recording (undecided: it changes the pitch from "upload a file" to "record here")
@@ -138,7 +138,7 @@ back the day clips become objects you can grab and move.
 
 | ID | Feature in Cool Edit Pro | crisp.fm today | Value | Size | Status | Notes |
 |---|---|---|---|---|---|---|
-| A1 | Spectral View: a spectrogram of the whole file | None | High | L | Not started | Makes clicks, hum, breaths and plosives visible. `src/audio/dsp/fft.js` and `stft.js` exist |
+| A1 | Spectral View: a spectrogram of the whole file | **Spectral view**: the main view as a spectrogram, per channel, log or linear frequency | High | L | Shipped (display) | December 2026 (`dsp/spectrogram.js`, `audio/spectrogramCache.js`); on the branch until merged. WAVE / SPECTRAL in the waveform's corner, or Fix → Analysis → Spectral View. Desktop only. Not built: a resolution or brightness control, a readout under the pointer, the overview strip, editing in it (E8) |
 | A2 | Statistics: peak, clipped-sample count, DC offset, min / max / average RMS | **Statistics** window: all of these per channel, plus noise floor, true peak, LUFS and an optional comparison with podcast, music, broadcast or ACX levels | High | S | Shipped | Registry `statistics` (Fix → Analysis), December 2026. DSP in `src/audio/dsp/statistics.js` |
 | A3 | Frequency Analysis at the cursor or selection, without playing | Selection or whole file | Medium–high | M | Shipped | December 2026: the Spectrum Analyzer's SELECTION source (`dsp/averageSpectrum.js`); on the branch until merged. Average and per-frequency peaks of the selection. Not built: the spectrum at the cursor alone, holding several traces to compare, per-channel traces |
 | A4 | Phase Analysis for stereo | None | Low–medium | M | Not started | `ModulaCorrelation.vue` is built, used only in the dev gallery |

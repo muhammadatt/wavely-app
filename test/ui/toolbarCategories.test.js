@@ -48,7 +48,8 @@ test('every operation sits in its menu, in order', () => {
       'Noise: dereverb',
       'Harshness: de-esser', 'Harshness: clip-gain-deesser', 'Harshness: hf-limiter',
       'Pops & Hum: plosive', 'Pops & Hum: hum-remover',
-      'Analysis: spectrum-analyzer', 'Analysis: statistics', 'Analysis: modula-kit',
+      'Analysis: spectrum-analyzer', 'Analysis: statistics', 'Analysis: spectral-view',
+      'Analysis: modula-kit',
     ],
     null: ['plugin-chain'],
   })

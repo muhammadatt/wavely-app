@@ -319,6 +319,88 @@ export function renderWaveform(canvas, options) {
 }
 
 /**
+ * The spectral view: the same box, ruler and lanes as renderWaveform, with a
+ * spectrogram in each lane where the waveform would be.
+ *
+ * @param {Object} options
+ * @param {Array} options.tiles `[{ start, end, canvases }]` in seconds, back
+ *   to front (audio/spectrogramCache.js). A tile is stretched over its span, so
+ *   one made at another zoom still lands on the right audio.
+ * @param {number[]} options.gridFracs where to rule faint frequency lines,
+ *   0 = a lane's bottom, 1 = its top
+ */
+export function renderSpectrogram(canvas, options) {
+  const {
+    tiles = [], scrollLeft = 0, pixelsPerSecond = 100, totalDuration = 0,
+    channelCount = 1, topGutter = 0, gridFracs = [],
+  } = options
+  const dpr = window.devicePixelRatio || 1
+  const logicalWidth = canvas.clientWidth
+  const logicalHeight = canvas.clientHeight
+  canvas.width = logicalWidth * dpr
+  canvas.height = logicalHeight * dpr
+  const ctx = canvas.getContext('2d')
+  ctx.scale(dpr, dpr)
+  ctx.clearRect(0, 0, logicalWidth, logicalHeight)
+
+  const lanes = Math.max(1, channelCount)
+  const laneTop = Math.min(topGutter, logicalHeight)
+  const laneHeight = (logicalHeight - laneTop) / lanes
+
+  const rulerStep = drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration)
+
+  const fileStartPx = Math.max(0, -scrollLeft * pixelsPerSecond)
+  const fileEndPx = Math.min(logicalWidth, (totalDuration - scrollLeft) * pixelsPerSecond)
+  if (fileEndPx > fileStartPx) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(fileStartPx, laneTop, fileEndPx - fileStartPx, logicalHeight - laneTop)
+    ctx.clip()
+    ctx.fillStyle = '#05080c'
+    ctx.fillRect(fileStartPx, laneTop, fileEndPx - fileStartPx, logicalHeight - laneTop)
+    ctx.imageSmoothingEnabled = true
+    for (const tile of tiles) {
+      const x = (tile.start - scrollLeft) * pixelsPerSecond
+      const w = (tile.end - tile.start) * pixelsPerSecond
+      if (x + w < 0 || x > logicalWidth) continue
+      for (let lane = 0; lane < lanes; lane++) {
+        const image = tile.canvases[Math.min(lane, tile.canvases.length - 1)]
+        // A hair wider than its span, so no seam shows between two tiles.
+        ctx.drawImage(image, x, laneTop + laneHeight * lane, w + 0.5, laneHeight)
+      }
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.07)'
+    for (let lane = 0; lane < lanes; lane++) {
+      for (const frac of gridFracs) {
+        ctx.fillRect(fileStartPx, Math.round(laneTop + laneHeight * (lane + 1 - frac)), fileEndPx - fileStartPx, 1)
+      }
+    }
+    ctx.restore()
+  }
+
+  if (totalDuration > 0) {
+    ctx.fillStyle = OUTSIDE_FILE_FILL
+    const startPx = -scrollLeft * pixelsPerSecond
+    const endPx = (totalDuration - scrollLeft) * pixelsPerSecond
+    if (startPx > 0.5) ctx.fillRect(0, 0, Math.min(startPx, logicalWidth), logicalHeight)
+    if (endPx < logicalWidth - 0.5) ctx.fillRect(Math.max(0, endPx), 0, logicalWidth - Math.max(0, endPx), logicalHeight)
+  }
+
+  if (lanes > 1) {
+    ctx.strokeStyle = LANE_DIVIDER_COLOR
+    ctx.lineWidth = 1
+    for (let i = 1; i < lanes; i++) {
+      ctx.beginPath()
+      ctx.moveTo(0, laneTop + laneHeight * i)
+      ctx.lineTo(logicalWidth, laneTop + laneHeight * i)
+      ctx.stroke()
+    }
+    drawLaneLabels(ctx, lanes, laneTop, laneHeight)
+  }
+  return rulerStep
+}
+
+/**
  * Small L / R tag in the bottom-left of each lane. Bottom rather than top so it
  * never collides with the time-grid labels, which sit along the top edge.
  */
