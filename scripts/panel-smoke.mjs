@@ -47,6 +47,7 @@ const PANELS = [
   // renders a component at all.
   { name: 'Markers', rail: 'markers' },
   { name: 'Beat Slicer', rail: 'beat-slicer' },
+  { name: 'Remove Silences', rail: 'remove-silences' },
 ]
 
 function writeProbeWav(path) {

@@ -32,12 +32,12 @@ const {
   fileInput, exportLabels, importLabels,
 } = useMarkers()
 
-// Auto-Cue is its own composable: the detector it drives is shared with Delete
-// Silence, so it does not belong to the marker list.
+// Auto-Cue is its own composable: the detector it drives is shared with the
+// Remove Silences tool (RemoveSilencesPanel.vue), which is where finding and
+// deleting silences lives — not here.
 const {
   settings: phrase, limits: phraseLimits, isDefaultSettings, resetSettings,
-  scanning, lastScan, findPhrasesAndMark, trimSelectionToPhrase, findLevels,
-  silences, silenceIndex, findSilences, stepSilence, deleteSilences,
+  scanning, findPhrasesAndMark, trimSelectionToPhrase, findLevels,
 } = useAutoCue()
 
 // Collapsed by default (owner, December 2026). The two rules are a detector's
@@ -166,7 +166,7 @@ const showPhraseSettings = ref(false)
 
       <!-- ⚠ THE LIST AND ITS EXPORT COME BEFORE THE DETECTORS (December 2026
            review). The panel is taller than the rail, and with Find phrases
-           and Silences above it the list — the thing you come back to — was
+           above it the list — the thing you come back to — was
            a scroll away every time. The detectors are ways of filling it. -->
       <!-- Auto-Cue (manual p. 76), less Find Beats: this product is for voice -->
       <div class="mk-card">
@@ -242,45 +242,6 @@ const showPhraseSettings = ref(false)
           Marks each run of audio as a range — phrases in a read, hits in a
           loop. Scans the selection, or the whole file when nothing is
           selected.
-        </p>
-      </div>
-
-      <!-- The silences between those phrases: look before you delete.
-           TwistedWave auto-selects what its detector found (manual 4.7); our
-           selection is one range, so they are stepped through instead. -->
-      <div class="mk-card">
-        <span class="mk-caption">Silences</span>
-        <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || scanning"
-          @click="findSilences">
-          <Icon name="statistics" :size="13" :stroke-width="2" />
-          <span v-if="scanning">Scanning…</span>
-          <span v-else>Find silences</span>
-        </BaseButton>
-
-        <template v-if="silences.length">
-          <p class="mk-found">
-            {{ silences.length }} silence{{ silences.length === 1 ? '' : 's' }},
-            {{ formatSpan(lastScan?.silentSeconds ?? 0) }} in all
-          </p>
-          <div class="mk-pair">
-            <BaseButton color="ghost" :pill="false" block size="md" @click="stepSilence(-1)">‹ Hear</BaseButton>
-            <BaseButton color="ghost" :pill="false" block size="md" @click="stepSilence(1)">Hear ›</BaseButton>
-          </div>
-          <p v-if="silenceIndex >= 0" class="mk-found">
-            Silence {{ silenceIndex + 1 }} of {{ silences.length }}
-          </p>
-          <BaseButton color="ghost" :pill="false" block size="md" class="mk-warn" @click="deleteSilences()">
-            <Icon name="close" :size="12" :stroke-width="2.5" />
-            Delete them
-          </BaseButton>
-          <BaseButton color="ghost" :pill="false" block size="md" class="mk-warn" @click="deleteSilences({ mark: true })">
-            <Icon name="markers" :size="13" :stroke-width="2" />
-            Delete and mark the cuts
-          </BaseButton>
-        </template>
-        <p class="mk-note">
-          Listen to a few before deleting — a level set too high eats the ends
-          of words.
         </p>
       </div>
 
@@ -453,6 +414,5 @@ const showPhraseSettings = ref(false)
    2026: these were a hand-rolled gradient with a coloured outline, in three
    colours, a style used nowhere else — and a copied hex is how that drifts
    again, so the component is the source now.) */
-.mk-warn { --btn-fg: #ff8a80; color: #ff8a80; }
 .mk-pair > * { flex: 1; min-width: 0; }
 </style>

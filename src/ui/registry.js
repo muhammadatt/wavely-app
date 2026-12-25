@@ -6,6 +6,7 @@ import ChannelMixerPanel from '../components/panels/ChannelMixerPanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
 import VolumePanel from '../components/panels/VolumePanel.vue'
 import SlicerPanel from '../components/panels/SlicerPanel.vue'
+import RemoveSilencesPanel from '../components/panels/RemoveSilencesPanel.vue'
 import MarkersPanel from '../components/panels/MarkersPanel.vue'
 import PresetsPanel from '../components/panels/PresetsPanel.vue'
 
@@ -331,6 +332,21 @@ const ALL_OPERATIONS = [
     requires: 'file',
     surface: 'rail',
     component: InsertSilencePanel,
+  },
+  {
+    // Its own tool, not a card inside Markers — see RemoveSilencesPanel.vue.
+    // It shares the phrase detector with Mark phrases, and nothing else.
+    id: 'remove-silences',
+    release: 'dev',
+    label: 'Remove Silences',
+    desc: 'Find and delete pauses',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'silence',
+    keywords: ['silence', 'pause', 'gap', 'dead air', 'tighten', 'strip', 'truncate', 'delete silence'],
+    requires: 'file',
+    surface: 'rail',
+    component: RemoveSilencesPanel,
   },
   {
     id: 'reverse',

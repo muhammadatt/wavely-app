@@ -133,7 +133,7 @@ test('Hear selects the silence AND plays it from its start', () => {
   assert.deepEqual({ ...editor.state.selection }, { start: 1, end: 2 })
   assert.equal(editor.state.playhead, 1)
   assert.deepEqual(events, [PLAY_EVENT])
-  const panel = read('../../src/components/panels/MarkersPanel.vue')
+  const panel = read('../../src/components/panels/RemoveSilencesPanel.vue')
   assert.doesNotMatch(panel, /press Play/, 'and the panel no longer asks for a second press')
 })
 
@@ -163,7 +163,17 @@ test('the marker list sits above the detectors that fill it', () => {
   const list = panel.indexOf('<ul v-else class="mk-list">')
   assert.ok(list > -1)
   assert.ok(list < panel.indexOf('>Find phrases<'))
-  assert.ok(list < panel.indexOf('>Silences<'))
+})
+
+test('silences are their own tool: found and deleted outside Markers', () => {
+  // An edit, not an annotation — it only shared the phrase detector.
+  const markers = read('../../src/components/panels/MarkersPanel.vue')
+  assert.doesNotMatch(markers, /findSilences|deleteSilences|stepSilence/)
+  const panel = read('../../src/components/panels/RemoveSilencesPanel.vue')
+  for (const call of ['findSilences', 'stepSilence(-1)', 'stepSilence(1)', 'deleteSilences()', 'deleteSilences({ mark: true })']) {
+    assert.ok(panel.includes(call), call)
+  }
+  assert.match(read('../../src/ui/registry.js'), /id: 'remove-silences',\s+release: 'dev',/)
 })
 
 test('converting a marker is said in words, not a bare glyph', () => {
