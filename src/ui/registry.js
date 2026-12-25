@@ -1,6 +1,7 @@
 import ChannelsPanel from '../components/panels/ChannelsPanel.vue'
 import InsertSilencePanel from '../components/panels/InsertSilencePanel.vue'
 import ClipboardsPanel from '../components/panels/ClipboardsPanel.vue'
+import MixPastePanel from '../components/panels/MixPastePanel.vue'
 import SelectionEdgesPanel from '../components/panels/SelectionEdgesPanel.vue'
 import ChannelMixerPanel from '../components/panels/ChannelMixerPanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
@@ -233,6 +234,20 @@ const ALL_OPERATIONS = [
     action: editor => {
       if (editor.performPasteToNew()) editor.showToast('Clipboard opened as a new file')
     },
+  },
+  {
+    // A rail view, not a tile: it has a level to set. It gates itself (a file
+    // and a clipboard), so the row always opens and says what is missing.
+    id: 'mix-paste',
+    label: 'Mix Paste',
+    desc: 'Layer it over the audio',
+    category: 'edit',
+    group: 'Clipboard',
+    icon: 'mixPaste',
+    keywords: ['overlap', 'overlay', 'layer', 'music bed', 'room tone', 'background music', 'paste special', 'blend'],
+    requires: null,
+    surface: 'rail',
+    component: MixPastePanel,
   },
   {
     id: 'clipboards',

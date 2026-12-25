@@ -34,7 +34,7 @@ test('every operation sits in its menu, in order', () => {
   assert.deepEqual(layout(), {
     edit: [
       'Clipboard: cut', 'Clipboard: copy', 'Clipboard: paste',
-      'Clipboard: paste-to-new', 'Clipboard: clipboards',
+      'Clipboard: paste-to-new', 'Clipboard: mix-paste', 'Clipboard: clipboards',
       'Arrange: select-all', 'Arrange: trim', 'Arrange: markers', 'Arrange: beat-slicer', 'Arrange: silence', 'Arrange: insert-silence',
       'Arrange: reverse', 'Arrange: selection-edges',
       'Channels: convert-channels', 'Channels: channel-mixer', 'Channels: invert',

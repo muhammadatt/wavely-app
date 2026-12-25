@@ -1,6 +1,7 @@
 import { getSegmentDuration, sourceChannelData } from './operations.js'
 import { applyGainSegments } from './dsp/autoLevel.js'
 import { playedSampleCount } from './dsp/fade.js'
+import { mixClipInto } from './dsp/mixPaste.js'
 import { toMono } from './dsp/mono.js'
 import { mixChannels } from './dsp/channelMix.js'
 import { analysisWindow, analysedWholeRegion, regionPeakDb, voiceProfileSpans, concatChannelParts } from './analysisWindow.js'
@@ -432,6 +433,23 @@ export function renderInverted(segments, start, end, audioContext, sampleRate, c
 export function renderChannelMix(segments, start, end, shares, audioContext, sampleRate) {
   const data = renderRegionToBuffer(segments, start, end, sampleRate, 2)
   const peak = mixChannels(data, shares)
+  return { buffer: bufferOf(data, audioContext, sampleRate), peak }
+}
+
+/**
+ * A clip mixed onto the timeline from `start` (dsp/mixPaste.js). The region is
+ * as long as the clip, so it may run past the end of the file: the timeline
+ * render is silent there and the clip plays alone.
+ *
+ * @param {{ segments: object[], duration: number, channels: number }} clip  a clipboard clip
+ */
+export function renderMixPaste(segments, start, clip, levelDb, audioContext, sampleRate, channels) {
+  const data = renderRegionToBuffer(segments, start, start + clip.duration, sampleRate, channels)
+  // The clip at its OWN channel count: rendered at a mono file's one channel,
+  // a stereo clip would lose its right side.
+  let add = renderRegionToBuffer(clip.segments, 0, clip.duration, sampleRate, Math.max(1, clip.channels))
+  if (add.length > channels) add = [toMono(add, 'all')]
+  const peak = mixClipInto(data, add, levelDb)
   return { buffer: bufferOf(data, audioContext, sampleRate), peak }
 }
 
