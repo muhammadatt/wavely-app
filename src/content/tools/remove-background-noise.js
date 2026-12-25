@@ -1,7 +1,7 @@
 /**
  * ⚠ DEV-ONLY UNTIL THE FREE NOISE REDUCTION SHIPS (owner, November 2026). The
  * copy promises a FREE background-noise remover, which production does not
- * have yet — today's Noise Reduction is Pro with no preview. `release: 'dev'`
+ * have yet — today's VoxClear AI Noise Reduction is Pro with no preview. `release: 'dev'`
  * keeps this page out of production builds; `feature: null` overrides the
  * effect's Pro plan for the page's pricing line. When the free option ships:
  * point `effect` at it (or keep `noise-reduction` if it lives there), give it a
@@ -25,7 +25,7 @@ export default {
   mini: { name: ['NOISE', 'CLEAN'], knobs: [['Reduction', 72], ['Mix', 88]] },
   result: 'Background noise removed',
   steps: [
-    { title: 'Drop in your recording', text: 'It opens in the editor with Noise Reduction ready.' },
+    { title: 'Drop in your recording', text: 'It opens in the editor with VoxClear AI Noise Reduction ready.' },
     { title: 'Process', text: 'AI noise reduction separates your voice from the noise around it and removes the noise.' },
     { title: 'Listen and save', text: 'Blend a little of the original back with Mix if you like, then save. Undo if you change your mind.' },
   ],

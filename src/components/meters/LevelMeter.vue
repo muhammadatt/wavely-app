@@ -20,6 +20,8 @@ const props = defineProps({
    */
   levels: { type: Array, default: () => [] },
   label: { type: String, default: '' },
+  /** The vertical Modula caption's colour (the De-Esser tints OUT while it monitors). */
+  labelColor: { type: String, default: '#aeb6bd' },
   height: { type: Number, default: 150 },
   // Bottom of the scale. The top is always 0 dBFS.
   floorDb: { type: Number, default: -60 },
@@ -375,8 +377,11 @@ const modula = computed(() => props.variant === 'modula' && !isHorizontal.value)
 // with the readout in its well and the kit's caption after it.
 const modulaH = computed(() => props.variant === 'modula' && isHorizontal.value)
 // The Modula scale: 0 dB is engraved as well, and every working-range mark
-// carries its numeral; the gutter is wider for the larger figures.
-const MODULA_LABELLED = new Set([0, -6, -12, -18, -24, -36])
+// carries its numeral; the gutter is wider for the larger figures. Only the
+// working range (0 to KNEE_DB, evenly spaced) is numbered: below the knee the
+// scale compresses, and a −36 numeral there read as a mis-spaced label
+// (December 2026). Its tick stays, unnumbered.
+const MODULA_LABELLED = new Set([0, -6, -12, -18, -24])
 const modulaTicks = computed(() => [0, ...TICKS].filter(t => t > props.floorDb))
 const scaleLeft = computed(() => modula.value && props.scaleSide === 'left')
 const MODULA_GUTTER = 22
@@ -558,7 +563,7 @@ function ariaText(bar) {
     <!-- Modula: the caption under the ladder, then whatever is attached. -->
     <template v-if="modula">
       <div v-if="label" class="flex justify-center" :style="modulaColumn">
-        <span style="font:600 9px/1 'Inter',system-ui,sans-serif;letter-spacing:.14em;color:#aeb6bd">{{ label }}</span>
+        <span :style="{ font: `600 9px/1 'Inter',system-ui,sans-serif`, letterSpacing: '.14em', color: labelColor }">{{ label }}</span>
       </div>
       <div v-if="$slots.below" class="flex justify-center" :style="modulaColumn">
         <slot name="below" />

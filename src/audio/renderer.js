@@ -23,6 +23,28 @@ const LANE_DIVIDER_COLOR = 'rgba(255, 255, 255, 0.14)'
 // that want a ruler-safe waveform pass this as topGutter, so the two stay tied
 // together rather than drifting apart in separate files.
 export const RULER_GUTTER_HEIGHT = 18
+
+// Markers are amber: neither the selection (cyan) nor the playhead (red). A
+// boundary the user placed is a third kind of thing from "what is selected"
+// and "where playback is".
+const MARKER_COLOR = '#ffb454'
+const MARKER_HAIRLINE_COLOR = 'rgba(255, 180, 84, 0.38)'
+const MARKER_LABEL_COLOR = 'rgba(255, 214, 160, 0.95)'
+// A range's two handles are told apart by colour, as Cool Edit's are: "one
+// yellow and one blue" (manual p. 89). Here the end takes the cooler amber so
+// the pair still reads as one object rather than two unrelated marks.
+const RANGE_START_COLOR = '#ffb454'
+const RANGE_END_COLOR = '#ffd79a'
+const RANGE_FILL_COLOR = 'rgba(255, 180, 84, 0.08)'
+
+/** Flag width in the gutter, either side of the marker's own line. */
+const MARKER_FLAG_HALF_W = 5
+/** Below this much clear space to the next marker, a name is not drawn. */
+const MARKER_LABEL_MIN_PX = 34
+/** How far under the gutter the name's baseline sits. */
+const MARKER_LABEL_DROP = 9
+/** Backing so a name stays legible over the waveform it is printed on. */
+const MARKER_LABEL_PLATE_COLOR = 'rgba(10, 13, 17, 0.72)'
 const LANE_LABEL_COLOR = 'rgba(255, 255, 255, 0.38)'
 // Stereo is the case worth labelling; anything wider falls back to numbers.
 const LANE_LABELS = ['L', 'R']
@@ -188,7 +210,9 @@ export function renderWaveform(canvas, options) {
   // the reference design's layering (grid behind the waveform, inside the
   // same box, rather than a separate ruler strip above it). Spans the full
   // height: the time axis is shared by every lane.
-  if (showTimeGrid) drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration)
+  const rulerStep = showTimeGrid
+    ? drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration)
+    : 0
 
   // The edge margin past either end of the file (audio/viewGutter.js: touch
   // screens only, so a selection edge at the file's end is not in Android's
@@ -224,7 +248,7 @@ export function renderWaveform(canvas, options) {
     }
   }
 
-  if (segments.length === 0 || !sampleRate) return
+  if (segments.length === 0 || !sampleRate) return rulerStep
 
   const samplesPerPx = sampleRate / pixelsPerSecond
 
@@ -263,6 +287,13 @@ export function renderWaveform(canvas, options) {
         if (i === 0) ctx.moveTo(x, yTop)
         else ctx.lineTo(x, yTop)
       }
+      // Run the last column out to the segment's end, a hair into the next one:
+      // the points alone stop a pixel short, which left a dark line at every
+      // join and drew a segment narrower than a pixel as nothing.
+      const last = peaks[peaks.length - 1]
+      const xEnd = Math.min(logicalWidth, Math.max(visibleStartPx + peaks.length - 1, visibleEndPx + 0.5))
+      ctx.lineTo(xEnd, centerY + last.max * amplitude)
+      ctx.lineTo(xEnd, centerY + last.min * amplitude)
       for (let i = peaks.length - 1; i >= 0; i--) {
         const x = visibleStartPx + i
         const yBottom = centerY + peaks[i].min * amplitude
@@ -277,6 +308,7 @@ export function renderWaveform(canvas, options) {
   // Lane labels last, so they sit above the waveform fill rather than under it.
   if (lanes > 1) drawLaneLabels(ctx, lanes, laneTop, laneHeight)
 
+  return rulerStep
 }
 
 /**
@@ -310,6 +342,9 @@ export function renderOverlay(canvas, options) {
     pixelsPerSecond = 100,
     selection = null,
     playhead = 0,
+    markers = [],
+    activeMarkerId = null,
+    hoverMarkerId = null,
   } = options
 
   const dpr = window.devicePixelRatio || 1
@@ -355,6 +390,14 @@ export function renderOverlay(canvas, options) {
     }
   }
 
+  // Markers sit between the selection and the playhead in draw order: over
+  // the selection veil, so a marked boundary stays visible inside a
+  // selection, and under the playhead, which is never hidden by one.
+  drawMarkers(ctx, {
+    markers, scrollLeft, pixelsPerSecond, logicalWidth, logicalHeight,
+    activeMarkerId, hoverMarkerId,
+  })
+
   // Draw playhead
   const playheadPx = (playhead - scrollLeft) * pixelsPerSecond
   if (playheadPx >= 0 && playheadPx <= logicalWidth) {
@@ -374,6 +417,108 @@ export function renderOverlay(canvas, options) {
     ctx.closePath()
     ctx.fill()
   }
+}
+
+
+/** x for a time, in logical pixels. */
+const timeX = (t, scrollLeft, pixelsPerSecond) => (t - scrollLeft) * pixelsPerSecond
+
+/**
+ * Points and ranges.
+ *
+ * A point is one flag on one hairline. A range is a tinted band between two
+ * flags — the band is what makes it read as a piece of audio rather than two
+ * unrelated marks, which is the whole difference the model introduced.
+ *
+ * ⚠ A NAME IS DROPPED BEFORE IT COLLIDES, NOT CLIPPED. Zoomed out on a file
+ * with thirty chapter markers every name overlaps its neighbour and the
+ * result is an unreadable smear — the same failure the ruler's tick ladder
+ * exists to avoid. The panel's list is where names are always legible.
+ */
+function drawMarkers(ctx, {
+  markers, scrollLeft, pixelsPerSecond, logicalWidth, logicalHeight,
+  activeMarkerId, hoverMarkerId,
+}) {
+  if (!markers?.length) return
+
+  ctx.save()
+  ctx.font = '10px Inter, system-ui, sans-serif'
+  ctx.textBaseline = 'middle'
+
+  // Bands first, so every flag sits on top of every band.
+  for (const m of markers) {
+    if (m.end === null || m.end === undefined) continue
+    const x0 = timeX(m.start, scrollLeft, pixelsPerSecond)
+    const x1 = timeX(m.end, scrollLeft, pixelsPerSecond)
+    if (x1 <= 0 || x0 >= logicalWidth) continue
+    const left = Math.max(0, x0)
+    ctx.fillStyle = RANGE_FILL_COLOR
+    ctx.fillRect(left, RULER_GUTTER_HEIGHT, Math.min(x1, logicalWidth) - left,
+      logicalHeight - RULER_GUTTER_HEIGHT)
+  }
+
+  for (let i = 0; i < markers.length; i++) {
+    const m = markers[i]
+    const isRange = m.end !== null && m.end !== undefined
+    const emphasised = m.id === activeMarkerId || m.id === hoverMarkerId
+
+    const edges = isRange
+      ? [{ t: m.start, colour: RANGE_START_COLOR, points: 1 },
+         { t: m.end, colour: RANGE_END_COLOR, points: -1 }]
+      : [{ t: m.start, colour: MARKER_COLOR, points: 1 }]
+
+    for (const { t, colour, points } of edges) {
+      const x = timeX(t, scrollLeft, pixelsPerSecond)
+      // Cull on the flag's own extent, or a marker just off-screen loses half
+      // its flag rather than all of it.
+      if (x < -MARKER_FLAG_HALF_W * 2 || x > logicalWidth + MARKER_FLAG_HALF_W * 2) continue
+
+      ctx.strokeStyle = emphasised ? colour : MARKER_HAIRLINE_COLOR
+      ctx.lineWidth = emphasised ? 1.5 : 1
+      ctx.beginPath()
+      ctx.moveTo(x, RULER_GUTTER_HEIGHT)
+      ctx.lineTo(x, logicalHeight)
+      ctx.stroke()
+
+      // A pennant pointing INTO the range it belongs to, so the pair brackets
+      // its audio and a point's flag always reads forward.
+      const w = MARKER_FLAG_HALF_W * 2 * points
+      ctx.fillStyle = colour
+      ctx.beginPath()
+      ctx.moveTo(x, 1)
+      ctx.lineTo(x + w, 1)
+      ctx.lineTo(x + w, RULER_GUTTER_HEIGHT - 7)
+      ctx.lineTo(x, RULER_GUTTER_HEIGHT - 3)
+      ctx.closePath()
+      ctx.fill()
+    }
+
+    if (!m.name) continue
+    const x = timeX(m.start, scrollLeft, pixelsPerSecond)
+    if (x > logicalWidth) continue
+    // ⚠ THE NAME SITS BELOW THE GUTTER, NOT IN IT. The ruler draws its time
+    // labels in that same 18 px strip on the main canvas, and a marker name
+    // there lands on top of one — screenshotted, "Take One" printed straight
+    // through "0:04.0". The flag stays in the gutter, where it is grabbable;
+    // the text drops into the top of the waveform on its own dark plate.
+    // A range's name may use its own width; a point's must stop at the next
+    // marker along.
+    const until = isRange
+      ? timeX(m.end, scrollLeft, pixelsPerSecond)
+      : (i + 1 < markers.length ? timeX(markers[i + 1].start, scrollLeft, pixelsPerSecond) : logicalWidth)
+    const from = x + MARKER_FLAG_HALF_W * 2 + 4
+    const room = Math.min(until, logicalWidth) - from
+    if (room < MARKER_LABEL_MIN_PX || ctx.measureText(m.name).width > room) continue
+
+    const textY = RULER_GUTTER_HEIGHT + MARKER_LABEL_DROP
+    const w = ctx.measureText(m.name).width
+    ctx.fillStyle = MARKER_LABEL_PLATE_COLOR
+    ctx.fillRect(from - 3, textY - 7, w + 6, 14)
+    ctx.fillStyle = MARKER_LABEL_COLOR
+    ctx.fillText(m.name, from, textY)
+  }
+
+  ctx.restore()
 }
 
 /**
@@ -444,7 +589,7 @@ export function formatRulerTime(seconds, tickInterval = 1) {
 /**
  * Draw vertical time-grid lines + labels inside the waveform box, near the
  * top edge — the reference design overlays these on the waveform itself
- * rather than in a separate ruler strip.
+ * rather than in a separate ruler strip. Returns the seconds between marks.
  */
 function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration = Infinity) {
   ctx.fillStyle = 'rgba(255,255,255,.32)'
@@ -530,21 +675,36 @@ function drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSec
     ctx.fillText(label, drawX, 13)
     lastLabelRight = left + width
   }
+
+  return tickInterval
 }
 
 /**
- * The timeline's loudest |sample| per column, for an overview drawn as bars
- * (Spectral Denoise's noise strip): `columns` equal slices of [0, totalDuration),
- * every channel, from the peak caches (the decoded buffer where a segment has
- * none or the cache is coarser than a column). Silence segments read 0.
+ * The timeline's loudest |sample| per column, for an overview drawn as bars:
+ * `columns` equal slices of [0, totalDuration), every channel. `waveColumns`'
+ * min / max folded to one magnitude, so the two can never disagree.
+ */
+export function peakColumns(segments, peakCacheMap, sampleRate, totalDuration, columns) {
+  const wave = waveColumns(segments, peakCacheMap, sampleRate, totalDuration, columns)
+  const out = new Float32Array(columns)
+  for (let c = 0; c < columns; c++) out[c] = Math.max(-wave[c * 2], wave[c * 2 + 1])
+  return out
+}
+
+/**
+ * The timeline's signed min / max per column, interleaved (`[min0, max0, min1,
+ * …]`), for a whole-file waveform (Spectral Denoise's noise strip): `columns`
+ * equal slices of [0, totalDuration), the lowest min and highest max over every
+ * channel, from the peak caches (the decoded buffer where a segment has none or
+ * the cache is coarser than a column). Silence and empty columns read 0 / 0.
  *
  * Each column reads exactly the source samples it covers, CLAMPED to its
  * segment: a segment starting mid-column must not read the audio before its
  * `sourceStart` (cut or trimmed away, but still in the buffer), and its first
  * samples belong to the column they fall in, not the next one.
  */
-export function peakColumns(segments, peakCacheMap, sampleRate, totalDuration, columns) {
-  const out = new Float32Array(columns)
+export function waveColumns(segments, peakCacheMap, sampleRate, totalDuration, columns) {
+  const out = new Float32Array(Math.max(0, columns) * 2)
   if (!(totalDuration > 0) || !sampleRate || columns <= 0) return out
   const colDur = totalDuration / columns
   for (const seg of segments) {
@@ -565,20 +725,21 @@ export function peakColumns(segments, peakCacheMap, sampleRate, totalDuration, c
       const s0 = Math.max(srcStart, srcStart + Math.floor((t0 - segStart) * sampleRate))
       const s1 = Math.min(srcEnd, srcStart + Math.ceil((t1 - segStart) * sampleRate))
       if (s1 <= s0) continue
-      const v = sourcePeak(buf, cache, s0, s1)
-      if (v > out[c]) out[c] = v
+      sourceRange(buf, cache, s0, s1, out, c * 2)
     }
   }
   return out
 }
 
-/** max |sample| of [s0, s1) in every channel of `buf`: the cache's buckets inside the range, raw samples at its ragged ends. */
-function sourcePeak(buf, cache, s0, s1) {
-  let m = 0
+/** min / max of [s0, s1) over every channel of `buf`, widened into out[at], out[at + 1]: the cache's buckets inside the range, raw samples at its ragged ends. */
+function sourceRange(buf, cache, s0, s1, out, at) {
+  let lo = out[at]
+  let hi = out[at + 1]
   const raw = (data, a, b) => {
     for (let j = a; j < b; j++) {
-      const v = data[j] < 0 ? -data[j] : data[j]
-      if (v > m) m = v
+      const v = data[j]
+      if (v < lo) lo = v
+      if (v > hi) hi = v
     }
   }
   for (let ch = 0; ch < buf.numberOfChannels; ch++) {
@@ -591,12 +752,11 @@ function sourcePeak(buf, cache, s0, s1) {
     const b1 = Math.floor(s1 / spp)
     raw(data, s0, Math.min(s1, Math.floor(b0 * spp)))
     for (let b = b0; b < b1 && b * 2 + 1 < peaks.length; b++) {
-      const lo = peaks[b * 2] < 0 ? -peaks[b * 2] : peaks[b * 2]
-      const hi = peaks[b * 2 + 1] < 0 ? -peaks[b * 2 + 1] : peaks[b * 2 + 1]
-      if (lo > m) m = lo
-      if (hi > m) m = hi
+      if (peaks[b * 2] < lo) lo = peaks[b * 2]
+      if (peaks[b * 2 + 1] > hi) hi = peaks[b * 2 + 1]
     }
     raw(data, Math.max(s0, Math.floor(b1 * spp)), s1)
   }
-  return m
+  out[at] = lo
+  out[at + 1] = hi
 }

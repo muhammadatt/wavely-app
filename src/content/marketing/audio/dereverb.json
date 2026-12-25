@@ -1,0 +1,24 @@
+{
+  "samples": {
+    "echo": {
+      "off": "/effects/dereverb/audio/echo-off.mp3",
+      "on": "/effects/dereverb/audio/echo-on.mp3",
+      "seconds": 9.61,
+      "channels": 2,
+      "levelDb": {
+        "off": -19.78,
+        "on": -20.36
+      },
+      "peakDb": {
+        "off": 0,
+        "on": -0.23
+      },
+      "peaks": {
+        "cols": 200,
+        "scale": 0.92121,
+        "off": "BY+Qa4AvLjlVekxMJWFaaIUcf/e5STEnak1sfjAVmV5Rb2oNllZtcmY9SEJdpJZXOT4NZ0YzDDNbVDofBwUENlxDQUNObqGZhkBKgkc3X1GbhCEgN2VlPi4tZysRLFliV1A0MGcxUYs7LCooOCYyHg1ANhBjTCsfLC8gQpGykmcaO0ZgJAoGDw0NCAUEHhU4/5pQUzVQRcPgTjpFSDAyOSwrG1BThWxfUzgjR5eZfYeaM2dfMCsQLy9GeEJLKlFWTyELBwYEAwI=",
+        "on": "BY+ObHosLzhTe0ZDJFxVZYQUffeeQiMjY0lphCcVlVhPa2MJj05qZlItRTxWl4ZRLjYJZUEpBTBUUTMdBQMCNFk8N0BGaJJ+gjNGfjs5YE2ibBsYM15aPCcjXCoLKVxQUUIyHWkuUIsqIiMlNBwsHAw9NQpgTCAbLC0cQnuegFEPOj5ZIgYEDAwMCAQDHBM5+YFMSzJLPrzXXzc/QigyNSopEVFSgmZXUi4hRIOIZomaJmFXLSkPLCZCcjVGKElSTR0JBAMCAgI="
+      }
+    }
+  }
+}

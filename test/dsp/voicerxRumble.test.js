@@ -11,6 +11,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { analyzeRumble, rumbleCornerHz, RUMBLE_Q } from '../../src/audio/voicerx/rumble.js'
 import { BiquadCascade, lowpass, peaking } from '../../src/audio/dsp/biquad.js'
 
@@ -147,7 +148,7 @@ test('unmeasurable input is refused rather than guessed at', () => {
   assert.equal(analyzeRumble(voice(), SR, []), null)
 })
 
-test('the tilt bands never run out of bins, at any corner or rate', () => {
+test('the tilt bands never run out of bins, at any corner or rate', slow, () => {
   // THE REGRESSION GUARD FOR A DEFECT THAT HAD NO TEST, and which the shipped
   // build failed silently: the tilt bands are fractions of the corner, so on
   // the region machinery's 2048-sample frame they held one or two bins, and

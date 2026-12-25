@@ -8,7 +8,7 @@ export default {
   overviewTitle: 'Fast, aggressive, unmistakable',
   overview: [
     'Since the late 1960s, the 1176 FET compressor earned a reputation as the go-to unit when sound needs to jump out of the speakers: vocals that cut through a mix, drums that deliver punch, bass that stays locked in place. Its lightning-fast attack reacts in microseconds, catching peaks and adding the density and edge that make a performance feel close and exciting.',
-    'LA Classic 76 brings the classic FET character to your audio — the four ratio buttons, the famous all-buttons-in mode and the FET colour included.',
+    'LA Classic 76 brings the classic FET character to your audio — the four ratio buttons, the famous all-buttons-in mode and the FET color included.',
   ],
   features: [
     { title: 'Up-front energy', text: 'pushes a sound forward with density and bite' },
@@ -16,7 +16,7 @@ export default {
     { title: 'Four classic ratios', text: '4, 8, 12 and 20 to 1, from firm to brick-wall' },
     { title: 'FET harmonics', text: 'edge and grit that make it sound alive' },
     { title: 'Vocals, drums, bass', text: 'add punch and presence to anything that needs to cut through' },
-    { title: 'Lively female storyteller', text: 'Mix blends the dry signal back for New York–style weight' },
+    { title: 'Parallel compression', text: 'Mix blends the dry signal back for New York–style weight' },
     { title: 'Attack and release', text: 'from tight and controlled to pumping and exciting' },
     { title: 'Side-chain filter', text: 'keeps the low end from driving the compression' },
     { title: 'Never clips', text: 'automatic makeup that holds your original peak' },

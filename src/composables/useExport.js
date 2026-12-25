@@ -42,7 +42,7 @@ export function useExport() {
    *   it to decide whether to dismiss themselves, so a total failure leaves the
    *   surface standing with the selection intact.
    */
-  async function exportDocuments(docs) {
+  async function exportDocuments(docs, { zipName } = {}) {
     // The size refusal is repeated here rather than trusted to the caller: both
     // surfaces disable their button on it, and a render that gets past a
     // disabled button still produces a file the user cannot play.
@@ -89,8 +89,11 @@ export function useExport() {
           showToast(over.message, 6000)
           return false
         }
+        // Slices name their archive after the file and prefix they came
+        // from; a plain multi-file export has no one file to name it after,
+        // so it is dated.
         const stamp = new Date().toISOString().slice(0, 10)
-        downloadBlob(createZip(rendered), `wavely-export-${stamp}.zip`)
+        downloadBlob(createZip(rendered), zipName ?? `wavely-export-${stamp}.zip`)
         showToast(`Exported ${rendered.length} files as a zip`)
       }
 

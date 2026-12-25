@@ -26,6 +26,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { readFileSync } from 'node:fs'
 import { runScorecard } from './harness.js'
 import { SMOKE_CASES } from './cases.js'
@@ -83,7 +84,7 @@ function compare(actual, expected, path, failures) {
 }
 
 for (const [name, want] of Object.entries(baseline.detectors)) {
-  test(`the ${name} detector matches its recorded baseline`, () => {
+  test(`the ${name} detector matches its recorded baseline`, slow, () => {
     const detector = DETECTORS[name]
     assert.ok(detector, `baseline names a detector that no longer exists: ${name}`)
 

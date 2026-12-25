@@ -11,6 +11,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -47,7 +48,7 @@ function section(out, name) {
   return j < 0 ? rest : rest.slice(0, j)
 }
 
-const opts = {}
+const opts = slow
 
 test('recovers an unknown capture latency to the sample', opts, () => {
   // ⚠ Envelope alignment lands within ~12 samples, which is half a period at
@@ -241,7 +242,7 @@ test('the label ratio is our constant over the declared one, and refuses nonsens
  * no tail — as FETish does not — and it reads 1.5x faster than it is; that error
  * turned a 2.75x label gap into a reported 4-5x one.
  */
-test('with the tail off, measured release t63 IS the release constant', () => {
+test('with the tail off, measured release t63 IS the release constant', slow, () => {
   const plan = PLANS['bursts.wav']()
   const stim = buildProbe(plan, SR)
   const x = stim.x
@@ -316,7 +317,7 @@ test('the transient conditions land at a matched depth', () => {
     `depths ${depths.map(d => d.toFixed(2)).join(' / ')}`)
 })
 
-test('the density contrast resolves program dependence, and its absence', () => {
+test('the density contrast resolves program dependence, and its absence', slow, () => {
   // ⚠ TRAIN AGAINST TRAIN. The sustained row moves the elapsed window as well as
   // the duty, so including it measures the exposure limb — that leak is what
   // made a 3.8 % density response look like a validated 19 %.

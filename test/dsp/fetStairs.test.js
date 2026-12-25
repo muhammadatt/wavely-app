@@ -3,6 +3,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { PLANS, runKernel } from '../../scripts/fet-ballistics.mjs'
 import { buildProbe } from '../../scripts/lib/probeStimulus.js'
 import { inputDriveDbForKnob, FET1176Kernel } from '../../src/audio/fet1176Processor.js'
@@ -344,7 +345,7 @@ test('the fine staircase is routed by its filename, never guessed', () => {
  * a fork here puts the two sides on different instruments, which is the one
  * thing every measurement in this re-tune depends on not happening.
  */
-test('the fast staircase path is identical to the analysis it replaced', async () => {
+test('the fast staircase path is identical to the analysis it replaced', slow, async () => {
   const { analyseCapture, stairDepths } = await import('../../scripts/fet-ballistics.mjs')
   for (const ratio of ['4', 'all']) {
     const { y } = runKernel(stim().x, SR,

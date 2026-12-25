@@ -32,6 +32,10 @@ const props = defineProps({
   /** 'top' | 'end' | 'none' — where the value's well sits. */
   readout: { type: String, default: 'top' },
   readoutMinWidth: { type: Number, default: 64 },
+  /** The readout well's size: 'md' (12 px, the kit's faders) or 'sm' (11 px, a slim strip). */
+  readoutSize: { type: String, default: 'md' },
+  /** Width of the engraved scale's gutter beside a vertical slot, px. */
+  markWidth: { type: Number, default: 26 },
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -40,7 +44,7 @@ const vertical = computed(() => props.orientation !== 'horizontal')
 const INSET = 43
 const span = computed(() => Math.max(20, props.length - 2 * INSET))
 const capLong = computed(() => (props.thickness >= 52 ? 64 : 56))
-const capShort = computed(() => (props.thickness >= 52 ? 30 : 28))
+const capShort = computed(() => (props.thickness >= 52 ? 30 : props.thickness >= 44 ? 28 : props.thickness - 10))
 
 const { pct, handlers } = useModulaDrag(
   props, v => emit('update:modelValue', v),
@@ -53,8 +57,10 @@ const at = v => (vertical.value ? INSET + (1 - toPct(v)) * span.value : INSET + 
 const capPos = computed(() => (vertical.value ? INSET + (1 - pct.value) * span.value : INSET + pct.value * span.value) - capLong.value / 2)
 
 const scaled = computed(() => vertical.value && Array.isArray(props.marks) && props.marks.length > 0)
-const gutter = computed(() => (scaled.value ? 26 : 0))
+const gutter = computed(() => (scaled.value ? props.markWidth : 0))
 const slotW = computed(() => props.thickness + gutter.value)
+// The scale's engraved lines: 12 px in from each side, 9 on a slim slot.
+const markInset = computed(() => (props.thickness >= 44 ? 12 : 9))
 const text = computed(() => props.formatValue(props.modelValue))
 const unityPos = computed(() => (props.unity == null ? null : at(props.unity)))
 
@@ -73,7 +79,7 @@ const aria = computed(() => ({
 <template>
   <div class="m-fader" :class="[vertical ? 'is-v' : 'is-h', { 'is-disabled': disabled }]">
     <div v-if="label && vertical" class="m-caption">{{ label }}</div>
-    <ModulaReadout v-if="vertical && readout === 'top'" :text="text" :min-width="readoutMinWidth" />
+    <ModulaReadout v-if="vertical && readout === 'top'" :text="text" :size="readoutSize" :min-width="readoutMinWidth" />
 
     <div
       class="m-slot m-focusable"
@@ -84,8 +90,8 @@ const aria = computed(() => ({
     >
       <template v-if="scaled">
         <template v-for="m in marks" :key="m.value">
-          <div class="m-mark-label" :style="{ top: `${at(m.value)}px`, color: m.value === unity ? 'rgba(255,255,255,.65)' : 'rgba(255,255,255,.35)' }">{{ m.label ?? m.value }}</div>
-          <div class="m-mark-line" :style="{ top: `${at(m.value)}px`, left: `${gutter + 12}px`, width: `${thickness - 24}px` }"></div>
+          <div class="m-mark-label" :style="{ top: `${at(m.value)}px`, width: `${markWidth}px`, color: m.value === unity ? 'rgba(255,255,255,.65)' : 'rgba(255,255,255,.35)' }">{{ m.label ?? m.value }}</div>
+          <div class="m-mark-line" :style="{ top: `${at(m.value)}px`, left: `${gutter + markInset}px`, width: `${thickness - 2 * markInset}px` }"></div>
         </template>
       </template>
 

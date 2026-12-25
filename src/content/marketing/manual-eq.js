@@ -1,6 +1,6 @@
 export default {
   eyebrow: 'Parametric EQ',
-  headline: 'Shape your tone precisely, and hear every move.',
+  headline: 'Clear up a muddy or boxy voice, and hear every move',
   pitch: [
     'Warmth, clarity and presence exactly where a voice needs them — with a live analyzer that shows you what you are hearing.',
   ],
@@ -19,7 +19,7 @@ export default {
     { title: 'Drag or type', text: 'move nodes on the graph or enter exact values' },
     { title: 'Solo a band', text: 'hear only what one band is doing' },
     { title: 'Real-time preview', text: 'every move heard instantly' },
-    { title: 'Presets', text: 'save your favourite curves' },
+    { title: 'Presets', text: 'save your favorite curves' },
     { title: 'Free in your browser', text: 'no plugin to buy, no DAW, nothing to install' },
   ],
   samples: [

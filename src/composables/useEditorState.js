@@ -8,17 +8,43 @@ import {
   trimBefore,
   trimAfter,
   silenceRegion,
+  insertSilence,
+  selectionAfterInsert,
   splitAtPlayhead,
-  splitSegmentsAtTime,
+  segmentsWithin,
   insertSegments,
   replaceRegionWithBuffer,
 } from '../audio/operations.js'
+import {
+  createMarker,
+  addMarker as addMarkerTo,
+  removeMarker,
+  renameMarker,
+  moveMarker,
+  setMarkerEdge,
+  makeRange,
+  makePoint,
+  mergeMarkers,
+  rangesOf,
+  isRange,
+  markersAfterDelete,
+  markersAfterTrimTo,
+  markersAfterInsert,
+  clampMarkers,
+  normalizeMarkers,
+  MARKER_EPSILON,
+} from '../audio/markers.js'
+import { zeroCrossingNear } from '../audio/zeroCross.js'
 import { stopPlayback } from '../audio/playback.js'
 import { getDefaultOutputProfile, isOutputProfileLocked } from '../audio/presets.js'
 import { createAudioContext, onContextStopped, resumeIfStopped } from '../platform/audioSession.js'
 import { bufferBytes, memoryBudget } from '../platform/memoryBudget.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
+import { clipToMono } from '../audio/monoClip.js'
+import { addClip, clipFileName, clipsWithinBudget, MAX_KEPT_CLIPS, compactClips } from '../audio/clips.js'
+import { smoothJoins, toSample } from '../audio/joins.js'
+import { edgeSettings } from './edgeSettings.js'
 
 const UNDO_STACK_CAP = 50
 
@@ -41,15 +67,17 @@ const DOC_FIELDS = new Set([
   'currentFile', 'selectedPreset', 'selectedOutputProfile', 'processingReport',
   'isProcessing', 'processingMessage', 'processingStage', 'processingProgress',
   'undoCount', 'redoCount', 'status', 'name',
-  'revision', 'savedRevision',
+  'revision', 'savedRevision', 'markers',
 ])
 
 // Returned for document fields when no document is open. The empty segments
 // array is shared and never mutated — handing out a fresh [] on every read
 // would retrigger every watcher that depends on it.
 const EMPTY_SEGMENTS = Object.freeze([])
+const EMPTY_MARKERS = Object.freeze([])
 const DOC_FIELD_FALLBACKS = {
   segments: EMPTY_SEGMENTS,
+  markers: EMPTY_MARKERS,
   selection: null,
   playhead: 0,
   isPlaying: false,
@@ -75,10 +103,12 @@ const appState = reactive({
   documents: [],
   activeDocumentId: null,
 
-  // Clipboard is deliberately app-level: copying a region in one document and
+  // The clipboards (audio/clips.js), newest first, and the id of the one Paste
+  // inserts. Deliberately app-level: copying a region in one document and
   // pasting it into another is a real workflow (lifting room tone between
   // chapters), and it falls out for free by keeping this global.
-  clipboard: null,
+  clips: [],
+  clipId: null,
 
   // UI chrome — persists across document switches
   // Category id from src/ui/registry.js, or null. Also *is* "rail is open" —
@@ -245,9 +275,17 @@ function copySelection(sel) {
 function snapshot(doc, label, selection = doc.selection) {
   return {
     segments: cloneSegments(doc.segments),
+    // Markers are part of the timeline's state: an undo that put the audio
+    // back but left the markers where the edit moved them would leave every
+    // name pointing at the wrong audio.
+    markers: [...doc.markers],
     selection: copySelection(selection),
     label,
     revision: doc.revision,
+    // Mastering and Convert Channels change these; undo must put them back, or
+    // the file reports (and saves) a channel count its audio no longer has.
+    channels: doc.currentFile?.channels,
+    sampleRate: doc.currentFile?.sampleRate,
   }
 }
 
@@ -266,22 +304,28 @@ export function setHistoryBudgetBytes(bytes) {
   return prev
 }
 
-/** Buffers in use outside history: every open file's timeline, and the clipboard. */
+/**
+ * Buffers that cost history nothing: every open file's timeline, the current
+ * clipboard and the kept ones. Older clipboards share history's allowance
+ * (enforceClipBudget), or the two could fill the device's budget between them.
+ */
 function liveBufferIds() {
   const ids = new Set()
   for (const d of appState.documents) segmentBufferIds(d.segments, ids)
-  segmentBufferIds(appState.clipboard, ids)
+  for (const c of appState.clips) {
+    if (c.id === appState.clipId || c.kept) segmentBufferIds(c.segments, ids)
+  }
   return ids
 }
 
 /**
  * Drop pool buffers nothing reaches any more — no timeline, no history step of
- * any file, not the clipboard — so the browser can reclaim them. Until this
+ * any file, not a clipboard — so the browser can reclaim them. Until this
  * existed a buffer left the pool only when its file closed, so every apply's
  * output stayed in memory after undo had long forgotten it.
  */
 function releaseUnreferencedBuffers() {
-  const lists = [appState.clipboard ?? []]
+  const lists = appState.clips.map(c => c.segments)
   for (const d of appState.documents) lists.push(d.segments)
   for (const h of docHistory.values()) {
     for (const e of h.undo) lists.push(e.segments)
@@ -328,11 +372,62 @@ function enforceHistoryBudget(doc) {
     budgetBytes: historyBudgetBytes,
   })
   if (drop > 0) h.undo.splice(0, drop)
+  enforceClipBudget()
   releaseUnreferencedBuffers()
   doc.undoCount = h.undo.length
   return drop
 }
 
+/** Buffers a file plays, and with them the ones any file's undo history holds. */
+function fileBufferIds() {
+  const playing = new Set()
+  for (const d of appState.documents) segmentBufferIds(d.segments, playing)
+  const held = new Set(playing)
+  for (const h of docHistory.values()) {
+    for (const e of h.undo) segmentBufferIds(e.segments, held)
+    for (const e of h.redo) segmentBufferIds(e.segments, held)
+  }
+  return { playing, held }
+}
+
+/** Bytes of audio that only the clipboards hold: what clearing them frees. */
+function clipOnlyBytes() {
+  const { held } = fileBufferIds()
+  const ids = new Set()
+  for (const c of appState.clips) segmentBufferIds(c.segments, ids)
+  let bytes = 0
+  for (const id of ids) if (!held.has(id)) bytes += bufferBytes(bufferPool.get(id))
+  return bytes
+}
+
+/**
+ * Cut the clipboards down to the audio they play, then let go of the oldest
+ * once they pass what undo history has left of the allowance the two share.
+ */
+function enforceClipBudget() {
+  if (!appState.clips.length) return
+  const { playing, held } = fileBufferIds()
+  if (typeof AudioBuffer !== 'undefined') {
+    const added = compactClips(appState.clips, {
+      heldIds: held,
+      makeBuffer: (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate }),
+    })
+    for (const { id, buffer, peaks } of added) {
+      poolSet(id, buffer)
+      peakCaches.set(id, peaks)
+    }
+    if (added.length) peakCacheVersion.value++
+  }
+  let history = 0
+  for (const id of held) if (!playing.has(id)) history += bufferBytes(bufferPool.get(id))
+  const fitted = clipsWithinBudget(appState.clips, {
+    currentId: appState.clipId,
+    liveIds: held,
+    bytesOf: id => bufferBytes(bufferPool.get(id)),
+    budgetBytes: Math.max(0, historyBudgetBytes - history),
+  })
+  if (fitted.length < appState.clips.length) appState.clips = fitted
+}
 
 function historyFor(docId) {
   let h = docHistory.get(docId)
@@ -384,7 +479,8 @@ export function useEditorState() {
   // Computed
   const totalDuration = computed(() => getTimelineDuration(state.segments))
   const hasSelection = computed(() => state.selection !== null)
-  const hasClipboard = computed(() => appState.clipboard !== null && appState.clipboard.length > 0)
+  const currentClip = computed(() => appState.clips.find(c => c.id === appState.clipId) ?? null)
+  const hasClipboard = computed(() => !!currentClip.value?.segments.length)
   const canUndo = computed(() => state.undoCount > 0)
   const canRedo = computed(() => state.redoCount > 0)
   const hasFile = computed(() => state.currentFile !== null)
@@ -453,7 +549,10 @@ export function useEditorState() {
     const entry = from.pop()
     to.push(snapshot(doc, entry.label))
     doc.segments = entry.segments
+    doc.markers = entry.markers ?? []
     doc.revision = entry.revision
+    doc.currentFile.channels = entry.channels
+    doc.currentFile.sampleRate = entry.sampleRate
     doc.selection = copySelection(entry.selection)
     // The playhead is not part of history (restoring it would yank it back
     // after the user has moved on) and is left where it is — it is the paste
@@ -531,6 +630,7 @@ export function useEditorState() {
       name,
       status: 'ready', // 'ready' | 'processing' | 'error'
       segments: [segment],
+      markers: [],
       selection: null,
       playhead: 0,
       isPlaying: false,
@@ -604,8 +704,15 @@ export function useEditorState() {
     doc.bufferId = first?.sourceBufferId ?? doc.bufferId
     doc.segments = segments
     doc.currentFile.duration = getTimelineDuration(segments)
+    // Not the first clip's count: a stereo file can open with a pasted mono
+    // clip, or hold nothing else (Convert Channels). Older snapshots carry no
+    // count, and the widest clip is the closest answer.
+    doc.currentFile.channels = snapshot.channels ?? Math.max(1, ...segments.map(s => s.sourceBuffer?.numberOfChannels ?? 1))
     doc.selection = snapshot.selection
     doc.playhead = Math.min(snapshot.playhead ?? 0, doc.currentFile.duration)
+    // Clamped like an imported label file: a snapshot written before a
+    // restore that loses its tail must not leave markers past the end.
+    doc.markers = clampMarkers(snapshot.markers ?? [], doc.currentFile.duration)
     if (snapshot.selectedPreset) doc.selectedPreset = snapshot.selectedPreset
     if (snapshot.selectedOutputProfile) doc.selectedOutputProfile = snapshot.selectedOutputProfile
     // Unsaved: these edits exist nowhere on disk.
@@ -711,8 +818,12 @@ export function useEditorState() {
     // scan is trivial at these document counts.
     const owned = docBuffers.get(docId)
     if (owned) {
+      const clipped = new Set()
+      for (const c of appState.clips) segmentBufferIds(c.segments, clipped)
       for (const bufferId of owned) {
-        let stillUsed = false
+        // A clipboard still plays from it: releaseUnreferencedBuffers frees it
+        // once that clip goes.
+        let stillUsed = clipped.has(bufferId)
         for (const [otherDocId, set] of docBuffers) {
           if (otherDocId !== docId && set.has(bufferId)) { stillUsed = true; break }
         }
@@ -731,6 +842,8 @@ export function useEditorState() {
 
     const wasActive = appState.activeDocumentId === docId
     appState.documents.splice(idx, 1)
+    enforceClipBudget()
+    releaseUnreferencedBuffers()
 
     if (wasActive) {
       stopPlayback()
@@ -790,12 +903,43 @@ export function useEditorState() {
     return true
   }
 
+  /** `time` on the active file's sample grid, where pieces can meet exactly. */
+  function onGrid(time) {
+    const t = toSample(time, state.currentFile?.sampleRate)
+    const dur = getTimelineDuration(state.segments)
+    return time <= dur && t > dur ? dur : t
+  }
+
+  function selectionOnGrid() {
+    return { start: onGrid(state.selection.start), end: onGrid(state.selection.end) }
+  }
+
+  /**
+   * Crossfade the joins an edit just made at `times` (audio/joins.js). Part of
+   * that edit's undo step: call it after the edit, never on its own.
+   */
+  function smoothJoinsAt(times, docId = appState.activeDocumentId) {
+    const doc = getDocument(docId)
+    if (!doc?.currentFile || !edgeSettings.smoothJoins || typeof AudioBuffer === 'undefined') return
+    const { segments, added } = smoothJoins(doc.segments, times, {
+      sampleRate: doc.currentFile.sampleRate,
+      channels: doc.currentFile.channels,
+      makeBuffer: (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate }),
+    })
+    for (const { id, buffer, peaks } of added) {
+      addBuffer(id, buffer, doc.id)
+      setPeakCache(id, peaks)
+    }
+    doc.segments = segments
+  }
+
   // Each returns true when it changed the timeline, false when it refused, so
   // a caller announces only an edit that happened.
   function performTrimToSelection() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('trim to selection')
-    const { start, end } = state.selection
+    const { start, end } = selectionOnGrid()
+    state.markers = markersAfterTrimTo(state.markers, start, end)
     state.segments = trimToSelection(state.segments, start, end)
     state.selection = null
     state.playhead = 0
@@ -805,7 +949,9 @@ export function useEditorState() {
   function performTrimBefore() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('trim before selection')
-    state.segments = trimBefore(state.segments, state.selection.start)
+    // Trimming the head is a delete of [0, t) as far as markers are concerned.
+    state.markers = markersAfterDelete(state.markers, 0, onGrid(state.selection.start))
+    state.segments = trimBefore(state.segments, onGrid(state.selection.start))
     state.selection = null
     state.playhead = 0
     return true
@@ -814,7 +960,8 @@ export function useEditorState() {
   function performTrimAfter() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('trim after selection')
-    state.segments = trimAfter(state.segments, state.selection.end)
+    state.markers = markersAfterTrimTo(state.markers, 0, onGrid(state.selection.end))
+    state.segments = trimAfter(state.segments, onGrid(state.selection.end))
     const dur = getTimelineDuration(state.segments)
     state.selection = null
     if (state.playhead > dur) state.playhead = dur
@@ -824,43 +971,113 @@ export function useEditorState() {
   function performSilence() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('silence')
-    const { start, end } = state.selection
+    const { start, end } = selectionOnGrid()
     state.segments = silenceRegion(state.segments, start, end)
+    smoothJoinsAt([start, end])
     return true
   }
 
-  function performSplit() {
-    if (editBlockedByProcessing()) return false
-    pushUndo('split')
-    state.segments = splitAtPlayhead(state.segments, state.playhead)
+  /** Put `duration` seconds of silence in at `position`, moving what follows later. */
+  function performInsertSilence(position, duration) {
+    if (!activeDocument.value || !(duration > 0) || editBlockedByProcessing()) return false
+    pushUndo('insert silence')
+    position = onGrid(position)
+    duration = toSample(duration, state.currentFile?.sampleRate)
+    state.segments = insertSilence(state.segments, position, duration)
+    state.markers = markersAfterInsert(state.markers, position, duration)
+    state.selection = selectionAfterInsert(state.selection, position, duration)
+    smoothJoinsAt([position, position + duration])
     return true
   }
 
-  function performSplitAtSelectionEdges() {
-    if (!state.selection || editBlockedByProcessing()) return false
-    pushUndo('split at selection edges')
-    let segs = splitAtPlayhead(state.segments, state.selection.start)
-    segs = splitAtPlayhead(segs, state.selection.end)
-    state.segments = segs
+  /** The audio in [start, end) of the active file, with what a file made of it needs. */
+  function clipOf(start, end) {
+    const { name, currentFile } = activeDocument.value
+    return {
+      id: uuidv4(),
+      name,
+      segments: segmentsWithin(state.segments, start, end).map(seg => ({ ...seg, outputStart: seg.outputStart - start })),
+      duration: end - start,
+      channels: currentFile.channels,
+      sampleRate: currentFile.sampleRate,
+      sourceFormat: currentFile.sourceFormat,
+      kept: false,
+    }
+  }
+
+  function toClipboard(clip) {
+    appState.clips = addClip(appState.clips, clip)
+    appState.clipId = clip.id
+    enforceClipBudget()
+    releaseUnreferencedBuffers()
+  }
+
+  /** Make a clipboard the one Paste inserts. */
+  function selectClip(id) {
+    if (appState.clips.some(c => c.id === id)) appState.clipId = id
+  }
+
+  /** Keep a clipboard when newer ones come in, or stop keeping it. False when too many are kept. */
+  function toggleKeepClip(id) {
+    const clip = appState.clips.find(c => c.id === id)
+    if (!clip) return false
+    if (!clip.kept && appState.clips.filter(c => c.kept).length >= MAX_KEPT_CLIPS) return false
+    clip.kept = !clip.kept
     return true
   }
 
-  function segmentsInRange(segments, start, end) {
-    let split = splitSegmentsAtTime(segments, start)
-    split = splitSegmentsAtTime(split, end)
-    return split.filter(seg => {
-      const segEnd = seg.outputStart + (seg.sourceBuffer === null ? seg.duration : seg.sourceEnd - seg.sourceStart)
-      return seg.outputStart >= start && segEnd <= end
-    })
+  /** Drop one clipboard. Paste then uses the newest one left. */
+  function removeClip(id) {
+    appState.clips = appState.clips.filter(c => c.id !== id)
+    if (appState.clipId === id) appState.clipId = appState.clips[0]?.id ?? null
+    releaseUnreferencedBuffers()
+  }
+
+  /** Drop every clipboard, kept ones too. */
+  function clearClips() {
+    appState.clips = []
+    appState.clipId = null
+    releaseUnreferencedBuffers()
+  }
+
+  /**
+   * Open a clip as a file of its own, unsaved. It plays from the same buffers
+   * (they are immutable), so this costs no memory and takes no time.
+   */
+  function openClip(clip) {
+    if (!clip?.segments.length) return null
+    const buffers = new Map()
+    for (const seg of clip.segments) if (seg.sourceBufferId) buffers.set(seg.sourceBufferId, seg.sourceBuffer)
+    const docId = restoreDocument({
+      ...clip,
+      name: clipFileName(clip.name, appState.documents.map(d => d.name)),
+      segments: clip.segments.map(seg => ({ ...seg, id: uuidv4(), silence: seg.sourceBuffer === null })),
+      selection: null,
+      playhead: 0,
+    }, buffers, { activate: true })
+    // All-silent clips have no buffer to read a rate from.
+    getDocument(docId).currentFile.sampleRate = clip.sampleRate
+    return docId
+  }
+
+  function performCopyToNew() {
+    if (!state.selection) return null
+    const { start, end } = selectionOnGrid()
+    return openClip(clipOf(start, end))
+  }
+
+  function performPasteToNew() {
+    return openClip(currentClip.value)
   }
 
   function performCut() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('cut')
-    const { start, end } = state.selection
-    const inner = segmentsInRange(state.segments, start, end)
-    appState.clipboard = inner.map(seg => ({ ...seg, outputStart: seg.outputStart - start }))
+    const { start, end } = selectionOnGrid()
+    toClipboard(clipOf(start, end))
     state.segments = deleteRegion(state.segments, start, end)
+    state.markers = markersAfterDelete(state.markers, start, end)
+    smoothJoinsAt([start])
     state.selection = null
     // Cutting the tail can leave the playhead past the end of the shortened
     // timeline — clamp it back onto the timeline.
@@ -869,29 +1086,94 @@ export function useEditorState() {
     return true
   }
 
+  /**
+   * Delete many regions as ONE undo step — Delete Silences.
+   *
+   * ⚠ BACK TO FRONT. Each delete shortens the timeline, so working forwards
+   * would leave every later span pointing past where its audio now is. Going
+   * backwards, nothing before the span being cut has moved yet, so each span's
+   * own times stay valid as it is reached.
+   *
+   * ⚠ THE JOIN POSITIONS ARE NOT THE SPAN STARTS. In the finished timeline a
+   * cut sits at its start MINUS everything removed before it, which is what
+   * `mark` needs to put a marker where each cut was made — TwistedWave's
+   * "Delete Silences and Mark" (manual §4.7).
+   *
+   * @param {{start: number, end: number}[]} spans  in timeline seconds
+   * @returns {{ removed: number, seconds: number, joins: number[] } | null}
+   */
+  function performDeleteSpans(spans, label = 'delete silences', { mark = false } = {}) {
+    if (editBlockedByProcessing()) return null
+    const sr = state.currentFile?.sampleRate ?? 0
+    const onGrid = t => (sr > 0 ? Math.round(t * sr) / sr : t)
+    const ordered = (spans ?? [])
+      .map(s => ({ start: onGrid(Math.max(0, s.start)), end: onGrid(Math.min(s.end, getTimelineDuration(state.segments))) }))
+      .filter(s => s.end > s.start)
+      .sort((a, b) => a.start - b.start)
+    if (!ordered.length) return null
+
+    // Where each cut lands once the ones before it have gone.
+    const joins = []
+    let removedBefore = 0
+    for (const s of ordered) {
+      joins.push(s.start - removedBefore)
+      removedBefore += s.end - s.start
+    }
+
+    pushUndo(label)
+    for (let i = ordered.length - 1; i >= 0; i--) {
+      const { start, end } = ordered[i]
+      state.segments = deleteRegion(state.segments, start, end)
+      state.markers = markersAfterDelete(state.markers, start, end)
+    }
+    smoothJoinsAt(joins)
+    if (mark) {
+      // A marker at every cut, so what was removed is still findable.
+      const dur = getTimelineDuration(state.segments)
+      const next = [...state.markers]
+      for (const t of joins) {
+        if (t > 0 && t < dur) next.push(createMarker(t))
+      }
+      state.markers = normalizeMarkers(next)
+    }
+    state.selection = null
+    const dur = getTimelineDuration(state.segments)
+    if (state.playhead > dur) state.playhead = dur
+    return { removed: ordered.length, seconds: removedBefore, joins }
+  }
+
   function performCopy() {
     if (!state.selection) return
-    const { start, end } = state.selection
-    const inner = segmentsInRange(state.segments, start, end)
-    appState.clipboard = inner.map(seg => ({ ...seg, outputStart: seg.outputStart - start }))
+    const { start, end } = selectionOnGrid()
+    toClipboard(clipOf(start, end))
   }
 
   function performPaste(position) {
     const doc = activeDocument.value
-    if (!appState.clipboard || !doc || editBlockedByProcessing()) return false
+    if (!hasClipboard.value || !doc || editBlockedByProcessing()) return false
     pushUndo('paste')
+    position = onGrid(position)
     // Pasting across documents brings in segments whose buffers belong to the
     // source document. Claim shared ownership so closing that document doesn't
     // free a buffer this one is now rendering from.
     const owned = buffersFor(doc.id)
-    for (const seg of appState.clipboard) {
+    let clip = currentClip.value.segments
+    if (doc.currentFile.channels === 1) {
+      // The clipboard keeps its stereo, for a paste into a stereo file.
+      const mono = clipToMono(clip, (length, sampleRate) => new AudioBuffer({ length, sampleRate, numberOfChannels: 1 }))
+      clip = mono.segments
+      for (const [id, peaks] of mono.peaks) setPeakCache(id, peaks)
+    }
+    for (const seg of clip) {
       if (!seg.sourceBufferId) continue
       owned.add(seg.sourceBufferId)
       if (!bufferPool.has(seg.sourceBufferId) && seg.sourceBuffer) {
         poolSet(seg.sourceBufferId, seg.sourceBuffer)
       }
     }
-    state.segments = insertSegments(state.segments, position, appState.clipboard)
+    state.segments = insertSegments(state.segments, position, clip)
+    state.markers = markersAfterInsert(state.markers, position, getTimelineDuration(clip))
+    smoothJoinsAt([position, position + getTimelineDuration(clip)])
     return true
   }
 
@@ -921,15 +1203,233 @@ export function useEditorState() {
     return bufferId
   }
 
+  /** Set the file's channel count after a whole-file replace changed it. Undo restores the old one. */
+  function setFileChannels(channels, docId = appState.activeDocumentId) {
+    const doc = getDocument(docId)
+    if (doc) doc.currentFile.channels = channels
+  }
+
+  /**
+   * Make a mono file stereo: the count alone, no audio. A clip with fewer
+   * channels than its file already plays and renders on every one of them
+   * (sourceChannelData), so a second copy of the samples would only cost memory.
+   */
+  function performMakeStereo() {
+    if (activeDocument.value?.currentFile?.channels !== 1 || editBlockedByProcessing()) return false
+    pushUndo('the conversion to stereo')
+    setFileChannels(2)
+    return true
+  }
+
+  // ── Markers ────────────────────────────────────────────────────────────────
+  // A marker is a point or a range (audio/markers.js). Points annotate;
+  // ranges are the slices that export and split act on. Nothing is derived
+  // from the space between two markers.
+
+  /** The marked ranges, in order — the slices. */
+  const ranges = computed(() => rangesOf(state.markers))
+
+  /**
+   * Resolve a requested marker time.
+   *
+   * ⚠ ALWAYS ON THE SAMPLE GRID. A marker is a cut point and a cut can only
+   * fall between two samples; left sub-sample it is rounded by every consumer
+   * in turn, and a slice export came out a sample long per cut.
+   *
+   * Zero-crossing snapping rides on `edgeSettings.snapMarkersZero`, the
+   * markers' own switch in Selection Edges — NOT `snapZero`, which is the
+   * selection's. They are separate settings with separate defaults (markers
+   * on, selection off), and the waveform's drag preview resolves a dragged
+   * marker with `snapMarkerTime`, which reads the markers' switch; reading
+   * the selection's here made the preview and the commit disagree in both
+   * directions at once.
+   */
+  function placeMarkerTime(time) {
+    const dur = totalDuration.value
+    const clamped = Math.max(0, Math.min(time, dur))
+    // ⚠ snapMarkersZero, NOT snapZero. This read the SELECTION's switch, so
+    // with the shipping defaults (markers on, selection off) a drag snapped
+    // in the preview and committed the raw pointer time — and with the two
+    // the other way round a marker followed the pointer and then jumped to a
+    // zero crossing on release, ignoring its own switch either way.
+    if (!edgeSettings.snapMarkersZero) return onGrid(clamped)
+    const sampleRate = state.currentFile?.sampleRate
+    if (!(sampleRate > 0)) return onGrid(clamped)
+    const zero = zeroCrossingNear(state.segments, clamped, 'nearest', { sampleRate, duration: dur })
+    return onGrid(zero ?? clamped)
+  }
+
+  /** Commit a new marker set under one undo step. Returns whether it changed. */
+  function commitMarkers(next, label) {
+    if (!activeDocument.value || editBlockedByProcessing()) return false
+    pushUndo(label)
+    state.markers = next
+    return true
+  }
+
+  /** A point at `time`. Returns its id, or null when one is already there. */
+  function dropMarker(time = state.playhead, { name = '' } = {}) {
+    if (!activeDocument.value || totalDuration.value <= 0) return null
+    const marker = createMarker(placeMarkerTime(time), { name })
+    const next = addMarkerTo(state.markers, marker)
+    // addMarker collapses onto a coincident point, so an unchanged length
+    // means there was already one here and this was a no-op.
+    if (next.length === state.markers.length) return null
+    return commitMarkers(next, 'add marker') ? marker.id : null
+  }
+
+  /**
+   * One range over the selection.
+   *
+   * ⚠ ONE RANGE, NOT TWO POINTS. Cool Edit: "The easiest way to make a range
+   * is to highlight a selection in the waveform. Then add a cue" (p. 88).
+   * The points-only model had to drop a marker at each edge and leave the
+   * user to infer that the span between them was a thing.
+   */
+  function addRangeFromSelection(name = '') {
+    if (!state.selection || !activeDocument.value) return null
+    const { start, end } = state.selection
+    const marker = createMarker(placeMarkerTime(start), { end: placeMarkerTime(end), name })
+    if (!isRange(marker) || marker.end <= marker.start) return null
+    return commitMarkers(addMarkerTo(state.markers, marker), 'add range') ? marker.id : null
+  }
+
+  const hasMarker = id => state.markers.some(m => m.id === id)
+
+  function deleteMarker(id) {
+    if (!hasMarker(id)) return false
+    return commitMarkers(removeMarker(state.markers, id), 'delete marker')
+  }
+
+  function clearMarkers() {
+    if (state.markers.length === 0) return false
+    return commitMarkers([], 'clear markers')
+  }
+
+  function renameMarkerById(id, name) {
+    if (!hasMarker(id)) return false
+    return commitMarkers(renameMarker(state.markers, id, name), 'rename marker')
+  }
+
+  /** Move a marker bodily; a range keeps its length. */
+  /**
+   * True when `next` leaves marker `id` exactly where it already is.
+   *
+   * ⚠ MOVING A MARKER NOWHERE MUST NOT COST AN UNDO STEP. The helpers in
+   * markers.js always build a fresh array, so identity says nothing (the way
+   * it does for makeRange), and the history is capped at 50 and budgeted by
+   * bytes — empty steps silently evict real work. Three paths arrive here
+   * having changed nothing: a release after a drag too small to cross a
+   * sample, a typed value equal to the current one, and — the one the
+   * component cannot see — a real drag that SNAPPING pulls back to the
+   * zero crossing it started from.
+   */
+  function markerUnmoved(next, id) {
+    const before = state.markers.find(m => m.id === id)
+    const after = next.find(m => m.id === id)
+    return !!before && !!after && before.start === after.start && before.end === after.end
+  }
+
+  function setMarkerTime(id, start) {
+    if (!hasMarker(id)) return false
+    const next = moveMarker(state.markers, id, placeMarkerTime(start))
+    if (markerUnmoved(next, id)) return false
+    return commitMarkers(next, 'move marker')
+  }
+
+  /** Drag one edge of a range. `edge` is 'start' or 'end'. */
+  function setMarkerEdgeTime(id, edge, time) {
+    if (!hasMarker(id)) return false
+    const next = setMarkerEdge(state.markers, id, edge, placeMarkerTime(time))
+    if (markerUnmoved(next, id)) return false
+    return commitMarkers(next, 'move marker edge')
+  }
+
+  /** Cool Edit's Make Range (p. 89): the end runs to the next marker. */
+  function convertToRange(id) {
+    const next = makeRange(state.markers, id, totalDuration.value)
+    if (next === state.markers) return false
+    return commitMarkers(next, 'make range')
+  }
+
+  /** Cool Edit's Make Point (p. 89): the start survives. */
+  function convertToPoint(id) {
+    const marker = state.markers.find(m => m.id === id)
+    if (!marker || !isRange(marker)) return false
+    return commitMarkers(makePoint(state.markers, id), 'make point')
+  }
+
+  /** Cool Edit's Merge (p. 90): one range spanning the earliest and latest. */
+  function mergeMarkerIds(ids) {
+    const next = mergeMarkers(state.markers, ids)
+    if (next === state.markers) return false
+    return commitMarkers(next, 'merge markers')
+  }
+
+  /** Replace the whole set — label import. Returns how many were KEPT. */
+  function setMarkers(markers, label = 'import markers') {
+    if (!activeDocument.value) return 0
+    const kept = clampMarkers(markers, totalDuration.value)
+    return commitMarkers(kept, label) ? kept.length : 0
+  }
+
+  /**
+   * Add a range per found phrase — Cool Edit's "Find Phrases and Mark"
+   * (manual p. 76), which marks "non-silent regions as Basic cues in the Cue
+   * List". `spans` are in timeline seconds.
+   *
+   * ⚠ ADDS, AND SKIPS WHAT IS ALREADY THERE. Cool Edit adds to the list, and
+   * so does this — a narrator's hand-made ranges elsewhere in the file survive
+   * a scan. But tuning the detector means scanning the same stretch again and
+   * again, and a plain add would pile up a duplicate set each time, so a span
+   * matching a range already present is skipped. Re-scanning with the same
+   * settings therefore changes nothing and costs no undo step.
+   *
+   * ⚠ THE RANGES ARE LEFT UNNAMED, deliberately. A name is appended to the
+   * exported file name, so naming them "Phrase 1" would turn `ch04 1.wav` into
+   * `ch04 1 Phrase 1.wav` — the sequence number already says which is which.
+   *
+   * @returns {number} how many were added
+   */
+  function addPhraseRanges(spans, label = 'find phrases') {
+    if (!activeDocument.value || editBlockedByProcessing()) return 0
+    const existing = state.markers.filter(isRange)
+    const fresh = []
+    for (const span of spans) {
+      const start = placeMarkerTime(span.start)
+      const end = placeMarkerTime(span.end)
+      if (!(end - start > MARKER_EPSILON)) continue
+      const duplicate = existing.some(m =>
+        Math.abs(m.start - start) < MARKER_EPSILON && Math.abs(m.end - end) < MARKER_EPSILON)
+      if (duplicate) continue
+      fresh.push(createMarker(start, { end }))
+    }
+    if (!fresh.length) return 0
+    const next = clampMarkers(
+      normalizeMarkers([...state.markers, ...fresh]), totalDuration.value)
+    return commitMarkers(next, label) ? fresh.length : 0
+  }
+
+  /**
+   * Cut the timeline at every marker edge — the owner's "convert markers to
+   * splits". A range contributes both of its edges, a point its one.
+   *
+   * Splitting inserts boundaries without changing any duration, so the
+   * markers themselves do not move. Splitting a CLONE first means a split
+   * that cuts nothing also costs no undo step, and keeps
+   * recalcOutputStarts — which writes outputStart in place — off the live
+   * segments until there is something worth undoing.
+   */
+
   // ── Selection ──────────────────────────────────────────────────────────────
   function setSelection(start, end) {
     if (start === end) {
       state.selection = null
       return
     }
-    const s = Math.min(start, end)
-    const e = Math.max(start, end)
-    state.selection = { start: s, end: e }
+    const s = onGrid(Math.min(start, end))
+    const e = onGrid(Math.max(start, end))
+    state.selection = e > s ? { start: s, end: e } : null
   }
 
   function clearSelection() {
@@ -1094,13 +1594,20 @@ export function useEditorState() {
 
   // ── Toast ──────────────────────────────────────────────────────────────────
   let toastId = 0
-  /** `tone: 'warn'` shows a warning icon instead of the tick. */
-  function showToast(message, duration = 3000, { tone = 'ok' } = {}) {
+  /**
+   * `tone: 'warn'` shows a warning icon instead of the tick. `action`
+   * (`{ label, run }`) adds a button, which also closes the toast.
+   */
+  function showToast(message, duration = 3000, { tone = 'ok', action = null } = {}) {
     const id = ++toastId
-    appState.toasts.push({ id, message, tone })
+    appState.toasts.push({ id, message, tone, action })
     setTimeout(() => {
       appState.toasts = appState.toasts.filter(t => t.id !== id)
     }, duration)
+  }
+
+  function dismissToast(id) {
+    appState.toasts = appState.toasts.filter(t => t.id !== id)
   }
 
   return {
@@ -1166,12 +1673,36 @@ export function useEditorState() {
     performTrimBefore,
     performTrimAfter,
     performSilence,
-    performSplit,
-    performSplitAtSelectionEdges,
+    performInsertSilence,
+    setFileChannels,
+    performMakeStereo,
     performCut,
     performCopy,
     performPaste,
+    performCopyToNew, performDeleteSpans,
+    performPasteToNew,
+    selectClip,
+    toggleKeepClip,
+    removeClip,
+    clearClips,
+    clipOnlyBytes,
     replaceRegion,
+
+    // Markers
+    ranges,
+    dropMarker,
+    addRangeFromSelection,
+    deleteMarker,
+    clearMarkers,
+    renameMarkerById,
+    setMarkerTime,
+    setMarkerEdgeTime,
+    convertToRange,
+    convertToPoint,
+    mergeMarkerIds,
+    setMarkers,
+    addPhraseRanges,
+    smoothJoinsAt,
 
     // Selection / Playhead
     setSelection,
@@ -1203,5 +1734,6 @@ export function useEditorState() {
 
     // Toast
     showToast,
+    dismissToast,
   }
 }

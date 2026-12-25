@@ -20,7 +20,7 @@ import { useBackDismiss } from '../../ui/backDismiss.js'
  */
 const {
   state, documents, activeDoc, undo, redo, canUndo, canRedo, hasFile,
-  documentHasUnsavedWork,
+  documentHasUnsavedWork, totalDuration,
 } = useEditorState()
 const { promptForFiles } = useFileImport()
 const { saveDocument, saveDocumentAs, isSaving } = useFileSave()
@@ -34,7 +34,7 @@ const meta = computed(() => {
     f.name.split('.').pop().toUpperCase(),
     `${+(f.sampleRate / 1000).toFixed(1)} kHz`,
     channels,
-    formatDuration(f.duration),
+    formatDuration(totalDuration.value),   // the timeline, as the desktop header does
   ].join(' · ')
 })
 

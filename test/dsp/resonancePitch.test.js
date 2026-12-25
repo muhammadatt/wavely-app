@@ -24,6 +24,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import {
   ResonanceKernel,
   processResonanceBuffer,
@@ -212,7 +213,7 @@ const UNPROTECTED = {
 
 // ── Reason 1: what pitch movement does to a per-bin dynamic suppressor ───────
 
-test('reason 1 exists: vibrato drives amplitude modulation when unprotected', () => {
+test('reason 1 exists: vibrato drives amplitude modulation when unprotected', slow, () => {
   const sig = pitched(VIBRATO)
   const wet = processResonanceBuffer([sig], SR, { ...RESONANCE_KERNEL_DEFAULTS, ...UNPROTECTED })
     .channelData[0].subarray(LATENCY)
@@ -266,7 +267,7 @@ test('harmonic protection answers reason 1 completely, on both contours', () => 
 
 // ── What that costs ─────────────────────────────────────────────────────────
 
-test('THE COST: protection on, the suppressor removes nothing from pitched material', () => {
+test('THE COST: protection on, the suppressor removes nothing from pitched material', slow, () => {
   // NOT AN APPROVAL. A record of measured behaviour, so that a change to the
   // reference has a number to move.
   //
@@ -312,7 +313,7 @@ test('the one regime that works is unpitched material', () => {
 
 // ── The two couplings the log-frequency work only half fixed ────────────────
 
-test('detection strength still depends on the speaker\'s pitch', () => {
+test('detection strength still depends on the speaker\'s pitch', slow, () => {
   // Clamping the lifter cutoff removed the coupling THROUGH THE CUTOFF. A
   // second one survives it: F0 90 and F0 150 run an identical cutoff and still
   // differ by more than an order of magnitude, because how far a defect
@@ -330,7 +331,7 @@ test('detection strength still depends on the speaker\'s pitch', () => {
   )
 })
 
-test('detection still falls away above 4 kHz, and is flat below it', () => {
+test('detection still falls away above 4 kHz, and is flat below it', slow, () => {
   // The spread kernel is a constant width in octaves now, which is what took
   // 500 Hz-4 kHz flat. The cepstral reference's OWN smoothing scale is still
   // uniform in Hz, and it tracks the noise floor upward where the harmonics are

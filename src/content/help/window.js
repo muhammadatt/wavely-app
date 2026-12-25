@@ -5,7 +5,7 @@
  * Every plugin window carries them (FloatingWindow), so they are written once
  * here rather than in each page. The help tour shows the WHOLE window, header
  * and footer included (owner, November 2026: DELTA is how you check the
- * De-Esser, Reso Tame and the Plosive Tamer, and several pages tell the reader
+ * Satin De-Esser, Reso Tame and the Plosive Tamer, and several pages tell the reader
  * to use ON / BYPASS — the faceplate-only picture the marketing pages use hid
  * both). A page gets an entry only for the controls its screenshot shows
  * (`npm run help:shots` records a box for each `data-help` id it finds), and a

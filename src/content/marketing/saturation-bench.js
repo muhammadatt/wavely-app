@@ -1,20 +1,20 @@
 export default {
   eyebrow: 'Multi-layer saturator',
-  headline: 'Build your own harmonic colour, layer by layer.',
+  headline: 'Build your own harmonic color, layer by layer.',
   pitch: [
-    'Warmth in the low mids, sheen on the vowels, grit on top — stack the flavours you want exactly where you want them.',
+    'Warmth in the low mids, sheen on the vowels, grit on top — stack the flavors you want exactly where you want them.',
   ],
   description: 'Stack up to four saturation layers in your browser, each with its own curve, band and drive: warmth, sheen or grit exactly where you want it. Free.',
   overviewTitle: 'Saturation, placed with precision',
   overview: [
-    'Saturation is how producers make a sound feel rich, warm and alive — a little harmonic colour in the low mids for body, sheen on the vowels for presence, grit on top for attitude. Different curves give different flavours, from smooth tube-like warmth to tape and edge.',
-    'Saturation Workbench stacks up to four layers, each with its own curve, frequency band, drive and pre-emphasis, so you can put exactly the colour you want exactly where you want it. Drive is calibrated to your recording, so every curve can be compared fairly at the same setting.',
+    'Saturation is how producers make a sound feel rich, warm and alive — a little harmonic color in the low mids for body, sheen on the vowels for presence, grit on top for attitude. Different curves give different flavors, from smooth tube-like warmth to tape and edge.',
+    'Saturation Workbench stacks up to four layers, each with its own curve, frequency band, drive and pre-emphasis, so you can put exactly the color you want exactly where you want it. Drive is calibrated to your recording, so every curve can be compared fairly at the same setting.',
   ],
   features: [
-    { title: 'Warmth, sheen or grit', text: 'choose exactly the colour you want' },
-    { title: 'Up to four layers', text: 'stack different flavours in one plugin' },
+    { title: 'Warmth, sheen or grit', text: 'choose exactly the color you want' },
+    { title: 'Up to four layers', text: 'stack different flavors in one plugin' },
     { title: 'Seven saturation curves', text: 'from smooth and tube-like to tape and edge' },
-    { title: 'Band-limited layers', text: 'colour only the frequencies you choose' },
+    { title: 'Band-limited layers', text: 'color only the frequencies you choose' },
     { title: 'Tape hysteresis', text: 'a tape model with real analog movement' },
     { title: 'Pre-emphasis', text: 'push a region into the curve without changing the tone' },
     { title: 'Fair comparisons', text: 'drive calibrated so curves can be judged side by side' },

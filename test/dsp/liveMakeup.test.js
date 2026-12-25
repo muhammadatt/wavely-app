@@ -17,6 +17,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { LA2AKernel, computeAutoMakeupDb , LA2A_LEGACY_PATCH } from '../../src/audio/la2aProcessor.js'
 import { FET1176Kernel, computeFET1176AutoMakeupDb } from '../../src/audio/fet1176Processor.js'
 
@@ -78,7 +79,7 @@ function runClosedLoop(kernel, x, knob) {
  *
  * The rendered file is unaffected: apply uses the offline solve.
  */
-test('LA Vintage 2A: converges on the offline solve with the loop closed', () => {
+test('LA Vintage 2A: converges on the offline solve with the loop closed', slow, () => {
   const x = material()
   // Without the emphasis pair the closed form is exact and is held to it.
   for (const peakReduction of [55, 70, 85]) {
@@ -127,7 +128,7 @@ test('with the emphasis pair the closed form stays within a documented 1.2 dB', 
   }
 })
 
-test('on ordinary material the closed form is well inside half a dB', () => {
+test('on ordinary material the closed form is well inside half a dB', slow, () => {
   /**
    * The counterweight to the test above, and the reason no correction gain is
    * applied to the preview path: the error is a SPREAD around zero whose sign

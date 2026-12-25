@@ -71,6 +71,14 @@ export function createInflator(audioContext) {
     input,
     output,
 
+    /**
+     * Samples the output currently lags the input by — 0 until the worklet
+     * is spliced in. The chain sums it so the playhead follows the audio.
+     */
+    getLatencySamples() {
+      return worklet ? INFLATOR_LATENCY_SAMPLES : 0
+    },
+
     setParam(name, value) {
       if (name in params) {
         params[name] = value

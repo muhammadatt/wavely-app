@@ -95,6 +95,7 @@ import spectralDenoise from './spectral-denoise.js'
 import loudness from './loudness.js'
 import manualEq from './manual-eq.js'
 import noiseReduction from './noise-reduction.js'
+import dereverb from './dereverb.js'
 import normalize from './normalize.js'
 import optoSmooth from './opto-smooth.js'
 import phatass from './phatass.js'
@@ -105,6 +106,7 @@ import saturationBench from './saturation-bench.js'
 import schepsParallel from './scheps-parallel.js'
 import softClipper from './soft-clipper.js'
 import spectrumAnalyzer from './spectrum-analyzer.js'
+import statistics from './statistics.js'
 import inflator from './inflator.js'
 import vocalSaturation from './vocal-saturation.js'
 import voicerx from './voicerx.js'
@@ -123,6 +125,7 @@ export const HELP = {
   loudness,
   'manual-eq': manualEq,
   'noise-reduction': noiseReduction,
+  dereverb,
   normalize,
   'opto-smooth': optoSmooth,
   phatass,
@@ -132,6 +135,7 @@ export const HELP = {
   'scheps-parallel': schepsParallel,
   'soft-clipper': softClipper,
   'spectrum-analyzer': spectrumAnalyzer,
+  statistics,
   'plugin-chain': pluginChain,
   'inflator': inflator,
   'vocal-saturation': vocalSaturation,

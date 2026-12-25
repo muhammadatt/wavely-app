@@ -108,9 +108,7 @@ That is about 25 lines per panel. With one `usePluginWindow(api)` helper, a guar
   - voxpressor/*, FilterShapePicker, FocusNodePanel
   - PresetMenu, ProcessingReportPanel (its report normalisation could move to `audio/reportModel.js`)
 - **Small operation composables proposed:**
-  - TrimPanel → `useTrim`
   - SplitPanel → `useSplit`
-  - SilencePanel: nothing to move.
 
 ## 3. Single-document assumptions (input to #2, per-file plugin state)
 

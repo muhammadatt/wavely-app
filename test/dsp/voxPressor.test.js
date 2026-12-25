@@ -9,6 +9,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { narration } from '../helpers/narration.js'
 import { LA2AKernel } from '../../src/audio/la2aProcessor.js'
 import { FET1176Kernel } from '../../src/audio/fet1176Processor.js'
@@ -292,12 +293,12 @@ test('aligned knobs do the same at any recording level', () => {
   assert.ok(a.peaksDb > 1 && a.bodyDb > 1, `defaults: peaks ${a.peaksDb.toFixed(2)}, body ${a.bodyDb.toFixed(2)}`)
 })
 
-test('the 1176 stage\'s makeup is exactly level-invariant', () => {
+test('the 1176 stage\'s makeup is exactly level-invariant', slow, () => {
   const makeups = LEVELS.map(levelDb => measure(narration(SR, { seconds: 12, levelDb }), { body: 0 }).r.peaksMakeupDb)
   assert.ok(Math.max(...makeups) - Math.min(...makeups) < 0.02, makeups.map(m => m.toFixed(3)).join(' / '))
 })
 
-test('a light Peaks takes the peaks and barely touches the voice, at every speed', () => {
+test('a light Peaks takes the peaks and barely touches the voice, at every speed', slow, () => {
   // ⚠ NOT AT THE DEFAULT. The Peaks scale is calibrated on the owner's two
   // clips (Peaks 3 ≈ 3 dB off their peaks, ≤ 0.04 dB of voice); this synthetic
   // narration is far peakier and gives up ~6 dB at 3.
@@ -343,7 +344,7 @@ test('the Body stage does not move when the Peaks makeup does', () => {
   assert.ok(worst < 0.01, `Body reduction moved ${worst.toFixed(4)} dB with 6 dB of Peaks makeup`)
 })
 
-test('makeup restores the source peak, and the voice comes out louder', () => {
+test('makeup restores the source peak, and the voice comes out louder', slow, () => {
   for (const { levelDb, x, params } of atDefaults) {
     const p = { ...params, peaksCeilingDb: db(peak(x)), bodyCeilingDb: db(peak(x)) }
     // Base rate: what was measured. The limiters hold the peak on the source's.
@@ -399,7 +400,7 @@ test('a stage is bypassed until the file is aligned, not run uncalibrated', () =
   assert.ok(Math.abs(aligned.bodyPeakReduction - 57.2) < 1e-9, `PR ${aligned.bodyPeakReduction}`)
 })
 
-test('the Peaks scale is linear in detector drive, Peaks 0 its first catch', () => {
+test('the Peaks scale is linear in detector drive, Peaks 0 its first catch', slow, () => {
   // The knob adds `PEAKS_DRIVE_PER_STEP_DB` of detector drive a step, on top
   // of the file's alignment; at 12:1 that is ~0.9 dB off the peaks a dB.
   const kp = v => toKernelParams({ ...VOX_DEFAULTS, peaks: v, alignDb: 2 })
@@ -475,7 +476,7 @@ test('the measurement solves the stages after Body on what each hears', () => {
   assert.equal(off.parallelMakeupDb, null)
 })
 
-test('each later stage does its job and none of them raises the source peak', () => {
+test('each later stage does its job and none of them raises the source peak', slow, () => {
   const x = narration(SR, { seconds: 12, levelDb: -24 })
   const sourcePeak = peak(x)
   const render = (panel) => {
@@ -623,7 +624,7 @@ test('BENCH: the parallel LA-2A swaps in with the same latency, measures, and ho
   assert.ok(db(peak(out[0])) - sourcePeakDb <= 1e-5, `LA-2A parallel: peak ${(db(peak(out[0])) - sourcePeakDb).toFixed(4)} dB over`)
 })
 
-test('the Parallel LA-2A renders as an LA Vintage 2A slot after VoxPressor (owner: keep them consistent)', async () => {
+test('the Parallel LA-2A renders as an LA Vintage 2A slot after VoxPressor (owner: keep them consistent)', slow, async () => {
   const { computeAutoMakeupPlan } = await import('../../src/audio/la2aProcessor.js')
   const { toKernelParams: la2aKp, LA2A_DEFAULTS } = await import('../../src/audio/effects/la2aParams.js')
   const x = narration(SR, { seconds: 12, levelDb: -24 })
@@ -656,7 +657,7 @@ test('the Parallel LA-2A renders as an LA Vintage 2A slot after VoxPressor (owne
   assert.ok(diffDb < -55, `VoxPressor's LA-2A vs the slot: ${diffDb.toFixed(1)} dB re signal`)
 })
 
-test('BENCH: the Parallel de-esser takes the copy\'s top end down, leaves the level, holds the peak', () => {
+test('BENCH: the Parallel de-esser takes the copy\'s top end down, leaves the level, holds the peak', slow, () => {
   const x = narration(SR, { seconds: 12, levelDb: -24 })
   const sourcePeakDb = db(peak(x))
   for (const parallelComp of ['1176', 'la2a']) {
@@ -676,7 +677,7 @@ test('BENCH: the Parallel de-esser takes the copy\'s top end down, leaves the le
   }
 })
 
-test('a Parallel move re-solves only Parallel: cached upstream, same answer as cold', async () => {
+test('a Parallel move re-solves only Parallel: cached upstream, same answer as cold', slow, async () => {
   const { clearVoxPressorMeasureCache } = await import('../../src/audio/voxPressorSolve.js')
   const x = narration(SR, { seconds: 12, levelDb: -24 })
   const cold = (panel) => {
@@ -717,7 +718,7 @@ test('De-ess Split: shares the Amount between the Duck and the EQ, 33 = the De-E
   const at = split => toKernelParams({ ...VOX_DEFAULTS, alignDb: 0, deEss: 60, deEssSplit: split }).deEss
   for (const s of [0, 33, 100]) {
     const { duck, amount } = splitAmount(60, s)
-    const w = deEsserKernel({ ...DE_ESSER_DEFAULTS, duck, amount })
+    const w = deEsserKernel({ ...DE_ESSER_DEFAULTS, mode: 'dynamic', duck, amount })
     const got = at(s)
     assert.equal(got.duck, w.duck, `duck at split ${s}`)
     assert.equal(got.amount, w.amount, `EQ amount at split ${s}`)
@@ -809,7 +810,7 @@ test('Peaks guide: knob mapping inverts the drive law and clamps to the travel',
   assert.equal(P.peaksGuideKnobs({ gapDb: 3, targetDriveDb: P.peaksDriveDb(-2), warnDriveDb: P.peaksDriveDb(14) }).target, 0)
 })
 
-test('Body guide: amber where the LA-2A averages BODY_GUIDE_EDGE_DB, red at BODY_GUIDE_WARN_DB; the Body knob never re-solves it', async () => {
+test('Body guide: amber where the LA-2A averages BODY_GUIDE_EDGE_DB, red at BODY_GUIDE_WARN_DB; the Body knob never re-solves it', slow, async () => {
   const S = await import('../../src/audio/voxPressorSolve.js')
   const P = await import('../../src/audio/effects/voxPressorParams.js')
   const x = narration(SR, { seconds: 12, levelDb: -22 })
@@ -898,7 +899,7 @@ test('Parallel Drive knob: 2 dB a step, LA-2A 0 / 4.5 / 10 = PR 38 / 56 / 78, th
   assert.equal(toKernelParams({ ...VOX_DEFAULTS, parallelComp: '1176' }).parallelDriveDb, -4)
 })
 
-test('Output ceiling: the output peak lands on it; SOURCE is bit-identical to no ceiling', () => {
+test('Output ceiling: the output peak lands on it; SOURCE is bit-identical to no ceiling', slow, () => {
   const x = narration(SR, { seconds: 12, levelDb: -24 })
   const panel = { peaks: 3, body: 4.75, deEss: 40, parallel: 35, density: 30 }
   const { params } = measure(x, panel)
@@ -961,7 +962,7 @@ test('Peaks SOFT: 4:1 starts catching where HARD does, takes less off and stays 
   }
 })
 
-test('Parallel solve: cached on its inputs, warm start lands on the cold answer, no guess is bit-identical', async () => {
+test('Parallel solve: cached on its inputs, warm start lands on the cold answer, no guess is bit-identical', slow, async () => {
   const S = await import('../../src/audio/voxPressorSolve.js')
   const x = narration(SR, { seconds: 12, levelDb: -22 })
   const alignDb = inputAlignDbFor([x], SR)
@@ -995,7 +996,7 @@ test('Parallel solve: cached on its inputs, warm start lands on the cold answer,
   for (const k of PAR) assert.deepEqual(none[k], mixCold[k], `no guess ${k}`)
 })
 
-test('Voice profile passed or measured: the same cache keys (a handed-back profile re-solves nothing)', async () => {
+test('Voice profile passed or measured: the same cache keys (a handed-back profile re-solves nothing)', slow, async () => {
   const S = await import('../../src/audio/voxPressorSolve.js')
   const P = await import('../../src/audio/effects/voxPressorParams.js')
   const x = narration(SR, { seconds: 12, levelDb: -22 })
@@ -1071,4 +1072,13 @@ test('Measurement caches are kept per owner: another copy measuring in between e
   const plain = S.measureVoxPressorGuides([a], SR, { ...kpFor(a, 'A'), owner: undefined })
   assert.deepEqual(plain.peaksGuide, gA.peaksGuide)
   assert.deepEqual(plain.bodyGuide, gA.bodyGuide)
+})
+
+test('the De-ess stage keeps the CLASSIC (DYNAMIC) de-esser whatever the De-Esser plugin defaults to', async () => {
+  // The De-Esser ships NATURAL (mode 'event'), whose softener params zero the
+  // Duck and EQ; VoxPressor runs no EVENT stage, so it must pin 'dynamic'.
+  const { toKernelParams: voxKernel, VOX_DEFAULTS } = await import('../../src/audio/effects/voxPressorParams.js')
+  const k = voxKernel({ ...VOX_DEFAULTS, alignDb: 0 })
+  assert.ok(k.deEssOn)
+  assert.ok(k.deEss.duck > 0, 'the De-ess stage would cut nothing')
 })

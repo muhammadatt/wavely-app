@@ -32,6 +32,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { processLA2ABuffer } from '../../src/audio/la2aProcessor.js'
 import { processSchepsBuffer } from '../../src/audio/schepsProcessor.js'
 import { processResonanceBuffer } from '../../src/audio/resonanceProcessor.js'
@@ -118,7 +119,7 @@ test('Scheps is BIT-EXACT at its wired pre-roll, because it holds that kernel', 
   assert.equal(diff, 0, `Scheps not exact: ${diff.toExponential(2)}`)
 })
 
-test('⚠ Reso Soothe is grid-phase limited, which a pre-roll cannot fix', () => {
+test('⚠ Reso Soothe is grid-phase limited, which a pre-roll cannot fix', slow, () => {
   // NOT A CONVERGENCE PROBLEM, WHICH IS WHY NO PRE-ROLL IS WIRED FOR IT. An
   // STFT reconstructs on a grid anchored at sample 0 of whatever it is handed,
   // so what decides agreement is the ABSOLUTE phase `(regionStart - preRoll) %
@@ -315,7 +316,7 @@ test('the input-alignment offset introduces no state, so the pre-roll still conv
   assert.ok(scheps < 1e-7, `Scheps with alignment not exact: ${scheps.toExponential(2)}`)
 })
 
-test('the pre-roll moves the measured makeup only at a hard level step', () => {
+test('the pre-roll moves the measured makeup only at a hard level step', slow, () => {
   /**
    * ⚠ A CROSS-BRANCH INVARIANT THAT NEITHER SIDE STATES ALONE.
    *

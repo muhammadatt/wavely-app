@@ -11,7 +11,7 @@ import { useEditorState } from '../composables/useEditorState.js'
 const { jobs, applyResumed, forget } = useServerJobs()
 const { appState } = useEditorState()
 
-const KIND_LABEL = { mastering: 'Mastering', noiseReduction: 'Noise Reduction' }
+const KIND_LABEL = { mastering: 'Mastering', noiseReduction: 'VoxClear AI Noise Reduction' }
 
 function waitText(entry) {
   if (entry.queuePosition != null) return `Waiting in line on the server (${entry.queuePosition} ahead)`

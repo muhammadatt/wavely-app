@@ -38,8 +38,14 @@ const URL_ = `http://localhost:${PORT}/`
 /** Command-palette search terms. These are the REGISTRY labels, not our names. */
 const PANELS = [
   'LA Vintage 2A', 'LA Classic 76', 'Soft Clipper', 'Scheps Parallel',
-  'Reso Soothe', 'EQ', 'Air Boost', 'De-Esser', 'Hi-Freq Limiter', 'PHATaSS', 'Saturation Bench', 'Cambridge Inflator', 'Tube Sat',
-  'Loudness Normalize', 'Auto Leveler', 'Plosive Tamer', 'Noise Reduction', 'Spectral Denoise', 'VoxPressor',
+  'Reso Soothe', 'EQ', 'Air Boost', 'Satin De-Esser', 'Hi-Freq Limiter', 'PHATaSS', 'Saturation Bench', 'Cambridge Inflator', 'Tube Sat',
+  'Loudness Normalize', 'Auto Leveler', 'Plosive Tamer', 'VoxClear AI Noise Reduction', 'SoftRoom Denoiser', 'DeReverb', 'VoxPressor',
+  // Rail panels, checked through the data-rail-panel hook ContextPanel tags
+  // the detail level with. They are here because a rail panel can throw at
+  // module scope exactly as a window can, and nothing else in the suite
+  // renders a component at all.
+  { name: 'Markers', rail: 'markers' },
+  { name: 'Beat Slicer', rail: 'beat-slicer' },
 ]
 
 function writeProbeWav(path) {
@@ -157,12 +163,17 @@ try {
   await page.getByText('Select All', { exact: false }).first().click()
   await page.waitForTimeout(600)
 
-  for (const name of PANELS) {
+  for (const entry of PANELS) {
+    // A bare name is a floating window; { name, rail } is a rail panel. Most
+    // are windows, so the common case stays a plain string.
+    const { name, rail } = typeof entry === 'string' ? { name: entry, rail: null } : entry
     const before = errors.length
     await page.keyboard.press('Control+k'); await page.waitForTimeout(250)
     await page.keyboard.type(name); await page.waitForTimeout(450)
-    await page.keyboard.press('Enter'); await page.waitForTimeout(3000)
-    const opened = await page.evaluate(() => !!document.querySelector('.win-frame'))
+    await page.keyboard.press('Enter'); await page.waitForTimeout(rail ? 1200 : 3000)
+    const opened = rail
+      ? await page.evaluate(id => !!document.querySelector(`[data-rail-panel="${id}"]`), rail)
+      : await page.evaluate(() => !!document.querySelector('.win-frame'))
     // The preset browser sits on the window's axis (FloatingWindow's header
     // grid + balanceHeader): null where the window has none.
     const offCentre = await page.evaluate(() => {
@@ -324,13 +335,14 @@ try {
       await page.keyboard.press('Enter'); await page.waitForTimeout(1500)
     }
     const chainWin = page.locator('.win-frame').filter({ hasText: 'EFFECT CHAIN' })
-    const dnWin = page.locator('.win-frame').filter({ hasText: 'SPECTRAL' })
+    const dnWin = page.locator('.win-frame').filter({ hasText: 'ROOM' })
     const addFromPicker = async (label) => {
       await chainWin.getByRole('button', { name: 'Add effect', exact: true }).dispatchEvent('click'); await page.waitForTimeout(300)
       await page.keyboard.type(label); await page.waitForTimeout(250)
       await page.keyboard.press('Enter'); await page.waitForTimeout(2000)
     }
-    const status = async () => ((await dnWin.locator('.dn-status').innerText().catch(() => '')) || '').trim()
+    // The status line's details live in its tooltip (one sentence on the face).
+    const status = async () => ((await dnWin.locator('.dn-status-text').first().getAttribute('title').catch(() => '')) || '').trim()
     const learned = async () => {
       for (let i = 0; i < 60; i++) {
         const t = await status()
@@ -343,7 +355,7 @@ try {
     try {
       await openOp('Effect Chain')
       await addFromPicker('Air Boost')
-      await addFromPicker('Spectral Denoise')
+      await addFromPicker('SoftRoom Denoiser')
       heard = await learned()
       const lamp = chainWin.locator('.pc-row').first().locator('button').filter({ hasText: /ON|BYPASS/ }).first()
       await lamp.dispatchEvent('click'); await page.waitForTimeout(400)
@@ -352,7 +364,7 @@ try {
       back = await status()
       await chainWin.locator('.pc-name').first().dispatchEvent('click'); await page.waitForTimeout(1200)
       const air = page.locator('.win-frame').filter({ hasText: /AIR/ })
-        .filter({ hasNotText: 'EFFECT CHAIN' }).filter({ hasNotText: 'SPECTRAL' })
+        .filter({ hasNotText: 'EFFECT CHAIN' }).filter({ hasNotText: 'ROOM DENOISE' })
       await air.locator('[role="slider"]').first().focus()
       await page.keyboard.press('ArrowUp'); await page.waitForTimeout(400)
       knob = await status()
@@ -368,14 +380,14 @@ try {
     }
     const fresh = errors.slice(before)
     const ok = /after AirBoost/.test(heard) && /changed/.test(stale) && /after AirBoost/.test(back)
-      && /changed/.test(knob) && /Track/.test(adaptive) && fresh.length === 0
+      && /changed/.test(knob) && /Following/.test(adaptive) && fresh.length === 0
     if (!ok) failures++
     const why = [
       /after AirBoost/.test(heard) ? '' : `did not learn through the slot ahead ("${heard}"); `,
       /changed/.test(stale) ? '' : `bypassing the slot ahead did not mark the profile out of date ("${stale}"); `,
       /after AirBoost/.test(back) ? '' : `turning it back on did not clear that ("${back}"); `,
       /changed/.test(knob) ? '' : `a knob ahead did not mark it out of date ("${knob}"); `,
-      /Track/.test(adaptive) ? '' : `ADAPTIVE should track, not go out of date ("${adaptive}"); `,
+      /Following/.test(adaptive) ? '' : `ADAPTIVE should track, not go out of date ("${adaptive}"); `,
     ].join('')
     console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Denoise in chain'.padEnd(16)} ${why}${fresh.join(' | ')}`)
   }
@@ -646,7 +658,7 @@ try {
    * test cannot see: pointer capture on the waveform, the long-press timer,
    * the ghost click it must swallow, and FloatingWindow turning into a sheet.
    * Measured before these existed: a drag on the waveform selected nothing,
-   * and lifting a long press ran the menu item under the finger (Split).
+   * and lifting a long press ran the menu item under the finger.
    */
   {
     const before = errors.length
@@ -829,11 +841,11 @@ try {
       await pp.waitForTimeout(3000)
       if (!/WAV/.test(await pp.locator('[data-testid=mobile-file-switcher]').innerText())) why.push('the header does not show the file; ')
       // Idle: ONE selection bar, as on the desktop — the buttons that need a
-      // selection are disabled, Select all and Split are not; the empty
-      // scrollbar rail is collapsed, and the total has centiseconds.
+      // selection are disabled and Select all is not; the empty scrollbar
+      // rail is collapsed, and the total has centiseconds.
       const idleBar = pp.locator('[data-testid=mobile-selection-bar]')
       const dis = n => idleBar.getByRole('button', { name: n, exact: true }).isDisabled()
-      if (!(await dis('Cut')) || !(await dis('Trim')) || await dis('Split') || await pp.locator('[data-testid=mobile-select-all]').isDisabled()) why.push('the idle selection bar does not disable exactly what needs a selection; ')
+      if (!(await dis('Cut')) || !(await dis('Trim')) || await pp.locator('[data-testid=mobile-select-all]').isDisabled()) why.push('the idle selection bar does not disable exactly what needs a selection; ')
       const railH = await pp.evaluate(() => document.querySelector('.wf-track')?.getBoundingClientRect().height ?? -1)
       if (!(railH >= 0 && railH <= 5)) why.push(`the unscrollable rail is ${railH}px, not collapsed; `)
       if (!/of \d+:\d\d\.\d\d/.test(await pp.locator('[data-testid=mobile-total]').innerText())) why.push('the total has no centiseconds; ')
@@ -894,7 +906,7 @@ try {
       await pp.waitForTimeout(400)
       if (!(await menu.count())) why.push('Effects did not open the menu; ')
       if (!(await row('LA Classic 76').count())) why.push('the menu does not list LA Classic 76; ')
-      if (!(await row('Split').count())) why.push('the menu does not list Split under Edit; ')
+      if (!(await row('Insert Silence').count())) why.push('the menu does not list Insert Silence under Edit; ')
       if (await row('Cut').count()) why.push('the menu lists Cut, which the selection bar holds; ')
       await menu.locator('input').fill('loud')
       await pp.waitForTimeout(150)
@@ -937,18 +949,6 @@ try {
       if (await tool.count()) why.push('Escape left the tool sheet open; ')
       if (!(await pp.locator('[data-testid=edge-start]').count())) why.push('Escape cleared the selection before closing the tool sheet; ')
       await pp.keyboard.press('Escape'); await pp.waitForTimeout(300)
-
-      // Split in the selection bar: at the playhead with nothing selected.
-      const segCount = () => pp.evaluate(async () =>
-        (await import('/src/composables/useEditorState.js')).useEditorState().state.segments.length)
-      await pp.evaluate(async () => {
-        const s = (await import('/src/composables/useEditorState.js')).useEditorState()
-        s.clearSelection(); s.setPlayhead(0.5)
-      })
-      const beforeSplit = await segCount()
-      await pp.locator('[data-testid=mobile-split]').click()
-      await pp.waitForTimeout(200)
-      if ((await segCount()) !== beforeSplit + 1) why.push('Split did not split at the playhead; ')
 
       // The Plugin Chain opens as a sheet with Apply on screen.
       await pp.locator('[data-testid=mobile-tab-chain]').click()

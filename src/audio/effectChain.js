@@ -36,6 +36,9 @@ export class EffectChain {
     // A plugin window outside the chain is open (see setSoloOpen).
     this.soloOpen = false
     this.listeners = new Set()
+    // Bumped whenever the path or a param changes (getLatencySeconds' cache).
+    this._latencyVersion = 0
+    this._latencyCache = null
     this.inputNode.connect(this.outputNode)
   }
 
@@ -146,6 +149,7 @@ export class EffectChain {
     const entry = this.effects.find(e => e.id === id)
     if (!entry) return
     entry.nodes.setParam(paramName, value)
+    this._latencyVersion++
   }
 
   getParam(id, paramName) {
@@ -175,7 +179,45 @@ export class EffectChain {
     return this.outputNode
   }
 
+  /** What is in the signal path now, in order: an audition alone, else the live slots. */
+  activeEntries() {
+    const auditioned = this.effects.filter(e => !e.member && e.enabled)
+    if (auditioned.length > 0) return auditioned
+    if (this.bypassed || this.soloOpen) return []
+    return this.effects.filter(e => e.member && e.enabled)
+  }
+
+  /**
+   * How far, in seconds, what is heard lags what the transport feeds in: the
+   * sum of every effect in the path. A node that knows its live latency
+   * (it can move with a setting, or be 0 until its worklet loads) reports it
+   * through `getLatencySamples`; otherwise the effect's nominal figure counts.
+   * The playhead is drawn this far behind the transport so it stays on the
+   * audio being heard (playback.js).
+   *
+   * Read several times a frame (the transport's tick and each scope's two
+   * halves), so the sum is cached: it is recomputed when the chain is rebuilt,
+   * a param moves, or the audio clock has advanced a render quantum — the
+   * last covers a worklet that finished loading in the meantime.
+   */
+  getLatencySeconds() {
+    const now = this.audioContext.currentTime
+    if (this._latencyCache && this._latencyCache.version === this._latencyVersion
+      && this._latencyCache.at === now) {
+      return this._latencyCache.seconds
+    }
+    let samples = 0
+    for (const entry of this.activeEntries()) {
+      const n = entry.nodes.getLatencySamples?.() ?? entry.effect.latencySamples ?? 0
+      if (Number.isFinite(n) && n > 0) samples += n
+    }
+    const seconds = samples / this.audioContext.sampleRate
+    this._latencyCache = { version: this._latencyVersion, at: now, seconds }
+    return seconds
+  }
+
   _rebuildChain() {
+    this._latencyVersion++
     this.inputNode.disconnect()
     for (const entry of this.effects) {
       // Only disconnect each effect's OUTPUT (its external hand-off to the next
@@ -186,11 +228,7 @@ export class EffectChain {
       entry.nodes.output.disconnect()
     }
 
-    // An audition plays alone; otherwise the chain's live slots, in order.
-    const auditioned = this.effects.filter(e => !e.member && e.enabled)
-    const active = auditioned.length > 0 ? auditioned
-      : this.bypassed || this.soloOpen ? []
-        : this.effects.filter(e => e.member && e.enabled)
+    const active = this.activeEntries()
 
     if (active.length === 0) {
       this.inputNode.connect(this.outputNode)

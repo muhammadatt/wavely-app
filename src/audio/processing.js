@@ -1,6 +1,8 @@
-import { getSegmentDuration } from './operations.js'
+import { getSegmentDuration, sourceChannelData } from './operations.js'
 import { applyGainSegments } from './dsp/autoLevel.js'
 import { playedSampleCount } from './dsp/fade.js'
+import { toMono } from './dsp/mono.js'
+import { mixChannels } from './dsp/channelMix.js'
 import { analysisWindow, analysedWholeRegion, regionPeakDb, voiceProfileSpans, concatChannelParts } from './analysisWindow.js'
 import { ensureLA2AWorklet } from './la2aWorkletLoader.js'
 import { LA2A_PREROLL_S } from './la2aProcessor.js'
@@ -43,6 +45,9 @@ import {
   resoOn, resoKernelParams, softenOn, softenStageKernelParams,
 } from './effects/deEsser.js'
 import { softenLatencySamples } from './deEsserSoftenStage.js'
+import { eventOn, eventKernelParams } from './deEsserParams.js'
+import { eventLatencySamples } from './dsp/eventDeEsser.js'
+import { ensureEventDeEsserWorklet } from './eventDeEsserWorkletLoader.js'
 import { ensureHFLimiterWorklet } from './hfLimiterWorkletLoader.js'
 import {
   HF_LIMITER_DEFAULTS,
@@ -111,6 +116,9 @@ import { MAX_ANALYSIS_SECONDS as HUM_MAX_ANALYSIS_SECONDS } from './dsp/humDetec
 import { ensureDenoiserWorklet } from './denoiserWorkletLoader.js'
 import { DENOISER_LATENCY_SAMPLES, denoiserPreRollS } from './denoiserProcessor.js'
 import { DENOISER_DEFAULTS, toKernelParams as toDenoiserKernelParams } from './effects/denoiser.js'
+import { ensureDereverbWorklet } from './dereverbWorkletLoader.js'
+import { DEREVERB_LATENCY_SAMPLES, DEREVERB_PREROLL_S } from './dereverbProcessor.js'
+import { DEREVERB_DEFAULTS, toKernelParams as toDereverbKernelParams } from './effects/dereverb.js'
 import { noiseFrameColumns } from './dsp/spectralDenoise.js'
 export { noiseFrameColumns }
 
@@ -141,12 +149,17 @@ export function renderRegionToBuffer(segments, start, end, sampleRate, channels)
     const sourceOffset = seg.sourceStart + (overlapStart - seg.outputStart)
     const destOffset = overlapStart - start
 
-    const sourceSampleStart = Math.floor(sourceOffset * sampleRate)
-    const destSampleStart = Math.floor(destOffset * sampleRate)
-    const copySamples = Math.floor((overlapEnd - overlapStart) * sampleRate)
+    // A piece runs from its own first sample to the NEXT piece's, both floored
+    // on the region's grid. Flooring its length by itself lost a sample
+    // whenever the fractions added up, and that hole, one zero between two
+    // pieces, is a click. The epsilon keeps a time that means sample n, and is
+    // stored as n − 1e-12, on n.
+    const sourceSampleStart = Math.floor(sourceOffset * sampleRate + 1e-6)
+    const destSampleStart = Math.floor(destOffset * sampleRate + 1e-6)
+    const copySamples = Math.floor((overlapEnd - start) * sampleRate + 1e-6) - destSampleStart
 
     for (let ch = 0; ch < channels; ch++) {
-      const srcData = seg.sourceBuffer.getChannelData(ch)
+      const srcData = sourceChannelData(seg.sourceBuffer, ch)
       // Clamp to actual buffer bounds, then bulk-copy via TypedArray.set().
       // This is orders of magnitude faster than a per-sample loop with
       // per-iteration bounds checks (effectively a memcpy vs. 32M JS calls).
@@ -383,6 +396,43 @@ export function renderFadeRegion(segments, start, end, { type, curve }, audioCon
       channelData.map(c => c.buffer),
     )
   })
+}
+
+/** The region as one channel (dsp/mono.js), as an AudioBuffer. */
+export function renderMono(segments, start, end, source, audioContext, sampleRate, channels) {
+  const mono = toMono(renderRegionToBuffer(segments, start, end, sampleRate, channels), source)
+  const buffer = audioContext.createBuffer(1, mono.length, sampleRate)
+  buffer.copyToChannel(mono, 0)
+  return buffer
+}
+
+function bufferOf(channelData, audioContext, sampleRate) {
+  const buffer = audioContext.createBuffer(channelData.length, channelData[0].length, sampleRate)
+  channelData.forEach((data, ch) => buffer.copyToChannel(data, ch))
+  return buffer
+}
+
+/** A region played backwards. */
+export function renderReversed(segments, start, end, audioContext, sampleRate, channels) {
+  // Only the samples that play: a render can carry a spare zero at its end,
+  // which would become a hole at the start.
+  const played = Math.max(1, playedSampleCount(end - start, sampleRate))
+  const data = renderRegionToBuffer(segments, start, end, sampleRate, channels)
+  return bufferOf(data.map(c => c.subarray(0, played).reverse()), audioContext, sampleRate)
+}
+
+/** A region with its polarity flipped. */
+export function renderInverted(segments, start, end, audioContext, sampleRate, channels) {
+  const data = renderRegionToBuffer(segments, start, end, sampleRate, channels)
+  for (const c of data) for (let i = 0; i < c.length; i++) c[i] = -c[i]
+  return bufferOf(data, audioContext, sampleRate)
+}
+
+/** A stereo region through the Channel Mixer. */
+export function renderChannelMix(segments, start, end, shares, audioContext, sampleRate) {
+  const data = renderRegionToBuffer(segments, start, end, sampleRate, 2)
+  const peak = mixChannels(data, shares)
+  return { buffer: bufferOf(data, audioContext, sampleRate), peak }
 }
 
 /**
@@ -1130,6 +1180,7 @@ export function measureDeEsserAutoAir(segments, start, end, params, sampleRate, 
     kernelParams: toDeEsserKernelParams(merged),
     resoParams: resoOn(merged) ? resoKernelParams(merged) : null,
     resoFrameSize: HF_RESO_FRAME_SIZE,
+    eventParams: eventOn(merged) ? eventKernelParams(merged) : null,
   }, sampleRate, channels)
 }
 
@@ -1246,6 +1297,44 @@ export const measurePhatassOutputMakeup = outputMakeupJob.run
 /** Terminate `owner`'s in-flight output-trim pass, if any; it rejects with `err.cancelled`. */
 export const cancelPhatassOutputMakeup = outputMakeupJob.cancel
 
+/**
+ * Every figure of the Statistics window for a region (`measureStatistics` in
+ * dsp/statistics.js). ⚠ ON A WORKER OF ITS OWN: the window may stay open beside
+ * a plugin, and its uncapped pass (~1 s a minute of stereo) would hold up every
+ * makeup measurement queued behind it in the shared one.
+ */
+const statisticsJob = ownedWorkerJob('measureStatistics', ['statistics'], 'statistics failed')
+export function measureRegionStatistics(segments, start, end, sampleRate, channels) {
+  return statisticsJob.run(segments, start, end, {}, sampleRate, channels).then(d => d.statistics)
+}
+
+/**
+ * Auto-Cue's scan over a region: `{ phrases, levels }`, phrases in REGION-LOCAL
+ * seconds. Pass `withLevels` to have Find Levels suggest the thresholds from
+ * the region itself and scan with them in the same pass.
+ *
+ * On the shared worker rather than its own: unlike Statistics this does not sit
+ * open beside a plugin — it is one scan on a click, and the user is waiting for
+ * it.
+ */
+const phrasesJob = ownedWorkerJob('findPhrases', ['phrases', 'levels'], 'phrase scan failed')
+export function findRegionPhrases(segments, start, end, settings, sampleRate, channels) {
+  return phrasesJob.run(segments, start, end, settings, sampleRate, channels)
+    .then(d => ({ phrases: d.phrases, levels: d.levels }))
+}
+/** Terminate the in-flight phrase scan, if any; it rejects with `err.cancelled`. */
+export const cancelRegionPhrases = phrasesJob.cancel
+
+/**
+ * The beat slicer's scan over a region: `{ transients, slices }`, both in
+ * REGION-LOCAL seconds.
+ */
+const transientsJob = ownedWorkerJob('findTransients', ['transients', 'slices'], 'the slice scan failed')
+export function findRegionTransients(segments, start, end, settings, sampleRate, channels) {
+  return transientsJob.run(segments, start, end, settings, sampleRate, channels)
+    .then(d => ({ transients: d.transients, slices: d.slices }))
+}
+
 /** Apply Air Band to a region. */
 export function applyAirBandRegion(segments, start, end, params, sampleRate, channels) {
   return applyWorkletRegion(segments, start, end, sampleRate, channels, {
@@ -1296,6 +1385,17 @@ export function applyDeEsserPluginRegion(segments, start, end, params, sampleRat
     // match a running preview, so with RESO on apply is close to the preview
     // rather than sample-identical.
     postStages: [
+      // EVENT mode: one gain per "s" (dsp/eventDeEsser.js) right after the
+      // softener, which then runs Air alone. Constant latency (the lookahead),
+      // trimmed with the rest; per-sample, so the render is sample-identical to
+      // a preview that started at the region (pre-roll aside).
+      ...(eventOn(merged) ? [{
+        ensureWorklet: ensureEventDeEsserWorklet,
+        processorName: 'event-de-esser-processor',
+        renderer: 'eventDeEsser',
+        kernelParams: eventKernelParams(merged),
+        latencySamples: eventLatencySamples(sampleRate),
+      }] : []),
       ...(resoOn(merged) ? [{
         ensureWorklet: ensureResonanceWorklet,
         processorName: 'resonance-processor',
@@ -1630,14 +1730,17 @@ export async function learnNoiseProfileRegion(
       worker.terminate()
       reject(err)
     }
-    worker.postMessage({ samples: mono, options: { mode, sampleRate, withFrames: columns > 0 } }, [mono.buffer])
+    // Where one span's samples end and the next's begin: AUTO's steadiness
+    // windows must not bridge two stretches of the file.
+    const joins = spanLengths.slice(0, -1).map((_, i) => spanLengths.slice(0, i + 1).reduce((a, b) => a + b, 0))
+    worker.postMessage({ samples: mono, options: { mode, sampleRate, withFrames: columns > 0, joins } }, [mono.buffer])
   })
 }
 
 
 /**
- * Apply Spectral Denoise to a region. The STFT delays the output by one frame,
- * rendered long and trimmed; the pre-roll (1 s LEARNED, 4 s ADAPTIVE) lets the
+ * Apply Spectral Denoise to a region. The STFT (and DISTANCE's deferred
+ * solve) delay the output by DENOISER_LATENCY_SAMPLES, rendered long and trimmed; the pre-roll (1 s LEARNED, 4 s ADAPTIVE) lets the
  * estimates settle as they have in the preview. Not chunked (prototype).
  */
 export function applyDenoiserRegion(segments, start, end, params, sampleRate, channels) {
@@ -1648,8 +1751,28 @@ export function applyDenoiserRegion(segments, start, end, params, sampleRate, ch
     kernelParams,
     latencySamples: DENOISER_LATENCY_SAMPLES,
     // ADAPTIVE's tracker needs ~2 s to settle on what the region opens with;
-    // LEARNED only the decision-directed estimate's 0.6 s.
-    preRollSamples: denoiserPreRollS(kernelParams.noiseMode) * sampleRate,
+    // LEARNED only the decision-directed estimate's 0.6 s; DISTANCE's WPE
+    // filter learns the room from nothing (4 s, the Dereverb plugin's).
+    preRollSamples: denoiserPreRollS(kernelParams.noiseMode, kernelParams.distanceMix) * sampleRate,
+  })
+}
+
+/**
+ * Apply Dereverb (online WPE) to a region. The STFT and the deferred solve
+ * delay the output by DEREVERB_LATENCY_SAMPLES, rendered long and trimmed. The
+ * filter starts from nothing, so DEREVERB_PREROLL_S of the audio before the
+ * region lets it learn the room first. ⚠ Not sample-identical to the preview,
+ * whose filter has learned from wherever playback started — both are the same
+ * room's filter, converging on the same answer (see DEREVERB_PREROLL_S). Not
+ * chunked: the filter's memory is long.
+ */
+export function applyDereverbRegion(segments, start, end, params, sampleRate, channels) {
+  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+    ensureWorklet: ensureDereverbWorklet,
+    processorName: 'dereverb-processor',
+    kernelParams: toDereverbKernelParams({ ...DEREVERB_DEFAULTS, ...params }),
+    latencySamples: DEREVERB_LATENCY_SAMPLES,
+    preRollSamples: Math.round(DEREVERB_PREROLL_S * sampleRate),
   })
 }
 

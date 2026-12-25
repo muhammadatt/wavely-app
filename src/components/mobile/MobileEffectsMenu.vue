@@ -2,6 +2,7 @@
 import { OPERATIONS } from '../../ui/registry.js'
 import { mobileMenuOperations, MOBILE_MENU_CATEGORY_ORDER } from '../../ui/mobileEffects.js'
 import { useOperationDispatch } from '../../composables/useOperationDispatch.js'
+import { useEditorState } from '../../composables/useEditorState.js'
 import { useMobileSheets } from '../../composables/useMobileSheets.js'
 import PluginPicker from '../PluginPicker.vue'
 import PlanBadge from '../ui/PlanBadge.vue'
@@ -16,10 +17,11 @@ import OfflineBadge from '../ui/OfflineBadge.vue'
  *
  * A row goes through useOperationDispatch as the desktop rail's do: a plugin
  * opens its window (the desktop faceplate as a bottom sheet, scaled), a rail
- * view — Trim, Split, Silence, Fade, Volume — opens in the shell's tool
+ * view — Fade, Volume, Insert Silence… — opens in the shell's tool
  * sheet. Rows carry the RENDER tag for an offline process and the plan tag.
  */
-const { dispatch } = useOperationDispatch()
+const { dispatch, isAvailable, unmetMessage } = useOperationDispatch()
+const { showToast } = useEditorState()
 const { closeEffectsMenu } = useMobileSheets()
 
 const pool = mobileMenuOperations(OPERATIONS)
@@ -27,7 +29,9 @@ const pool = mobileMenuOperations(OPERATIONS)
 function pick(id) {
   const op = pool.find(o => o.id === id)
   closeEffectsMenu()
-  dispatch(op)
+  // A one-tap edit (Reverse) has no panel to say what it needs. The menu closes
+  // either way: the toast would sit behind it, and the selection is made there.
+  if (!dispatch(op) && !isAvailable(op)) showToast(unmetMessage(op), 3000, { tone: 'warn' })
 }
 </script>
 

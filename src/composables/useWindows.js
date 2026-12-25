@@ -18,7 +18,7 @@ const openIds = reactive([])
 
 /**
  * Windows that may stay open beside anything: the analyzer reads whatever is
- * playing, and the Modula kit is a dev gallery. Every other window is a
+ * playing, Statistics measures the file, and the Modula kit is a dev gallery. Every other window is a
  * PLUGIN window, and plugin windows open in one of two groups:
  *
  *   the CHAIN group — the Plugin Chain window and the windows of the plugin
@@ -34,7 +34,7 @@ const openIds = reactive([])
  * plugins that are in the chain and plugins that are not open side by side
  * made it impossible to tell which Apply did what.
  */
-export const ALONGSIDE_WINDOW_IDS = new Set(['spectrum-analyzer', 'modula-kit'])
+export const ALONGSIDE_WINDOW_IDS = new Set(['spectrum-analyzer', 'statistics', 'modula-kit'])
 
 export const CHAIN_WINDOW_ID = 'plugin-chain'
 

@@ -59,6 +59,31 @@ test('with no margin (a mouse) the arithmetic is the old one', () => {
   assert.deepEqual(scrollBounds({ duration: DUR, widthPx: W, pps: W / DUR }), { min: 0, max: 0 })
 })
 
+test('a file longer than the canvas is wide in pixels still fits (no 1 px/s floor)', () => {
+  // 45 min on a 1700 px waveform needs ~0.63 px/s. A floor of 1 left the
+  // widest view at 1700 s, so zooming out stopped short of the whole file.
+  const dur = 45 * 60
+  const width = 1700
+  const pps = fitPixelsPerSecond({ duration: dur, widthPx: width })
+  assert.ok(pps < 1)
+  assert.ok(Math.abs(width / pps - dur) < 1e-6, 'the whole file is in view')
+  assert.deepEqual(scrollBounds({ duration: dur, widthPx: width, pps }), { min: 0, max: 0 })
+  const span = visibleSpan({ scrollLeft: 0, widthPx: width, pps, duration: dur })
+  assert.ok(Math.abs(span.end - dur) < 1e-6)
+})
+
+test('a long file fits with the touch edge margin too', () => {
+  const dur = 45 * 60
+  const width = 1700
+  const pps = fitPixelsPerSecond({ duration: dur, widthPx: width, gutterPx: G })
+  assert.ok(pps < 1)
+  assert.ok(Math.abs((width - 2 * G) / pps - dur) < 1e-6, 'the whole file is in view')
+  const b = scrollBounds({ duration: dur, widthPx: width, pps, gutterPx: G })
+  assert.ok(Math.abs(b.max - b.min) < 1e-9, 'one scroll position')
+  assert.ok(Math.abs((0 - b.min) * pps - G) < 1e-6, 'start drawn the margin in')
+  assert.ok(Math.abs(width - (dur - b.min) * pps - G) < 1e-6, 'end drawn the margin in')
+})
+
 test('fitted with a margin, the file is drawn the margin in from both sides', () => {
   const pps = fitPixelsPerSecond({ duration: DUR, widthPx: W, gutterPx: G })
   assert.equal(pps, (W - 2 * G) / DUR)

@@ -35,7 +35,7 @@
  *                        line by line (owner, November 2026). Short:
  *                        what it is and what it is modelled on, then what it adds
  *   features   [{ title, text }]  The numbered list under it, two columns,
- *                        10–12 items (owner, November 2026): a title of a few words and a one-line
+ *                        7–12 items (owner, December 2026): a title of a few words and a one-line
  *                        description in lower case with no full stop
  *   samples    [sample]  The before / after clips (see below)
  *   hotspots   [{ shot, text? }]  Controls on the screenshot, by help `shot` id;
@@ -90,7 +90,8 @@ import hfLimiter from './hf-limiter.js'
 import resonanceSuppressor from './resonance-suppressor.js'
 import humRemover from './hum-remover.js'
 import spectralDenoise from './spectral-denoise.js'
-import { HELP_META, helpSlug } from '../help/meta.js'
+import dereverb from './dereverb.js'
+import { HELP_META, helpSlug, helpSlugsFor } from '../help/meta.js'
 
 export const MARKETING = {
   'opto-smooth': optoSmooth,
@@ -111,6 +112,7 @@ export const MARKETING = {
   'resonance-suppressor': resonanceSuppressor,
   'hum-remover': humRemover,
   'spectral-denoise': spectralDenoise,
+  'dereverb': dereverb,
 }
 
 /** A page's URL segment: the help page's, the product name. */
@@ -123,7 +125,17 @@ export function marketingUrl(windowId) {
   return `/effects/${marketingSlug(windowId)}/`
 }
 
-const ID_BY_SLUG = new Map(Object.keys(MARKETING).map(id => [marketingSlug(id), id]))
+/**
+ * Every URL segment a page answers to: its slug, then the help page's
+ * `oldSlugs` (a product rename, e.g. Spectral Denoise → SoftRoom Denoiser), so old
+ * links and `?try=` / `?open=` links keep working. The build writes a copy of
+ * the page at each, its canonical link on the new one.
+ */
+export function marketingSlugsFor(windowId) {
+  return helpSlugsFor(windowId)
+}
+
+const ID_BY_SLUG = new Map(Object.keys(MARKETING).flatMap(id => marketingSlugsFor(id).map(slug => [slug, id])))
 
 /** The window id a URL segment names, or null. */
 export function marketingIdForSlug(slug) {
@@ -220,8 +232,21 @@ export function openUrl(windowId, handoffKey = null) {
 }
 
 /**
+ * `open=file`: the visitor's own file with NO effect opened — for a link that
+ * also carries a `#share=` chain (the invite page, src/invite/gift.js), whose
+ * card loads the chain once the file is in. Not an effect slug: no effect is
+ * named `file`.
+ */
+export const OPEN_FILE_ONLY = 'file'
+
+/** The open-with link for a file alone (`windowId` null in `openFromSearch`). */
+export function openFileUrl(handoffKey = null) {
+  return `/?open=${OPEN_FILE_ONLY}${handoffKey ? `&handoff=${encodeURIComponent(handoffKey)}` : ''}`
+}
+
+/**
  * What an open-with link asks for, or null: `{ windowId, title, handoff,
- * firstStep }`. `handoff` is only ever a key shaped like one
+ * firstStep }` (`windowId` and `title` null for `open=file`). `handoff` is only ever a key shaped like one
  * `newHandoffKey` makes, so the link cannot name anything else.
  */
 export function openFromSearch(search, devBuild = false) {
@@ -229,6 +254,10 @@ export function openFromSearch(search, devBuild = false) {
   try { params = new URLSearchParams(search || '') } catch { return null }
   const slug = params.get('open')
   if (!slug) return null
+  if (slug === OPEN_FILE_ONLY) {
+    const key = params.get('handoff')
+    return { windowId: null, title: null, handoff: key && /^[0-9a-f]{24}$/.test(key) ? key : null, firstStep: null }
+  }
   const windowId = marketingIdForSlug(slug)
   if (!windowId || !publishedMarketingIds(devBuild).includes(windowId)) return null
   const key = params.get('handoff')

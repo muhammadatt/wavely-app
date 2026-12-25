@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { FET1176Kernel, FET1176_KERNEL_DEFAULTS } from '../../src/audio/fet1176Processor.js'
 import { measureAt, fitK, curveFor, rmsResidual, FETISH_DEPTH_TABLE } from '../../scripts/fet-release-depth.mjs'
 
@@ -60,7 +61,7 @@ test('on, release t63 rises with depth; off, it does not move', () => {
   assert.ok(on[2].t63Ms / on[0].t63Ms > 1.5, 'and rise by more than measurement noise')
 })
 
-test('the fitter recovers a slope the kernel was rendered with', () => {
+test('the fitter recovers a slope the kernel was rendered with', slow, () => {
   const TRUE_K = 0.12
   const synth = curveFor({ releaseSchedule: 'depth', releaseDepthK: TRUE_K, release: 4, tailFraction: 0 },
     [{ depthDb: 6 }, { depthDb: 10 }, { depthDb: 14 }, { depthDb: 16 }])
@@ -83,7 +84,7 @@ test('the fitter recovers a slope the kernel was rendered with', () => {
  * instead and reaches any depth it likes. This pins that all four rows stay
  * reachable, because losing one takes the fit back to meaningless.
  */
-test('every reference row is reachable, so the fit is not an interpolation', () => {
+test('every reference row is reachable, so the fit is not an interpolation', slow, () => {
   const rows = curveFor({ releaseSchedule: 'depth', releaseDepthK: 0.138, tailFraction: 0 })
   assert.equal(rows.length, FETISH_DEPTH_TABLE.length)
   const reachable = rows.filter(r => r.ourT63Ms !== null).length
@@ -94,7 +95,7 @@ test('every reference row is reachable, so the fit is not an interpolation', () 
   assert.ok(FETISH_DEPTH_TABLE.at(-1).depthDb > 16.5)
 })
 
-test('a fixed release with the dial free cannot match the reference shape', () => {
+test('a fixed release with the dial free cannot match the reference shape', slow, () => {
   // The honest null hypothesis: not the shipping dial, the BEST fixed dial.
   let best = Infinity
   for (let dial = 1; dial <= 7; dial += 0.25) {

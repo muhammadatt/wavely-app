@@ -1,0 +1,18 @@
+
+Crisp.fm is a free, browser-based, audio editor and audio enhancement platform designed to help you quickly edit, fix or enhance audio files -- whether you need to clean up a noisy recording, adjust EQ, add warmth to a voice, or boost overall tone.
+
+In addition to a full-featured audio editor, crisp.fm comes with a free audio-enhancement effect suite to help you deliver crisp, studio-quality sound for audiobooks, podcast, and voice recordings:
+
+LA Vintage 2A - Modeled after the world famous LA2A opto-compressor, it instantly adds analog warmth and richness to vocals, synths, guitars and full mixes
+
+Parametric EQ - Boost clarity and sculpt your sound with a real-time 6-band parametric EQ
+
+PHATaSS (Pro-Harmonic Analog Tape Soft Saturator) - adds warm harmonics and fullness to vocals or full mixes
+
+Cambridge Inflator - Adds perceived loudness, depth, and detail to any source
+
+De-Esser - Quickly soften sibilance and smooth out harshness with our foolproof de-Esser
+
+Spectral Denoise - Instantly remove background noise and turn a bad recording into studio-quality sound
+
+All are free to use, with nothing to download or install (you don't even need an account).

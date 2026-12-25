@@ -20,7 +20,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { useEditorState } from './useEditorState.js'
 import { openSessionStore } from '../platform/sessionStore.js'
 import {
-  buildManifest, bufferIdsOf, hasUnsavedEdits, isRestorableManifest, orphanedBufferIds,
+  buildManifest, bufferIdsOf, worthKeeping, isRestorableManifest, orphanedBufferIds,
 } from '../audio/sessionSnapshot.js'
 import { computePeakCache } from '../audio/processing.js'
 import { isMobileDevice, memoryBudget } from '../platform/memoryBudget.js'
@@ -69,10 +69,13 @@ export function useSessionAutosave() {
   // A file a server job is working on is kept too, edits or not, so the
   // result has its file to land on after a reload (useServerJobs.js).
   const { pendingDocIds } = useServerJobs()
-  const keep = d => hasUnsavedEdits(d) || pendingDocIds.value.has(d.id)
+  // worthKeeping is hasUnsavedEdits PLUS work no save can write (markers) —
+  // see sessionSnapshot.js. A server job widens it further.
+  const keep = d => worthKeeping(d) || pendingDocIds.value.has(d.id)
 
   const signature = computed(() =>
-    appState.documents.map(d => `${d.id}:${d.revision}:${d.savedRevision}:${d.name}:${keep(d)}`).join('|'))
+    appState.documents.map(d =>
+      `${d.id}:${d.revision}:${d.savedRevision}:${d.name}:${keep(d)}:${d.markers?.length ?? 0}`).join('|'))
 
   async function start() {
     if (started) return

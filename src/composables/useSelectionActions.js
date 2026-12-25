@@ -1,10 +1,10 @@
 /**
- * The selection's quick actions — Cut, Copy, Paste, Silence, Trim, Split — shared by
+ * The selection's quick actions — Cut, Copy, Paste, Silence, Trim — shared by
  * the desktop SelectionBar and the mobile shell's action bar, so both run the
  * same operation with the same toast. Each is a no-op without its
  * precondition, and the toast fires only once the operation has run. Silence
- * and Trim run the registry's `quick` action, which the Trim / Silence panels
- * and the right-click menu use too.
+ * and Trim dispatch the registry's operations, as the rail and the right-click
+ * menu do.
  */
 import { computed, ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
@@ -25,7 +25,7 @@ if (typeof window !== 'undefined') {
 export function useSelectionActions() {
   const {
     state, hasSelection, hasClipboard, performCut, performCopy, performPaste, showToast,
-    totalDuration, performSplit, performSplitAtSelectionEdges, setPlayhead,
+    totalDuration, setPlayhead,
   } = useEditorState()
   const { dispatch } = useOperationDispatch()
 
@@ -50,25 +50,13 @@ export function useSelectionActions() {
   }
 
   function silence() {
-    dispatch(getOperation('silence'), { quick: true })
+    dispatch(getOperation('silence'))
   }
 
   function trim() {
-    dispatch(getOperation('trim'), { quick: true })
+    dispatch(getOperation('trim'))
   }
 
-  /**
-   * Split where the user is pointing: at both edges of the selection when
-   * there is one, else at the playhead — the Split panel's two modes, picked
-   * by what is on screen.
-   */
-  function split() {
-    if (hasSelection.value) {
-      if (performSplitAtSelectionEdges()) showToast('Split at selection edges')
-    } else if (performSplit()) {
-      showToast('Split at playhead')
-    }
-  }
 
   /** Seconds one nudge moves an edge: ~3 px at the current zoom, a round number. */
   const nudgeSeconds = computed(() => nudgeStep(viewPps.value))
@@ -83,5 +71,5 @@ export function useSelectionActions() {
     if (to !== null) setPlayhead(to)
   }
 
-  return { busy, copy, cut, paste, silence, trim, split, nudge, nudgeSeconds }
+  return { busy, copy, cut, paste, silence, trim, nudge, nudgeSeconds }
 }

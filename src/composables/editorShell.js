@@ -16,6 +16,9 @@ import { useWindows } from './useWindows.js'
 import { installPerFilePluginSettings } from './perFilePluginSettings.js'
 import { useMobileSheets } from './useMobileSheets.js'
 import { useFormFactor } from './useFormFactor.js'
+import { useTransientNav } from './useTransientNav.js'
+import { DEV_TUNING_PANELS } from '../devFlags.js'
+import { useMarkers } from './useMarkers.js'
 import { requestTogglePlayback } from '../ui/transportBus.js'
 import { createBackGuard } from '../platform/backGuard.js'
 import { takeEdgeSwipe, clearEdgeSwipe } from '../platform/edgeSwipe.js'
@@ -31,13 +34,21 @@ export function installEditorShell() {
     closeRail, openCommandPalette, closeCommandPalette, closeContextMenu,
     documents, cycleDocument, setActiveDocument, closeDocument,
     documentHasUnsavedWork, anyUnsavedWork, activeDoc, showToast,
+    dropMarker, editBlockedByProcessing,
   } = useEditorState()
+
+  // `]` / `[` step by hit; `}` / `{` extend the selection to one.
+  const { nextHit, prevHit, extendToNextHit, extendToPrevHit } = useTransientNav()
   installPerFilePluginSettings()
   const { promptForFiles } = useFileImport()
   const { saveDocument, saveDocumentAs } = useFileSave()
   const { closeTopWindow, anyWindowOpen } = useWindows()
   const { fileSheetOpen, closeFileSheet, effectsMenuOpen, closeEffectsMenu } = useMobileSheets()
   const { layout, isPhone } = useFormFactor()
+  // The export dialog is a scrim over everything, so it belongs on the Escape
+  // ladder and in `modalOpen` with the other dialogs. Its refs are
+  // module-level, so this instance sees the one the panel opened.
+  const { exportOpen, closeExport, isExporting } = useMarkers()
 
   const NUDGE_SECONDS = 1
   const NUDGE_SECONDS_COARSE = 5
@@ -58,6 +69,9 @@ export function installEditorShell() {
     // opens without focus, so the ladder closes it too.
     if (effectsMenuOpen.value) { closeEffectsMenu(); return true }
     if (fileSheetOpen.value) { closeFileSheet(); return true }
+    // Not while it is writing files: a half-written archive is worse than a
+    // dialog that will not close.
+    if (exportOpen.value) { if (!isExporting.value) closeExport(); return true }
     if (closeTopWindow()) return true
     if (appState.saveDialog) { appState.saveDialog = null; return true }
     if (appState.filesPanelOpen) { appState.filesPanelOpen = false; return true }
@@ -69,9 +83,13 @@ export function installEditorShell() {
     // throughout or every Shift-modified shortcut silently never fires.
     const key = e.key.toLowerCase()
     const inText = isTextField(e.target)
+    // ⚠ EVERY SCRIM BELONGS HERE. The export dialog was missing, so Ctrl+Z,
+    // M, Space, Delete and the bracket keys all reached the document under
+    // it — four undos took the markers to 0 while the dialog went on listing
+    // three rows and offering to export them.
     const modalOpen = anyWindowOpen.value || appState.commandPaletteOpen ||
       appState.contextMenu || appState.filesPanelOpen ||
-      appState.saveDialog || effectsMenuOpen.value
+      appState.saveDialog || effectsMenuOpen.value || exportOpen.value
 
     // Escape — close the top modal, then the selection, then the rail.
     if (e.key === 'Escape') {
@@ -177,6 +195,43 @@ export function installEditorShell() {
       e.preventDefault()
       if (e.target instanceof HTMLElement && e.target !== document.body) e.target.blur()
       requestTogglePlayback()
+      return
+    }
+
+    // M — drop a marker at the playhead. Unmodified, because it is the one
+    // marker action used often enough mid-listen to deserve a bare letter:
+    // the gesture is "hear the boundary, hit M, keep listening". Cool Edit
+    // gives its Add Cue the same treatment with F8 (manual p. 88).
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && key === 'm') {
+      // ⚠ GATED WITH THE PANELS. Markers are release: 'dev' in the registry,
+      // which hides the rail panel — but this shortcut and the waveform's
+      // marker lane reach the user on their own, so without this a production
+      // build let you drop markers you could see and drag but had no panel to
+      // name, list or export. A feature is hidden only when every way in is.
+      if (!DEV_TUNING_PANELS) return
+      e.preventDefault()
+      if (totalDuration.value <= 0) return
+      // Before the null, or a refusal during a render reports the wrong
+      // cause — see addPoint in useMarkers.js.
+      if (editBlockedByProcessing()) return
+      if (dropMarker() === null) showToast('There is already a marker here')
+      return
+    }
+
+    // ] and [ — step the playhead to the next / previous hit; } and { extend
+    // the selection to it. TwistedWave's "Move Cursor to Transient" and its
+    // Shift-Tab (manual §4.8), on different keys: see useTransientNav.js for
+    // why Tab itself is not available in a browser.
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && '[]{}'.includes(e.key)) {
+      // Hit navigation is the Beat Slicer's detector and calibration, so it
+      // is hidden with it.
+      if (!DEV_TUNING_PANELS) return
+      e.preventDefault()
+      if (editBlockedByProcessing()) return
+      const forward = e.key === ']' || e.key === '}'
+      const extend = e.key === '{' || e.key === '}'
+      if (extend) (forward ? extendToNextHit : extendToPrevHit)()
+      else (forward ? nextHit : prevHit)()
       return
     }
 

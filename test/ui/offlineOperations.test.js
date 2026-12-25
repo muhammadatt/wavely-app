@@ -30,6 +30,8 @@ test('the registry and the plan table agree on which operations are offline', ()
   const ops = registryEntries()
   assert.ok(ops['noise-reduction']?.offline)
   assert.ok(ops['auto-leveler']?.offline)
+  // Dereverb was offline (batch WPE) until it went online, live and chainable.
+  assert.ok(ops['dereverb']?.chain && !ops['dereverb'].offline)
   for (const [id, op] of Object.entries(ops)) {
     const featureOffline = op.feature ? FEATURES[op.feature]?.offline === true : false
     assert.equal(op.offline, featureOffline, `${id}: registry offline ≠ plan feature offline`)

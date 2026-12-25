@@ -4,7 +4,7 @@
  * Handles CPU-intensive audio processing tasks off the main thread.
  * Supports: normalize, loudnessNormalize, adjustVolume, fade, la2aAutoMakeup,
  * fet1176AutoMakeup, softClipperAutoMakeup, schepsAutoTrim, softClipperCeiling,
- * voiceProfile, measureLoudness, deEsserAutoAir, phatassWarmthReadout, phatassTapeMakeup,
+ * voiceProfile, measureLoudness, measureStatistics, deEsserAutoAir, phatassWarmthReadout, phatassTapeMakeup,
  * phatassOutputMakeup, renderChunk
  */
 import { computeAutoMakeupPlan } from '../audio/la2aProcessor.js'
@@ -15,6 +15,9 @@ import { computeSoftClipperAutoMakeupDb } from '../audio/softClipperProcessor.js
 import { measurePeakCeilingDb } from '../audio/ceilingPresets.js'
 import { measureVoiceProfile } from '../audio/voiceProfile.js'
 import { measureLoudness as measureLoudnessOf } from '../audio/dsp/loudness.js'
+import { measureStatistics as measureStatisticsOf } from '../audio/dsp/statistics.js'
+import { findPhrases as findPhrasesOf, suggestLevels } from '../audio/dsp/phraseDetect.js'
+import { findTransients as findTransientsOf, sliceSpans } from '../audio/dsp/transientDetect.js'
 import { renderLoudnessNormalize } from '../audio/dsp/loudnessNormalize.js'
 import { measureTopLossDb, autoAirDb } from '../audio/deEsserAutoAir.js'
 import { measureWarmthReadout, measureWarmthBandsSampled } from '../audio/phatassWarmthReadout.js'
@@ -72,6 +75,15 @@ self.onmessage = function (e) {
       break
     case 'measureLoudness':
       measureLoudness(channelData, sampleRate)
+      break
+    case 'measureStatistics':
+      measureStatistics(channelData, sampleRate)
+      break
+    case 'findPhrases':
+      findPhrases(channelData, sampleRate, params)
+      break
+    case 'findTransients':
+      findTransients(channelData, sampleRate, params)
       break
     case 'loudnessNormalize':
       loudnessNormalize(channelData, sampleRate, params)
@@ -174,13 +186,13 @@ function phatassWarmthReadout(channelData, sampleRate, params) {
 
 /**
  * The De-Esser's automatic Air: the chain's top-end loss over the analysis
- * window (softener plus the Reso pre-stage when it is in), and the Air amount
+ * window (softener, plus the EVENT and Reso stages when they are in), and the Air amount
  * it asks for — see deEsserAutoAir.js.
  */
 function deEsserAutoAir(channelData, sampleRate, params) {
   try {
-    const { kernelParams, resoParams = null, resoFrameSize = 512 } = params ?? {}
-    const lossDb = measureTopLossDb(channelData, sampleRate, kernelParams, resoParams, resoFrameSize)
+    const { kernelParams, resoParams = null, resoFrameSize = 512, eventParams = null } = params ?? {}
+    const lossDb = measureTopLossDb(channelData, sampleRate, kernelParams, resoParams, resoFrameSize, eventParams)
     postDone({ lossDb, airDb: autoAirDb(lossDb) })
   } catch (err) {
     postReply({ type: 'error', message: err.message })
@@ -320,6 +332,49 @@ function voiceProfile(channelData, sampleRate) {
 function measureLoudness(channelData, sampleRate) {
   try {
     postDone({ loudness: measureLoudnessOf(channelData, sampleRate) })
+  } catch (err) {
+    postReply({ type: 'error', message: err.message })
+  }
+}
+
+/**
+ * Auto-Cue's scan: the spans of the region that hold audio.
+ *
+ * `withLevels` also measures the region and suggests thresholds (Find Levels),
+ * which costs a full `measureStatistics` pass — so the plain scan does not pay
+ * for it. The phrases come back in REGION-LOCAL seconds; the caller offsets
+ * them, exactly as it does for every other region measurement.
+ */
+function findPhrases(channelData, sampleRate, params = {}) {
+  try {
+    const levels = params.withLevels
+      ? suggestLevels(measureStatisticsOf(channelData, sampleRate))
+      : null
+    const settings = params.withLevels && levels ? { ...params, ...levels } : params
+    postDone({ phrases: findPhrasesOf(channelData, sampleRate, settings), levels })
+  } catch (err) {
+    postReply({ type: 'error', message: err.message })
+  }
+}
+
+/**
+ * The beat slicer's scan: every hit in the region, and the slices they cut it
+ * into. Both in REGION-LOCAL seconds; the caller offsets them.
+ */
+function findTransients(channelData, sampleRate, params = {}) {
+  try {
+    const transients = findTransientsOf(channelData, sampleRate, params)
+    const totalS = (channelData[0]?.length ?? 0) / sampleRate
+    postDone({ transients, slices: sliceSpans(transients, totalS, params) })
+  } catch (err) {
+    postReply({ type: 'error', message: err.message })
+  }
+}
+
+/** The Statistics window's figures. Whole region, never capped, as measureLoudness is. */
+function measureStatistics(channelData, sampleRate) {
+  try {
+    postDone({ statistics: measureStatisticsOf(channelData, sampleRate) })
   } catch (err) {
     postReply({ type: 'error', message: err.message })
   }

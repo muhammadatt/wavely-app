@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { readTimelineEnvelope } from '../audio/timelineEnvelope.js'
+import { transportPositionFor } from '../audio/playback.js'
 import { createPeakHold, useMeterFrame } from '../components/meters/ballistics.js'
 
 /**
@@ -28,12 +29,24 @@ import { createPeakHold, useMeterFrame } from '../components/meters/ballistics.j
 export function useTimelineEnvelope() {
   const { state } = useEditorState()
   const scratch = { ahead: null, behind: null }
-  return function envelope(offsetSeconds, seconds, columns) {
+  // The side is named by where the window ENDS, not starts: a scope centred
+  // behind the playhead (by an effect's latency) reads its ahead half from a
+  // slightly negative offset, and must not share the behind half's scratch.
+  function envelope(offsetSeconds, seconds, columns) {
     if (!state.segments?.length) return null
-    const side = offsetSeconds < 0 ? 'behind' : 'ahead'
+    const side = offsetSeconds + seconds <= 1e-9 ? 'behind' : 'ahead'
     if (scratch[side]?.length !== columns) scratch[side] = new Float32Array(columns)
-    return readTimelineEnvelope(state.segments, state.playhead + offsetSeconds, seconds, columns, scratch[side])
+    // ⚠ Read around the TRANSPORT, not the playhead: the playhead is drawn on
+    // the heard audio, the chain's latency behind what the effects are fed
+    // (playback.js), and the scopes line their rings up with their input. Not
+    // playhead + latency: across a loop seam, or while the latency fills at
+    // the start, that is not where the transport is.
+    const at = transportPositionFor(state.playhead)
+    return readTimelineEnvelope(state.segments, at + offsetSeconds, seconds, columns, scratch[side])
   }
+  /** Where the playhead is now, so a scope can tell a seek from playback. */
+  envelope.playhead = () => state.playhead
+  return envelope
 }
 
 /** How far the playhead may have moved while stopped before the history no longer describes it. */

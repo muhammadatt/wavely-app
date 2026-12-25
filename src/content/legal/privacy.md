@@ -41,6 +41,8 @@ This policy explains what personal data crisp.fm collects, why, how long we keep
 
 **How you found us** (if you create an account): when you sign up we record where your visit came from — the name of the website that linked to us (for example `producthunt.com`, never the address of the page you were on), any campaign labels in the link you followed (such as `utm_source`), the first page of ours you opened, and when. We do not record your IP address or any identifier for this, and nothing is recorded if you never create an account.
 
+**Invite trials and onboarding answers** (if you sign up through a personal invite link such as `/hi/@name`): we record the free Pro trial on your account — when it starts and ends, the introductory offer attached to it and when that offer ends — and the handle in the link you followed. If you answer the short questions after signing up (what you record, where you record, what you want to fix, the tool you use now, how often you publish), we keep your answers with your account to choose which effects we show you. You can skip them; skipping changes nothing about the trial.
+
 **Saved presets and settings.** Effect presets and saved plugin chains you choose to save to your account.
 
 **Billing information** (if you subscribe): your plan, billing interval, subscription status and dates, and a Stripe customer ID. Card details are collected and stored by Stripe, not by us.

@@ -14,18 +14,34 @@
 import { ensureDenoiserWorklet } from '../denoiserWorkletLoader.js'
 import { createLevelTap } from './levelTap.js'
 import { DENOISE_DISPLAY_BANDS } from '../dsp/spectralDenoise.js'
+import { DENOISER_KERNEL_DEFAULTS, DENOISER_LATENCY_SAMPLES, distanceMixFor } from '../denoiserProcessor.js'
 
 export const DENOISER_DEFAULTS = {
   profile: null, // Float32Array |X|² per bin, from learnNoiseProfile
   noiseMode: 'learned', // 'learned' (the profile, frozen) | 'adaptive' (tracked, seeded from it)
   reduction: 12, // dB
   threshold: 3, // dB above the learned profile
-  smoothing: 50, // 0–100
+  smoothing: 100, // 0–100 (100 since December 2026: lower cut in and out in DELTA)
+  reverb: 0, // 0–100: late-reverb reduction, 0 = off (50 = the model's own estimate of the tail)
+  reverbDecay: null, // s: the room's measured decay (dsp/roomDecay.js), null = the kernel's 0.4 — never saved
+  // BENCH only, never saved: ROOM's speech-aware weight (denoiserProcessor.js, REVERB_WEIGHT_*).
+  roomFloor: 10, // % of the predicted tail kept where the sound is steady or rising
+  roomFall: 9, // dB below the recent peak at which all of the tail counts
+  echoStart: 46, // ms: where the predicted tail starts (whole hops; 46 = four, the shipping 50 ms)
+  transients: true, // the gain held to the burst on a click (kernel transientLocal), ON ships (owner, December 2026)
+  // REVERB on the panel: 0–100 (0.4 dB a step, distanceMixFor), online WPE
+  // dereverberation (the Dereverb plugin's) on the same STFT, before the
+  // noise gain. 0 = off.
+  distance: 0,
 }
 
 /** UI param name → kernel param name (toKernelParams). */
 const KERNEL_KEY = {
   profile: 'profile', noiseMode: 'noiseMode', reduction: 'reductionDb', threshold: 'thresholdDb', smoothing: 'smoothing',
+  reverb: 'reverbAmount', reverbDecay: 'reverbDecayS',
+  roomFloor: 'reverbWeightMin', roomFall: 'reverbWeightHiDb', echoStart: 'reverbLateS',
+  transients: 'transientLocal',
+  distance: 'distanceMix',
 }
 
 /** Map UI param names to kernel param names. */
@@ -36,6 +52,14 @@ export function toKernelParams(params) {
     reductionDb: params.reduction,
     thresholdDb: params.threshold,
     smoothing: params.smoothing,
+    reverbAmount: params.reverb ?? 0,
+    reverbDecayS: params.reverbDecay ?? DENOISER_KERNEL_DEFAULTS.reverbDecayS,
+    reverbWeightMin: (params.roomFloor ?? DENOISER_DEFAULTS.roomFloor) / 100,
+    reverbWeightHiDb: params.roomFall ?? DENOISER_DEFAULTS.roomFall,
+    reverbLateS: params.echoStart == null || params.echoStart === DENOISER_DEFAULTS.echoStart
+      ? DENOISER_KERNEL_DEFAULTS.reverbLateS : params.echoStart / 1000,
+    distanceMix: distanceMixFor(params.distance),
+    transientLocal: params.transients ? 1 : 0,
   }
 }
 
@@ -100,6 +124,14 @@ export function createDenoiser(audioContext) {
   return {
     input,
     output,
+
+    /**
+     * Samples the output currently lags the input by — 0 until the worklet
+     * is spliced in. The chain sums it so the playhead follows the audio.
+     */
+    getLatencySamples() {
+      return worklet ? DENOISER_LATENCY_SAMPLES : 0
+    },
 
     /**
      * Sends ONLY the changed param: the worklet gets a structured clone, so a

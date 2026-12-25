@@ -24,6 +24,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { slow } from '../slow.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -64,7 +65,7 @@ function section(out, ref) {
 // Generated on demand rather than skipped — see `ensureFetStimulus`.
 ensureFetStimulus()
 
-test('null reader: a compensated, saturator-free reference', () => {
+test('null reader: a compensated, saturator-free reference', slow, () => {
   const s = section(runSelftest(), 'synthclean')
 
   assert.match(s, /the no-compression GAIN is LINEAR/)
@@ -88,7 +89,7 @@ test('null reader: a compensated, saturator-free reference', () => {
   assert.match(s, /across \d+ Input positions/)
 })
 
-test('null reader: a true-input-gain reference with a saturator', () => {
+test('null reader: a true-input-gain reference with a saturator', slow, () => {
   // ⚠ synthdirty PINS THE LEGACY tanh. It used to ride on the kernel defaults,
   // and when the measured polynomial replaced them the case went degenerate —
   // the new curve is 4th/5th order and makes almost nothing at these levels, so
@@ -106,7 +107,7 @@ test('null reader: a true-input-gain reference with a saturator', () => {
   assert.match(s, /INPUT IS A REAL GAIN/)
 })
 
-test('gain reduction is measured within one capture, not across two', () => {
+test('gain reduction is measured within one capture, not across two', slow, () => {
   const s = section(runSelftest(), 'synthdirty')
   // ⚠ The regression: comparing null3's mean gain to null1's carried the
   // insertion gain and reported −22.63 dB where the truth is ~11. The GR column
@@ -117,7 +118,7 @@ test('gain reduction is measured within one capture, not across two', () => {
   assert.ok(deepest > 8 && deepest < 14, `deepest reduction read as ${deepest} dB, expected ~11`)
 })
 
-test('the shaper-position test finds our own topology', () => {
+test('the shaper-position test finds our own topology', slow, () => {
   // ⚠ Our saturator sits AFTER the gain cell, so the test must say so on our
   // own kernel. The first version of it just asked whether H2 changed at all,
   // which cannot separate the two hypotheses on a reference whose Input is a
@@ -129,7 +130,7 @@ test('the shaper-position test finds our own topology', () => {
   assert.ok(Number(m[2]) < Number(m[1]) / 10, `after-cell error ${m[2]} not decisively below before-cell ${m[1]}`)
 })
 
-test('the open-gain guard tolerates a compressing second tone', () => {
+test('the open-gain guard tolerates a compressing second tone', slow, () => {
   // ⚠ The equality version of this guard cried "the quietest tone is itself
   // compressing" whenever the SECOND tone compressed — which is normal and
   // expected in null3. It is a slope test now.
@@ -137,7 +138,7 @@ test('the open-gain guard tolerates a compressing second tone', () => {
   assert.doesNotMatch(out, /THE QUIETEST TONE IS ITSELF COMPRESSING/)
 })
 
-test('a static law extrapolated past its data says so', () => {
+test('a static law extrapolated past its data says so', slow, () => {
   // ⚠ null1 and null3 sit at different Input positions, so their output level
   // ranges need not overlap — and when they do not, the law is extrapolated and
   // the residual is partly fit error. Silence there would read as measurement.
@@ -146,7 +147,7 @@ test('a static law extrapolated past its data says so', () => {
   assert.match(s, /sit outside null1's measured level range/)
 })
 
-test('a bypassed capture is caught, and a transparent one is not mistaken for it', () => {
+test('a bypassed capture is caught, and a transparent one is not mistaken for it', slow, () => {
   const out = runSelftest()
 
   // synthbypass's null4 IS the raw stimulus.

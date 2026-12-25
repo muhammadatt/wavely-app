@@ -2,49 +2,30 @@
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useEditorState } from '../composables/useEditorState.js'
 import { useOperationDispatch } from '../composables/useOperationDispatch.js'
-import { operationsIn } from '../ui/registry.js'
+import { operationsIn, groupedOperations, isTile } from '../ui/registry.js'
 import Icon from './ui/Icon.vue'
 
 /**
  * Right-click menu on the waveform.
  *
- * Renders the Edit category straight from the registry, so it can never drift
- * from the rail or the command palette — the same entries, the same
- * preconditions, the same dispatch. This is the payoff for having a registry:
- * a whole new surface costs one component and no new knowledge of operations.
+ * The Edit category's one-click operations, straight from the registry and in
+ * the rail's order: its action tiles, then the `row` verbs (Select All). What
+ * opens a panel is left to the rail. The same preconditions, the same dispatch.
  */
 const { state, closeContextMenu } = useEditorState()
-const { dispatch, isDisabled: baseDisabled } = useOperationDispatch()
-
-// An op with a `quick` action acts instantly here like Cut / Copy, so it is dead
-// without its precondition just as they are.
-const isQuick = op => typeof op.quick === 'function'
-const isDisabled = op => baseDisabled(op, { quick: true })
+const { dispatch, isDisabled } = useOperationDispatch()
 
 const menuEl = ref(null)
 // Start at the click point; corrected after mount once the size is known.
 const pos = ref({ x: state.contextMenu?.x ?? 0, y: state.contextMenu?.y ?? 0 })
 
-// Order: the clipboard verbs and the instant edits (Trim, Silence) in one block
-// above the fold, then whatever still opens a panel (Split) alone below.
-const groups = computed(() => {
-  const out = []
-  const byName = new Map()
-  const place = (name, op) => {
-    let bucket = byName.get(name)
-    if (!bucket) {
-      bucket = { group: name, operations: [] }
-      byName.set(name, bucket)
-      out.push(bucket)
-    }
-    bucket.operations.push(op)
-  }
-  const ops = operationsIn('edit')
-  for (const op of ops) if (op.group === 'Clipboard') place('Clipboard', op)
-  for (const op of ops) if (op.group !== 'Clipboard' && isQuick(op)) place('Clipboard', op)
-  for (const op of ops) if (op.group !== 'Clipboard' && !isQuick(op)) place(op.group, op)
-  return out
-})
+// Two blocks, as the rail has them: the tiles, then the one-click rows.
+const groups = computed(() => [
+  operationsIn('edit').filter(isTile),
+  groupedOperations('edit')
+    .flatMap(g => g.operations)
+    .filter(op => op.surface === 'immediate' && !isTile(op)),
+].filter(ops => ops.length))
 
 onMounted(async () => {
   await nextTick()
@@ -85,7 +66,7 @@ function onOutsidePointer(e) {
 function run(op) {
   if (isDisabled(op)) return
   closeContextMenu()
-  dispatch(op, { quick: true })
+  dispatch(op)
 }
 
 function onKeydown(e) {
@@ -107,11 +88,11 @@ function onKeydown(e) {
     @keydown="onKeydown"
     @contextmenu.prevent
   >
-    <template v-for="(g, gi) in groups" :key="g.group">
+    <template v-for="(ops, gi) in groups" :key="gi">
       <div v-if="gi > 0" class="ctx-sep my-[5px]"></div>
 
       <button
-        v-for="op in g.operations"
+        v-for="op in ops"
         :key="op.id"
         class="ctx-item w-full flex items-center gap-[9px] px-[11px] py-[7px] bg-transparent border-none cursor-pointer text-left"
         role="menuitem"
@@ -120,11 +101,6 @@ function onKeydown(e) {
       >
         <Icon :name="op.icon" :size="14" class="shrink-0" />
         <span class="text-[12px] font-semibold">{{ op.label }}</span>
-        <Icon
-          v-if="op.surface !== 'immediate' && !isQuick(op)"
-          name="chevronRight" :size="13" :stroke-width="2.5"
-          class="ml-auto shrink-0 opacity-45"
-        />
       </button>
     </template>
   </div>

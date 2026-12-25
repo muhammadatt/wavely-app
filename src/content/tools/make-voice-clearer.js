@@ -21,7 +21,7 @@ export default {
   ],
   faq: [
     { q: 'Why does my recording sound muffled?', a: 'Usually the mic, its placement or a soft room has lost the top end. A gentle high-frequency lift brings back the clarity and air.' },
-    { q: 'Will it make the S sounds harsh?', a: 'Air Boost lifts the very top smoothly, but any brightening can bring S sounds forward — follow it with the De-Esser if they start to stand out.' },
+    { q: 'Will it make the S sounds harsh?', a: 'Air Boost lifts the very top smoothly, but any brightening can bring S sounds forward — follow it with Satin De-Esser if they start to stand out.' },
     { q: 'Is it free?', a: 'Yes, free with no account, and it runs in your browser.' },
   ],
   related: ['de-ess-audio', 'add-warmth-to-vocals', 'remove-background-noise'],

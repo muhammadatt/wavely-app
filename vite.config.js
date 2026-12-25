@@ -153,7 +153,7 @@ function marketingPages(devPanels, siteUrl) {
       if (!entry) return
       const { readFile } = await import('node:fs/promises')
       const {
-        MARKETING, publishedMarketingIds, marketingSlug, marketingUrl, marketingTitle, marketingPageTitle,
+        MARKETING, publishedMarketingIds, marketingSlugsFor, marketingUrl, marketingTitle, marketingPageTitle,
       } = await import('./src/content/marketing/index.js')
       const { requiredPlan } = await import('./src/auth/plans.js')
       const html = String(entry.source)
@@ -190,9 +190,10 @@ function marketingPages(devPanels, siteUrl) {
           `<meta name="twitter:card" content="${image && origin ? 'summary_large_image' : 'summary'}" />`,
           `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>`,
         ].join('\n    ')
-        this.emitFile({
+        // An old slug (a rename) gets a copy too, canonical on the new URL.
+        for (const slug of marketingSlugsFor(id)) this.emitFile({
           type: 'asset',
-          fileName: `effects/${marketingSlug(id)}/index.html`,
+          fileName: `effects/${slug}/index.html`,
           source: html
             .replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`)
             .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${esc(page.description)}" />`)
@@ -276,6 +277,78 @@ function toolPages(devPanels, siteUrl) {
 }
 
 /**
+ * The blog (`blog/index.html`, `src/blog/`), at `/blog/` and `/blog/<slug>/`.
+ * Posts are Markdown in `src/content/blog/` (`_template.md` is the one to
+ * copy). The tool pages' arrangement: one entry, a copy per published post at
+ * `blog/<slug>/index.html` with its <title>, description, Open Graph,
+ * BlogPosting (+ FAQPage) JSON-LD and the whole post pre-rendered — readable
+ * with scripts off — and the index's post list written into the entry itself.
+ * Drafts (`draft: true`) are built in dev builds only.
+ */
+function blogPages(devPanels, siteUrl) {
+  const rewrite = (req, _res, next) => {
+    const path = (req.url || '').split('?')[0]
+    if (/^\/blog(\/[^/.]*)?\/?$/.test(path)) req.url = '/blog/index.html'
+    next()
+  }
+  const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
+  return {
+    name: 'wavely:blog-pages',
+    configureServer(server) {
+      server.middlewares.use(rewrite)
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(rewrite)
+    },
+    generateBundle: { order: 'post', async handler(_options, bundle) {
+      const entry = bundle['blog/index.html']
+      if (!entry) return
+      const { readdir, readFile } = await import('node:fs/promises')
+      const {
+        makePost, postSlugFromFile, publishedPosts, renderPostPage, renderIndexPage, postPageTitle, postLd, blogUrl,
+      } = await import('./src/blog/posts.js')
+      const dir = new URL('./src/content/blog/', import.meta.url)
+      const all = []
+      for (const file of (await readdir(dir)).sort()) {
+        const slug = postSlugFromFile(file)
+        if (slug) all.push(makePost(slug, await readFile(new URL(file, dir), 'utf8')))
+      }
+      const posts = publishedPosts(all, devPanels)
+      const html = String(entry.source)
+      const origin = siteUrl ? siteUrl.replace(/\/$/, '') : ''
+      for (const post of posts) {
+        const url = blogUrl(post.slug)
+        const title = postPageTitle(post)
+        const head = [
+          `<meta property="og:type" content="article" />`,
+          `<meta property="og:site_name" content="crisp.fm" />`,
+          `<meta property="og:title" content="${esc(title)}" />`,
+          `<meta property="og:description" content="${esc(post.description)}" />`,
+          `<meta property="article:published_time" content="${esc(post.date)}" />`,
+          ...(post.updated ? [`<meta property="article:modified_time" content="${esc(post.updated)}" />`] : []),
+          ...(origin ? [`<link rel="canonical" href="${esc(origin + url)}" />`, `<meta property="og:url" content="${esc(origin + url)}" />`] : []),
+          `<meta name="twitter:card" content="summary" />`,
+          `<script type="application/ld+json">${JSON.stringify(postLd(post, origin)).replace(/</g, '\\u003c')}</script>`,
+        ].join('\n    ')
+        this.emitFile({
+          type: 'asset',
+          fileName: `blog/${post.slug}/index.html`,
+          source: html
+            .replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`)
+            .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${esc(post.description)}" />`)
+            .replace('<!-- blog-head -->', () => head)
+            .replace('<!-- blog-body -->', () => renderPostPage(post, posts)),
+        })
+      }
+      // The index links every post, so crawlers find them from /blog/.
+      entry.source = html
+        .replace('<!-- blog-head -->', () => (origin ? `<link rel="canonical" href="${esc(origin + blogUrl())}" />` : ''))
+        .replace('<!-- blog-body -->', () => renderIndexPage(posts))
+    } },
+  }
+}
+
+/**
  * The legal pages (`legal/index.html`, `src/legal/`), at `/terms/` and
  * `/privacy/`. The documents are Markdown in `src/content/legal/`, so they can
  * be edited as text: the dev server reloads on save, and the build renders
@@ -295,6 +368,30 @@ function listenPage() {
   }
   return {
     name: 'wavely:listen-page',
+    configureServer(server) { server.middlewares.use(rewrite) },
+    configurePreviewServer(server) { server.middlewares.use(rewrite) },
+  }
+}
+
+/**
+ * The personal invite page (`hi/index.html`, `src/invite/`) at `/hi/@<handle>`
+ * and `/hi/@<handle>/<gift>`. Handles are anyone's, so there is no copy per
+ * page: dev and preview rewrite here, production through `vercel.json`. A
+ * handle may hold a dot (`john.doe`), so only the entry file itself is let
+ * through unrewritten.
+ */
+export function isInvitePath(path) {
+  return /^\/hi(\/[^/]+){0,2}\/?$/.test(path) && path !== '/hi/index.html'
+}
+
+function invitePage() {
+  const rewrite = (req, _res, next) => {
+    const path = (req.url || '').split('?')[0]
+    if (isInvitePath(path)) req.url = '/hi/index.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '')
+    next()
+  }
+  return {
+    name: 'wavely:invite-page',
     configureServer(server) { server.middlewares.use(rewrite) },
     configurePreviewServer(server) { server.middlewares.use(rewrite) },
   }
@@ -339,7 +436,7 @@ function legalPages() {
 
 /**
  * Plausible analytics (src/platform/analytics.js): its script on EVERY page —
- * editor, help, effects, tools, legal, and the per-page copies the plugins
+ * editor, help, effects, tools, blog, legal, and the per-page copies the plugins
  * above write from those entries — at BUILD time only, and only when
  * `VITE_PLAUSIBLE_SRC` is set. Set it in the production environment alone and
  * previews, staging and localhost send nothing.
@@ -386,8 +483,10 @@ export default defineConfig(({ mode }) => {
       helpPages(devPanels),
       marketingPages(devPanels, env.SITE_URL),
       toolPages(devPanels, env.SITE_URL),
+      blogPages(devPanels, env.SITE_URL),
       legalPages(),
       listenPage(),
+      invitePage(),
       plausibleTag(env.VITE_PLAUSIBLE_SRC, env.VITE_PLAUSIBLE_DOMAIN),
       vue(),
       tailwindcss(),
@@ -399,12 +498,15 @@ export default defineConfig(({ mode }) => {
           help: fileURLToPath(new URL('./help/index.html', import.meta.url)),
           effects: fileURLToPath(new URL('./effects/index.html', import.meta.url)),
           tools: fileURLToPath(new URL('./tools/index.html', import.meta.url)),
+          blog: fileURLToPath(new URL('./blog/index.html', import.meta.url)),
           legal: fileURLToPath(new URL('./legal/index.html', import.meta.url)),
           listen: fileURLToPath(new URL('./s/index.html', import.meta.url)),
+          invite: fileURLToPath(new URL('./hi/index.html', import.meta.url)),
         },
       },
     },
     server: {
+      port: 5174,
       proxy: {
         '/api': {
           target: 'http://127.0.0.1:3001',

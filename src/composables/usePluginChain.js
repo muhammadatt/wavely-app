@@ -1,3 +1,4 @@
+import { notifyChainApplied } from '../auth/offerMoments.js'
 import { ref, computed, effectScope, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows, isSoloPluginWindow, isChainGroupWindow } from './useWindows.js'
@@ -248,6 +249,15 @@ export function upstreamDefs(id) {
 }
 
 /**
+ * Whether slot `id` hears the file itself — a solo copy, or a slot with no live
+ * slots ahead of it. Reactive. A scope that draws its waveform from the timeline
+ * is only drawing what the plugin hears while this is true.
+ */
+export function hearsFile(id) {
+  return upstreamDefs(id).length === 0
+}
+
+/**
  * `segments` with [start, end) rendered through the live slots ahead of `id`,
  * exactly as the chain's Apply would hand it to that slot — a scratch segment
  * list, never the document's. `segments` unchanged when nothing is ahead.
@@ -495,6 +505,7 @@ export function usePluginChain() {
       chain().setBypassed(true)
       for (const def of defs) def.afterApply?.()
       showToast(`Chain applied — ${names}`)
+      notifyChainApplied()
       return true
     } catch (err) {
       console.error('Plugin chain failed:', err)

@@ -278,6 +278,9 @@ export function deEsserSettings(api) {
       // and AUTO never makes one read as modified. applyParams ignores it anyway.
       air: api.hfComp.value ? DE_ESSER_DEFAULTS.air : api.hfAir.value,
       comp: api.hfComp.value, soften: api.hfSoften.value,
+      mode: api.hfMode.value, eventAmount: api.hfEventAmount.value,
+      eventSplit: api.hfEventSplit.value,
+      advanced: api.hfAdvanced.value, sensitivity: api.hfSensitivity.value,
     }),
     write: p => api.applyParams(p),
   }

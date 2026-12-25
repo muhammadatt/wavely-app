@@ -1,38 +1,55 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { groupedOperations, searchOperations, operationsIn } from '../../ui/registry.js'
+import { groupedOperations, searchOperations, operationsIn, isTile } from '../../ui/registry.js'
 import { useWindows, CHAIN_WINDOW_ID } from '../../composables/useWindows.js'
 import { useEditorState } from '../../composables/useEditorState.js'
 import Icon from './Icon.vue'
 import PlanBadge from './PlanBadge.vue'
 
 /**
- * The searchable, grouped list of operations in a category.
+ * A category's menu in the rail, sized to fit without scrolling (owner,
+ * December 2026: 64 px cards with a description had outgrown the rail — Edit
+ * was ~1210 px tall).
  *
- * Replaces both the six-section accordion in EffectsPanel and the four-up icon
- * grid in EditPanel. Every row behaves the same way — clicking emits `select`,
- * and the category decides what that means. The search box is what lets the
- * rail keep working as the number of operations grows past what fits on screen.
+ *   - one header line: the category's name, the search field, and room for the
+ *     rail's close button
+ *   - the operations that RUN on a click (`surface: 'immediate'`) as a grid of
+ *     icon tiles
+ *   - everything that OPENS something as one-line rows under its group heading
+ *
+ * So the shape says what a click does: a tile acts, a row opens — except a
+ * `row: true` verb (Select All), which is listed in its group. A chevron marks
+ * the rows that open in the rail itself; a row without one opens a window. Descriptions
+ * are the hover tooltip (and still show in the command palette and at the top
+ * of a rail view). While searching, every hit is a row, tiles included.
  */
 const props = defineProps({
   categoryId: { type: String, required: true },
+  title: { type: String, required: true },
+  desc: { type: String, default: '' },
   // Predicate from useOperationDispatch — whether a row should render as dead.
   isDisabled: { type: Function, default: () => false },
-  // Show the search field. Hidden for short lists where it's just clutter.
-  searchable: { type: Boolean, default: true },
 })
 
 const emit = defineEmits(['select'])
 
 const query = ref('')
+const searching = computed(() => !!query.value.trim())
+
+const actions = computed(() =>
+  searching.value ? [] : operationsIn(props.categoryId).filter(isTile),
+)
 
 const groups = computed(() => {
-  if (!query.value.trim()) return groupedOperations(props.categoryId)
-
-  // While searching, group headings would mostly be one row each — a flat list
-  // of hits reads better and keeps the result order meaningful.
-  const hits = searchOperations(query.value, { categoryId: props.categoryId })
-  return hits.length ? [{ group: '', operations: hits }] : []
+  if (searching.value) {
+    // Group headings would mostly be one row each — a flat list of hits reads
+    // better and keeps the result order meaningful.
+    const hits = searchOperations(query.value, { categoryId: props.categoryId })
+    return hits.length ? [{ group: '', operations: hits }] : []
+  }
+  return groupedOperations(props.categoryId)
+    .map(g => ({ group: g.group, operations: g.operations.filter(op => !isTile(op)) }))
+    .filter(g => g.operations.length)
 })
 
 // A category holding plugins that can take a chain slot ends with a door to the
@@ -54,81 +71,89 @@ function select(op) {
 </script>
 
 <template>
-  <div class="p-4 flex flex-col gap-[10px]">
-    <div v-if="searchable" class="relative">
-      <Icon
-        name="search" :size="13"
-        class="absolute left-[11px] top-1/2 -translate-y-1/2 text-text-faint pointer-events-none"
-      />
-      <input
-        v-model="query"
-        type="search"
-        class="op-search w-full pl-[31px] pr-3 py-[9px] rounded-[10px] text-[12px] font-medium"
-        placeholder="Search…"
-        aria-label="Search operations"
-      />
+  <div>
+    <!-- pr-[46px] clears the rail's close button (24 px, 14 px from the edge). -->
+    <div class="flex items-center gap-[10px] pl-4 pr-[46px] py-3 border-b border-border-1">
+      <div class="text-[14px] font-bold text-text shrink-0" :title="desc">{{ title }}</div>
+      <div class="relative flex-1 min-w-0">
+        <Icon
+          name="search" :size="12"
+          class="absolute left-[9px] top-1/2 -translate-y-1/2 text-text-faint pointer-events-none"
+        />
+        <input
+          v-model="query"
+          type="search"
+          class="op-search w-full h-[28px] pl-[27px] pr-2 rounded-[8px] text-[12px] font-medium"
+          placeholder="Search…"
+          :aria-label="`Search ${title}`"
+        />
+      </div>
     </div>
 
-    <div v-for="g in groups" :key="g.group" class="flex flex-col gap-[6px]">
-      <div
-        v-if="g.group"
-        class="px-1 pt-[6px] text-[9.5px] font-extrabold uppercase tracking-[.11em] text-text-faint"
-      >
-        {{ g.group }}
+    <div class="px-2 pt-2 pb-3 flex flex-col">
+      <div v-if="actions.length" class="grid grid-cols-4 gap-[6px] px-1 pt-1 pb-[2px]">
+        <button
+          v-for="op in actions"
+          :key="op.id"
+          class="op-tile h-[52px] flex flex-col items-center justify-center gap-[5px] rounded-[10px] border cursor-pointer select-none"
+          :class="isDisabled(op) ? 'op--disabled' : ''"
+          :disabled="isDisabled(op)"
+          :title="`${op.label} — ${op.desc}`"
+          :aria-label="op.label"
+          @click="select(op)"
+        >
+          <Icon :name="op.icon" :size="15" />
+          <span class="text-[9.5px] font-semibold whitespace-nowrap">{{ op.tile || op.label }}</span>
+        </button>
+      </div>
+
+      <div v-for="g in groups" :key="g.group" class="flex flex-col gap-[2px]">
+        <div
+          v-if="g.group"
+          class="px-[10px] pt-[10px] pb-[2px] text-[9.5px] font-extrabold uppercase tracking-[.11em] text-text-faint"
+        >
+          {{ g.group }}
+        </div>
+
+        <button
+          v-for="op in g.operations"
+          :key="op.id"
+          class="op-row w-full h-[34px] flex items-center gap-[10px] pl-[10px] pr-2 rounded-[8px] cursor-pointer text-left select-none"
+          :class="isDisabled(op) ? 'op--disabled' : ''"
+          :disabled="isDisabled(op)"
+          :title="op.desc"
+          @click="select(op)"
+        >
+          <Icon :name="op.icon" :size="15" class="op-icon" />
+          <span class="text-[12.5px] font-semibold text-text truncate">{{ op.railLabel ?? op.label }}</span>
+          <!-- No RENDER tag here: the window carries it. -->
+          <PlanBadge :feature="op.feature" />
+          <span class="flex-1"></span>
+          <!-- A chevron means "opens here in the rail": not the windows, nor
+               the verbs that just run. -->
+          <Icon
+            v-if="op.surface === 'rail'"
+            name="chevronRight" :size="14" :stroke-width="2.5" class="text-text-faint"
+          />
+        </button>
+      </div>
+
+      <div v-if="searching && !groups.length" class="px-1 py-6 text-center text-[11.5px] font-medium text-text-faint">
+        No operations match “{{ query }}”
       </div>
 
       <button
-        v-for="op in g.operations"
-        :key="op.id"
-        class="op-row w-full flex items-center gap-[10px] px-[13px] py-3 rounded-[12px] border cursor-pointer text-left select-none"
-        :class="isDisabled(op) ? 'op-row--disabled' : ''"
-        :disabled="isDisabled(op)"
-        @click="select(op)"
+        v-if="offersChain && !searching"
+        type="button"
+        class="chain-door w-full h-[36px] flex items-center gap-[10px] pl-[10px] pr-2 mt-2 rounded-[8px] cursor-pointer text-left select-none"
+        title="Stack them in the Effect Chain and apply in one pass"
+        @click="openChain"
       >
-        <div class="op-icon w-[34px] h-[34px] rounded-[10px] flex items-center justify-center shrink-0">
-          <Icon :name="op.icon" :size="16" />
-        </div>
-        <!-- The plan badge rides on the NAME line, where the names are short,
-             so it never takes the description's width (owner, November 2026).
-             Descriptions are written to fit the ~142 px left beside the
-             chevron and the rail's 8 px scrollbar
-             (test/ui/operationDescriptions.test.js). No RENDER tag here
-             either: the window carries it. -->
-        <div class="flex-1 min-w-0">
-          <div class="flex items-center gap-[6px] min-w-0">
-            <span class="text-[13px] font-bold text-text truncate">{{ op.label }}</span>
-            <PlanBadge :feature="op.feature" />
-          </div>
-          <div class="text-[11px] font-medium text-text-muted truncate mt-[2px]">{{ op.desc }}</div>
-        </div>
-        <!-- A chevron promises "this opens something", so the verbs that just
-             run don't get one. -->
-        <Icon
-          v-if="op.surface !== 'immediate'"
-          name="chevronRight" :size="16" :stroke-width="2.5" class="text-text-faint"
-        />
+        <Icon name="chain" :size="15" class="chain-door-accent" />
+        <span class="text-[12.5px] font-semibold text-text">Use several at once?</span>
+        <span class="flex-1"></span>
       </button>
     </div>
-
-    <div v-if="!groups.length" class="px-1 py-6 text-center text-[11.5px] font-medium text-text-faint">
-      No operations match “{{ query }}”
-    </div>
-
-    <button
-      v-if="offersChain && !query.trim()"
-      type="button"
-      class="chain-door w-full flex items-center gap-[10px] px-[13px] py-3 mt-[6px] rounded-[12px] cursor-pointer text-left select-none"
-      @click="openChain"
-    >
-      <div class="chain-door-icon w-[34px] h-[34px] rounded-[10px] flex items-center justify-center shrink-0">
-        <Icon name="chain" :size="16" />
-      </div>
-      <div class="flex-1 min-w-0">
-        <div class="text-[13px] font-bold text-text">Use several at once?</div>
-        <div class="text-[11px] font-medium text-text-muted">Stack them in the Effect Chain and apply in one pass</div>
-      </div>
-      <Icon name="chevronRight" :size="16" :stroke-width="2.5" class="chain-door-chevron" />
-    </button>
   </div>
 </template>
 
@@ -150,28 +175,55 @@ function select(op) {
 
 .op-row {
   background: transparent;
-  border-color: var(--color-border-2);
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  border: none;
+  transition: background-color 0.15s ease;
+}
+.op-icon {
+  color: var(--color-text-dim);
+  transition: color 0.15s ease;
 }
 .op-row:hover {
-  background: var(--color-surface-1);
-  border-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
+  background: var(--color-surface-2);
 }
-.op-row:focus-visible {
+.op-row:hover .op-icon {
+  color: var(--color-accent-bright);
+}
+
+.op-tile {
+  background: var(--color-surface-1);
+  border-color: var(--color-border-2);
+  color: var(--color-text-soft);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.op-tile:hover {
+  background: var(--color-surface-3);
+  color: var(--color-accent-bright);
+}
+
+.op-row:focus-visible,
+.op-tile:focus-visible {
   outline: 2px solid var(--color-accent-bright);
   outline-offset: 2px;
 }
-/* Reserved for rows that genuinely cannot be clicked, so dimming keeps meaning
-   "unavailable" rather than "this one needs a selection". */
-.op-row--disabled {
+
+/* Reserved for operations that genuinely cannot be clicked, so dimming keeps
+   meaning "unavailable" rather than "this one needs a selection". */
+.op--disabled {
   opacity: 0.45;
   cursor: default;
 }
-.op-row--disabled:hover {
+.op-row.op--disabled:hover {
   background: transparent;
-  border-color: var(--color-border-2);
 }
-.op-row--disabled:hover .chain-door {
+.op-row.op--disabled:hover .op-icon {
+  color: var(--color-text-dim);
+}
+.op-tile.op--disabled:hover {
+  background: var(--color-surface-1);
+  color: var(--color-text-soft);
+}
+
+.chain-door {
   border: 1px dashed rgba(232, 163, 61, 0.45);
   background: rgba(232, 163, 61, 0.05);
   transition: border-color 0.15s ease, background-color 0.15s ease;
@@ -184,26 +236,7 @@ function select(op) {
   outline: 2px solid #e8a33d;
   outline-offset: 2px;
 }
-.chain-door-icon {
-  background: rgba(232, 163, 61, 0.16);
+.chain-door-accent {
   color: #e8a33d;
-}
-.chain-door-chevron {
-  color: #e8a33d;
-}
-
-.op-icon {
-  background: var(--color-surface-1);
-  color: var(--color-text-dim);
-}
-
-.op-icon {
-  background: var(--color-surface-1);
-  color: var(--color-text-dim);
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-.op-row:hover .op-icon {
-  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
-  color: var(--color-accent-bright);
 }
 </style>

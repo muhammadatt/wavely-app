@@ -7,13 +7,15 @@ import { useMobileSheets, useSheetDrag } from '../../composables/useMobileSheets
 import Icon from '../ui/Icon.vue'
 
 /**
- * The phone's tool sheet: a rail view — Trim, Split, Silence, Fade, Volume,
+ * The phone's tool sheet: a rail view — Fade, Volume, Insert Silence…,
  * opened from the Effects menu — as a bottom sheet over the waveform, above
  * the transport. Plugins open as windows instead; this hosts only the panels
  * the desktop shows in its rail.
  *
  * The header names the tool and what it would act on — the selection's
- * length, or "Nothing selected" with Select all beside it. ‹ goes back to the
+ * length, or "Nothing selected" with Select all beside it (left out for a
+ * tool that works without a selection: Split, Insert
+ * Silence, Convert Channels). ‹ goes back to the
  * Effects menu; ✕, dragging the handle down or Escape closes it.
  */
 const { state, hasFile, hasSelection, selectAll, closeRail } = useEditorState()
@@ -52,7 +54,7 @@ const { dragY, handle } = useSheetDrag(closeRail)
       </button>
       <div class="m-fx-titles">
         <h2 class="m-fx-title">{{ operation.label }}</h2>
-        <div class="m-fx-target" data-testid="mobile-tool-target">
+        <div v-if="operation.requires === 'selection'" class="m-fx-target" data-testid="mobile-tool-target">
           <span :class="{ 'is-none': hasFile && !hasSelection }">{{ target }}</span>
           <button
             v-if="hasFile && !hasSelection"

@@ -2,8 +2,9 @@
  * Billing routes (Stripe). See lib/billing.js for how subscription state is
  * kept in step.
  *
- *   GET  /api/billing/prices             public: { enabled, prices: [{ plan, interval, amount, currency }] }
- *   POST /api/billing/checkout           { plan?, interval, returnUrl } → { url }
+ *   GET  /api/billing/prices             public: { enabled, prices: [{ plan, interval, amount, currency }],
+ *                                        offers: [{ id, plan, interval, percentOff }] }
+ *   POST /api/billing/checkout           { plan?, interval, returnUrl, offer? } → { url }
  *   POST /api/billing/checkout/complete  { sessionId } → { plan }   (after Checkout returns)
  *   POST /api/billing/portal             { returnUrl } → { url }
  *   POST /api/billing/webhook            Stripe → us; raw body, signature-verified
@@ -54,10 +55,11 @@ export function createBillingRoutes({ verify, billing, isAllowedOrigin }) {
   }
 
   router.get('/billing/prices', async (_req, res) => {
-    if (!billing) return res.json({ enabled: false, prices: [] })
+    if (!billing) return res.json({ enabled: false, prices: [], offers: [] })
     try {
       res.set('Cache-Control', 'public, max-age=300')
-      res.json({ enabled: true, prices: await billing.listPrices() })
+      const [prices, offers] = await Promise.all([billing.listPrices(), billing.listOffers?.() ?? []])
+      res.json({ enabled: true, prices, offers })
     } catch (err) {
       sendError(res, err, 'prices')
     }
@@ -72,7 +74,8 @@ export function createBillingRoutes({ verify, billing, isAllowedOrigin }) {
       return res.status(400).json({ error: 'interval must be monthly or yearly' })
     }
     try {
-      const url = await billing.createCheckout(req.user, { plan: req.body?.plan ?? 'pro', interval, returnUrl })
+      const offer = typeof req.body?.offer === 'string' && req.body.offer ? req.body.offer : null
+      const url = await billing.createCheckout(req.user, { plan: req.body?.plan ?? 'pro', interval, returnUrl, offer })
       res.json({ url })
     } catch (err) {
       sendError(res, err, 'checkout')

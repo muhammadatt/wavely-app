@@ -94,6 +94,12 @@ const props = defineProps({
    */
   envelopeFn: { type: Function, default: null },
   /**
+   * The clipper hears the file itself (a solo copy, or no live chain slots
+   * ahead). Only then is the timeline what crosses the line; otherwise the
+   * history is the ring — the clipper's real input — whenever it is live.
+   */
+  hearsFile: { type: Boolean, default: true },
+  /**
    * Total time across the face, in seconds — half behind the playhead, half
    * ahead of it. The behind half is the effect's whole ring, so this should be
    * twice the effect's SCOPE_SECONDS: pass less and the lookahead runs at a
@@ -255,11 +261,19 @@ function draw(dtMs) {
   // distinction bypass is being used to investigate.
   const centreX = Math.round(w / 2)
   const halfSeconds = props.windowSeconds / 2
+  // Ahead of the playhead is dimmer; the shape is the same on both sides, so the
+  // brightness is the only thing that changes at the marker.
   const PREDICTED_ALPHA = 0.45
 
   const future = props.envelopeFn?.(0, halfSeconds, LOOKAHEAD_COLUMNS) ?? null
   const ringLive = live && scope && scope.filled > 0
-  const behind = ringLive ? null : (props.envelopeFn?.(-halfSeconds, halfSeconds, LOOKAHEAD_COLUMNS) ?? null)
+  // One source for the waveform on both sides of the marker: the timeline, read the
+  // same way either side, so a peak keeps its size and shape as it crosses — while
+  // the clipper hears the file. ⚠ In a chain with live slots ahead it hears their
+  // output, and a peak drawn over the line must be one that genuinely crossed it,
+  // so the live ring (its real input) draws the history there.
+  const timeline = props.envelopeFn?.(-halfSeconds, halfSeconds, LOOKAHEAD_COLUMNS) ?? null
+  const behind = props.hearsFile || !(live && scope && scope.filled > 0) ? timeline : null
 
   // Both halves share one seconds-per-pixel, which is what makes the picture
   // read as a single timeline with a marker on it rather than as two panes.
@@ -280,7 +294,7 @@ function draw(dtMs) {
   // panel reads as broken.
   const frozen = !ringLive && !behind
 
-  if (ringLive || (frozen && haveRing)) {
+  if (!behind && (ringLive || (frozen && haveRing))) {
     const m = Math.min(scope.filled, historyColumns, histScratch.length)
     const start = (scope.head - m + scope.capacity) % scope.capacity
     for (let i = 0; i < m; i++) histScratch[i] = scope.peak[(start + i) % scope.capacity]
@@ -288,7 +302,7 @@ function draw(dtMs) {
       thresholdLin, ringLive ? 1 : 0.35)
   } else if (behind) {
     drawBand(ctx, behind, LOOKAHEAD_COLUMNS, centreX - (LOOKAHEAD_COLUMNS - 1) * behindStep,
-      behindStep, mid, half, thresholdLin, PREDICTED_ALPHA)
+      behindStep, mid, half, thresholdLin, ringLive ? 1 : PREDICTED_ALPHA)
   }
 
   // Idle means the stage has never passed audio, which is what the label offers

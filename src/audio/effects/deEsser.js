@@ -1,5 +1,5 @@
 /**
- * De-Esser — real-time effect chain wrapper.
+ * Satin De-Esser — real-time effect chain wrapper.
  *
  * The DSP lives in ../deEsserProcessor.js (dynamic 4.5 kHz shelf, HF
  * detector with an optional phase rotator, adaptive threshold from low/mid
@@ -14,13 +14,18 @@
 import { ensureDeEsserWorklet } from '../deEsserWorkletLoader.js'
 import { ensureResonanceWorklet } from '../resonanceWorkletLoader.js'
 import { ensureHFLimiterWorklet } from '../hfLimiterWorkletLoader.js'
+import { ensureEventDeEsserWorklet } from '../eventDeEsserWorkletLoader.js'
+import { eventLatencySamples } from '../dsp/eventDeEsser.js'
 import { softenLatencySamples } from '../deEsserSoftenStage.js'
 import { HF_RESO_FRAME_SIZE, HF_RESO_LATENCY_SAMPLES } from '../deEsserResoStage.js'
 import { createLevelTap, createSpectrumTap } from './levelTap.js'
 import { createScopeRing } from '../deEsserScope.js'
-import { DE_ESSER_DEFAULTS, toKernelParams, resoOn, resoKernelParams, softenOn, softenStageKernelParams } from '../deEsserParams.js'
+import { DE_ESSER_DEFAULTS, toKernelParams, resoOn, resoKernelParams, softenOn, softenStageKernelParams, eventOn, eventKernelParams } from '../deEsserParams.js'
 
-export { DE_ESSER_DEFAULTS, toKernelParams, resoOn, resoKernelParams, softenOn, softenStageKernelParams } from '../deEsserParams.js'
+export { DE_ESSER_DEFAULTS, toKernelParams, resoOn, resoKernelParams, softenOn, softenStageKernelParams, eventOn, eventKernelParams } from '../deEsserParams.js'
+
+/** The params the EVENT stage reads (eventKernelParams). */
+const EVENT_KEYS = new Set(['eventAmount', 'eventThreshold', 'eventSplit', 'guard', 'lispGuard', 'detect', 'detectHigh', 'levelOffset', 'mode', 'advanced', 'sensitivity'])
 
 export function createDeEsser(audioContext) {
   const input = audioContext.createGain()
@@ -36,6 +41,8 @@ export function createDeEsser(audioContext) {
   let broadbandDb = 0
   let resoDb = 0
   let softenDb = 0
+  // EVENT mode's cut, the deepest since its last meter post.
+  let eventDb = 0
   // Lamp: the Air lift, since the last meter post.
   let airLamp = 0
   // Activity scope: one point per kernel quantum, appended as they arrive.
@@ -66,19 +73,38 @@ export function createDeEsser(audioContext) {
   // Soften: the HF Limiter's kernel with the shelf out (deEsserSoftenStage.js),
   // after Reso. Like Reso it is in the chain only while its knob is above 0.
   let softenNode = null
-  const postDelay = audioContext.createDelay(0.1)
+  // EVENT mode: one gain per "s" (dsp/eventDeEsser.js), right after the
+  // softener (which then runs Air alone). In the chain only in EVENT mode; it
+  // brings EVENT_LOOKAHEAD_MS of latency, so the preview plays that much late.
+  let eventNode = null
+  // What the post-stages wired in delay the output by (the softener itself
+  // adds none) — kept by rewire() for getLatencySamples.
+  let liveLatencySamples = 0
+  // ⚠ The delay must hold EVERY post-stage's latency at once: it was made with
+  // a 0.1 s maximum, EVENT's 200 ms was clamped to it, and DELTA played the
+  // input and the output 100 ms apart — the voice twice instead of what was cut.
+  const postDelayMaxS = (eventLatencySamples(audioContext.sampleRate) + HF_RESO_LATENCY_SAMPLES
+    + softenLatencySamples(audioContext.sampleRate)) / audioContext.sampleRate + 0.05
+  const postDelay = audioContext.createDelay(postDelayMaxS)
   const invert = audioContext.createGain()
   invert.gain.value = -1
+  // The input spectrum is read through a delay of the chain's latency, so it
+  // lines up with the output spectrum (and with what is heard): the panel
+  // shades in − out per frequency, and in EVENT the output is 200 ms behind.
+  const spectrumDelay = audioContext.createDelay(postDelayMaxS)
+  inputMonitor.connect(spectrumDelay)
 
   function rewire() {
-    for (const n of [input, resoNode, softenNode, worklet, postDelay, invert]) n?.disconnect()
+    for (const n of [input, eventNode, resoNode, softenNode, worklet, postDelay, invert]) n?.disconnect()
     input.connect(inputMonitor)
     if (!worklet) {
+      liveLatencySamples = 0
       input.connect(preOutput)
       return
     }
     // The post-stages in, in chain order, with their latencies.
     const post = []
+    if (eventOn(params) && eventNode) post.push([eventNode, eventLatencySamples(audioContext.sampleRate)])
     if (resoOn(params) && resoNode) post.push([resoNode, HF_RESO_LATENCY_SAMPLES])
     if (softenOn(params) && softenNode) post.push([softenNode, softenLatencySamples(audioContext.sampleRate)])
     input.connect(worklet)
@@ -89,6 +115,11 @@ export function createDeEsser(audioContext) {
     // With a post-stage in, the softener hands over its output WITHOUT the air
     // makeup ('preair'), so the wrapper's delta is only what was removed.
     worklet.port.postMessage({ type: 'listen', mode: audition ? 'sidechain' : delta ? (post.length ? 'preair' : 'delta') : 'off' })
+    liveLatencySamples = audition ? 0 : post.reduce((s, [, l]) => s + l, 0)
+    spectrumDelay.delayTime.value = liveLatencySamples / audioContext.sampleRate
+    // In EVENT the scope reads the EVENT stage's output, D samples behind its
+    // input; the softener's own points are not delayed.
+    scope.setLatency(eventOn(params) && eventNode ? eventLatencySamples(audioContext.sampleRate) / audioContext.sampleRate : 0)
     let last = worklet
     for (const [node] of audition ? [] : post) {
       last.connect(node)
@@ -119,7 +150,41 @@ export function createDeEsser(audioContext) {
         rewire()
       })
       .catch((err) => {
-        console.error('De-Esser ResoTame pre-stage failed to load, running without it:', err)
+        console.error('Satin De-Esser ResoTame pre-stage failed to load, running without it:', err)
+      })
+  }
+
+  // The detector against its threshold, both in dB on the axis the S reports
+  // use (0 = the threshold Amount sets): `lvl` the loudest reading since the
+  // last post, `thr` the live threshold (it moves with Sensitivity and, in
+  // CLASSIC, with the voice), `sib` whether that reading counted as an S.
+  let det = null
+  function clearDet() {
+    det = null
+  }
+  function pushDet(d) {
+    if (d && !scopeHeld) det = d
+  }
+
+  function ensureEvent() {
+    if (eventNode || !eventOn(params)) return
+    ensureEventDeEsserWorklet(audioContext)
+      .then(() => {
+        if (destroyed || eventNode) return
+        eventNode = new AudioWorkletNode(audioContext, 'event-de-esser-processor', {
+          processorOptions: { params: eventKernelParams(params) },
+        })
+        eventNode.port.onmessage = (e) => {
+          if (e.data?.type !== 'gr') return
+          eventDb = e.data.cutDb ?? 0
+          // In EVENT mode the scope reads the EVENT stage: the softener cuts nothing.
+          if (eventOn(params) && !scopeHeld) scope.push(e.data.scope)
+          if (eventOn(params)) pushDet(e.data.det)
+        }
+        rewire()
+      })
+      .catch((err) => {
+        console.error('Satin De-Esser EVENT stage failed to load, running without it:', err)
       })
   }
 
@@ -137,7 +202,7 @@ export function createDeEsser(audioContext) {
         rewire()
       })
       .catch((err) => {
-        console.error('De-Esser Soften stage failed to load, running without it:', err)
+        console.error('Satin De-Esser Soften stage failed to load, running without it:', err)
       })
   }
 
@@ -156,14 +221,16 @@ export function createDeEsser(audioContext) {
         thresholdLiftDb = e.data.thresholdLiftDb
         broadbandDb = e.data.broadbandDb ?? 0
         airLamp = e.data.air ?? 0
-        if (!scopeHeld) scope.push(e.data.scope)
+        if (!scopeHeld && !eventOn(params)) scope.push(e.data.scope)
+        if (!eventOn(params)) pushDet(e.data.det)
       }
+      ensureEvent()
       ensureReso()
       ensureSoften()
       rewire()
     })
     .catch((err) => {
-      console.error('De-Esser worklet failed to load, running bypassed:', err)
+      console.error('Satin De-Esser worklet failed to load, running bypassed:', err)
     })
 
   const inputTap = createLevelTap(audioContext, inputMonitor)
@@ -176,11 +243,36 @@ export function createDeEsser(audioContext) {
     input,
     output,
 
+    /**
+     * Samples the output currently lags the input by — 0 until the worklet
+     * is spliced in. The chain sums it so the playhead follows the audio.
+     */
+    getLatencySamples() {
+      return liveLatencySamples
+    },
+
     setParam(name, value) {
       if (!(name in params)) return
       const wasOn = resoOn(params)
       const wasSoften = softenOn(params)
+      const wasEvent = eventOn(params)
       params[name] = value
+      if (EVENT_KEYS.has(name)) {
+        eventNode?.port.postMessage({ type: 'params', params: eventKernelParams(params) })
+      }
+      if (name === 'mode') {
+        // The mode moves the cut between the softener and the EVENT stage, and
+        // puts the stage (and its latency) in or out of the chain.
+        worklet?.port.postMessage({ type: 'params', params: toKernelParams(params) })
+        if (eventOn(params) !== wasEvent) {
+          scope.clear()
+          clearDet()
+          ensureEvent()
+          rewire()
+        }
+        return
+      }
+      if (name === 'eventAmount' || name === 'eventThreshold' || name === 'eventSplit') return
       if (name === 'resoAmount' || name === 'guard') {
         resoNode?.port.postMessage({ type: 'params', params: resoKernelParams(params) })
       }
@@ -225,6 +317,11 @@ export function createDeEsser(audioContext) {
       return resoOn(params) && resoNode ? resoDb : 0
     },
 
+    /** The EVENT stage's deepest cut since its last post, positive dB; 0 outside EVENT mode. */
+    getEvent() {
+      return eventOn(params) && eventNode ? eventDb : 0
+    },
+
     /** The Soften stage's deepest onset cut, positive dB; 0 while it is out. */
     getSoften() {
       return softenOn(params) && softenNode ? softenDb : 0
@@ -240,6 +337,12 @@ export function createDeEsser(audioContext) {
       return scope.view()
     },
 
+
+    /** The detector's last reading `{ lvl, thr, sib }` (dB re the Amount threshold), or null. */
+    getDetector() {
+      return det
+    },
+
     /** Freeze (or release) the scope's history — see `scopeHeld`. */
     holdScope(on) {
       scopeHeld = !!on
@@ -248,13 +351,15 @@ export function createDeEsser(audioContext) {
     /** Drop the scope's history, e.g. after a seek made it describe other audio. */
     clearScope() {
       scope.clear()
+      clearDet()
     },
 
-    /** The input's spectrum tap, created on first call. */
+    /** The input's spectrum tap (delayed to line up with the output), created on first call. */
     getInputSpectrum() {
-      if (!spectrumTap && !destroyed) spectrumTap = createSpectrumTap(audioContext, inputMonitor)
+      if (!spectrumTap && !destroyed) spectrumTap = createSpectrumTap(audioContext, spectrumDelay)
       return spectrumTap
     },
+
 
     /** How far Context is currently holding the threshold up, dB. */
     getThresholdLift() {
@@ -280,6 +385,7 @@ export function createDeEsser(audioContext) {
       worklet?.disconnect()
       resoNode?.disconnect()
       softenNode?.disconnect()
+      eventNode?.disconnect()
       postDelay.disconnect()
       invert.disconnect()
       preOutput.disconnect()
@@ -289,13 +395,14 @@ export function createDeEsser(audioContext) {
       inputTap.destroy()
       outputTap.destroy()
       spectrumTap?.destroy()
+      spectrumDelay.disconnect()
     },
   }
 }
 
 export const deEsserEffect = {
   id: 'de-esser',
-  name: 'De-Esser',
+  name: 'Satin De-Esser',
   createNodes(audioContext) {
     return createDeEsser(audioContext)
   },

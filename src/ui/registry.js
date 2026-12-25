@@ -1,8 +1,12 @@
-import TrimPanel from '../components/panels/TrimPanel.vue'
-import SilencePanel from '../components/panels/SilencePanel.vue'
+import ChannelsPanel from '../components/panels/ChannelsPanel.vue'
+import InsertSilencePanel from '../components/panels/InsertSilencePanel.vue'
+import ClipboardsPanel from '../components/panels/ClipboardsPanel.vue'
+import SelectionEdgesPanel from '../components/panels/SelectionEdgesPanel.vue'
+import ChannelMixerPanel from '../components/panels/ChannelMixerPanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
 import VolumePanel from '../components/panels/VolumePanel.vue'
-import SplitPanel from '../components/panels/SplitPanel.vue'
+import SlicerPanel from '../components/panels/SlicerPanel.vue'
+import MarkersPanel from '../components/panels/MarkersPanel.vue'
 import PresetsPanel from '../components/panels/PresetsPanel.vue'
 
 import LA2AModal from '../components/panels/LA2AModal.vue'
@@ -16,6 +20,7 @@ import ResonanceModal from '../components/panels/ResonanceModal.vue'
 import HumRemoverModal from '../components/panels/HumRemoverModal.vue'
 import DenoiserModal from '../components/panels/DenoiserModal.vue'
 import NoiseReductionModal from '../components/panels/NoiseReductionModal.vue'
+import DereverbModal from '../components/panels/DereverbModal.vue'
 import SibilanceEditorModal from '../components/panels/SibilanceEditorModal.vue'
 import DeEsserModal from '../components/panels/DeEsserModal.vue'
 import HFLimiterModal from '../components/panels/HFLimiterModal.vue'
@@ -29,8 +34,10 @@ import LoudnessWindow from '../components/panels/windows/LoudnessWindow.vue'
 import VocalSaturationWindow from '../components/panels/windows/VocalSaturationWindow.vue'
 import InflatorWindow from '../components/panels/windows/InflatorWindow.vue'
 import SpectrumAnalyzerWindow from '../components/panels/windows/SpectrumAnalyzerWindow.vue'
+import StatisticsWindow from '../components/panels/windows/StatisticsWindow.vue'
 import PluginChainWindow from '../components/panels/windows/PluginChainWindow.vue'
 import ModulaGalleryWindow from '../components/modula/ModulaGalleryWindow.vue'
+import { useRegionFlip } from '../composables/useRegionFlip.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
 
 /**
@@ -121,12 +128,15 @@ const ALL_CATEGORIES = [
  *   edits     true for an instant form that changes the timeline (Cut, Paste,
  *             Trim, Silence): dead while the file renders an apply, which would
  *             splice its result into a timeline that moved under it
- *   quick     optional `editor => …` the right-click menu runs INSTEAD of opening
- *             the rail view (Trim = trim to selection, Silence), so those two act
- *             like Cut / Copy there. The rail and palette still open the panel
+ *   tile      optional short name for the rail's action tile (immediate ops
+ *             only), where the full label would not fit 58 px
+ *   row       true for an 'immediate' op the rail lists as a row in its group
+ *             rather than as an action tile (Select All)
  *   feature   optional plan feature (src/auth/plans.js) the operation's Apply
  *             needs. The row stays open to everyone — preview is free — and
  *             shows a PRO tag while the user's plan lacks it
+ *   mobile    true for an 'immediate' op the phone's Effects menu lists anyway,
+ *             having no button in its selection bar
  *   offline   true for an OFFLINE process: no live preview, one button that
  *             processes the selection, Undo to revert. Most of the app is
  *             real-time, so the few that are not say so wherever they appear —
@@ -209,48 +219,88 @@ const ALL_OPERATIONS = [
     },
   },
   {
+    id: 'paste-to-new',
+    label: 'Paste to New File',
+    tile: 'Paste+',
+    desc: 'Open the clipboard alone',
+    category: 'edit',
+    group: 'Clipboard',
+    icon: 'pasteToNew',
+    keywords: ['new file', 'clipboard', 'paste+'],
+    requires: 'clipboard',
+    surface: 'immediate',
+    mobile: true,
+    action: editor => {
+      if (editor.performPasteToNew()) editor.showToast('Clipboard opened as a new file')
+    },
+  },
+  {
+    id: 'clipboards',
+    label: 'Clipboards',
+    desc: 'Your last five copies',
+    category: 'edit',
+    group: 'Clipboard',
+    icon: 'clipboards',
+    keywords: ['clipboard history', 'multiple clipboards', 'paste special', 'recent copies'],
+    requires: null,
+    surface: 'rail',
+    component: ClipboardsPanel,
+  },
+  {
     id: 'select-all',
     label: 'Select All',
     desc: 'Select the entire track',
     category: 'edit',
-    group: 'Clipboard',
+    group: 'Arrange',
     icon: 'selectAll',
     keywords: ['everything', 'whole', 'ctrl+a'],
     requires: null,
     surface: 'immediate',
+    row: true,
     action: editor => editor.selectAll(),
   },
   {
     id: 'trim',
     label: 'Trim',
-    desc: 'Keep or cut the selection',
+    desc: 'Keep only the selection',
     category: 'edit',
     group: 'Arrange',
     icon: 'trim',
-    keywords: ['crop', 'cut', 'keep', 'remove', 'outside', 'inside'],
+    keywords: ['crop', 'keep'],
     edits: true,
     requires: 'selection',
-    surface: 'rail',
-    component: TrimPanel,
-    quick: editor => {
+    surface: 'immediate',
+    action: editor => {
       if (editor.performTrimToSelection()) editor.showToast('Trimmed to selection')
     },
   },
   {
-    // Was a top-level toolbar category of its own; it is one edit among the
-    // others, so it lives in the Edit list now.
-    id: 'split',
-    label: 'Split',
-    desc: 'Split at playhead or edges',
+    id: 'markers',
+    release: 'dev',
+    label: 'Markers',
+    desc: 'Mark places and ranges',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'markers',
+    keywords: ['marker', 'cue', 'range', 'region', 'label', 'chapter', 'slice', 'phrase', 'split'],
+    requires: 'file',
+    surface: 'rail',
+    component: MarkersPanel,
+  },
+  {
+    // Its own tool, not a card inside Markers — see SlicerPanel.vue. It leaves
+    // ordinary ranges behind, so Markers still lists, splits and exports them.
+    id: 'beat-slicer',
+    release: 'dev',
+    label: 'Beat Slicer',
+    desc: 'Mark every hit as a slice',
     category: 'edit',
     group: 'Arrange',
     icon: 'split',
-    keywords: ['divide', 'cut', 'separate', 'clips', 'pieces', 'playhead', 'razor'],
+    keywords: ['beat', 'slice', 'transient', 'hit', 'drum', 'loop', 'onset', 'recycle', 'chop', 'tempo'],
     requires: 'file',
     surface: 'rail',
-    component: SplitPanel,
-    // Split / regions / markers is being reworked on its own branch.
-    release: 'dev',
+    component: SlicerPanel,
   },
   {
     id: 'silence',
@@ -262,11 +312,91 @@ const ALL_OPERATIONS = [
     keywords: ['mute', 'blank', 'quiet', 'erase'],
     edits: true,
     requires: 'selection',
-    surface: 'rail',
-    component: SilencePanel,
-    quick: editor => {
+    surface: 'immediate',
+    action: editor => {
       if (editor.performSilence()) editor.showToast('Region silenced')
     },
+  },
+  {
+    // Its own entry rather than a mode of Silence: that one mutes what is
+    // there and needs a selection, this one adds time and needs neither.
+    id: 'insert-silence',
+    label: 'Insert Silence',
+    desc: 'Add a pause of any length',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'insertSilence',
+    keywords: ['add silence', 'add pause', 'generate silence', 'gap', 'pause', 'blank', 'space', 'pad'],
+    edits: true,
+    requires: 'file',
+    surface: 'rail',
+    component: InsertSilencePanel,
+  },
+  {
+    id: 'reverse',
+    label: 'Reverse',
+    desc: 'Play it backwards',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'reverse',
+    keywords: ['backwards', 'backward', 'flip'],
+    edits: true,
+    requires: 'selection',
+    surface: 'immediate',
+    mobile: true,
+    action: () => useRegionFlip().reverse(),
+  },
+  {
+    // Changes the selection and a few editing preferences, never the audio.
+    id: 'selection-edges',
+    label: 'Selection Edges',
+    desc: 'Zero crossings, snapping',
+    category: 'edit',
+    group: 'Arrange',
+    icon: 'selectionEdges',
+    keywords: ['zero crossing', 'zero crossings', 'snap', 'snapping', 'magnet', 'click', 'smooth', 'crossfade', 'join', 'adjust selection'],
+    requires: 'file',
+    surface: 'rail',
+    component: SelectionEdgesPanel,
+  },
+  {
+    id: 'convert-channels',
+    label: 'Convert Channels',
+    desc: 'Make it mono or stereo',
+    category: 'edit',
+    group: 'Channels',
+    icon: 'mono',
+    keywords: ['convert to mono', 'convert to stereo', 'stereo to mono', 'mono to stereo', 'mix down', 'mixdown', 'downmix', 'single channel', 'left channel', 'right channel', 'sum', 'one side'],
+    requires: 'file',
+    surface: 'rail',
+    component: ChannelsPanel,
+  },
+  {
+    id: 'channel-mixer',
+    label: 'Channel Mixer',
+    desc: 'Swap, blend or widen',
+    category: 'edit',
+    group: 'Channels',
+    icon: 'channelMixer',
+    keywords: ['swap channels', 'left', 'right', 'stereo', 'width', 'wider', 'narrower', 'balance', 'pan', 'invert one side', 'copy left to right'],
+    requires: 'selection',
+    surface: 'rail',
+    component: ChannelMixerPanel,
+  },
+  {
+    id: 'invert',
+    label: 'Invert Polarity',
+    tile: 'Invert',
+    desc: 'Flip the wave over',
+    category: 'edit',
+    group: 'Channels',
+    icon: 'invert',
+    keywords: ['phase', 'polarity', 'flip', 'upside down', 'out of phase'],
+    edits: true,
+    requires: 'selection',
+    surface: 'immediate',
+    mobile: true,
+    action: () => useRegionFlip().invert(),
   },
 
   // ---- Level (windows, plus the Fade and Volume rail views) ----
@@ -555,8 +685,10 @@ const ALL_OPERATIONS = [
     // Server-side (DeepFilterNet3 / RNNoise), so an offline process: no live
     // preview and no chain slot — Process the selection, Undo if it is wrong.
     id: 'noise-reduction',
-    label: 'Noise Reduction',
-    desc: 'Remove background noise',
+    label: 'VoxClear AI Noise Reduction',
+    // The rail's row is too narrow for the full name; the description carries the rest.
+    railLabel: 'VoxClear AI',
+    desc: 'Cleanup for any noise',
     category: 'clean',
     group: 'Noise',
     icon: 'noise',
@@ -573,12 +705,12 @@ const ALL_OPERATIONS = [
     // above for steady noise (hiss, fans, room tone). In the chain a slot
     // learns its noise from what the slots ahead of it produce.
     id: 'spectral-denoise',
-    label: 'Spectral Denoise',
-    desc: 'Remove steady hiss',
+    label: 'SoftRoom Denoiser',
+    desc: 'Hiss, reverb and echo',
     category: 'clean',
     group: 'Noise',
     icon: 'noise',
-    keywords: ['denoise', 'noise', 'hiss', 'background', 'room tone', 'fan', 'hvac', 'spectral', 'noise profile', 'clean', 'browser'],
+    keywords: ['denoise', 'noise', 'hiss', 'reverb', 'echo', 'room', 'dereverb', 'spectral denoise', 'background', 'room tone', 'fan', 'hvac', 'spectral', 'noise profile', 'clean', 'browser'],
     requires: 'selection',
     // Runs live in the playback chain, so it can take a slot — see chainPlugins().
     chain: true,
@@ -586,11 +718,29 @@ const ALL_OPERATIONS = [
     component: DenoiserModal,
   },
   {
+    // Online WPE dereverberation in the browser (src/audio/dsp/wpeOnline.js):
+    // live, so it previews and takes a chain slot. Meant to run BEFORE
+    // Room Denoise and compression, not after.
+    id: 'dereverb',
+    label: 'DeReverb',
+    desc: 'Reduce room reverb',
+    category: 'clean',
+    group: 'Noise',
+    icon: 'reverb',
+    keywords: ['reverb', 'echo', 'room', 'dereverb', 'de-reverb', 'reflections', 'boxy', 'wpe', 'room sound', 'clean'],
+    requires: 'selection',
+    feature: 'dereverb',
+    // Runs live in the playback chain, so it can take a slot — see chainPlugins().
+    chain: true,
+    surface: 'window',
+    component: DereverbModal,
+  },
+  {
     // The real-time de-esser: dips the top end only while a consonant spikes.
     // The Sibilance Editor above is the event-based version: it analyses the
     // selection and rides clip gain on each event.
     id: 'de-esser',
-    label: 'De-Esser',
+    label: 'Satin De-Esser',
     desc: 'Soften harsh sibilance',
     category: 'clean',
     group: 'Harshness',
@@ -662,10 +812,10 @@ const ALL_OPERATIONS = [
     surface: 'window',
     component: HumRemoverModal,
   },
-  // Its own group because it is the one entry here that measures rather than
-  // changes: it needs a file and a transport, not a selection, and it has no
-  // Apply. Filed under Fix because finding a problem is what it is mostly
-  // used for, and last so a row that alters nothing sits apart from the rest.
+  // Their own group because these two measure rather than change: they need a
+  // file, not a selection, and have no Apply. Filed under Fix because finding a
+  // problem is what they are mostly used for, and last so rows that alter
+  // nothing sit apart from the rest.
   {
     id: 'spectrum-analyzer',
     label: 'Spectrum Analyzer',
@@ -680,6 +830,21 @@ const ALL_OPERATIONS = [
     requires: 'file',
     surface: 'window',
     component: SpectrumAnalyzerWindow,
+  },
+  {
+    id: 'statistics',
+    label: 'Statistics',
+    desc: 'Loudness, peaks, noise',
+    category: 'clean',
+    group: 'Analysis',
+    icon: 'statistics',
+    keywords: [
+      'measure', 'stats', 'analysis', 'acx', 'acx check', 'noise floor', 'background noise',
+      'rms', 'peak', 'true peak', 'lufs', 'loudness', 'clipping', 'clipped', 'dc offset',
+    ],
+    requires: 'file',
+    surface: 'window',
+    component: StatisticsWindow,
   },
   // DEV ONLY: every Modula control on one page, for review against the kit
   // (docs/design/modula). Stubbed out of production builds (vite.config.js).
@@ -739,6 +904,12 @@ export function getOperation(id) {
 export function getCategory(id) {
   return CATEGORIES_BY_ID.get(id) ?? null
 }
+
+/**
+ * An edit that runs on a click is an action tile in the rail, unless it says
+ * `row`. The rail and the right-click menu both order by this.
+ */
+export const isTile = op => op.surface === 'immediate' && !op.row
 
 /** Every operation in a category, in declaration order. */
 export function operationsIn(categoryId) {

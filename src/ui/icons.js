@@ -12,6 +12,11 @@ export const ICONS = {
   //
   // Split: a dashed cut line with the halves moving apart. The old glyph was a
   // line with chevrons above and below, which read as "expand vertically".
+  // Markers: two pennants on a baseline — the shape the waveform draws.
+  markers: '<path d="M6 21V4h9l-2 3 2 3H6"/><path d="M18 21V9h3"/>',
+  // Slice export: a tray with an arrow coming out of it. Distinct from
+  // `split` (which cuts) and `markers` (which places): this hands files over.
+  export: '<path d="M12 3v11"/><path d="M8.5 10.5L12 14l3.5-3.5"/><path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/>',
   split: '<path d="M12 3v3M12 10.5v3M12 18v3"/><path d="M7.5 8.5L4 12l3.5 3.5"/><path d="M16.5 8.5L20 12l-3.5 3.5"/>',
   // Edit: pencil. Kept, but `trim` no longer duplicates it (see below).
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/>',
@@ -43,6 +48,16 @@ export const ICONS = {
   // Trim: crop marks. Was a byte-identical copy of the `edit` pencil, so the
   // category and its first row drew the same glyph.
   trim: '<path d="M6 2v14a2 2 0 002 2h14"/><path d="M18 22V8a2 2 0 00-2-2H2"/>',
+  // A waveform with a gap opened in it.
+  insertSilence: '<path d="M2.5 9.5v5M6 6v12M18 6v12M21.5 9.5v5M12 9v6M9 12h6"/>',
+  // A wave between two selection edges.
+  selectionEdges: '<path d="M4 4v16M20 4v16"/><path d="M4 12c2.7-7 5.3-7 8 0s5.3 7 8 0"/>',
+  reverse: '<path d="M11 6 4 12l7 6V6ZM20 6l-7 6 7 6V6Z"/>',
+  // The two channels crossing over.
+  channelMixer: '<path d="M3 7h4c5 0 5 10 10 10h4M3 17h4c5 0 5-10 10-10h4"/>',
+  invert: '<path d="M3 12h18M3 12c2.5-9 6.5-9 9 0"/><path d="M12 12c2.5 9 6.5 9 9 0"/>',
+  // Two channels joining into one.
+  mono: '<path d="M3 6h4c4 0 4 6 8 6h6M3 18h4c4 0 4-6 8-6"/><path d="m18 9 3 3-3 3"/>',
   silence: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>',
   fade: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   volume: '<rect x="3" y="8" width="18" height="8" rx="2"/><line x1="12" y1="2" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="22"/>',
@@ -51,6 +66,8 @@ export const ICONS = {
   cut: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>',
   paste: '<path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>',
+  pasteToNew: '<path d="M8 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M12 10v6M9 13h6"/>',
+  clipboards: '<path d="M15 5h2a2 2 0 0 1 2 2v9M8 9H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2"/><rect x="7" y="7" width="5" height="4" rx="1"/><path d="M8 4a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v2"/>',
   selectAll: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
   deselect: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m9.5 9.5 5 5"/><path d="m14.5 9.5-5 5"/>',
 
@@ -87,6 +104,8 @@ export const ICONS = {
   resonance: '<path d="M2 18c3 0 3.5-3 5-3s2 3 4 3"/><path d="M11 18c1-6 2-12 4-12s3 6 4 12"/><path d="M19 18c1 0 1.5-2 3-2"/><path d="M15 3v6" stroke-dasharray="2 2" opacity=".5"/>',
   // Hum: a steady sine with a notch taken out of its middle — the mains tone
   // and the cut being placed on it.
+  // A word, then its tail dying away.
+  reverb: '<path d="M4 6v12M9 8.5v7M13.5 10v4M18 11v2M21.5 11.5v1"/>',
   noise: '<path d="M12 2a3 3 0 013 3v7a3 3 0 01-6 0V5a3 3 0 013-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2M12 19v3M8 23h8"/>',
   hum: '<path d="M2 12c1.5-4 3-4 4.5 0s3 4 4.5 0"/><path d="M13 12c1.5-4 3-4 4.5 0s3 4 4.5 0" opacity=".35"/><path d="M12 4v16" stroke-dasharray="2 2"/>',
   // De-esser: a sibilant burst with a bracket clamping its top — the ceiling
@@ -112,6 +131,8 @@ export const ICONS = {
   // with a tall narrow peak so it is not mistaken for `eq`, whose curve is
   // smooth and centred.
   spectrum: '<path d="M3 20V9M6.5 20v-5M10 20V4M13.5 20v-8M17 20V7M20.5 20v-4"/><path d="M2 22h20" opacity=".35"/>',
+  // Statistics: a list of readings, one value marked per line.
+  statistics: '<path d="M4 6h9M4 12h9M4 18h9"/><path d="M17 6h3M17 12h3M17 18h3" opacity=".55"/>',
   // Plugin chain: three units in series joined by the signal line.
   chain: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
 
