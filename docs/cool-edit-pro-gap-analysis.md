@@ -91,6 +91,11 @@ Later the same month (owner): Prev / Play / Next are one row; Play pressed
 again REPLAYS its slice (`playedSliceFor`) and Next after it is the following
 slice; the count line holds its height and its last figure during a re-scan;
 and the panel has its own Export ranges button (the Markers dialog).
+The primary button is the NEXT STEP (`sliceState` in `useSlicer.js`): Slice at
+hits until there are slices; then Export is primary and the button reads
+Re-slice, disabled while the slices match the hits; Re-slice is primary again
+once a setting or an edit moves the hits (matched within 25 ms, since a
+committed edge snaps to a zero crossing).
 Still not built: Merge (needs multi-select), and Shrink selection to audio
 still lives under Find phrases.
 

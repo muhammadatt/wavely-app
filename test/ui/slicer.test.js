@@ -208,3 +208,17 @@ test('the slicer panel exports, and its count line never collapses', () => {
   assert.match(panel, /\.sl-last \{[^}]*min-height/s, 'the line keeps its height while a scan runs')
   assert.match(panel, /class="sl-step"[\s\S]*?Prev[\s\S]*?Play[\s\S]*?Next/, 'Prev, Play, Next on one row')
 })
+
+test('the primary button is the next step: Slice, then Export, then Re-slice', () => {
+  // none → Slice at hits (primary); current → Re-slice off, Export primary;
+  // stale (the hits moved) → Re-slice primary again.
+  assert.match(src, /if \(!made\.length\) return 'none'/)
+  assert.match(src, /if \(!slicerPreview\.ready \|\| !span\) return 'current'/, 'a running scan never flashes stale')
+  assert.match(src, /expected\.length !== made\.length\) return 'stale'/)
+  assert.match(src, /SLICE_MATCH_S/, 'a snapped edge still counts as its hit')
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /:color="sliceState === 'current' \? 'ghost' : 'primary'"[\s\S]*?@click="sliceAtTransients"/)
+  assert.match(panel, /:color="sliceState === 'current' \? 'primary' : 'ghost'"[\s\S]*?@click="openExport"/)
+  assert.match(panel, /<span v-else>Re-slice<\/span>/)
+})

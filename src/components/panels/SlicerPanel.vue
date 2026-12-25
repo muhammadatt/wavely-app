@@ -24,7 +24,7 @@ import ExportRangesDialog from './ExportRangesDialog.vue'
 const {
   hasFile, settings, limits, scanning,
   isDefaultSettings, resetSettings, sliceAtTransients,
-  preview, watchPreview, tempo,
+  preview, watchPreview, tempo, sliceState, slicedCount, expectedCount,
 } = useSlicer()
 
 // While this panel is open the waveform shows, as dashed lines, where a slice
@@ -63,11 +63,17 @@ const showSettings = ref(false)
     <!-- Header lives in ContextPanel, which renders it from the registry entry -->
     <div class="p-4 flex flex-col gap-4">
       <div class="sl-card">
-        <BaseButton color="primary" :pill="false" block size="md" :disabled="!hasFile || scanning"
+        <!-- The primary button is the NEXT STEP: Slice until there are
+             slices, Export once they match the hits, Re-slice when the hits
+             have moved away from them. -->
+        <BaseButton :color="sliceState === 'current' ? 'ghost' : 'primary'" :pill="false" block size="md"
+          :disabled="!hasFile || scanning || sliceState === 'current'"
+          :title="sliceState === 'current' ? 'The slices already match the hits' : ''"
           @click="sliceAtTransients">
           <Icon name="split" :size="14" :stroke-width="2" />
           <span v-if="scanning">Scanning…</span>
-          <span v-else>Slice at hits</span>
+          <span v-else-if="sliceState === 'none'">Slice at hits</span>
+          <span v-else>Re-slice</span>
         </BaseButton>
         <p class="sl-note">
           Finds each hit and makes the audio between them a range. Works where
@@ -77,8 +83,16 @@ const showSettings = ref(false)
         </p>
         <!-- The last count stays up (dimmed) while a re-scan runs, and the
              line keeps its two-line height, so the panel never jumps. -->
-        <p v-if="hasFile" class="sl-last" :class="{ 'is-stale': !preview.ready }" aria-live="polite">
-          <template v-if="preview.ready || shown">
+        <p v-if="hasFile" class="sl-last" :class="{ 'is-stale': !preview.ready, 'is-done': sliceState === 'current', 'is-changed': sliceState === 'stale' }" aria-live="polite">
+          <template v-if="sliceState === 'current'">
+            <span class="sl-ok">✓</span> {{ slicedCount }} slice{{ slicedCount === 1 ? '' : 's' }} marked.
+            <span v-if="shown?.tempo" title="Estimated from how evenly the hits are spaced">About {{ shown.tempo }} BPM.</span>
+          </template>
+          <template v-else-if="sliceState === 'stale'">
+            The hits have changed: {{ expectedCount }} slice{{ expectedCount === 1 ? '' : 's' }} now,
+            {{ slicedCount }} marked. Re-slice to update.
+          </template>
+          <template v-else-if="preview.ready || shown">
             {{ shown.hits }} hit{{ shown.hits === 1 ? '' : 's' }} found.
             The dashed lines show each cut.
             <span v-if="shown.tempo" title="Estimated from how evenly the hits are spaced">About {{ shown.tempo }} BPM.</span>
@@ -161,7 +175,7 @@ const showSettings = ref(false)
 
       <div class="sl-card">
         <span class="sl-caption">Export</span>
-        <BaseButton color="ghost" :pill="false" block size="md"
+        <BaseButton :color="sliceState === 'current' ? 'primary' : 'ghost'" :pill="false" block size="md"
           :disabled="sliceCount === 0 || isExporting || tooManySlices"
           :title="tooManySlices ? 'Too many ranges' : 'Choose names and which ranges to write'"
           @click="openExport">
@@ -206,6 +220,9 @@ const showSettings = ref(false)
   min-height: 2.9em; line-height: 1.45; transition: opacity .12s ease;
 }
 .sl-last.is-stale { opacity: .45; }
+.sl-last.is-done { color: rgba(140, 230, 170, .85); }
+.sl-ok { font-weight: 700; }
+.sl-last.is-changed { color: #ff8466; }
 
 .sl-disclose {
   display: flex; align-items: center; gap: 6px; width: 100%;

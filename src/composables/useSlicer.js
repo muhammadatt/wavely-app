@@ -3,11 +3,15 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { findRegionTransients } from '../audio/processing.js'
 import {
-  TRANSIENT_DEFAULTS, TRANSIENT_LIMITS, normalizeTransientSettings,
+  TRANSIENT_DEFAULTS, TRANSIENT_LIMITS, normalizeTransientSettings, sliceSpans,
 } from '../audio/dsp/transientDetect.js'
 import { resetSlicerSettings, slicerSettings } from './slicerSettings.js'
 import { clearSlicerPreview, isNavSelection, slicerPreview } from './slicerPreview.js'
 import { estimateTempo } from '../audio/tempoEstimate.js'
+import { isSlice, MARKER_EPSILON } from '../audio/markers.js'
+
+/** How far a marked slice may sit from its hit and still be that hit's slice, s. */
+const SLICE_MATCH_S = 0.025
 
 /** How long the settings must rest before the preview re-scans, ms. */
 const PREVIEW_DEBOUNCE_MS = 200
@@ -173,6 +177,52 @@ export function useSlicer() {
    */
   const tempo = computed(() => (slicerPreview.ready ? estimateTempo(slicerPreview.hits) : null))
 
+  /** The slicer's own slices inside the span a scan would cover. */
+  const slicedHere = computed(() => {
+    const span = scanSpan.value
+    if (!span) return []
+    return (state.markers ?? []).filter(m => isSlice(m)
+      && m.start >= span.start - MARKER_EPSILON && m.end <= span.end + MARKER_EPSILON)
+  })
+
+  /** The slices a slice would make now, region-local; [] until a scan lands. */
+  const expectedSlices = computed(() => {
+    const span = scanSpan.value
+    if (!span || !slicerPreview.ready) return []
+    return sliceSpans(
+      slicerPreview.hits.map(t => t - span.start), span.end - span.start,
+      normalizeTransientSettings(settings),
+    )
+  })
+
+  /**
+   * Where the panel stands: nothing sliced yet (`none`), slices that are
+   * what a slice would make now (`current`), or slices the hits have moved
+   * away from (`stale`) — after a Sensitivity change or an edit.
+   *
+   * It decides which button is the next step: Slice, then Export, then
+   * Re-slice when the two disagree. While a scan is running the answer is
+   * held at `current` rather than flashing `stale`.
+   */
+  const sliceState = computed(() => {
+    const made = slicedHere.value
+    if (!made.length) return 'none'
+    const span = scanSpan.value
+    if (!slicerPreview.ready || !span) return 'current'
+    // What a slice would make now, by the detector's own rule (slivers
+    // under the shortest slice are absorbed), against what is marked.
+    const expected = expectedSlices.value
+    if (expected.length !== made.length) return 'stale'
+    // ⚠ NOT AN EXACT COMPARISON. A committed edge is moved to the nearest
+    // zero crossing (placeMarkerTime), so it sits a few ms off its hit; an
+    // exact test called freshly made slices out of date. Half the shortest
+    // slice is the most two different hits can be confused by.
+    const tol = Math.min(SLICE_MATCH_S, normalizeTransientSettings(settings).minSliceMs / 2000)
+    const starts = made.map(m => m.start).sort((a, b) => a - b)
+    return expected.every((e, i) => Math.abs(span.start + e.start - starts[i]) <= tol)
+      ? 'current' : 'stale'
+  })
+
   function resetSettings() {
     resetSlicerSettings()
   }
@@ -181,5 +231,7 @@ export function useSlicer() {
     hasFile, settings, limits, isDefaultSettings, resetSettings,
     scanning, scanSpan, sliceAtTransients,
     preview: slicerPreview, watchPreview, tempo,
+    sliceState, slicedCount: computed(() => slicedHere.value.length),
+    expectedCount: computed(() => expectedSlices.value.length),
   }
 }
