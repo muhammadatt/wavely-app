@@ -92,7 +92,14 @@ function togglePeakHold() {
         data-help="source"
         v-model="source" :options="SOURCE_OPTIONS" aria-label="What the display reads"
       />
-      <span class="sa-status" role="status">{{ selectionStatus }}</span>
+      <span class="sa-right">
+        <span class="sa-status" role="status">{{ selectionStatus }}</span>
+        <!-- What the two lines are: only SELECTION draws a measured pair. -->
+        <span v-if="!live" class="sa-legend" data-testid="sa-legend">
+          <span class="sa-key sa-key-avg">Average</span>
+          <span v-if="showPeakHold" class="sa-key sa-key-peak">Loudest moment</span>
+        </span>
+      </span>
     </div>
 
     <SpectrumDisplay
@@ -158,6 +165,11 @@ function togglePeakHold() {
   color: var(--m-ink-3);
   text-align: right;
 }
+.sa-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sa-legend { display: flex; gap: 12px; font: 600 10px 'JetBrains Mono', monospace; color: var(--m-ink-3); }
+.sa-key { display: inline-flex; align-items: center; gap: 5px; }
+.sa-key::before { content: ''; width: 12px; height: 2px; border-radius: 1px; background: #35d3e6; }
+.sa-key-peak::before { background: rgba(255, 255, 255, .55); }
 .sa-panel {
   margin-top: 12px;
   display: flex;

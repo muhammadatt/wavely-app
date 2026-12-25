@@ -7,6 +7,7 @@ import { getSegmentDuration } from './operations.js'
  * Handles devicePixelRatio for retina displays.
  */
 
+const CUT_OFF_RIM = 'rgba(255, 255, 255, 0.7)'
 const WAVEFORM_FILL = '#5df0b0'
 // Selection reads by dimming everything outside it rather than by tinting the
 // inside. A 7% cyan wash over a bright waveform on near-black was close to
@@ -309,6 +310,20 @@ export function renderWaveform(canvas, options) {
       ctx.closePath()
       ctx.fillStyle = WAVEFORM_FILL
       ctx.fill()
+
+      // Zoomed: a pale rim on the lane's edge wherever the waveform runs past
+      // it, so a cut-off peak is not read as the audio's real top.
+      if (verticalZoom > 1) {
+        ctx.fillStyle = CUT_OFF_RIM
+        for (const [edge, pick, y] of [[-1, 'min', centerY - fullScale], [1, 'max', centerY + fullScale - 2]]) {
+          let from = -1
+          for (let i = 0; i <= peaks.length; i++) {
+            const over = i < peaks.length && peaks[i][pick] * amplitude * edge > fullScale
+            if (over && from < 0) from = i
+            else if (!over && from >= 0) { ctx.fillRect(visibleStartPx + from, y, i - from, 2); from = -1 }
+          }
+        }
+      }
     }
   }
 

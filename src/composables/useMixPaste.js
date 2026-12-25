@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { applyToRegion } from './regionApply.js'
 import { renderMixPaste } from '../audio/processing.js'
+import { clock } from '../audio/statisticsText.js'
 import { MIX_LEVEL_MAX_DB, MIX_LEVEL_MIN_DB } from '../audio/dsp/mixPaste.js'
 
 // Kept while the app is open: the same bed usually goes under several places.
@@ -34,6 +35,9 @@ export function useMixPaste() {
     return {
       clip,
       length: seconds(clip.duration),
+      // Where it lands: the playhead is easy to lose track of.
+      from: clock(start),
+      to: clock(start + clip.duration),
       // Under a sample is rounding, not a longer file.
       added: added > 1e-4 ? seconds(added) : '',
     }

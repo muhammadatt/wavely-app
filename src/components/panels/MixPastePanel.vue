@@ -20,6 +20,7 @@ const signed = v => `${v > 0 ? '+' : ''}${v}`
           <span class="mp-name" :title="plan.clip.name">{{ plan.clip.name }}</span>
           <span class="mp-length">{{ plan.length }}</span>
         </span>
+        <span class="mp-lands" data-testid="mix-paste-lands">Lands at {{ plan.from }} to {{ plan.to }}</span>
       </div>
 
       <div class="mp-card">
@@ -36,7 +37,7 @@ const signed = v => `${v > 0 ? '+' : ''}${v}`
         </div>
         <div class="mp-chips">
           <button
-            v-for="db in [0, -6, -12, -18, -24]" :key="db"
+            v-for="db in [6, 0, -6, -12, -18]" :key="db"
             type="button" class="mp-chip" :aria-pressed="levelDb === db" @click="levelDb = db"
           >{{ signed(db) }}</button>
         </div>
@@ -71,6 +72,7 @@ const signed = v => `${v > 0 ? '+' : ''}${v}`
   overflow: hidden;
 }
 .mp-caption { font: 600 11px/1 'Inter', sans-serif; color: rgba(255, 255, 255, .55); }
+.mp-lands { font: 500 11px/1.2 'JetBrains Mono', monospace; color: rgba(255, 255, 255, .6); font-variant-numeric: tabular-nums; }
 .mp-line { display: flex; gap: 8px; align-items: baseline; }
 .mp-name {
   flex: 1;

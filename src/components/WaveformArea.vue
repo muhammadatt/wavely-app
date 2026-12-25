@@ -2,7 +2,7 @@
 import { ref, reactive, watch, onMounted, onUnmounted, computed, toRaw } from 'vue'
 import { renderWaveform, renderSpectrogram, renderOverlay, RULER_GUTTER_HEIGHT } from '../audio/renderer.js'
 import { createSpectrogramCache } from '../audio/spectrogramCache.js'
-import { specFftSize, fracToHz, SPEC_BOOST_MAX_DB } from '../audio/dsp/spectrogram.js'
+import { specFftSize, fracToHz, SPEC_BOOST_MAX_DB, SPEC_FLOOR_DB, SPEC_TOP_DB } from '../audio/dsp/spectrogram.js'
 import { spectralTicks } from '../audio/spectralTicks.js'
 import { timelineKey } from '../audio/serverJobRecord.js'
 import {
@@ -1274,6 +1274,15 @@ onUnmounted(() => {
         >+</button>
         </template>
       </div>
+      <!-- What the colours mean. Brightness lowers the level the brightest colour stands for. -->
+      <div
+        v-if="spectral && state.currentFile" class="spec-key max-sm:hidden compact:hidden" data-testid="spectral-key"
+        title="Colour is level: dark is quiet, bright is loud" aria-hidden="true"
+      >
+        <span>{{ SPEC_FLOOR_DB }}</span>
+        <span class="spec-key-bar"></span>
+        <span>{{ SPEC_TOP_DB - spectralBoost }} dB</span>
+      </div>
       <div v-if="spectral && spectralReadout" class="spec-readout" data-testid="spectral-readout" aria-hidden="true">
         <span v-if="spectralReadout.channel" class="spec-dim">{{ spectralReadout.channel }}</span>
         <span>{{ spectralReadout.hz }}</span>
@@ -1315,9 +1324,31 @@ onUnmounted(() => {
 }
 .vz > * { opacity: 0.6; transition: opacity 0.12s; }
 .vz:hover > *, .vz:focus-within > *, .vz-on > * { opacity: 1; }
-.spec-readout {
+.spec-key {
   position: absolute;
   top: 30px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0a0d11;
+  color: rgba(255, 255, 255, 0.6);
+  font: 600 9.5px 'JetBrains Mono', monospace;
+  cursor: default;
+}
+/* The tile palette's stops (audio/spectrogramCache.js). */
+.spec-key-bar {
+  width: 72px;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #05080c 0%, #0c1c3e 20%, #0e6880 45%, #35d3e6 65%, #f0b03d 82%, #fff6dc 100%);
+}
+.spec-readout {
+  position: absolute;
+  top: 56px;
   right: 8px;
   display: flex;
   gap: 10px;
