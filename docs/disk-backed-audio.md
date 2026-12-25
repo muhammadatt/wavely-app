@@ -1,0 +1,346 @@
+# Disk-backed audio — stage 1 design and the buffer store interface
+
+> Status: DESIGN, nothing built. December 2026.
+> Stage 1 moves audio nothing is playing ("cold" audio) out of RAM and onto disk.
+> Stage 2 (streaming playback and paged reads, needed for multi-track) is out of
+> scope here except for the store interface, which is specified for it.
+
+---
+
+## 1. Where we are
+
+Every open file is held in RAM as 32-bit float PCM at the AudioContext's rate
+(`bufferPool` in `useEditorState.js`, a `Map<bufferId, AudioBuffer>`). An hour
+of stereo at 48 kHz is 1.38 GB. Three things hold audio that is not being
+played:
+
+| Holder | What it keeps | Today's limit |
+|---|---|---|
+| Background files | Every open file's whole timeline | None; import is refused on a phone past its budget |
+| Undo / redo | The buffer each apply replaced | Trimmed from the oldest step to half the device budget (`historyBudget.js`) |
+| Clipboards | Up to five cuts and copies | Share undo's byte allowance |
+
+What already exists and is reused:
+
+- **OPFS storage with a write worker** (`platform/sessionStore.js`,
+  `workers/opfsWriteWorker.js`): session autosave writes each buffer once, as
+  planar float32 (`.f32`) or as the opened file's own bytes (`.bin`), in 8 MB
+  chunks, and reads them back on restore.
+- **Byte accounting**: every pool change goes through `poolSet` / `poolDelete`.
+- **Reachability**: `releaseUnreferencedBuffers` already walks every timeline,
+  history step and clipboard to find what nothing reaches.
+- **Peak caches** are kept per buffer id, separate from the audio, so a
+  waveform or thumbnail can be drawn with no samples in memory.
+
+## 2. Goals and non-goals
+
+Goals:
+
+1. RAM holds the audio of the active file, files with work in flight, the
+   newest undo step and the current clipboard. Everything else may live on disk.
+2. Undo is no longer trimmed by RAM. All 50 steps survive on a device with disk
+   to spare.
+3. Opening several chapters costs about one chapter of RAM.
+4. Where OPFS is missing or full, the editor behaves exactly as it does today.
+5. The storage layer and its interface are the ones stage 2 will use.
+
+Non-goals (stage 2 or later):
+
+- One very long file. The active file is still fully in RAM.
+- Streaming decode. `decodeAudioData` still decodes a whole file at once, with
+  its 2x peak.
+- Any change to playback, effect preview, apply or measurement code.
+
+## 3. The obstacle: segments hold the AudioBuffer itself
+
+A segment carries `sourceBuffer` (the AudioBuffer) as well as
+`sourceBufferId`. About 17 modules read `seg.sourceBuffer` directly, undo
+entries are clones of segment lists, and clipboards are segment lists too. So
+deleting a buffer from the pool frees nothing: every cold segment still
+references it.
+
+Two more facts constrain the fix:
+
+- `sourceBuffer === null` already means "silence segment" throughout the code,
+  so a cold segment cannot simply carry `null`.
+- Most cold-path code reads only metadata from it: `sampleRate`,
+  `numberOfChannels`, `length`, `duration` (`operations.js`,
+  `WaveformThumbnail.vue`, `serverJobRecord.js`, `timelineKey`).
+
+### Decision: swap in a placeholder for cold segments
+
+When a buffer is evicted, every segment that references it (in any timeline,
+history entry or clipboard) has its `sourceBuffer` replaced by a
+**placeholder**: a frozen plain object with the same `sampleRate`,
+`numberOfChannels`, `length` and `duration`, an `evicted: true` mark, and a
+`getChannelData` that throws a named error (`EvictedBufferError`). When the
+buffer is loaded again, the same walk puts the real AudioBuffer back.
+
+- Metadata readers keep working unchanged.
+- Any code that reads samples from cold audio fails loudly instead of reading
+  zeros. That is the property tests and `npm run smoke` can check.
+- The walk is the one `releaseUnreferencedBuffers` already does, so its cost is
+  the number of segments, not the amount of audio.
+- New segments must be created through one helper that asks the store for the
+  buffer's current object (real or placeholder), so a clone made while a buffer
+  is cold stays consistent. `cloneSegments` copies the reference, which is
+  already correct.
+
+Rejected for stage 1: removing `sourceBuffer` from segments and resolving by
+id everywhere. It is the right end state and stage 2 does it, because sample
+access becomes a store read there anyway. Doing it now would touch all 17
+modules for no stage 1 benefit.
+
+The placeholder swap is the one part of stage 1 that stage 2 deletes.
+
+## 4. The buffer store
+
+One module, `src/platform/bufferStore.js`, owns both the RAM copies and the
+disk copies. `useEditorState`'s pool becomes a thin client of it, and
+`poolSet` / `poolDelete` remain the only callers that add and remove buffers.
+
+### 4.1 Interface
+
+```js
+/**
+ * meta: { id, sampleRate, channels, length, bytes,
+ *         resident: boolean,   // samples are in RAM
+ *         onDisk: boolean,     // a complete, flushed copy exists
+ *         pins: number }
+ */
+const store = createBufferStore({ disk /* or null: RAM only */, budgetBytes })
+
+// ── Registration ────────────────────────────────────────────────────────────
+store.put(id, audioBuffer)            // adds a resident buffer; sync
+store.delete(id)                      // drops RAM and disk copies
+store.has(id)                         // sync
+store.meta(id)                        // sync, always answerable
+
+// ── Reads (the STAGE 2 path; implemented and tested in stage 1) ─────────────
+// Works whether the buffer is resident or on disk. Returns `length` samples
+// of one channel starting at `start`. Never loads the whole buffer.
+store.read(id, channel, start, length, into?)   // → Promise<Float32Array>
+
+// ── Residency (the STAGE 1 path; stage 2 narrows it to a page cache) ────────
+store.resident(id)                    // → AudioBuffer | placeholder; sync
+store.ensureResident(ids, { signal }) // → Promise<void>; loads from disk
+store.pin(ids, reason)                // → release(); a pinned buffer is never evicted
+store.persist(ids)                    // → Promise<void>; writes a disk copy, keeps RAM
+store.evict(ids)                      // → Promise<void>; persist, verify, then drop RAM
+
+// ── Policy and reporting ────────────────────────────────────────────────────
+store.setHot(ids)                     // the set that must stay resident (section 5)
+store.stats                           // reactive { residentBytes, diskBytes, diskState }
+store.on('evicted' | 'loaded', fn)    // the pool swaps placeholders in and out here
+```
+
+Rules the implementation must keep:
+
+- **A buffer is never dropped from RAM until its disk copy is flushed, closed
+  and its size checked.** A spilled buffer is the only copy of that audio.
+- Buffers are immutable, so a disk copy is written once and never rewritten.
+- `ensureResident` and `evict` on the same id are serialised per id. A load
+  that is superseded (the user switched again) can be abandoned with `signal`.
+- `read` on a resident buffer copies from RAM. On a cold one it reads the byte
+  range from disk. Callers cannot tell the difference except by speed.
+- With `disk: null` every buffer is always resident, `evict` is a no-op that
+  resolves, and `stats.diskState` is `'unavailable'`.
+
+### 4.2 On-disk format
+
+Planar float32, one channel after another, no header: the `.f32` layout
+autosave already writes. Channel `c`, sample `n` is at byte
+`(c * length + n) * 4`, so stage 2's paged reads need no format change. Sample
+rate, channel count and length live in the store's in-memory `meta` (and in
+autosave's manifest for recovery).
+
+Spilled buffers are always written as PCM, even when the buffer was decoded
+from a file we still hold a `File` for. Re-decoding looks free but is not
+safe: our own Save can replace that file on disk, after which the `File` can no
+longer be read.
+
+### 4.3 Where the files live, and who deletes them
+
+```
+wavely-autosave/buffers/<id>.f32|.bin     autosave's, owned by a manifest (unchanged)
+wavely-spill/<sessionId>/<id>.f32         the store's, owned by this tab's Web Lock
+```
+
+- A spill directory belongs to one tab. At start, any spill directory whose
+  tab lock nobody holds is deleted at once: spilled audio is worthless without
+  the tab that knew its timelines. Recovery after a crash is still autosave's
+  job and is unchanged.
+- The two must stay separate. Autosave's orphan clean-up deletes buffer files
+  no manifest names after an hour; a live tab's spilled buffers for a *saved*
+  file are named by no manifest and would be deleted under it.
+- Cost of keeping them separate: the output of an apply on an unsaved file can
+  be on disk twice (autosave's copy and the spill copy). Removing the
+  duplicate, by letting autosave's manifest name spill files, is a follow-up
+  and not part of stage 1.
+
+### 4.4 Disk access
+
+- Writes go through the existing worker pattern (`createSyncAccessHandle`, 8 MB
+  chunks, all-or-nothing with abort). The worker gains a `read` op that reads a
+  byte range into a transferred buffer.
+- Whole-buffer loads read a channel at a time and `copyToChannel` into a new
+  AudioBuffer, as `sessionStore.readBuffer` does today.
+- `navigator.storage.persist()` is requested the first time a buffer is
+  spilled, so the browser is less likely to clear the origin under disk
+  pressure. A refusal changes nothing else.
+
+## 5. Residency policy
+
+### 5.1 What is hot
+
+`setHot` is recomputed whenever documents, history, clipboards or processing
+state change. A buffer is hot when any of these reaches it:
+
+| Reached by | Why |
+|---|---|
+| The active file's current timeline | Playback, preview, apply and every measurement read it synchronously |
+| Any file with processing in flight | An apply or a server job result will land on it |
+| The newest undo step and the newest redo step of the active file | "Undo the last apply" stays instant, the rule `historyBudget.js` already protects |
+| The current clipboard (`appState.clipId`) | Paste is synchronous |
+| Anything pinned | Save, export, autosave writes, Copy to New File on a background file |
+
+Everything else is cold: other files' timelines, older undo and redo steps,
+kept clipboards that are not current.
+
+### 5.2 When cold audio leaves RAM
+
+Lazily, under a budget, with write-behind:
+
+1. **Write-behind.** When a buffer becomes cold, `persist` is queued at idle
+   priority. Nothing is dropped yet.
+2. **Eviction under pressure.** Whenever `residentBytes` exceeds the resident
+   budget, cold buffers are evicted, least recently hot first, until it fits.
+   A buffer already persisted is dropped at once.
+3. **Before a load.** `ensureResident` first evicts enough cold audio to make
+   room for what it is about to load.
+
+Lazy eviction keeps switching between two chapters instant on a desktop with
+memory to spare, and costs a phone nothing it would not pay anyway. The
+resident budget starts at half of `memoryBudget()` (reasoned, to be measured;
+see section 9).
+
+### 5.3 What becomes asynchronous
+
+| Action | Today | Stage 1 |
+|---|---|---|
+| Switch file | Sync `setActiveDocument` | `await ensureResident(target's hot set)`, then switch. The tab shows a loading state; the waveform can draw at once from peaks. A second switch abandons the first load |
+| Undo / redo | Sync | Sync when the step is resident (the usual case: after each undo the next step down is loaded in the background). Otherwise a short "Loading…" and the step applies when its audio arrives |
+| Choose another clipboard | Sync | Loads that clip's audio; Paste is unavailable until it arrives |
+| Save / export a background file | Renders from RAM | Wrapped in `pin`, which loads first and releases after. Bulk export of 20 chapters then holds one chapter at a time |
+| Autosave of a buffer | `writePcm` from RAM | Unchanged for resident buffers. A cold buffer is copied disk to disk in chunks |
+| Server job result landing on a background file | Sync replace | Loads the file's audio first |
+| Close a file, release unreachable buffers | Sync | Unchanged; `delete` removes the disk copy too |
+
+`pinActiveDocument` and its `check()` already cover the case of a file switch
+during an apply. Each newly asynchronous action needs the same discipline:
+capture the document id, await, re-check before committing.
+
+### 5.4 Budgets that change
+
+- **Import check** (`checkImport`): compares the file against what cannot be
+  evicted (hot bytes) rather than the whole pool, so a phone with four chapters
+  open can still open a fifth.
+- **Undo history**: with a working disk, the byte budget applies to disk, not
+  RAM, and is set generously (proposed: the smaller of 8 GB and a quarter of
+  the reported quota). The 50-step cap stays. With no disk, today's RAM
+  trimming applies unchanged.
+- **Clipboards**: same treatment as undo.
+
+## 6. Failure handling
+
+| Failure | Behaviour |
+|---|---|
+| OPFS, worker or Web Locks missing (old browsers, some private windows) | RAM-only store. Identical to today, including RAM-based undo trimming |
+| Disk full while persisting (`QuotaExceededError`) | The buffer stays in RAM. `diskState` becomes `'full'`, no further spills this visit, one toast, and undo falls back to RAM trimming |
+| Write cut short (tab hidden or killed) | The buffer was never dropped, so nothing is lost in a live tab. The partial file is removed at the next start |
+| A spilled file is missing or the wrong size at load | This is real data loss and must be loud. An undo step: that step and older ones are dropped with a toast. A background file's timeline: if the buffer came from a file we can still read, it is decoded again; otherwise the file opens in an error state offering autosave's recovery copy when one exists |
+| Sample read from a placeholder | `EvictedBufferError`. A bug, never a user-facing state; `npm run smoke` gains a pass that fails on it |
+
+The loss case (row 4) should be rare: the copy was verified when written, the
+tab holds its lock, and browsers clear origin storage per origin, not per file.
+It still needs a defined behaviour, because the alternative is silence where
+audio should be.
+
+## 7. How stage 2 uses this
+
+| Stage 1 piece | In stage 2 |
+|---|---|
+| `put`, `delete`, `meta`, `persist`, disk format, spill directory, clean-up, quota handling | Unchanged |
+| `read(id, channel, start, length)` | Becomes the main read path: playback feeder, `readTimeline`, renders and measurements |
+| `ensureResident`, `resident`, `setHot`, lazy eviction | Shrink to a page cache inside the store. Callers stop asking for whole buffers |
+| `pin` | Unchanged in meaning; it pins pages rather than buffers |
+| Placeholder swap, `seg.sourceBuffer` | Deleted. Segments carry only the id |
+
+Stage 1 implements and tests `read` even though only whole-buffer loads and
+the disk-to-disk autosave copy use it, so the interface is exercised before
+anything depends on it.
+
+## 8. Build order
+
+1. **`bufferStore.js` in RAM-only mode**, with the pool routed through it. No
+   behaviour change. Unit tests with a fake disk.
+2. **Disk backend**: the worker's `read` op, spill directory, start-up
+   clean-up, `persist` / `evict` / `ensureResident` / `read`, failure paths.
+   Tested against a fake OPFS in Node and against real OPFS in Chromium
+   (alongside `npm run autosave:check`).
+3. **Placeholders**: the swap on `evicted` / `loaded`, one segment constructor,
+   and a smoke pass that evicts everything cold and drives the editor.
+4. **Background files cold**: asynchronous file switch with its loading state,
+   `pin` around save, export, autosave and server-job landing.
+5. **Undo and clipboards cold**: asynchronous undo for non-resident steps,
+   background load of the next step, disk-based history budget.
+6. **Import check on hot bytes**, and the dev-build pool readout in the Files
+   panel extended to show resident and disk bytes.
+
+Steps 1 to 3 ship nothing visible. Step 4 and step 5 can ship separately.
+
+## 9. Measurements
+
+### Taken (headless Chromium in the development container, a VM disk)
+
+Planar float32 written from a worker with `createSyncAccessHandle`, read back,
+and copied into an AudioBuffer:
+
+| Audio | Size | Write | Read from disk | Copy into AudioBuffer | Load total |
+|---|---|---|---|---|---|
+| 3 min stereo, 48 kHz | 69 MB | 0.33 s | 0.07 s | 0.02 s | about 0.1 s |
+| 30 min stereo, 48 kHz | 691 MB | 3.5 s | 0.95 s | 0.34 s | about 1.3 s |
+
+- Reading on the main thread through `getFile().slice().arrayBuffer()` took
+  0.08 s and 0.80 s for the same two files, so either read path is usable.
+- The browser reported a quota of about 11 GB with 60 GB of disk free.
+- A one-hour stereo case (1.38 GB) did not finish within four minutes in the
+  test harness. The cause was not diagnosed. The harness passed whole channels
+  to the worker in one message, which the design does not do (8 MB chunks);
+  this must be re-run with the real chunked path before step 4.
+
+These are one machine's numbers, not a user's device.
+
+### Still needed
+
+- The same table on a real phone (iOS Safari and Android Chrome) and a
+  mid-range laptop, including the one-hour case.
+- Whether dropping the last reference to an AudioBuffer actually returns the
+  memory promptly in each browser, and whether a playing or recently played
+  `AudioBufferSourceNode` delays it. The whole design rests on this.
+- Safari's OPFS quota and behaviour in private windows.
+- Write-behind's effect on playback: whether a 3.5 s background write causes
+  audio glitches on a slow device, and whether it needs throttling.
+- A sensible resident budget per device class.
+
+## 10. Decisions for the owner
+
+1. **Lazy eviction (proposed) or always on file switch.** Lazy keeps switching
+   instant when memory allows; eager makes memory use predictable and simpler
+   to reason about.
+2. **A short load on undo past the newest step.** Proposed as acceptable, with
+   background loading so that stepping back one at a time rarely waits.
+3. **Two disk copies of some audio alongside autosave** in the first version,
+   with the duplicate removed in a follow-up.
+4. **The disk budget for undo** (proposed: 8 GB or a quarter of the quota,
+   whichever is smaller).

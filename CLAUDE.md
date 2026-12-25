@@ -539,6 +539,7 @@ ACX MP3 must be strict CBR. Use LAME via FFmpeg with `-b:a 192k -abr 0`.
 | `docs/cloudflare.md` | ✓ Present | Edge rules for the API hostname: origin lockdown, the `trust proxy` hop count behind Cloudflare, the 100 MB body cap vs. float-WAV uploads, WAF custom rules, rate limiting rules per plan, bots, caching, post-deploy checks. |
 | `docs/user-accounts.md` | ✓ Present | User accounts: Supabase setup per environment, env vars, schema/RLS rules, client and server auth architecture, and the remaining steps (gating, presets, Stripe). |
 | `docs/cool-edit-pro-gap-analysis.md` | ✓ Present | Editing and analysis features Cool Edit Pro 2.1 had that crisp.fm lacks, as a backlog with IDs and a status per feature. Update the row when a feature starts or ships. |
+| `docs/disk-backed-audio.md` | ✓ Present | DESIGN, not built: moving audio nothing is playing (background files, undo, clipboards) from RAM to OPFS, and the buffer store interface stage 2 (streaming playback, multi-track) will use. |
 | `docs/acx_production_workflow.md` | ✗ Not present | ACX narrator workflow reference. Context for why features exist and where Instant Polish fits in the production chain. |
 | `docs/instant_polish_gtm.md` | ✗ Not present | Go-to-market strategy. Positioning, pricing, launch plan, SEO content map. |
 
