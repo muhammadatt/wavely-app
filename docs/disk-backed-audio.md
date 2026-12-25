@@ -209,7 +209,7 @@ kept clipboards that are not current.
 
 ### 5.2 When cold audio leaves RAM
 
-Lazily, under a budget, with write-behind:
+Lazily, under a budget, with write-behind (owner's decision, December 2026):
 
 1. **Write-behind.** When a buffer becomes cold, `persist` is queued at idle
    priority. Nothing is dropped yet.
@@ -335,9 +335,9 @@ These are one machine's numbers, not a user's device.
 
 ## 10. Decisions for the owner
 
-1. **Lazy eviction (proposed) or always on file switch.** Lazy keeps switching
-   instant when memory allows; eager makes memory use predictable and simpler
-   to reason about.
+1. **DECIDED (owner, December 2026): lazy eviction.** Cold audio leaves RAM
+   only under the resident budget, with write-behind (section 5.2). Evicting
+   on every file switch was the alternative and is not built.
 2. **A short load on undo past the newest step.** Proposed as acceptable, with
    background loading so that stepping back one at a time rarely waits.
 3. **Two disk copies of some audio alongside autosave** in the first version,
