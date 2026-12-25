@@ -32,6 +32,7 @@ test('wheel steps up and back land on true scale, not just near it', () => {
 })
 
 test('the label gives the zoom and the level at the edge', () => {
+  assert.equal(verticalZoomLabel(1), '×1 · 0 dB')
   assert.equal(verticalZoomLabel(4), '×4 · −12 dB')
   assert.equal(verticalZoomLabel(1.25), '×1.3 · −2 dB')
   assert.equal(verticalZoomLabel(1000), '×1000 · −60 dB')

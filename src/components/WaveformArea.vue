@@ -1224,55 +1224,56 @@ onUnmounted(() => {
           @click="setWaveformView('spectral')"
         >SPECTRAL</button>
         <span class="vz-rule" aria-hidden="true"></span>
-        <button
-          v-if="spectral"
-          type="button" class="vz-label" data-testid="spectral-scale"
-          :title="spectralScale === 'log'
-            ? 'Log frequency scale: more room for the low end. Click for linear.'
-            : 'Linear frequency scale: more room for the top end. Click for log.'"
-          @click="setSpectralScale(spectralScale === 'log' ? 'linear' : 'log')"
-        >{{ spectralScale === 'log' ? 'LOG' : 'LIN' }}</button>
-        <template v-if="spectral">
-        <span class="vz-rule" aria-hidden="true"></span>
-        <button
-          type="button" class="vz-btn" data-testid="spectral-dimmer"
-          :disabled="spectralBoost <= 0"
-          title="Dimmer (Down)" aria-label="Dimmer"
-          @click="stepSpectralBoost(-1)"
-        >−</button>
-        <button
-          v-if="spectralBoost > 0"
-          type="button" class="vz-label" data-testid="spectral-boost-reset"
-          title="Brightness: quiet sounds are drawn this much louder. Click for none."
-          @click="setSpectralBoost(0)"
-        >+{{ spectralBoost }} dB</button>
-        <button
-          type="button" class="vz-btn" data-testid="spectral-brighter"
-          :disabled="spectralBoost >= SPEC_BOOST_MAX_DB"
-          title="Brighter: shows quieter sounds (Up, or Alt + wheel)" aria-label="Brighter"
-          @click="stepSpectralBoost(1)"
-        >+</button>
-        </template>
-        <template v-else>
-        <button
-          type="button" class="vz-btn" data-testid="vzoom-out"
-          :disabled="verticalZoom <= VERTICAL_ZOOM_MIN"
-          title="Shorter waveform (Down)" aria-label="Shorter waveform"
-          @click="verticalZoomOut"
-        >−</button>
-        <button
-          v-if="isVerticallyZoomed(verticalZoom)"
-          type="button" class="vz-label" data-testid="vzoom-reset"
-          title="Height zoom, and the level at the top edge. Click for true height."
-          @click="verticalZoomReset"
-        >{{ verticalZoomLabel(verticalZoom) }}</button>
-        <button
-          type="button" class="vz-btn" data-testid="vzoom-in"
-          :disabled="verticalZoom >= VERTICAL_ZOOM_MAX"
-          title="Taller waveform (Up, or Alt + wheel)" aria-label="Taller waveform"
-          @click="verticalZoomIn"
-        >+</button>
-        </template>
+        <!-- A FIXED-WIDTH group with the readout always in it, so − and + (and
+             WAVE / SPECTRAL) never move under the pointer as the value changes
+             or the view is switched. -->
+        <span v-if="spectral" class="vz-adjust">
+          <button
+            type="button" class="vz-label" data-testid="spectral-scale"
+            :title="spectralScale === 'log'
+              ? 'Log frequency scale: more room for the low end. Click for linear.'
+              : 'Linear frequency scale: more room for the top end. Click for log.'"
+            @click="setSpectralScale(spectralScale === 'log' ? 'linear' : 'log')"
+          >{{ spectralScale === 'log' ? 'LOG' : 'LIN' }}</button>
+          <button
+            type="button" class="vz-label vz-readout" :class="{ 'vz-off': spectralBoost <= 0 }" data-testid="spectral-boost-reset"
+            :disabled="spectralBoost <= 0"
+            title="Brightness: quiet sounds are drawn this much louder. Click for none."
+            @click="setSpectralBoost(0)"
+          >+{{ spectralBoost }} dB</button>
+          <button
+            type="button" class="vz-btn" data-testid="spectral-dimmer"
+            :disabled="spectralBoost <= 0"
+            title="Dimmer (Down)" aria-label="Dimmer"
+            @click="stepSpectralBoost(-1)"
+          >−</button>
+          <button
+            type="button" class="vz-btn" data-testid="spectral-brighter"
+            :disabled="spectralBoost >= SPEC_BOOST_MAX_DB"
+            title="Brighter: shows quieter sounds (Up, or Alt + wheel)" aria-label="Brighter"
+            @click="stepSpectralBoost(1)"
+          >+</button>
+        </span>
+        <span v-else class="vz-adjust">
+          <button
+            type="button" class="vz-label vz-readout" :class="{ 'vz-off': !isVerticallyZoomed(verticalZoom) }" data-testid="vzoom-reset"
+            :disabled="!isVerticallyZoomed(verticalZoom)"
+            title="Height zoom, and the level at the top edge. Click for true height."
+            @click="verticalZoomReset"
+          >{{ verticalZoomLabel(verticalZoom) }}</button>
+          <button
+            type="button" class="vz-btn" data-testid="vzoom-out"
+            :disabled="verticalZoom <= VERTICAL_ZOOM_MIN"
+            title="Shorter waveform (Down)" aria-label="Shorter waveform"
+            @click="verticalZoomOut"
+          >−</button>
+          <button
+            type="button" class="vz-btn" data-testid="vzoom-in"
+            :disabled="verticalZoom >= VERTICAL_ZOOM_MAX"
+            title="Taller waveform (Up, or Alt + wheel)" aria-label="Taller waveform"
+            @click="verticalZoomIn"
+          >+</button>
+        </span>
       </div>
       <!-- What the colours mean. Brightness lowers the level the brightest colour stands for. -->
       <div
@@ -1400,6 +1401,9 @@ onUnmounted(() => {
 .vz-btn:hover:not(:disabled), .vz-label:hover { background: rgba(255, 255, 255, 0.1); }
 .vz-btn:disabled { opacity: 0.3; cursor: default; }
 .vz-off { color: rgba(255, 255, 255, 0.45); }
+.vz-adjust { display: inline-flex; align-items: center; width: 146px; }
+.vz-readout { flex: 1; min-width: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.vz-readout:disabled { cursor: default; background: none; }
 .vz-rule { width: 1px; height: 12px; margin: 0 2px; background: rgba(255, 255, 255, 0.14); }
 /* Every touch gesture here is the app's own: without touch-action the browser
    claims a one-finger drag as a page scroll and a pinch as a page zoom, and

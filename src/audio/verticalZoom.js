@@ -40,5 +40,6 @@ export const edgeLevelDb = zoom => -20 * Math.log10(clampVerticalZoom(zoom))
 export function verticalZoomLabel(zoom) {
   const z = clampVerticalZoom(zoom)
   const times = z >= 10 ? Math.round(z) : Math.round(z * 10) / 10
-  return `×${times} · −${Math.round(-edgeLevelDb(z))} dB`
+  const db = Math.round(-edgeLevelDb(z))
+  return `×${times} · ${db > 0 ? '−' : ''}${db} dB`
 }
