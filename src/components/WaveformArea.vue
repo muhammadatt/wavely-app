@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, watch, onMounted, onUnmounted, computed } from 'vue'
+import { ref, reactive, watch, onMounted, onUnmounted, computed, nextTick } from 'vue'
 import { renderWaveform, renderOverlay, RULER_GUTTER_HEIGHT } from '../audio/renderer.js'
 import { MAX_PIXELS_PER_SECOND } from '../audio/zoom.js'
 import { useEditorState } from '../composables/useEditorState.js'
@@ -20,11 +20,15 @@ import {
 } from '../audio/viewGutter.js'
 import { nearScreenEdgeOf, noteEdgeSwipeCancelled } from '../platform/edgeSwipe.js'
 
-import { hitMarker, inMarkerLane, isDropOut } from '../audio/markerDrag.js'
+import {
+  hitMarker, hitMarkerBody, inMarkerLane, isDropOut,
+  BODY_DRAG_THRESHOLD_PX, TOUCH_MARKER_GRAB_PX, TOUCH_MARKER_LANE_PX,
+} from '../audio/markerDrag.js'
+import { renamingMarkerId, beginMarkerRename, endMarkerRename } from '../composables/markerInlineRename.js'
 
 const {
   state, appState, peakCaches, peakCacheVersion, setSelection, setPlayhead, totalDuration,
-  openContextMenu, setMarkerEdgeTime, deleteMarker, showToast,
+  openContextMenu, setMarkerEdgeTime, setMarkerTime, renameMarkerById, deleteMarker, showToast,
 } = useEditorState()
 
 // Marker interaction. Tracked apart from the selection drag rather than
@@ -60,6 +64,8 @@ const displayMarkers = computed(() => {
       if (m.id !== d.id) return m
       const t = draggingMarkerTime.value
       if (m.end === null) return { ...m, start: t }
+      // A range held by its span moves whole; `t` is its new start.
+      if (d.edge === 'body') return { ...m, start: t, end: t + (m.end - m.start) }
       // Mirrors setMarkerEdge: an edge dragged past its partner swaps rather
       // than inverting the range.
       const other = d.edge === 'start' ? m.end : m.start
@@ -295,7 +301,56 @@ function handleContextMenu(e) {
   // A touch long press opens the menu through its own timer (iOS never fires
   // contextmenu at all); Android's native one would open it a second time.
   if (lastPointerType === 'touch') return
-  openContextMenu(e.clientX, e.clientY)
+  // On a flag it is that marker's menu; anywhere else, the edit menu.
+  const rect = canvas.value.getBoundingClientRect()
+  const flag = markerHandleAt(e.clientX - rect.left, e.clientY - rect.top)
+  openContextMenu(e.clientX, e.clientY, { markerId: flag?.id ?? null })
+}
+
+/** The marker handle under a canvas point, for a mouse (lane and radius). */
+function markerHandleAt(x, y) {
+  if (!inMarkerLane(y, RULER_GUTTER_HEIGHT)) return null
+  return hitMarker({
+    markers: state.markers, xPx: x,
+    scrollLeft: scrollLeft.value, pixelsPerSecond: pixelsPerSecond.value,
+  })
+}
+
+// ── Renaming a marker on the waveform ───────────────────────────────────────
+// A small field at the marker's flag, opened by a double click on the flag or
+// "Rename" in its menu. The name is committed as one undo step on Enter or
+// when the field loses focus; Escape leaves the name as it was.
+const renameInput = ref(null)
+const renameDraft = ref('')
+const RENAME_FIELD_W = 170
+
+const renameBox = computed(() => {
+  const m = state.markers.find(k => k.id === renamingMarkerId.value)
+  if (!m) return null
+  const width = container.value?.clientWidth ?? 0
+  const x = (m.start - scrollLeft.value) * pixelsPerSecond.value + 12
+  // Kept on screen: a rename asked for from the menu may be for a flag at the
+  // very edge of the view.
+  return { id: m.id, left: Math.max(4, Math.min(x, width - RENAME_FIELD_W - 4)) }
+})
+
+watch(renamingMarkerId, async (id) => {
+  const m = state.markers.find(k => k.id === id)
+  if (!m) { if (id) endMarkerRename(); return }
+  renameDraft.value = m.name ?? ''
+  // Focused explicitly: `autofocus` is ignored on an element Vue inserts
+  // later, and unfocused the first keystrokes go to the window's shortcuts.
+  await nextTick()
+  renameInput.value?.focus()
+  renameInput.value?.select()
+})
+
+function commitMarkerRename() {
+  const id = renamingMarkerId.value
+  if (!id) return
+  endMarkerRename()
+  const m = state.markers.find(k => k.id === id)
+  if (m && (m.name ?? '') !== renameDraft.value) renameMarkerById(id, renameDraft.value)
 }
 
 // ── Pointer routing ─────────────────────────────────────────────────────────
@@ -344,9 +399,13 @@ function handleDoubleClick(e) {
   if (!state.markers?.length) return
   const rect = canvas.value.getBoundingClientRect()
   const y = e.clientY - rect.top
-  // The ruler gutter is the marker lane, where a double click does nothing
-  // (renaming from a flag is not built; names are edited in the panel).
-  if (inMarkerLane(y, RULER_GUTTER_HEIGHT)) return
+  // The ruler gutter is the marker lane: a double click on a flag renames
+  // that marker in place, and anywhere else in the lane does nothing.
+  if (inMarkerLane(y, RULER_GUTTER_HEIGHT)) {
+    const flag = markerHandleAt(e.clientX - rect.left, y)
+    if (flag) beginMarkerRename(flag.id)
+    return
+  }
   const time = Math.max(0, Math.min(pxToTime(e.clientX - rect.left), totalDuration.value))
   const range = rangeAtTime(state.markers, time)
   if (!range) return
@@ -360,7 +419,20 @@ function handleMarkerMove(e) {
   // Snapped live, not at the drop, so the flag shows where it will land —
   // the reach is 20 ms, far enough to see at a working zoom.
   markerDragOut.value = isDropOut(e.clientY - rect.top, RULER_GUTTER_HEIGHT)
-  const raw = Math.max(0, Math.min(pxToTime(x), totalDuration.value))
+  const d = draggingMarker.value
+  let raw
+  if (d.edge === 'body') {
+    // ⚠ A RANGE HELD BY ITS SPAN MOVES WHOLE, AND ONLY ONCE THE POINTER HAS
+    // REALLY MOVED. The lane over a range is also where you click to seek, so
+    // a press that wobbles a pixel must stay a click (handleMarkerUp seeks).
+    if (!d.moved && Math.abs(x - d.x0) < BODY_DRAG_THRESHOLD_PX && !markerDragOut.value) return
+    d.moved = true
+    // The range keeps its length, so its start stops where its end would
+    // meet the end of the file.
+    raw = Math.max(0, Math.min(pxToTime(x) - d.grabOffset, totalDuration.value - d.length))
+  } else {
+    raw = Math.max(0, Math.min(pxToTime(x), totalDuration.value))
+  }
   draggingMarkerTime.value = snapMarkerTime(raw, {
     settings: edgeSettings,
     segments: state.segments,
@@ -394,9 +466,37 @@ function handleMarkerUp(cancelled = false) {
   // step that does nothing. The history is capped at 50 and budgeted by
   // bytes, so those empty steps silently evict real work.
   if (!cancelled && draggingMarkerTime.value !== d.at) {
-    setMarkerEdgeTime(d.id, d.edge, draggingMarkerTime.value)
+    if (d.edge === 'body') setMarkerTime(d.id, draggingMarkerTime.value)
+    else setMarkerEdgeTime(d.id, d.edge, draggingMarkerTime.value)
+  } else if (!cancelled && d.edge === 'body' && !d.moved && d.seek) {
+    // A plain click in the lane over a range is still a seek, as it was
+    // before a range could be picked up there.
+    setPlayhead(d.clickTime)
+    setSelection(d.clickTime, d.clickTime)
   }
   drawOverlay()
+}
+
+/**
+ * Begin dragging what `grabbed` names — a handle, or a range by its span.
+ * `x` is the pointer in canvas pixels. Shared by the mouse and touch paths.
+ */
+function beginMarkerDrag(grabbed, x, { seek = true } = {}) {
+  const m = state.markers.find(k => k.id === grabbed.id)
+  if (!m) return false
+  if (grabbed.edge === 'body') {
+    const clickTime = Math.max(0, Math.min(pxToTime(x), totalDuration.value))
+    Object.assign(grabbed, {
+      x0: x, moved: false, seek, clickTime: snapped(clickTime),
+      grabOffset: clickTime - m.start, length: m.end - m.start,
+    })
+  }
+  const at = grabbed.edge === 'end' ? m.end : m.start
+  // `at` is where the edge (or, for a body drag, the start) began, kept so
+  // the release can tell a drag from a click.
+  draggingMarker.value = { ...grabbed, at }
+  draggingMarkerTime.value = at
+  return true
 }
 
 function handleMouseDown(e) {
@@ -417,18 +517,16 @@ function handleMouseDown(e) {
       scrollLeft: scrollLeft.value,
       pixelsPerSecond: pixelsPerSecond.value,
     })
-    if (grabbed) {
-      const m = state.markers.find(k => k.id === grabbed.id)
-      const at = grabbed.edge === 'end' ? m.end : m.start
-      // `at` is where the edge started, kept so the release can tell a drag
-      // from a click.
-      draggingMarker.value = { ...grabbed, at }
-      draggingMarkerTime.value = at
-      // No window listeners: handlePointerDown has already captured the
-      // pointer, so moves and the release arrive through handlePointerMove
-      // and handlePointerUp even when the drag runs off the element.
-      return
-    }
+      // A handle wins; failing that, the lane over a range picks the range
+      // up whole.
+      ?? hitMarkerBody({
+        markers: state.markers, xPx: x,
+        scrollLeft: scrollLeft.value, pixelsPerSecond: pixelsPerSecond.value,
+      })
+    // No window listeners: handlePointerDown has already captured the
+    // pointer, so moves and the release arrive through handlePointerMove
+    // and handlePointerUp even when the drag runs off the element.
+    if (grabbed && beginMarkerDrag(grabbed, x)) return
   }
   // Clamped: with an edge margin (a touch laptop's mouse) the canvas extends
   // past the file's ends.
@@ -591,9 +689,19 @@ function touchDown(e) {
       grabPx: TOUCH_EDGE_GRAB_PX,
       innerGrabPx: TOUCH_EDGE_INNER_GRAB_PX,
     })
+    // A flag under the finger: a drag moves it, a long press opens its menu.
+    // A finger gets a wider, deeper target than the mouse (markerDrag.js).
+    const { y } = touches.get(e.pointerId)
+    const flag = y >= 0 && y <= TOUCH_MARKER_LANE_PX
+      ? hitMarker({
+          markers: state.markers, xPx: x, grabPx: TOUCH_MARKER_GRAB_PX,
+          scrollLeft: scrollLeft.value, pixelsPerSecond: pixelsPerSecond.value,
+        })
+      : null
     touchGesture = {
       kind: 'pending',
       id: e.pointerId,
+      flag,
       x0: x,
       time: snapped(Math.max(0, Math.min(pxToTime(x), totalDuration.value))),
       edge,
@@ -615,7 +723,7 @@ function touchDown(e) {
       touchGesture = { kind: 'done' }
       longPressFired = true
       navigator.vibrate?.(10)
-      openContextMenu(clientX, clientY)
+      openContextMenu(clientX, clientY, { markerId: flag?.id ?? null })
     }, LONG_PRESS_MS)
     return
   }
@@ -663,6 +771,11 @@ function touchMove(e) {
     if (Math.abs(p.x - g.x0) < TOUCH_DRAG_THRESHOLD_PX) return
     // Read as a drag: commit the way the mouse path does on down.
     clearLongPress()
+    if (g.flag && beginMarkerDrag({ ...g.flag }, p.x)) {
+      touchGesture = { kind: 'marker', id: g.id }
+      handleMarkerMove(e)
+      return
+    }
     if (g.edge) {
       selectionAnchor.value = selectionDragAnchor(state.selection, g.edge)
       edgeDragStart = state.selection?.start ?? null
@@ -673,6 +786,12 @@ function touchMove(e) {
     draggingEdge.value = g.edge
     isSelecting.value = true
     touchGesture = { kind: 'select', id: g.id, offset: g.edge ? g.offset : 0, movedPlayhead: !g.edge }
+  }
+
+  if (touchGesture.kind === 'marker' && e.pointerId === touchGesture.id) {
+    handleMarkerMove(e)
+    showLoupe(p, draggingMarkerTime.value)
+    return
   }
 
   if (touchGesture.kind === 'select' && e.pointerId === touchGesture.id) {
@@ -708,6 +827,9 @@ function touchUp(e, cancelled) {
       endEdgeDrag()
     }
     touchGesture = { kind: 'done' }
+  } else if (g?.kind === 'marker' && e.pointerId === g.id) {
+    handleMarkerUp(cancelled)
+    touchGesture = { kind: 'done' }
   } else if (g?.kind === 'pinch' && touches.size < 2) {
     // Lifting one finger of a pinch must not turn the other into a selection.
     touchGesture = { kind: 'done' }
@@ -740,13 +862,15 @@ function handleHover(e) {
   const y = e.clientY - rect.top
 
   const was = hoverMarker.value?.id ?? null
+  // A handle, or failing that the range whose span the pointer is over in
+  // the lane — the one a press here would pick up and move. Either lights
+  // the marker, so what a drag will take hold of is shown before it starts.
+  const at = {
+    markers: state.markers, xPx: x,
+    scrollLeft: scrollLeft.value, pixelsPerSecond: pixelsPerSecond.value,
+  }
   hoverMarker.value = inMarkerLane(y, RULER_GUTTER_HEIGHT)
-    ? hitMarker({
-        markers: state.markers,
-        xPx: x,
-        scrollLeft: scrollLeft.value,
-        pixelsPerSecond: pixelsPerSecond.value,
-      })
+    ? (hitMarker(at) ?? hitMarkerBody(at))
     : null
   // A handle lights up under the pointer, so hovering repaints — but only
   // when it actually changed, or this redraws on every mousemove across the
@@ -1073,6 +1197,19 @@ onUnmounted(() => {
         ref="overlayCanvas"
         class="absolute inset-0 w-full h-full pointer-events-none"
       ></canvas>
+      <input
+        v-if="renameBox"
+        ref="renameInput"
+        v-model="renameDraft"
+        class="marker-rename"
+        :style="{ left: renameBox.left + 'px', top: (RULER_GUTTER_HEIGHT + 2) + 'px', width: RENAME_FIELD_W + 'px' }"
+        placeholder="Name" aria-label="Marker name" spellcheck="false"
+        @keydown.enter.prevent.stop="commitMarkerRename"
+        @keydown.esc.prevent.stop="endMarkerRename"
+        @keydown.stop
+        @pointerdown.stop
+        @blur="commitMarkerRename"
+      >
       <WaveformLoupe
         v-if="loupe.active"
         :x="loupe.x"
@@ -1087,6 +1224,12 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.marker-rename {
+  position: absolute; z-index: 2; padding: 3px 7px; border-radius: 6px;
+  background: #11161b; border: 1px solid rgba(255, 180, 84, .7);
+  color: #eaf6f8; font: 500 11.5px Inter, system-ui, sans-serif; outline: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .5);
+}
 /* Every touch gesture here is the app's own: without touch-action the browser
    claims a one-finger drag as a page scroll and a pinch as a page zoom, and
    cancels the pointer. The callout and user-select stop iOS from showing its

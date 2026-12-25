@@ -42,9 +42,8 @@ where a second reference disagrees with it, and what we took.
   nudge into a deletion. The marker VANISHES while the drag is out, so the
   preview is the warning; dragging back brings it straight back, a cancelled
   drag removes nothing, and it is one undo step like every marker edit.
-  Still lacking: **double-click a marker to type its position and label** —
-  our double click in the lane does nothing and renaming is a click in the
-  side panel.
+  Double-click now renames a flag in place (label only). Still lacking: typing
+  a marker's **position**; positions are set by dragging.
 
   ⚠ THE PANEL'S ✕ WAS THE ONLY ROUTE AND IT WAS HIDDEN (owner, December 2026,
   asking whether one existed at all): `opacity: 0` until the row was hovered,
@@ -88,9 +87,17 @@ already there (it replaced the list). Beat Slicer: Prev / Next, Play this
 slice (`sliceAround`), Extend ‹ ›, and a rough tempo from the previewed hits
 (`audio/tempoEstimate.js`, null when they sit on no grid). A selection made by
 Play this slice / Extend does not bound the slicer's scan (`navSelection`).
-Still not built: Merge (needs multi-select), marker editing from the waveform,
-moving a range bodily, and Shrink selection to audio still lives under Find
-phrases.
+Still not built: Merge (needs multi-select), and Shrink selection to audio
+still lives under Find phrases.
+
+**Markers on the waveform (December 2026):** a right click (touch: long press)
+on a flag opens that marker's menu — Rename, Select range / Go to marker, Play
+range, Make point / Make range, Delete (`openContextMenu`'s `markerId`). A
+double click on a flag renames it in place (`markerInlineRename.js`). The lane
+over a range picks the range up WHOLE, length kept (`hitMarkerBody`,
+`setMarkerTime`); a press that does not move is still a seek. A finger gets a
+22 px radius in a 40 px lane and can drag a flag. Touch was not tried on a
+device or in emulation.
 
 ⚠ **"SPLIT AT MARKERS" WAS REMOVED** (owner, December 2026, asking what it
 did). It cut the EDL's segment list at every marker and nothing else:

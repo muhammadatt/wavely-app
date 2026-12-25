@@ -1510,8 +1510,12 @@ export function useEditorState() {
   }
 
   // ── Waveform context menu ──────────────────────────────────────────────────
-  function openContextMenu(x, y) {
-    appState.contextMenu = { x, y }
+  /**
+   * `markerId` makes it that marker's menu (rename, convert, delete) rather
+   * than the edit menu — a right click or long press on a flag.
+   */
+  function openContextMenu(x, y, { markerId = null } = {}) {
+    appState.contextMenu = { x, y, markerId }
   }
 
   function closeContextMenu() {
