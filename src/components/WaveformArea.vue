@@ -10,7 +10,7 @@ import {
 } from '../ui/waveformView.js'
 import { MAX_PIXELS_PER_SECOND } from '../audio/zoom.js'
 import {
-  VERTICAL_ZOOM_WHEEL_STEP, VERTICAL_ZOOM_MIN, VERTICAL_ZOOM_MAX,
+  VERTICAL_ZOOM_WHEEL_STEP_DB, VERTICAL_ZOOM_MIN, VERTICAL_ZOOM_MAX,
   clampVerticalZoom, stepVerticalZoom, isVerticallyZoomed, verticalZoomLabel,
 } from '../audio/verticalZoom.js'
 import { useEditorState } from '../composables/useEditorState.js'
@@ -905,7 +905,7 @@ function handleWheel(e) {
   // Alt + wheel → vertical zoom. Wheel up makes the waveform taller.
   if (e.altKey && e.deltaY !== 0) {
     if (spectral.value) { stepSpectralBoost(e.deltaY < 0 ? 1 : -1); return }
-    setVerticalZoom(stepVerticalZoom(verticalZoom.value, e.deltaY < 0 ? 1 : -1, VERTICAL_ZOOM_WHEEL_STEP))
+    setVerticalZoom(stepVerticalZoom(verticalZoom.value, e.deltaY < 0 ? 1 : -1, VERTICAL_ZOOM_WHEEL_STEP_DB))
     return
   }
 

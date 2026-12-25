@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  VERTICAL_ZOOM_MIN, VERTICAL_ZOOM_MAX, VERTICAL_ZOOM_WHEEL_STEP,
+  VERTICAL_ZOOM_MIN, VERTICAL_ZOOM_MAX, VERTICAL_ZOOM_WHEEL_STEP_DB,
   clampVerticalZoom, stepVerticalZoom, isVerticallyZoomed, edgeLevelDb, verticalZoomLabel,
 } from '../../src/audio/verticalZoom.js'
 
@@ -13,11 +13,11 @@ test('vertical zoom stays between true scale and the ceiling', () => {
   assert.equal(stepVerticalZoom(VERTICAL_ZOOM_MAX, 1), VERTICAL_ZOOM_MAX)
 })
 
-test('a step is 6 dB and steps back to true scale exactly', () => {
+test('a step is 2 dB and steps back to true scale exactly', () => {
   let z = VERTICAL_ZOOM_MIN
   for (let i = 0; i < 3; i++) z = stepVerticalZoom(z, 1)
-  assert.equal(z, 8)
-  assert.ok(Math.abs(edgeLevelDb(z) + 18.06) < 0.01)
+  assert.ok(Math.abs(edgeLevelDb(z) + 6) < 1e-9)
+  assert.equal(verticalZoomLabel(z), '×2 · −6 dB')
   for (let i = 0; i < 3; i++) z = stepVerticalZoom(z, -1)
   assert.equal(z, VERTICAL_ZOOM_MIN)
   assert.equal(isVerticallyZoomed(z), false)
@@ -25,9 +25,9 @@ test('a step is 6 dB and steps back to true scale exactly', () => {
 
 test('wheel steps up and back land on true scale, not just near it', () => {
   let z = VERTICAL_ZOOM_MIN
-  for (let i = 0; i < 7; i++) z = stepVerticalZoom(z, 1, VERTICAL_ZOOM_WHEEL_STEP)
+  for (let i = 0; i < 7; i++) z = stepVerticalZoom(z, 1, VERTICAL_ZOOM_WHEEL_STEP_DB)
   assert.ok(isVerticallyZoomed(z))
-  for (let i = 0; i < 7; i++) z = stepVerticalZoom(z, -1, VERTICAL_ZOOM_WHEEL_STEP)
+  for (let i = 0; i < 7; i++) z = stepVerticalZoom(z, -1, VERTICAL_ZOOM_WHEEL_STEP_DB)
   assert.equal(z, VERTICAL_ZOOM_MIN)
 })
 
