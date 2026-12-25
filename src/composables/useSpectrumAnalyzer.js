@@ -1,7 +1,10 @@
-import { ref, watch } from 'vue'
+import { computed, effectScope, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
+import { useRegionMeasurement } from './useRegionMeasurement.js'
 import { startMasterAnalyzer, stopMasterAnalyzer, getMasterAnalyzer } from '../audio/analyzer.js'
+import { measureRegionSpectrum } from '../audio/processing.js'
+import { sourceStatus } from '../audio/spectrumSource.js'
 
 // Registry id of this window. Must match the entry in src/ui/registry.js.
 export const SPECTRUM_ANALYZER_WINDOW_ID = 'spectrum-analyzer'
@@ -39,6 +42,18 @@ const floorDb = ref(FLOOR_DEFAULT_DB)
 const showPeakHold = ref(true)
 /** Freeze the display, to read a moment that has already gone past. */
 const frozen = ref(false)
+
+/**
+ * What the display reads. LIVE is the chain's output as it plays; SELECTION is
+ * the average spectrum of the selection (the whole file when nothing is
+ * selected), measured from the file itself without playing it — so it shows
+ * what is saved, not what the effect chain is doing to the preview.
+ */
+const source = ref('live')
+export const SOURCE_OPTIONS = [
+  { value: 'live', label: 'LIVE', title: 'What you hear as it plays, effects included' },
+  { value: 'selection', label: 'SELECTION', title: 'The average of the selection, or the whole file, without playing it' },
+]
 
 export const FFT_OPTIONS = [
   { value: 1024, label: '1K', title: '43 Hz bins — fast, follows transients' },
@@ -92,6 +107,41 @@ export function useSpectrumAnalyzer() {
   }
 
   /**
+   * The SELECTION measurement. It exists only while that source is chosen: it
+   * renders the whole region on every selection change (useRegionMeasurement),
+   * which would be pure cost behind a LIVE display.
+   */
+  const reading = shallowRef(null)
+  let readingScope = null
+  watch(source, (v) => {
+    readingScope?.stop()
+    readingScope = null
+    reading.value = null
+    if (v !== 'selection') return
+    readingScope = effectScope()
+    readingScope.run(() => {
+      const m = useRegionMeasurement(
+        (segments, start, end, sampleRate, channels) =>
+          measureRegionSpectrum(segments, start, end, fftSize.value, sampleRate, channels),
+        'Spectrum',
+      )
+      watch(fftSize, m.scheduleMeasure)
+      reading.value = m
+    })
+  }, { immediate: true })
+  onScopeDispose(() => readingScope?.stop())
+
+  const selectionStatus = computed(() => {
+    const m = reading.value
+    if (!m) return ''
+    return sourceStatus({
+      measuring: m.measuring.value,
+      hasSpectrum: !!m.measurement.value,
+      region: m.measuredRegion.value,
+    })
+  })
+
+  /**
    * Latest frame, or null while frozen.
    *
    * A function rather than a reactive value: this is thousands of floats
@@ -103,6 +153,12 @@ export function useSpectrumAnalyzer() {
    * it already drew instead of re-reading an analyser that is still moving.
    */
   function frameFn() {
+    if (source.value === 'selection') {
+      // `peakDb` is the loudest any moment reached, drawn where LIVE draws its
+      // hold. Nothing measured yet: an empty plot, not the last live frame.
+      const s = reading.value?.measurement.value
+      return s ? { db: s.db, peakDb: s.peakDb, binWidthHz: s.binWidthHz } : { clear: true }
+    }
     if (frozen.value) return null
     const t = getMasterAnalyzer()
     if (!t) return null
@@ -116,6 +172,7 @@ export function useSpectrumAnalyzer() {
 
   return {
     fftSize, smoothing, slope, floorDb, showPeakHold, frozen,
+    source, selectionStatus,
     start, detach, close, frameFn,
   }
 }

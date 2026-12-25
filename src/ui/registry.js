@@ -839,7 +839,7 @@ const ALL_OPERATIONS = [
     group: 'Analysis',
     icon: 'spectrum',
     keywords: [
-      'spectrum', 'analyser', 'analyzer', 'fft', 'frequency', 'rta',
+      'spectrum', 'analyser', 'analyzer', 'fft', 'frequency', 'frequency analysis', 'rta',
       'spectral', 'meter', 'display', 'hum', 'noise', 'hiss',
     ],
     requires: 'file',

@@ -21,7 +21,7 @@ Priorities, not commitments. Move IDs between steps as plans change.
 3. **Next up** (owner, December 2026), in this order:
    1. ~~**E4 Mix Paste**~~ (shipped): overlap with a level control only; Cool Edit's modulate mode is left out
    2. ~~E16 vertical zoom~~ (shipped): the zoom alone; time formats wait until someone asks
-   3. **A3 frequency analysis of the selection**, without playing. Builds the STFT worker A1 needs
+   3. ~~**A3 frequency analysis of the selection**~~ (shipped), without playing. Its framed FFT (`dsp/averageSpectrum.js`) is the start of what A1 needs
    4. **A1 spectral view**, display only
 4. **After the spectral view:** E8 selection by frequency
 5. **Repair:** X1 click removal, X2 clip restoration
@@ -140,7 +140,7 @@ back the day clips become objects you can grab and move.
 |---|---|---|---|---|---|---|
 | A1 | Spectral View: a spectrogram of the whole file | None | High | L | Not started | Makes clicks, hum, breaths and plosives visible. `src/audio/dsp/fft.js` and `stft.js` exist |
 | A2 | Statistics: peak, clipped-sample count, DC offset, min / max / average RMS | **Statistics** window: all of these per channel, plus noise floor, true peak, LUFS and an optional comparison with podcast, music, broadcast or ACX levels | High | S | Shipped | Registry `statistics` (Fix → Analysis), December 2026. DSP in `src/audio/dsp/statistics.js` |
-| A3 | Frequency Analysis at the cursor or selection, without playing | Spectrum Analyzer reads only what is playing | Medium–high | M | Not started | |
+| A3 | Frequency Analysis at the cursor or selection, without playing | Selection or whole file | Medium–high | M | Shipped | December 2026: the Spectrum Analyzer's SELECTION source (`dsp/averageSpectrum.js`); on the branch until merged. Average and per-frequency peaks of the selection. Not built: the spectrum at the cursor alone, holding several traces to compare, per-channel traces |
 | A4 | Phase Analysis for stereo | None | Low–medium | M | Not started | `ModulaCorrelation.vue` is built, used only in the dev gallery |
 | A5 | RMS histogram | None | Low | S | Not started | Could sit inside the Statistics window (A2) |
 | A6 | Statistics extras: ~~copy the figures as text~~ (shipped), adjustable RMS window, leave DC offset out of RMS, choice of sine or square 0 dB reference, actual bit depth | **Copy as text** button in the Statistics window, December 2026; none of the others | Low | S | In progress | Manual pp. 205–207. Text is built in `src/audio/statisticsText.js` |

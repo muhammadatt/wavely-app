@@ -1327,6 +1327,16 @@ export function measureRegionStatistics(segments, start, end, sampleRate, channe
 }
 
 /**
+ * The average spectrum of a region (dsp/averageSpectrum.js), for the Spectrum
+ * Analyzer's SELECTION source: `{ db, peakDb, binWidthHz, frames }`. On a
+ * worker of its own, as Statistics is and for the same reason.
+ */
+const spectrumJob = ownedWorkerJob('measureSpectrum', ['spectrum'], 'spectrum failed')
+export function measureRegionSpectrum(segments, start, end, fftSize, sampleRate, channels) {
+  return spectrumJob.run(segments, start, end, { fftSize }, sampleRate, channels).then(d => d.spectrum)
+}
+
+/**
  * Auto-Cue's scan over a region: `{ phrases, levels }`, phrases in REGION-LOCAL
  * seconds. Pass `withLevels` to have Find Levels suggest the thresholds from
  * the region itself and scan with them in the same pass.

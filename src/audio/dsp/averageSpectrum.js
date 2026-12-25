@@ -1,0 +1,78 @@
+/**
+ * The average spectrum of a stretch of audio, without playing it.
+ *
+ * Read on the SAME SCALE as the live Spectrum Analyzer, so the two can be
+ * compared: an AnalyserNode mixes its input to mono, applies a Blackman window
+ * and reports |X[k]| / N in dB, with no correction for the window. This does
+ * the same per frame (a full-scale sine reads −13.6 dB on both), then averages
+ * POWER over half-overlapping frames (Welch's method), where the live display
+ * smooths magnitude from frame to frame.
+ *
+ * `peakDb` is the loudest any frame reached in each bin: a brief whistle or
+ * click that the average buries is still on it.
+ *
+ * Dependency-free apart from the FFT; runs in a worker.
+ */
+import { getFFT } from './fft.js'
+
+/** The Web Audio spec's Blackman window (alpha 0.16). */
+export function blackman(size) {
+  const w = new Float64Array(size)
+  for (let i = 0; i < size; i++) {
+    const p = (2 * Math.PI * i) / size
+    w[i] = 0.42 - 0.5 * Math.cos(p) + 0.08 * Math.cos(2 * p)
+  }
+  return w
+}
+
+const FLOOR_POWER = 1e-20 // −200 dB
+
+/**
+ * @param {Float32Array[]} channelData the region, one array per channel
+ * @param {number} sampleRate
+ * @param {number} fftSize a power of two
+ * @returns {{ db: Float32Array, peakDb: Float32Array, binWidthHz: number, frames: number }}
+ *   `fftSize / 2` bins each, as `getFloatFrequencyData` gives.
+ */
+export function averageSpectrum(channelData, sampleRate, fftSize) {
+  const bins = fftSize >>> 1
+  const fft = getFFT(fftSize)
+  const win = blackman(fftSize)
+  const length = channelData[0]?.length ?? 0
+  const hop = fftSize >>> 1
+  // A region shorter than a frame is one zero-padded frame.
+  const frames = length <= fftSize ? (length > 0 ? 1 : 0) : 1 + Math.floor((length - fftSize) / hop)
+
+  const frame = new Float64Array(fftSize)
+  const re = new Float64Array(bins + 1)
+  const im = new Float64Array(bins + 1)
+  const sum = new Float64Array(bins)
+  const max = new Float64Array(bins)
+  const chans = channelData.length
+  const scale = 1 / (fftSize * fftSize)
+
+  for (let f = 0; f < frames; f++) {
+    const at = f * hop
+    const n = Math.min(fftSize, length - at)
+    for (let i = 0; i < n; i++) {
+      let s = 0
+      for (let c = 0; c < chans; c++) s += channelData[c][at + i]
+      frame[i] = (s / chans) * win[i]
+    }
+    for (let i = n; i < fftSize; i++) frame[i] = 0
+    fft.rfft(frame, re, im)
+    for (let k = 0; k < bins; k++) {
+      const p = (re[k] * re[k] + im[k] * im[k]) * scale
+      sum[k] += p
+      if (p > max[k]) max[k] = p
+    }
+  }
+
+  const db = new Float32Array(bins)
+  const peakDb = new Float32Array(bins)
+  for (let k = 0; k < bins; k++) {
+    db[k] = 10 * Math.log10(Math.max(FLOOR_POWER, frames ? sum[k] / frames : 0))
+    peakDb[k] = 10 * Math.log10(Math.max(FLOOR_POWER, max[k]))
+  }
+  return { db, peakDb, binWidthHz: sampleRate / fftSize, frames }
+}

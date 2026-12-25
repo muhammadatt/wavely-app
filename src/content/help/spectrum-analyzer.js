@@ -1,15 +1,17 @@
 export default {
-  summary: 'Shows what is in the audio, frequency by frequency, as it plays.',
+  summary: 'Shows what is in the audio, frequency by frequency, as it plays or for a selection without playing it.',
 
   intro: [
     'The Spectrum Analyzer shows what is in the audio, frequency by frequency, as it plays. It reads the output of the effect chain, so it shows the sound you are hearing, processing included.',
     'Use it to find where a problem you can hear actually sits, such as a whistle, a ring or mains hum, or to see whether a change did what you expected.',
+    'Switch it to SELECTION to read a stretch of the file without playing it: select a pause to see your room noise, or one word to see what is in it.',
   ],
 
   quickStart: [
     'Open the window and play the file. It starts reading straight away and has nothing to switch on.',
     'Hover the plot to read the frequency, note and level under the pointer.',
     'Use PEAK HOLD to catch a brief noise, and FREEZE to stop the display on a moment.',
+    'To read part of the file without playing it, switch to SELECTION and select that part. With nothing selected it reads the whole file.',
     'Raise RESOLUTION to 16K to separate hum harmonics, or drop it to 1K to follow fast changes.',
   ],
 
@@ -35,9 +37,22 @@ export default {
       default: 'On',
     },
     {
+      label: 'LIVE / SELECTION',
+      shot: 'source',
+      text: 'Chooses what the display reads: the sound as it plays, or the selection without playing it.',
+      details: [
+        'LIVE reads the output of the effect chain while the file plays, so it includes any effect you are previewing.',
+        'SELECTION reads the file itself: the average of the selection, or of the whole file when nothing is selected. It follows the selection as you change it, and the line beside the switch says what was measured. Effects you are only previewing are not in it.',
+        'In SELECTION the PEAK HOLD button reads PEAKS and its outline shows the loudest each frequency gets anywhere in the selection, so a short whistle or click still shows above the average. FREEZE and AVERAGING are for the live display only.',
+        'Both read on the same level scale, so you can compare them.',
+      ],
+      range: 'LIVE, SELECTION',
+      default: 'LIVE',
+    },
+    {
       label: 'Spectrum',
       shot: 'display',
-      text: 'The spectrum of everything you are hearing, on a logarithmic frequency axis from 20 Hz to 20 kHz.',
+      text: 'The spectrum of what you are hearing, or of the selection, on a logarithmic frequency axis from 20 Hz to 20 kHz.',
       details: [
         'The top of the plot is 0 dBFS and the bottom is the FLOOR. The scale never rescales itself, so “the hiss got quieter” reads as a real drop instead of everything appearing to move.',
         'Hover the plot for a crosshair naming the frequency, the nearest musical note and the level of the trace under the pointer. A room mode or a hum harmonic is often easier to act on by note than by hertz.',
@@ -90,7 +105,7 @@ export default {
 
   notes: [
     'A narrow peak that stays put across a passage is usually hum or a resonance. Broadband haze that fills the pauses is noise.',
-    'It shows the output of the whole effect chain, so you see what you are hearing, processing included.',
+    'LIVE shows the output of the whole effect chain, so you see what you are hearing, processing included. SELECTION shows the file as it is saved.',
     'It only looks and changes nothing, so leave it open beside any other effect.',
   ],
 }
