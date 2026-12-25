@@ -27,6 +27,7 @@
  * gitignored: this checks that panels render, not what they sound like.
  */
 import { chromium } from 'playwright'
+import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -83,7 +84,13 @@ writeProbeWav(wav2)
 
 let server = null
 if (!(await waitForServer(1000))) {
-  server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' })
+  // ⚠ VITE ITSELF, NOT `npx vite`: kill() reaches only the process spawned,
+  // and npx's child outlived it — so the server stayed up on this port, the
+  // next run found it "already running" and tested whatever stale modules it
+  // held, reporting failures the working tree did not have.
+  server = spawn(process.execPath,
+    [fileURLToPath(new URL('../node_modules/vite/bin/vite.js', import.meta.url)), '--port', String(PORT), '--strictPort'],
+    { stdio: 'ignore' })
   if (!(await waitForServer())) { console.error('dev server did not start'); process.exit(1) }
 }
 
@@ -871,16 +878,19 @@ try {
       await pp.waitForTimeout(300)
       if (await loupe.count()) why.push('the magnifier stayed up after the finger lifted; ')
       const bar = pp.locator('[data-testid=mobile-selection-bar]')
-      if (!/\d:\d\d\.\d\d/.test(await pp.locator('[data-testid=edge-start]').innerText().catch(() => ''))) why.push('a touch drag did not show the selection bar; ')
-
-      // A tap on a nudge button moves that edge one step, and only that edge.
-      const sel = () => pp.evaluate(async () =>
-        ({ ...(await import('/src/composables/useEditorState.js')).useEditorState().state.selection }))
+      // The bar follows the selection: Select becomes Clear, and the buttons
+      // that need a selection wake up. (The edge times and their nudge
+      // buttons are MobileSelectionReadout, which the phone layout does not
+      // mount; the nudge rules are unit-tested in selectionPrecision.test.js.)
+      const sel = () => pp.evaluate(async () => {
+        const s = (await import('/src/composables/useEditorState.js')).useEditorState().state.selection
+        return s ? { ...s } : null
+      })
       const s0 = await sel()
-      await pp.locator('[data-testid=nudge-start-fwd]').tap()
-      await pp.waitForTimeout(150)
-      const s1 = await sel()
-      if (!(s1.start > s0.start && s1.end === s0.end)) why.push('a nudge did not move the start edge alone; ')
+      if (!(s0 && s0.end - s0.start > 0.1)) why.push('a touch drag made no selection; ')
+      if (!(await pp.locator('[data-testid=mobile-clear-selection]').count()) || await bar.getByRole('button', { name: 'Cut', exact: true }).isDisabled()) {
+        why.push('a touch drag did not show the selection bar; ')
+      }
 
       // Cut from the bar shortens the file.
       const lengthBefore = await length()
@@ -947,7 +957,7 @@ try {
       await pp.waitForTimeout(400)
       await pp.keyboard.press('Escape'); await pp.waitForTimeout(300)
       if (await tool.count()) why.push('Escape left the tool sheet open; ')
-      if (!(await pp.locator('[data-testid=edge-start]').count())) why.push('Escape cleared the selection before closing the tool sheet; ')
+      if (!(await pp.locator('[data-testid=mobile-clear-selection]').count())) why.push('Escape cleared the selection before closing the tool sheet; ')
       await pp.keyboard.press('Escape'); await pp.waitForTimeout(300)
 
       // The Plugin Chain opens as a sheet with Apply on screen.
