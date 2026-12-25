@@ -36,10 +36,11 @@ export const isVerticallyZoomed = zoom => zoom > VERTICAL_ZOOM_MIN
 /** The level, in dBFS, that reaches the lane's edge at this zoom. */
 export const edgeLevelDb = zoom => -20 * Math.log10(clampVerticalZoom(zoom))
 
-/** "×4 · −12 dB": the zoom and the level at the lane's edge. */
+/**
+ * "−12 dB": the level at the lane's edge, "0 dB" at true height. The ×4 that
+ * led it was dropped (owner, December 2026): one figure, a narrower control.
+ */
 export function verticalZoomLabel(zoom) {
-  const z = clampVerticalZoom(zoom)
-  const times = z >= 10 ? Math.round(z) : Math.round(z * 10) / 10
-  const db = Math.round(-edgeLevelDb(z))
-  return `×${times} · ${db > 0 ? '−' : ''}${db} dB`
+  const db = Math.round(-edgeLevelDb(zoom))
+  return `${db > 0 ? '−' : ''}${db} dB`
 }

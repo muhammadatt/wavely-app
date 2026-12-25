@@ -1213,6 +1213,17 @@ onUnmounted(() => {
       ></canvas>
       <!-- Vertical zoom. Not on a phone: no room, and pinch is the time zoom. -->
       <div v-if="state.currentFile" class="vz max-sm:hidden compact:hidden" :class="{ 'vz-on': spectral || isVerticallyZoomed(verticalZoom) }">
+        <!-- LOG / LIN leads, so showing it grows the control to the LEFT and
+             nothing right of it moves. -->
+        <button
+          v-if="spectral"
+          type="button" class="vz-label" data-testid="spectral-scale"
+          :title="spectralScale === 'log'
+            ? 'Log frequency scale: more room for the low end. Click for linear.'
+            : 'Linear frequency scale: more room for the top end. Click for log.'"
+          @click="setSpectralScale(spectralScale === 'log' ? 'linear' : 'log')"
+        >{{ spectralScale === 'log' ? 'LOG' : 'LIN' }}</button>
+        <span v-if="spectral" class="vz-rule" aria-hidden="true"></span>
         <button
           type="button" class="vz-label" :class="{ 'vz-off': spectral }" data-testid="view-wave"
           title="Show the waveform" :aria-pressed="!spectral"
@@ -1228,13 +1239,6 @@ onUnmounted(() => {
              WAVE / SPECTRAL) never move under the pointer as the value changes
              or the view is switched. -->
         <span v-if="spectral" class="vz-adjust">
-          <button
-            type="button" class="vz-label" data-testid="spectral-scale"
-            :title="spectralScale === 'log'
-              ? 'Log frequency scale: more room for the low end. Click for linear.'
-              : 'Linear frequency scale: more room for the top end. Click for log.'"
-            @click="setSpectralScale(spectralScale === 'log' ? 'linear' : 'log')"
-          >{{ spectralScale === 'log' ? 'LOG' : 'LIN' }}</button>
           <button
             type="button" class="vz-label vz-readout" :class="{ 'vz-off': spectralBoost <= 0 }" data-testid="spectral-boost-reset"
             :disabled="spectralBoost <= 0"
@@ -1258,7 +1262,7 @@ onUnmounted(() => {
           <button
             type="button" class="vz-label vz-readout" :class="{ 'vz-off': !isVerticallyZoomed(verticalZoom) }" data-testid="vzoom-reset"
             :disabled="!isVerticallyZoomed(verticalZoom)"
-            title="Height zoom, and the level at the top edge. Click for true height."
+            title="Height zoom: the level that reaches the top edge. Click for true height."
             @click="verticalZoomReset"
           >{{ verticalZoomLabel(verticalZoom) }}</button>
           <button
@@ -1401,7 +1405,7 @@ onUnmounted(() => {
 .vz-btn:hover:not(:disabled), .vz-label:hover { background: rgba(255, 255, 255, 0.1); }
 .vz-btn:disabled { opacity: 0.3; cursor: default; }
 .vz-off { color: rgba(255, 255, 255, 0.45); }
-.vz-adjust { display: inline-flex; align-items: center; width: 146px; }
+.vz-adjust { display: inline-flex; align-items: center; width: 90px; }
 .vz-readout { flex: 1; min-width: 0; text-align: center; font-variant-numeric: tabular-nums; }
 .vz-readout:disabled { cursor: default; background: none; }
 .vz-rule { width: 1px; height: 12px; margin: 0 2px; background: rgba(255, 255, 255, 0.14); }

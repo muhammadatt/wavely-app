@@ -17,7 +17,7 @@ test('a step is 2 dB and steps back to true scale exactly', () => {
   let z = VERTICAL_ZOOM_MIN
   for (let i = 0; i < 3; i++) z = stepVerticalZoom(z, 1)
   assert.ok(Math.abs(edgeLevelDb(z) + 6) < 1e-9)
-  assert.equal(verticalZoomLabel(z), '×2 · −6 dB')
+  assert.equal(verticalZoomLabel(z), '−6 dB')
   for (let i = 0; i < 3; i++) z = stepVerticalZoom(z, -1)
   assert.equal(z, VERTICAL_ZOOM_MIN)
   assert.equal(isVerticallyZoomed(z), false)
@@ -31,9 +31,9 @@ test('wheel steps up and back land on true scale, not just near it', () => {
   assert.equal(z, VERTICAL_ZOOM_MIN)
 })
 
-test('the label gives the zoom and the level at the edge', () => {
-  assert.equal(verticalZoomLabel(1), '×1 · 0 dB')
-  assert.equal(verticalZoomLabel(4), '×4 · −12 dB')
-  assert.equal(verticalZoomLabel(1.25), '×1.3 · −2 dB')
-  assert.equal(verticalZoomLabel(1000), '×1000 · −60 dB')
+test('the label gives the level at the edge', () => {
+  assert.equal(verticalZoomLabel(1), '0 dB')
+  assert.equal(verticalZoomLabel(4), '−12 dB')
+  assert.equal(verticalZoomLabel(1.25), '−2 dB')
+  assert.equal(verticalZoomLabel(1000), '−60 dB')
 })
