@@ -7,6 +7,7 @@ import { useCanvasRecovery } from '../composables/useCanvasRecovery.js'
 import WaveformLoupe from './WaveformLoupe.vue'
 import { snapTime, snapMarkerTime } from '../audio/snapping.js'
 import { rangeAtTime } from '../audio/markers.js'
+import { slicerPreview } from '../composables/slicerPreview.js'
 import { edgeSettings } from '../composables/edgeSettings.js'
 import { hitSelectionEdge, selectionDragAnchor, playheadAfterEdgeAdjust } from '../audio/selectionDrag.js'
 import {
@@ -253,6 +254,7 @@ function drawOverlay() {
     markers: displayMarkers.value,
     activeMarkerId: draggingMarker.value?.id ?? null,
     hoverMarkerId: hoverMarker.value?.id ?? null,
+    hitLines: slicerPreview.active ? slicerPreview.hits : [],
   })
 }
 
@@ -342,8 +344,8 @@ function handleDoubleClick(e) {
   if (!state.markers?.length) return
   const rect = canvas.value.getBoundingClientRect()
   const y = e.clientY - rect.top
-  // The ruler gutter is the marker lane: a double click on a flag is its
-  // rename, not a selection.
+  // The ruler gutter is the marker lane, where a double click does nothing
+  // (renaming from a flag is not built; names are edited in the panel).
   if (inMarkerLane(y, RULER_GUTTER_HEIGHT)) return
   const time = Math.max(0, Math.min(pxToTime(e.clientX - rect.left), totalDuration.value))
   const range = rangeAtTime(state.markers, time)
@@ -987,6 +989,9 @@ watch(() => state.playhead, () => drawOverlay())
 // of which go through this component. Deep, because renaming one or dragging
 // an edge replaces a field rather than the array.
 watch(() => state.markers, () => drawOverlay(), { deep: true })
+
+// The Beat Slicer's preview lines, which come and go with its panel.
+watch(() => [slicerPreview.active, slicerPreview.hits], () => drawOverlay())
 
 // Peak cache updated → full redraw. Not drawMain alone: it re-establishes the
 // zoom and scroll bounds, and a processed file that changed duration moves the

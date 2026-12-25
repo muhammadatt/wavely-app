@@ -32,6 +32,7 @@ import {
   markersAfterInsert,
   clampMarkers,
   normalizeMarkers,
+  replaceSlices,
   MARKER_EPSILON,
 } from '../audio/markers.js'
 import { zeroCrossingNear } from '../audio/zeroCross.js'
@@ -1411,6 +1412,23 @@ export function useEditorState() {
   }
 
   /**
+   * Put the Beat Slicer's slices for a scanned span in place of the ones it
+   * left there before — one undo step. See `replaceSlices` for what is and is
+   * not replaced. `spans` and `span` are in timeline seconds.
+   *
+   * @returns {{ added: number, removed: number }|null} null when refused
+   */
+  function replaceSliceRanges(spans, span, label = 'slice at hits') {
+    if (!activeDocument.value || editBlockedByProcessing()) return null
+    const placed = spans.map(s => ({ start: placeMarkerTime(s.start), end: placeMarkerTime(s.end) }))
+    const result = replaceSlices(state.markers, placed,
+      { start: placeMarkerTime(span.start), end: placeMarkerTime(span.end) })
+    if (!result.changed) return { added: 0, removed: 0 }
+    commitMarkers(clampMarkers(result.markers, totalDuration.value), label)
+    return { added: result.added, removed: result.removed }
+  }
+
+  /**
    * Cut the timeline at every marker edge — the owner's "convert markers to
    * splits". A range contributes both of its edges, a point its one.
    *
@@ -1702,6 +1720,7 @@ export function useEditorState() {
     mergeMarkerIds,
     setMarkers,
     addPhraseRanges,
+    replaceSliceRanges,
     smoothJoinsAt,
 
     // Selection / Playhead

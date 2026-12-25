@@ -68,6 +68,16 @@ where a second reference disagrees with it, and what we took.
   to it** (§4.8), and the detection threshold lives in Preferences, off the
   panel entirely. Keyboard stepping between hits is a better auditioning
   gesture than our double click and we do not have it — see **E22**.
+**Beat Slicer, December 2026 review:** a re-scan now REPLACES the slicer's own
+earlier slices in the scanned span (`replaceSlices` in `markers.js`; slices
+carry `kind: 'slice'`, hand-made and phrase ranges are untouched, a name
+follows its hit) — it used to add, and a Sensitivity change stacked
+overlapping ranges. While the panel is open the waveform shows the hits as
+dashed lines (`slicerPreview.js`, `useSlicer().watchPreview`), so Sensitivity
+is set by looking. Where two ranges meet, the ruler lane draws one small notch
+rather than two pennants. The Markers list rows are two lines (name over
+time and length).
+
 ⚠ **"SPLIT AT MARKERS" WAS REMOVED** (owner, December 2026, asking what it
 did). It cut the EDL's segment list at every marker and nothing else:
 measured on a 6 s file with four markers, 1 segment became 5 and the render

@@ -22,7 +22,7 @@ const src = readFileSync(
 test('the slicer marks RANGES, not points — only ranges become files', () => {
   // Points would give a producer something that cannot be exported or split
   // without a second step.
-  assert.match(src, /addPhraseRanges\(spans/)
+  assert.match(src, /replaceSliceRanges\(spans/)
   assert.match(src, /IT MARKS SLICES, NOT HITS/)
 })
 
@@ -36,7 +36,7 @@ test('region-local times are offset back into timeline time', () => {
 test('the scan pins its document, since it commits after an await', () => {
   const pin = src.indexOf('pinActiveDocument')
   const check = src.indexOf('pin.check()')
-  const commit = src.indexOf('addPhraseRanges(')
+  const commit = src.indexOf('replaceSliceRanges(spans')
   assert.ok(pin > -1 && check > pin && commit > check)
 })
 
@@ -71,9 +71,9 @@ test('it records that it replaces Cool Edit\'s rise detector, and why', () => {
 })
 
 test('one scan is one undo step', () => {
-  // addPhraseRanges commits once; autoCue.test.js pins that behaviour. Here,
-  // that the slicer uses it rather than committing per slice.
-  assert.equal((src.match(/addPhraseRanges\(/g) ?? []).length, 1)
+  // replaceSliceRanges commits once (markerState.test.js pins that). Here,
+  // that the slicer calls it once rather than committing per slice.
+  assert.equal((src.match(/replaceSliceRanges\(spans/g) ?? []).length, 1)
 })
 
 // ── The claim the feature exists for, end to end on the two detectors ───────
@@ -124,7 +124,7 @@ test('and the markers panel no longer carries it', () => {
 test('the slices are ORDINARY RANGES, so Markers still owns them', () => {
   // The separation is of the way in, not of the model: a second kind of
   // object would need its own list, split and export.
-  assert.match(src, /addPhraseRanges/)
+  assert.match(src, /replaceSliceRanges/)
   const panel = readFileSync(
     new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
   assert.match(panel, /useMarkers/, 'it reads the shared marker list')
@@ -135,4 +135,33 @@ test('its settings are collapsed until asked for', () => {
     new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
   assert.match(panel, /const showSettings = ref\(false\)/)
   assert.match(panel, /v-if="showSettings"/)
+})
+
+// ── Look before you slice (December 2026 review) ────────────────────────────
+
+test('the panel previews the hits, and the preview cannot cancel the commit', () => {
+  // Slicing was blind: Sensitivity had no feedback until ranges were made.
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /watchPreview\(\)/, 'the panel starts the preview')
+  assert.match(src, /owner: 'preview'/, 'on a worker job of its own')
+  assert.match(src, /onScopeDispose/, 'and it is cleared when the panel closes')
+  const area = readFileSync(
+    new URL('../../src/components/WaveformArea.vue', import.meta.url), 'utf8')
+  assert.match(area, /hitLines: slicerPreview\.active/, 'the waveform draws it')
+})
+
+test('the preview does not re-scan when its own slices are marked', () => {
+  // Keyed on the audio, the span and the settings — not the markers or the
+  // revision, which a marker commit bumps.
+  const watched = src.slice(src.indexOf('function watchPreview'))
+  const deps = watched.slice(watched.indexOf('watch('), watched.indexOf('{ immediate: true }'))
+  assert.match(deps, /state\.segments/)
+  assert.doesNotMatch(deps, /state\.markers|state\.revision/)
+})
+
+test('nothing still offers Split at markers, which was removed', () => {
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(panel, /rename, split or export/)
 })

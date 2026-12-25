@@ -30,6 +30,8 @@ export const RULER_GUTTER_HEIGHT = 18
 const MARKER_COLOR = '#ffb454'
 const MARKER_HAIRLINE_COLOR = 'rgba(255, 180, 84, 0.38)'
 const MARKER_LABEL_COLOR = 'rgba(255, 214, 160, 0.95)'
+/** The Beat Slicer's preview lines: white, so they are not mistaken for markers. */
+const HIT_LINE_COLOR = 'rgba(255, 255, 255, 0.55)'
 // A range's two handles are told apart by colour, as Cool Edit's are: "one
 // yellow and one blue" (manual p. 89). Here the end takes the cooler amber so
 // the pair still reads as one object rather than two unrelated marks.
@@ -39,6 +41,9 @@ const RANGE_FILL_COLOR = 'rgba(255, 180, 84, 0.08)'
 
 /** Flag width in the gutter, either side of the marker's own line. */
 const MARKER_FLAG_HALF_W = 5
+/** The mark where two ranges meet: a small notch at the foot of the gutter. */
+const CUT_NOTCH_HALF_W = 4
+const CUT_NOTCH_H = 5
 /** Below this much clear space to the next marker, a name is not drawn. */
 const MARKER_LABEL_MIN_PX = 34
 /** How far under the gutter the name's baseline sits. */
@@ -345,6 +350,7 @@ export function renderOverlay(canvas, options) {
     markers = [],
     activeMarkerId = null,
     hoverMarkerId = null,
+    hitLines = [],
   } = options
 
   const dpr = window.devicePixelRatio || 1
@@ -388,6 +394,25 @@ export function renderOverlay(canvas, options) {
       ctx.lineTo(selEndPx, logicalHeight)
       ctx.stroke()
     }
+  }
+
+  // The Beat Slicer's preview: where a slice WOULD cut. Dashed and in the
+  // body only — a dashed line reads as provisional, which is what these are,
+  // and keeping them out of the gutter leaves the marker flags to the markers.
+  if (hitLines?.length) {
+    ctx.save()
+    ctx.strokeStyle = HIT_LINE_COLOR
+    ctx.lineWidth = 1
+    ctx.setLineDash([3, 3])
+    ctx.beginPath()
+    for (const t of hitLines) {
+      const x = Math.round(timeX(t, scrollLeft, pixelsPerSecond)) + 0.5
+      if (x < 0 || x > logicalWidth) continue
+      ctx.moveTo(x, RULER_GUTTER_HEIGHT)
+      ctx.lineTo(x, logicalHeight)
+    }
+    ctx.stroke()
+    ctx.restore()
   }
 
   // Markers sit between the selection and the playhead in draw order: over
@@ -457,6 +482,20 @@ function drawMarkers(ctx, {
       logicalHeight - RULER_GUTTER_HEIGHT)
   }
 
+  // ⚠ WHERE ONE RANGE ENDS EXACTLY WHERE ANOTHER STARTS, ONE SMALL NOTCH IS
+  // DRAWN instead of two pennants. A sliced loop tiles, so every cut carried
+  // an end flag and a start flag back to back — 20 px of amber per cut, which
+  // at 24 slices covered the ruler's time labels ("0:01.5" read as "0 ■ 5").
+  // Both edges are still there to grab (markerDrag.js hit-tests the markers,
+  // not the flags), and hovering a range draws its own two pennants again.
+  const rangeStartPx = new Set()
+  const rangeEndPx = new Set()
+  for (const m of markers) {
+    if (m.end === null || m.end === undefined) continue
+    rangeStartPx.add(Math.round(timeX(m.start, scrollLeft, pixelsPerSecond)))
+    rangeEndPx.add(Math.round(timeX(m.end, scrollLeft, pixelsPerSecond)))
+  }
+
   for (let i = 0; i < markers.length; i++) {
     const m = markers[i]
     const isRange = m.end !== null && m.end !== undefined
@@ -482,6 +521,23 @@ function drawMarkers(ctx, {
 
       // A pennant pointing INTO the range it belongs to, so the pair brackets
       // its audio and a point's flag always reads forward.
+      // An end that meets another range's start shares that start's mark —
+      // unless this is the marker under the pointer, whose own edges show.
+      const px = Math.round(x)
+      if (points < 0 && !emphasised && rangeStartPx.has(px)) continue
+      // And that shared mark is a NOTCH at the foot of the gutter, not a
+      // pennant: even one pennant per cut still sat on the time labels.
+      if (points > 0 && !emphasised && rangeEndPx.has(px)) {
+        ctx.fillStyle = colour
+        ctx.beginPath()
+        ctx.moveTo(x - CUT_NOTCH_HALF_W, RULER_GUTTER_HEIGHT - CUT_NOTCH_H)
+        ctx.lineTo(x + CUT_NOTCH_HALF_W, RULER_GUTTER_HEIGHT - CUT_NOTCH_H)
+        ctx.lineTo(x, RULER_GUTTER_HEIGHT)
+        ctx.closePath()
+        ctx.fill()
+        continue
+      }
+
       const w = MARKER_FLAG_HALF_W * 2 * points
       ctx.fillStyle = colour
       ctx.beginPath()

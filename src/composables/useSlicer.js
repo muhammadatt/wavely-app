@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { useEditorState } from './useEditorState.js'
 import { findRegionTransients } from '../audio/processing.js'
@@ -6,6 +6,10 @@ import {
   TRANSIENT_DEFAULTS, TRANSIENT_LIMITS, normalizeTransientSettings,
 } from '../audio/dsp/transientDetect.js'
 import { resetSlicerSettings, slicerSettings } from './slicerSettings.js'
+import { clearSlicerPreview, slicerPreview } from './slicerPreview.js'
+
+/** How long the settings must rest before the preview re-scans, ms. */
+const PREVIEW_DEBOUNCE_MS = 200
 
 /**
  * The beat slicer: find every hit and turn the gaps between them into ranges.
@@ -25,11 +29,10 @@ import { resetSlicerSettings, slicerSettings } from './slicerSettings.js'
 export function useSlicer() {
   const {
     state, hasFile, totalDuration,
-    addPhraseRanges, showToast, pinActiveDocument, editBlockedByProcessing,
+    replaceSliceRanges, showToast, pinActiveDocument, editBlockedByProcessing,
   } = useEditorState()
 
   const scanning = ref(false)
-  const lastSlice = ref(null)
 
   const settings = slicerSettings
   const limits = TRANSIENT_LIMITS
@@ -44,8 +47,12 @@ export function useSlicer() {
   })
 
   /**
-   * Scan and mark. One undo step, and re-running after a Sensitivity change
-   * adds only what is new — `addPhraseRanges` skips ranges already there.
+   * Scan and mark. One undo step.
+   *
+   * ⚠ A RE-SCAN REPLACES THE SLICER'S OWN EARLIER SLICES in the scanned span
+   * (`replaceSliceRanges`). It used to add, skipping only identical ranges,
+   * so changing Sensitivity and slicing again stacked the new slices over the
+   * old ones. Hand-made and phrase ranges are never touched.
    */
   function sliceAtTransients() {
     if (!hasFile.value || totalDuration.value <= 0) return null
@@ -56,10 +63,10 @@ export function useSlicer() {
       try {
         // Pinned: the scan awaits a worker and the user can change tabs while
         // it runs, so without this the ranges would land on another file.
-        const pin = pinActiveDocument('Slice at transients')
+        const pin = pinActiveDocument('Slice at hits')
         const span = scanSpan.value
         const { sampleRate, channels } = state.currentFile ?? {}
-        const { transients, slices } = await findRegionTransients(
+        const { slices } = await findRegionTransients(
           state.segments, span.start, span.end,
           normalizeTransientSettings(settings), sampleRate, channels,
         )
@@ -69,15 +76,17 @@ export function useSlicer() {
           start: span.start + s.start,
           end: span.start + s.end,
         }))
-        lastSlice.value = { hits: transients.length, slices: spans.length }
         if (spans.length <= 1) {
           showToast('No hits found — try raising Sensitivity')
           return 0
         }
-        const added = addPhraseRanges(spans, 'slice at transients')
-        if (added === 0) showToast(`Those ${spans.length} slices are already marked`)
-        else showToast(`Marked ${added} slice${added === 1 ? '' : 's'}`)
-        return added
+        const result = replaceSliceRanges(spans, span, 'slice at hits')
+        if (!result) return null
+        const n = spans.length
+        if (!result.added && !result.removed) showToast(`Those ${n} slices are already marked`)
+        else if (result.removed) showToast(`Replaced ${result.removed} slice${result.removed === 1 ? '' : 's'} — ${n} now`)
+        else showToast(`Marked ${result.added} slice${result.added === 1 ? '' : 's'}`)
+        return result.added
       } catch (err) {
         if (!err?.cancelled) showToast(err?.message ?? 'The slice scan failed')
         return null
@@ -87,13 +96,78 @@ export function useSlicer() {
     })()
   }
 
+  /**
+   * Show, on the waveform, where a slice would cut — for as long as the
+   * calling component lives. Call once from the panel's setup.
+   *
+   * ⚠ SLICING WAS BLIND. Sensitivity had no feedback until ranges were
+   * committed, so tuning it was slice → look → undo → nudge → slice. The
+   * Silences card already finds before it commits; this is the same check,
+   * made continuously: the hit lines move as the slider does, and the button
+   * commits what is on screen.
+   *
+   * It re-scans when the audio, the span or a setting changes — NOT when the
+   * markers do, so committing the slices does not scan again. Its worker job
+   * has its own owner, so it neither cancels nor is cancelled by the commit
+   * scan or hit navigation.
+   */
+  function watchPreview() {
+    let timer = null
+    let seq = 0
+    slicerPreview.active = true
+
+    async function run() {
+      const my = ++seq
+      const span = scanSpan.value
+      if (!span) { slicerPreview.hits = []; slicerPreview.ready = false; return }
+      const segments = state.segments
+      const { sampleRate, channels } = state.currentFile ?? {}
+      slicerPreview.scanning = true
+      try {
+        const { transients } = await findRegionTransients(
+          segments, span.start, span.end,
+          normalizeTransientSettings(settings), sampleRate, channels,
+          { owner: 'preview' },
+        )
+        // Stale if anything moved meanwhile; the watcher has already queued
+        // the scan that replaces this one.
+        if (my !== seq || segments !== state.segments) return
+        slicerPreview.hits = transients.map(t => span.start + t)
+        slicerPreview.ready = true
+      } catch {
+        // Superseded or failed: a preview says nothing rather than toasting.
+        if (my === seq) { slicerPreview.hits = []; slicerPreview.ready = false }
+      } finally {
+        if (my === seq) slicerPreview.scanning = false
+      }
+    }
+
+    watch(
+      () => [state.segments, scanSpan.value?.start, scanSpan.value?.end,
+        settings.sensitivity, settings.minSliceMs],
+      () => {
+        // What is drawn no longer describes what a slice would do.
+        slicerPreview.ready = false
+        clearTimeout(timer)
+        timer = setTimeout(run, PREVIEW_DEBOUNCE_MS)
+      },
+      { immediate: true },
+    )
+
+    onScopeDispose(() => {
+      clearTimeout(timer)
+      seq++
+      clearSlicerPreview()
+    })
+  }
+
   function resetSettings() {
     resetSlicerSettings()
-    lastSlice.value = null
   }
 
   return {
     hasFile, settings, limits, isDefaultSettings, resetSettings,
-    scanning, lastSlice, scanSpan, sliceAtTransients,
+    scanning, scanSpan, sliceAtTransients,
+    preview: slicerPreview, watchPreview,
   }
 }

@@ -208,30 +208,37 @@ const showPhraseSettings = ref(false)
         </p>
 
         <ul v-else class="mk-list">
+          <!-- ⚠ TWO LINES A ROW. On one line the name shared 280 px with the
+               time, the length and three buttons and got 56 px of it — every
+               range read "Unna…" or "Chapt…". The name now has the row's
+               width less the buttons; time and length sit under it. -->
           <li v-for="m in markers" :key="m.id" class="mk-row" :class="{ 'is-range': isRange(m) }">
-            <button
-              type="button" class="mk-time" title="Move the playhead here"
-              @click="setPlayhead(m.start)"
-            >{{ formatTimecode(m.start) }}</button>
+            <div class="mk-main">
+              <input
+                v-if="editingId === m.id"
+                :ref="setNameInput"
+                v-model="draftName"
+                class="mk-name-input" placeholder="Name"
+                @blur="commitRename"
+                @keydown.enter.prevent="commitRename"
+                @keydown.esc.prevent="cancelRename"
+              >
+              <button
+                v-else type="button" class="mk-name" :class="{ 'is-unnamed': !m.name }"
+                :title="m.name ? `Rename “${m.name}”` : 'Name this marker'"
+                @click="startRename(m)"
+              >{{ m.name || 'Unnamed' }}</button>
 
-            <input
-              v-if="editingId === m.id"
-              :ref="setNameInput"
-              v-model="draftName"
-              class="mk-name-input" placeholder="Name"
-              @blur="commitRename"
-              @keydown.enter.prevent="commitRename"
-              @keydown.esc.prevent="cancelRename"
-            >
-            <button
-              v-else type="button" class="mk-name"
-              :title="m.name ? 'Rename' : 'Name this marker'"
-              @click="startRename(m)"
-            >{{ m.name || 'Unnamed' }}</button>
-
-            <span v-if="isRange(m)" class="mk-len" :title="`Ends at ${formatTimecode(markerEnd(m))}`">
-              {{ formatSpan(markerLength(m)) }}
-            </span>
+              <div class="mk-meta">
+                <button
+                  type="button" class="mk-time" title="Move the playhead here"
+                  @click="setPlayhead(m.start)"
+                >{{ formatTimecode(m.start) }}</button>
+                <span v-if="isRange(m)" class="mk-len" :title="`Ends at ${formatTimecode(markerEnd(m))}`">
+                  {{ formatSpan(markerLength(m)) }}
+                </span>
+              </div>
+            </div>
 
             <button
               v-if="isRange(m)" type="button" class="mk-play"
@@ -323,7 +330,7 @@ const showPhraseSettings = ref(false)
 .mk-dot { width: 5px; height: 5px; border-radius: 50%; background: #ffb454; }
 
 .mk-play {
-  flex-shrink: 0; width: 20px; padding: 1px 0; border-radius: 5px;
+  flex-shrink: 0; width: 24px; height: 24px; padding: 0; border-radius: 5px;
   background: rgba(255, 255, 255, .05); border: none; cursor: pointer;
   font-size: 8px; line-height: 1.2; color: rgba(255, 255, 255, .55);
 }
@@ -369,7 +376,7 @@ const showPhraseSettings = ref(false)
 
 .mk-list {
   display: flex; flex-direction: column; gap: 3px;
-  max-height: 240px; overflow-y: auto; margin: 0 -4px; padding: 0 4px;
+  max-height: 340px; overflow-y: auto; margin: 0 -4px; padding: 0 4px;
 }
 .mk-row {
   display: flex; align-items: center; gap: 6px;
@@ -382,6 +389,8 @@ const showPhraseSettings = ref(false)
   background: rgba(255, 180, 84, .06); border-color: rgba(255, 180, 84, .22);
 }
 
+.mk-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mk-meta { display: flex; align-items: baseline; gap: 8px; padding: 0 4px; }
 .mk-time {
   flex-shrink: 0; padding: 0; background: none; border: none; cursor: pointer;
   font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #ffb454;
@@ -389,7 +398,7 @@ const showPhraseSettings = ref(false)
 .mk-time:hover { text-decoration: underline; }
 
 .mk-name, .mk-name-input {
-  flex: 1; min-width: 0; text-align: left; padding: 2px 4px; border-radius: 5px;
+  width: 100%; min-width: 0; text-align: left; padding: 2px 4px; border-radius: 5px;
   background: transparent; border: 1px solid transparent;
   font-family: inherit; font-size: 11.5px; color: #eaf6f8;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -397,6 +406,8 @@ const showPhraseSettings = ref(false)
 .mk-name { cursor: text; }
 .mk-name:hover { background: rgba(255, 255, 255, .05); }
 .mk-row:not(:hover) .mk-name { color: rgba(234, 246, 248, .75); }
+/* A placeholder, not a name: dimmer, so named rows stand out in a long list. */
+.mk-name.is-unnamed, .mk-row:not(:hover) .mk-name.is-unnamed { color: rgba(234, 246, 248, .4); }
 .mk-name-input { border-color: rgba(255, 180, 84, .5); outline: none; }
 
 .mk-len {
@@ -405,7 +416,7 @@ const showPhraseSettings = ref(false)
 }
 
 .mk-convert {
-  flex-shrink: 0; width: 20px; padding: 1px 0; border-radius: 5px;
+  flex-shrink: 0; width: 24px; height: 24px; padding: 0; border-radius: 5px;
   background: rgba(255, 255, 255, .05); border: none; cursor: pointer;
   font-size: 11px; line-height: 1.2; color: rgba(255, 255, 255, .55);
 }
@@ -417,7 +428,7 @@ const showPhraseSettings = ref(false)
    per-marker delete there is, so it is always drawn. */
 .mk-del {
   flex-shrink: 0; display: flex; align-items: center; justify-content: center;
-  width: 20px; height: 20px; border-radius: 5px;
+  width: 24px; height: 24px; border-radius: 5px;
   background: rgba(255, 255, 255, .05); border: none; cursor: pointer;
   color: rgba(255, 255, 255, .45);
   transition: background-color .12s ease, color .12s ease;

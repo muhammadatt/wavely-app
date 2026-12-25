@@ -201,3 +201,11 @@ test('DIRTINESS IS NOT WIDENED, or a saved file reads as unsaved forever', () =>
   const saved = { revision: 7, savedRevision: 7, markers: [{ id: 'a', start: 1, end: null, name: '' }] }
   assert.equal(hasUnsavedEdits(saved), false)
 })
+
+test('a slice keeps its kind through a snapshot, so a re-slice after restore still replaces', () => {
+  const d = doc()
+  d.markers = [{ id: 's', start: 0, end: 1, name: '', kind: 'slice' }, { id: 'p', start: 2, end: null, name: '' }]
+  const out = snapshotDocument(d).markers
+  assert.equal(out[0].kind, 'slice')
+  assert.equal('kind' in out[1], false)
+})

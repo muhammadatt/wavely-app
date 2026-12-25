@@ -1330,8 +1330,10 @@ export const cancelRegionPhrases = phrasesJob.cancel
  * REGION-LOCAL seconds.
  */
 const transientsJob = ownedWorkerJob('findTransients', ['transients', 'slices'], 'the slice scan failed')
-export function findRegionTransients(segments, start, end, settings, sampleRate, channels) {
-  return transientsJob.run(segments, start, end, settings, sampleRate, channels)
+export function findRegionTransients(segments, start, end, settings, sampleRate, channels, { owner } = {}) {
+  // `owner` keeps the slicer's live preview, its commit and hit navigation
+  // from cancelling one another: a job is single-flight per owner.
+  return transientsJob.run(segments, start, end, settings, sampleRate, channels, owner ? { owner } : undefined)
     .then(d => ({ transients: d.transients, slices: d.slices }))
 }
 

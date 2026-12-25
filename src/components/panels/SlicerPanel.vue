@@ -11,19 +11,25 @@ import Icon from '../ui/Icon.vue'
  * The beat slicer — its own rail tool, not a card in the markers panel.
  *
  * ⚠ IT WAS INSIDE MARKERS AND THAT WAS WRONG (owner, December 2026): the
- * panel ended up holding two different detectors, a cue list, a splitter, an
+ * panel ended up holding two different detectors, a cue list, a splitter (since
+ * removed), an
  * exporter and a label importer, and read as a settings screen rather than a
  * tool. Slicing a loop and annotating a read are different jobs reached from
  * different intentions; they only happen to leave the same object behind.
  *
  * What stays shared is the OUTPUT. The slices are ordinary ranges, so the
- * markers panel lists them, Split at markers cuts at them, and Export ranges
- * writes them out — this panel is the way in, not a second model.
+ * markers panel lists them and Export ranges writes them out — this panel is the way in, not a second model.
  */
 const {
-  hasFile, settings, limits, scanning, lastSlice,
+  hasFile, settings, limits, scanning,
   isDefaultSettings, resetSettings, sliceAtTransients,
+  preview, watchPreview,
 } = useSlicer()
+
+// While this panel is open the waveform shows, as dashed lines, where a slice
+// would cut — so Sensitivity is set by looking, not by slicing and undoing.
+// The composable scans and decides; the panel only prints the count.
+watchPreview()
 
 const { markers, sliceCount } = useMarkers()
 
@@ -55,11 +61,15 @@ const showSettings = ref(false)
         <p class="sl-note">
           Finds each hit and makes the audio between them a range. Works where
           the level never drops — a kick under a bassline. Scans the selection,
-          or the whole file when nothing is selected.
+          or the whole file when nothing is selected. Slicing again replaces
+          the slices from last time.
         </p>
-        <p v-if="lastSlice" class="sl-last">
-          Last scan: {{ lastSlice.hits }} hit{{ lastSlice.hits === 1 ? '' : 's' }},
-          {{ lastSlice.slices }} slice{{ lastSlice.slices === 1 ? '' : 's' }}
+        <p v-if="hasFile" class="sl-last" aria-live="polite">
+          <template v-if="preview.ready">
+            {{ preview.hits.length }} hit{{ preview.hits.length === 1 ? '' : 's' }} found.
+            The dashed lines show each cut.
+          </template>
+          <template v-else>Looking for hits…</template>
         </p>
       </div>
 
@@ -95,8 +105,9 @@ const showSettings = ref(false)
             v-if="!isDefaultSettings" type="button" class="sl-link" @click="resetSettings"
           >Reset to defaults</button>
           <p class="sl-note">
-            Raise Sensitivity to catch quieter hits. Shortest slice keeps two
-            hits close together from becoming one tiny file.
+            Raise Sensitivity to catch quieter hits, and watch the dashed
+            lines move. Shortest slice keeps two hits close together from
+            becoming one tiny file.
           </p>
         </template>
       </div>
@@ -129,7 +140,7 @@ const showSettings = ref(false)
         <p class="sl-note">
           {{ sliceCount }} range{{ sliceCount === 1 ? '' : 's' }} marked.
           Double-click one on the waveform to select it, then Play to hear it.
-          Open <strong>Markers</strong> to rename, split or export them.
+          Open <strong>Markers</strong> to rename or export them.
         </p>
       </div>
     </div>

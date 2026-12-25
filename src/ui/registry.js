@@ -282,14 +282,14 @@ const ALL_OPERATIONS = [
     category: 'edit',
     group: 'Arrange',
     icon: 'markers',
-    keywords: ['marker', 'cue', 'range', 'region', 'label', 'chapter', 'slice', 'phrase', 'split'],
+    keywords: ['marker', 'cue', 'range', 'region', 'label', 'chapter', 'slice', 'phrase'],
     requires: 'file',
     surface: 'rail',
     component: MarkersPanel,
   },
   {
     // Its own tool, not a card inside Markers — see SlicerPanel.vue. It leaves
-    // ordinary ranges behind, so Markers still lists, splits and exports them.
+    // ordinary ranges behind, so Markers still lists and exports them.
     id: 'beat-slicer',
     release: 'dev',
     label: 'Beat Slicer',
