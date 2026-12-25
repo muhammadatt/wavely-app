@@ -102,3 +102,19 @@ test('presets store AUTO with the dial canonicalised; absent (saved before it ex
   assert.equal(normalize({ release: 2 }).release, 2)
   assert.deepEqual([normalize({ releaseAuto: true, release: 5.7 }).releaseAuto, normalize({ releaseAuto: true, release: 5.7 }).release], [true, 4])
 })
+
+test('every param the panel pushes reaches the live node (setParam gates on `name in params`)', async () => {
+  // The effect module imports a Vite worklet URL, so read the source: the
+  // seeded keys plus the defaults must cover currentParams(), or a push of a
+  // measured key (voiceF0Hz: AUTO release) is dropped and preview runs dial 4.
+  const { readFileSync } = await import('node:fs')
+  const fx = readFileSync(new URL('../../src/audio/effects/fet1176Compressor.js', import.meta.url), 'utf8')
+  const seedLine = fx.match(/let params = \{ \.\.\.FET1176_DEFAULTS,([^}]*)\}/)
+  assert.ok(seedLine, 'seeded params line not found')
+  const seeded = new Set([...seedLine[1].matchAll(/(\w+):/g)].map(m => m[1]))
+  const ui = readFileSync(new URL('../../src/composables/useFET1176.js', import.meta.url), 'utf8')
+  const body = ui.match(/function currentParams\(\) \{\s*return \{([\s\S]*?)\n {4}\}/)[1]
+  const pushed = [...body.matchAll(/^\s+(\w+):/gm)].map(m => m[1])
+  assert.ok(pushed.includes('voiceF0Hz'))
+  for (const k of pushed) assert.ok(k in FET1176_DEFAULTS || seeded.has(k), `${k} is pushed but never seeded`)
+})
