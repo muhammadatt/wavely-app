@@ -18,6 +18,7 @@
 
 import { fet1176TuningState } from './fet1176Tuning.js'
 import { OVERSAMPLE_LATENCY_SAMPLES } from '../dsp/oversample.js'
+import { autoReleaseDial } from '../fet1176Processor.js'
 
 /**
  * The gain cell and FET stage run oversampled, and the halfband filters that
@@ -55,6 +56,15 @@ export const FET1176_DEFAULTS = {
   analog: true,
   scHpf: 0, // sidechain high-pass corner in Hz, 0 = off (stock)
   mix: 1, // wet/dry blend for parallel compression
+  /**
+   * AUTO release: the release is set from the voice — 16 periods of its
+   * measured median F0 (`autoReleaseSeconds`) — so it cannot ripple the gain
+   * at the pitch rate and buzz on low voices. AUTO OWNS THE DIAL until the user
+   * turns it, the contract the Input trim and Auto Makeup have: the dial shows
+   * the measured position, and turning it takes over from there. On for a new
+   * instance; a preset stores it.
+   */
+  releaseAuto: true,
 }
 
 /**
@@ -78,13 +88,22 @@ export function fetDriveFor(params) {
   return params.analog === false ? 0 : params.fetDrive
 }
 
+/**
+ * The Release dial the kernel runs: AUTO's position for the MEASURED median F0
+ * (`voiceF0Hz`, never a preset value; null until measured → dial 4), else the
+ * dial's own. Fractional under AUTO: the dial law is continuous.
+ */
+export function releaseDialFor(params) {
+  return params.releaseAuto ? autoReleaseDial(params.voiceF0Hz ?? null) : params.release
+}
+
 export function toKernelParams(params) {
   return {
     ...fet1176TuningState(),
     inputDrive: params.inputDrive,
     outputGainDb: params.output,
     attack: params.attack,
-    release: params.release,
+    release: releaseDialFor(params),
     ratio: params.ratio,
     fetDrive: fetDriveFor(params),
     scHpfHz: params.scHpf,

@@ -6,8 +6,10 @@ import {
 } from '../../src/audio/fet1176Processor.js'
 import { fet1176TuningState } from '../../src/audio/effects/fet1176Tuning.js'
 import {
-  FET1176_DEFAULTS, fetDriveFor, toKernelParams as fetKernelParams,
+  FET1176_DEFAULTS, fetDriveFor, toKernelParams as fetKernelParams, releaseDialFor,
 } from '../../src/audio/effects/fet1176Params.js'
+import { measureVoiceProfile } from '../../src/audio/voiceProfile.js'
+import { voiceProfileExcerpt } from '../../src/audio/analysisWindow.js'
 
 /**
  * useFET1176.prepareApply (refreshInputAlign → refreshAutoMakeup: the whole
@@ -24,13 +26,19 @@ import {
 export default function render(channels, settings) {
   const panel = { ...FET1176_DEFAULTS, ...settings }
   const inputAlignDb = inputAlignDbFor(channels, SR)
+  // AUTO release, from the pitch measured as the panel measures it
+  // (useFET1176.ensureVoiceF0: the spread excerpt), and only when it is on.
+  const voiceF0Hz = panel.releaseAuto
+    ? measureVoiceProfile(voiceProfileExcerpt(channels, SR), SR)?.medianF0Hz ?? null
+    : null
+  const release = releaseDialFor({ ...panel, voiceF0Hz })
   // measurementParams(): kernel params with the Output being solved for.
   const plan = computeFET1176AutoMakeupPlan(channels, SR, {
     ...fet1176TuningState(),
     inputDrive: panel.inputDrive,
     outputGainDb: 0,
     attack: panel.attack,
-    release: panel.release,
+    release,
     ratio: panel.ratio,
     fetDrive: fetDriveFor(panel),
     scHpfHz: panel.scHpf,
@@ -40,6 +48,7 @@ export default function render(channels, settings) {
   const ceilingDb = peakDb(channels)
   const kp = fetKernelParams({
     ...panel,
+    voiceF0Hz,
     output: Math.max(FET1176_OUTPUT_MIN_DB, Math.min(FET1176_OUTPUT_MAX_DB, plan.makeupDb)),
     inputAlignDb,
     ceilingDb,
@@ -50,6 +59,6 @@ export default function render(channels, settings) {
   const trimDb = restorePeakToCeiling(out, kp.ceilingDb)
   return {
     channels: out,
-    note: `align ${inputAlignDb.toFixed(2)} dB, makeup ${plan.makeupDb.toFixed(2)} dB, peak restore ${trimDb.toFixed(2)} dB`,
+    note: `${panel.releaseAuto ? `auto release dial ${release.toFixed(2)}, ` : ''}align ${inputAlignDb.toFixed(2)} dB, makeup ${plan.makeupDb.toFixed(2)} dB, peak restore ${trimDb.toFixed(2)} dB`,
   }
 }

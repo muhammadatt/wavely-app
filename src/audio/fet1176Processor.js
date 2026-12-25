@@ -1127,6 +1127,49 @@ export function releaseSecondsForDial(dial) {
 }
 
 /**
+ * AUTO release: this many pitch periods of the voice's median F0.
+ *
+ * A fast release recovers BETWEEN the voice's own glottal pulses, so the gain
+ * ripples at the pitch rate and multiplies the voice — distortion on the low
+ * end and intermodulation sidebands on everything above it. Measured on a
+ * 89.5 Hz narrator (War of the Worlds clip, Input 50 / Attack 4 / 4:1), the
+ * median per-vowel ripple product runs −48.6 dB at release dial 1 to −17.4 at
+ * dial 7; Attack moves it ±1.5 dB. At EQUAL gain reduction the sidechain HPF
+ * does nothing for it (glottal pulses keep the detector pulsing at F0 with the
+ * bass filtered out), and a one-period detector hold is only 0–1 dB better
+ * than a slower release at equal syllable-rate gain motion — so the lever is
+ * the release time itself. 16 cycles is VoxPressor's AUTO rule
+ * (`PEAKS_AUTO_RELEASE_CYCLES`); 179 ms on that voice, between dials 3 and 4,
+ * −28 to −32 dB of steady ripple. Scripts and tables: the dev log.
+ */
+export const AUTO_RELEASE_CYCLES = 16
+/** AUTO's release when no pitch could be measured: dial 4's time. */
+export const AUTO_RELEASE_FALLBACK_DIAL = 4
+
+/**
+ * The AUTO release, seconds, for a voice of median F0 `voiceF0Hz` (null /
+ * non-positive = unmeasured → dial 4's time), clamped to the dial's travel.
+ */
+export function autoReleaseSeconds(voiceF0Hz) {
+  const s = voiceF0Hz > 0
+    ? AUTO_RELEASE_CYCLES / voiceF0Hz
+    : releaseSecondsForDial(AUTO_RELEASE_FALLBACK_DIAL)
+  return clamp(s, RELEASE_FASTEST_S, RELEASE_SLOWEST_S)
+}
+
+/** The (fractional) release dial whose time is `seconds`, clamped to 1–7 — the exact inverse of `releaseSecondsForDial`. */
+export function releaseDialForSeconds(seconds) {
+  const t = Math.log(seconds / RELEASE_SLOWEST_S) / Math.log(RELEASE_FASTEST_S / RELEASE_SLOWEST_S)
+  return clamp(1 + 6 * t, 1, 7)
+}
+
+/** Where AUTO puts the Release dial (fractional) for a voice of median F0 `voiceF0Hz`. */
+export function autoReleaseDial(voiceF0Hz) {
+  // Unmeasured is dial 4 EXACTLY (the round trip through seconds lands 1e-15 off).
+  return voiceF0Hz > 0 ? releaseDialForSeconds(autoReleaseSeconds(voiceF0Hz)) : AUTO_RELEASE_FALLBACK_DIAL
+}
+
+/**
  * Stateful block processor. Feed it consecutive blocks of any length and it
  * behaves identically to processing the concatenation in one pass (block size
  * affects nothing — every coefficient is fixed at setParams time).

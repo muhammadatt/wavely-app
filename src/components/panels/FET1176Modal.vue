@@ -29,6 +29,7 @@ const {
   fetInput, fetOutput, fetAttack, fetRelease, fetRatio, fetDrive, fetAnalog, fetScHpf, fetMix,
   fetAutoMakeup, fetPreview, fetReduction,
   fetInputAlignDb, fetInputAuto, syncInputAlign, setInputAlignAuto, fetAttackSeconds, fetReleaseSeconds,
+  fetReleaseAuto, setReleaseAuto,
   togglePreview, syncInput, syncOutput, syncAttack, syncRelease, syncRatio,
   syncDrive, syncAnalog, syncScHpf, syncMix, toggleAutoMakeup, 
   apply, teardown, closeModal, refreshKernelTuning,
@@ -107,7 +108,7 @@ const formatDial = (v) => `Dial ${Math.round(v)}`
 const inputReadout = computed(() => formatInteger(fetInput.value))
 const outputReadout = computed(() => formatSignedDb(fetOutput.value))
 const attackReadout = computed(() => formatMs(fetAttackSeconds.value))
-const releaseReadout = computed(() => formatMs(fetReleaseSeconds.value))
+const releaseReadout = computed(() => `${formatMs(fetReleaseSeconds.value)}${fetReleaseAuto.value ? ' (Auto)' : ''}`)
 const mixReadout = computed(() => formatPercent(fetMix.value))
 
 /**
@@ -308,6 +309,19 @@ const toggleHarmonics = () => syncAnalog(!fetAnalog.value)
               :disabled="off"
             />
             <div class="c76-small-title">Release</div>
+            <!-- AUTO: the release is set from the voice's pitch (16 periods),
+                 so it cannot buzz on low voices. Turning the dial takes over. -->
+            <div class="c76-release-auto" data-help="release-auto">
+              <LampButton
+                class="c76-ctl"
+                :on="fetReleaseAuto"
+                :size="16"
+                :disabled="off"
+                title="Sets the release from the voice's pitch"
+                @click="setReleaseAuto(!fetReleaseAuto)"
+              />
+              <div class="c76-tiny-title">Auto</div>
+            </div>
           </div>
         </div>
 
@@ -425,6 +439,13 @@ const toggleHarmonics = () => syncAnalog(!fetAnalog.value)
 
 .c76-ballistics { display: flex; align-items: flex-start; justify-content: center; gap: 12px; }
 .c76-small-knob { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.c76-small-knob { position: relative; }
+/* Under the Release title, out of the flow: the bottom row's height is set by
+   the Mix column, and the lamp fits in the space below the title. */
+.c76-release-auto {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px; margin-top: 4px;
+}
 
 .c76-makeup { display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
 .c76-makeup-lamp { display: flex; flex-direction: column; align-items: center; gap: 5px; }

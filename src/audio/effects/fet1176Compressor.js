@@ -32,7 +32,7 @@ export function createFET1176Compressor(audioContext) {
   const output = audioContext.createGain()
 
   /**
-   * ⚠ `inputAlignDb`, `ceilingDb` AND `ceilingKneeDb` ARE SEEDED HERE BECAUSE
+   * ⚠ `inputAlignDb`, `ceilingDb`, `ceilingKneeDb` AND `voiceF0Hz` ARE SEEDED HERE BECAUSE
    * `setParam` GATES ON `name in params`.
    * It is measured from the file rather than dialled, so it is deliberately
    * absent from `FET1176_DEFAULTS` — and without a seed that gate would drop
@@ -40,7 +40,8 @@ export function createFET1176Compressor(audioContext) {
    * behaviour while apply ran the aligned one. Exactly the reason `ceilingDb`
    * and `inputAlignDb` are seeded in `la2aCompressor.js`.
    */
-  let params = { ...FET1176_DEFAULTS, inputAlignDb: null, ceilingDb: null, ceilingKneeDb: null }
+  // `voiceF0Hz` too: AUTO release reads it, and it is measured, never a default.
+  let params = { ...FET1176_DEFAULTS, inputAlignDb: null, ceilingDb: null, ceilingKneeDb: null, voiceF0Hz: null }
   let worklet = null
   let destroyed = false
   let grDb = 0

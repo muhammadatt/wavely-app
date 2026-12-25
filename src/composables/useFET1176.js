@@ -5,15 +5,18 @@ import { useWindows } from './useWindows.js'
 import { registerChainPlugin } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import { fet1176TuningState } from '../audio/effects/fet1176Tuning.js'
-import { applyFET1176Region, computeFET1176AutoMakeup, computePeakCache } from '../audio/processing.js'
+import { applyFET1176Region, computeFET1176AutoMakeup, computePeakCache, computeVoiceProfileSampled } from '../audio/processing.js'
+import { createVoiceProfileCache } from '../audio/voiceProfileCache.js'
 import { getEffectChain, getEffectChainIfExists } from '../audio/effectChain.js'
 import { fet1176Effect as soloFet1176Effect, FET1176_DEFAULTS } from '../audio/effects/fet1176Compressor.js'
-import { fetDriveFor } from '../audio/effects/fet1176Params.js'
+import { fetDriveFor, releaseDialFor } from '../audio/effects/fet1176Params.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
 import { regionAlignDb } from '../audio/analysisWindow.js'
 import { INPUT_TRIM_MAX_DB } from '../audio/dsp/inputAlign.js'
+import { getSegmentDuration } from '../audio/operations.js'
 import {
   FET1176_OUTPUT_MIN_DB, FET1176_OUTPUT_MAX_DB, attackSecondsForDial, releaseSecondsForDial,
+  autoReleaseDial,
 } from '../audio/fet1176Processor.js'
 
 // Registry id of this plugin's window. Must match the entry in src/ui/registry.js.
@@ -37,6 +40,31 @@ const copies = pluginCopies((copy, life) => {
   const fetAnalog = ref(FET1176_DEFAULTS.analog)
   const fetScHpf = ref(FET1176_DEFAULTS.scHpf)
   const fetMix = ref(FET1176_DEFAULTS.mix)
+  /**
+   * AUTO release: the measured voice owns the Release dial (16 pitch periods,
+   * `autoReleaseSeconds`) until the user turns it — then the dial is theirs,
+   * from where AUTO left it. The contract the Input trim and Auto Makeup have.
+   */
+  const fetReleaseAuto = ref(FET1176_DEFAULTS.releaseAuto)
+  /**
+   * The voice's median F0, Hz, that AUTO sets the release from — or null
+   * (unmeasured, or no pitched material: AUTO falls back to dial 4).
+   *
+   * ⚠ MEASURED STATE, NOT A PRESET KEY: it describes the speaker on this FILE,
+   * the argument that keeps `inputAlignDb` out of presets. Measured once per
+   * file version on VoxPressor's spread excerpt (`computeVoiceProfileSampled`),
+   * and only while AUTO is on.
+   */
+  const fetVoiceF0Hz = ref(null)
+  const voiceProfiles = createVoiceProfileCache()
+  /**
+   * The F0 measured on a chain's RUNNING segments for the render in progress
+   * (undefined = none: use the document's). Set by `prepareApply`, cleared when
+   * the chain render ends, so a chain apply measures what reaches this slot —
+   * as applying the plugins one at a time would — without touching the file's.
+   */
+  let chainF0 = undefined
+  const renderF0 = () => (chainF0 !== undefined ? chainF0 : fetVoiceF0Hz.value)
 
   // Auto makeup: on by default, and load-bearing here in a way it isn't on the
   // OptoSmooth — Input drives the audio path as well as the detector, so a
@@ -145,6 +173,8 @@ const copies = pluginCopies((copy, life) => {
       analog: fetAnalog.value,
       scHpf: fetScHpf.value,
       mix: fetMix.value,
+      releaseAuto: fetReleaseAuto.value,
+      voiceF0Hz: renderF0(),
       inputAlignDb: fetInputAlignDb.value,
       /**
        * ⚠ ONLY WHILE AUTO OWNS THE KNOB. The ceiling is the other half of the
@@ -173,7 +203,8 @@ const copies = pluginCopies((copy, life) => {
       inputDrive: fetInput.value,
       outputGainDb: 0,
       attack: fetAttack.value,
-      release: fetRelease.value,
+      // AUTO's position for the F0 this render uses (a chain's own, mid-apply).
+      release: releaseDialFor({ releaseAuto: fetReleaseAuto.value, release: fetRelease.value, voiceF0Hz: renderF0() }),
       ratio: fetRatio.value,
       // The worker gets kernel params, so the lamp is folded in here as
       // `toKernelParams` folds it for preview and apply.
@@ -338,6 +369,61 @@ const copies = pluginCopies((copy, life) => {
       scheduleAutoMakeup()
     }
 
+    /**
+     * Measure the voice's median F0 for `segments` (AUTO's release) and resolve
+     * it; null while AUTO is off — nothing reads it then.
+     *
+     * Cached per file version, shared while in flight (`createVoiceProfileCache`,
+     * VoxPressor's). A chain's running segments are measured every time and
+     * never replace the cached entry, as their alignment is. On the document's
+     * own timeline the result goes straight to the live node and re-solves the
+     * makeup, which was solved at the fallback release until it landed; the
+     * Release dial moves to AUTO's position for it.
+     */
+    function ensureVoiceF0(segments = state.segments) {
+      if (!fetReleaseAuto.value || !state.currentFile) return Promise.resolve(null)
+      const own = segments === state.segments
+      const key = own ? timelineKey() : `${appState.activeDocumentId}:chain`
+      const { sampleRate, channels } = state.currentFile
+      const measure = () => {
+        const end = own ? totalDuration.value : segments.reduce((t, seg) => Math.max(t, seg.outputStart + getSegmentDuration(seg)), 0)
+        return end > 0
+          ? computeVoiceProfileSampled(segments, 0, end, sampleRate, channels).then(p => p.voiceF0Hz)
+          : null
+      }
+      const promise = voiceProfiles.get(key, measure, own)
+      return promise.then((f0) => {
+        if (own && voiceProfiles.holds(promise) && timelineKey() === key && fetVoiceF0Hz.value !== f0) {
+          fetVoiceF0Hz.value = f0
+          pushParam('voiceF0Hz', f0)
+          if (fetReleaseAuto.value) fetRelease.value = autoReleaseDial(f0)
+          resetLiveMakeup()
+          scheduleAutoMakeup()
+        }
+        return f0
+      }, (err) => {
+        console.error('LA Classic 76 voice pitch measurement failed:', err)
+        return null
+      })
+    }
+
+    /**
+     * AUTO on: the dial jumps to the voice's position (the last measured F0, or
+     * dial 4 until one lands) and follows the file from then on. AUTO off: the
+     * dial stays exactly where AUTO left it, so taking over never jumps.
+     */
+    function setReleaseAuto(on) {
+      fetReleaseAuto.value = on === true
+      pushParam('releaseAuto', fetReleaseAuto.value)
+      if (fetReleaseAuto.value) {
+        fetRelease.value = autoReleaseDial(fetVoiceF0Hz.value)
+        pushParam('release', fetRelease.value)
+        if (fetPreview.value || useWindows().isOpen(windowId)) ensureVoiceF0()
+      }
+      resetLiveMakeup()
+      scheduleAutoMakeup()
+    }
+
     function pushAllParams(chain) {
       for (const [name, value] of Object.entries(currentParams())) {
         chain.updateParam(fet1176Effect.id, name, value)
@@ -356,6 +442,7 @@ const copies = pluginCopies((copy, life) => {
         pushAllParams(chain)
         startMeters(chain)
         refreshAutoMakeup()
+        ensureVoiceF0()
       } else {
         stopMeters()
       }
@@ -475,7 +562,14 @@ const copies = pluginCopies((copy, life) => {
 
     const syncInput = (v) => syncCompressionParam('inputDrive', fetInput, v)
     const syncAttack = (v) => syncCompressionParam('attack', fetAttack, v)
-    const syncRelease = (v) => syncCompressionParam('release', fetRelease, v)
+    /** Turning the dial takes it over from AUTO, as Output does from Auto Makeup. */
+    function syncRelease(v) {
+      if (fetReleaseAuto.value) {
+        fetReleaseAuto.value = false
+        pushParam('releaseAuto', false)
+      }
+      syncCompressionParam('release', fetRelease, v)
+    }
     const syncRatio = (v) => syncCompressionParam('ratio', fetRatio, v)
     const syncDrive = (v) => syncCompressionParam('fetDrive', fetDrive, v)
     const syncAnalog = (v) => syncCompressionParam('analog', fetAnalog, v !== false)
@@ -551,6 +645,14 @@ const copies = pluginCopies((copy, life) => {
     /** What apply re-measures first, so it renders with exact rather than live values. */
     async function prepareApply(segments = state.segments) {
       refreshInputAlign(segments)
+      /**
+       * ⚠ THE F0 BEFORE THE MAKEUP, AND THE CHAIN'S OWN. Apply renders at the
+       * AUTO release this sets, so the solve must too; a chain's running segments carry
+       * their own pitch measurement (never cached) and the render reads it from
+       * `chainF0` rather than the document's.
+       */
+      const f0 = await ensureVoiceF0(segments)
+      chainF0 = segments === state.segments ? undefined : f0
       if (fetAutoMakeup.value) await refreshAutoMakeup(segments)
     }
 
@@ -640,6 +742,10 @@ const copies = pluginCopies((copy, life) => {
           // the old region, so they are cleared before the measurement re-runs.
           if (fetPreview.value || isOpen(windowId)) { resetLiveMakeup(); refreshAutoMakeup() }
         }, { deep: true })
+        // A new file or file version may be another voice: AUTO's release follows it.
+        watch(timelineKey, () => {
+          if (fetPreview.value || isOpen(windowId)) ensureVoiceF0()
+        })
       })
     }
 
@@ -651,8 +757,12 @@ const copies = pluginCopies((copy, life) => {
       isActive: () => fetPreview.value,
       setActive: (on) => { if (fetPreview.value !== on) togglePreview() },
       render: async (segments, start, end) => {
-        await prepareApply(segments)
-        return (await renderRegion(segments, start, end)).buffer
+        try {
+          await prepareApply(segments)
+          return (await renderRegion(segments, start, end)).buffer
+        } finally {
+          chainF0 = undefined
+        }
       },
       resume: () => startMeters(initChain()),
       suspend: teardown,
@@ -687,6 +797,9 @@ const copies = pluginCopies((copy, life) => {
       setInputAlignAuto,
       fetAttackSeconds,
       fetReleaseSeconds,
+      fetReleaseAuto,
+      fetVoiceF0Hz,
+      setReleaseAuto,
       fetInputAuto,
       syncInputAlign,
       enableInputAuto,
