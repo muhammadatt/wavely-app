@@ -4,7 +4,7 @@
  * Handles CPU-intensive audio processing tasks off the main thread.
  * Supports: normalize, loudnessNormalize, adjustVolume, fade, la2aAutoMakeup,
  * fet1176AutoMakeup, softClipperAutoMakeup, schepsAutoTrim, softClipperCeiling,
- * voiceProfile, measureLoudness, measureStatistics, deEsserAutoAir, phatassWarmthReadout, phatassTapeMakeup,
+ * voiceProfile, measureLoudness, measureStatistics, measureSpectrum, deEsserAutoAir, phatassWarmthReadout, phatassTapeMakeup,
  * phatassOutputMakeup, renderChunk
  */
 import { computeAutoMakeupPlan } from '../audio/la2aProcessor.js'
@@ -16,6 +16,7 @@ import { measurePeakCeilingDb } from '../audio/ceilingPresets.js'
 import { measureVoiceProfile } from '../audio/voiceProfile.js'
 import { measureLoudness as measureLoudnessOf } from '../audio/dsp/loudness.js'
 import { measureStatistics as measureStatisticsOf } from '../audio/dsp/statistics.js'
+import { averageSpectrum } from '../audio/dsp/averageSpectrum.js'
 import { findPhrases as findPhrasesOf, suggestLevels } from '../audio/dsp/phraseDetect.js'
 import { findTransients as findTransientsOf, sliceSpans } from '../audio/dsp/transientDetect.js'
 import { renderLoudnessNormalize } from '../audio/dsp/loudnessNormalize.js'
@@ -25,6 +26,7 @@ import { renderChunk } from '../audio/chunkRender.js'
 import { measureTapeMakeup } from '../audio/phatassTapeMakeup.js'
 import { measureOutputMakeup } from '../audio/phatassOutputMakeup.js'
 import { fadeRegionChannels } from '../audio/dsp/fade.js'
+import { mixPasteChannels } from '../audio/dsp/mixPaste.js'
 
 /**
  * ⚠ EVERY REPLY MUST CARRY `__id` BACK. The worker is shared and long-lived
@@ -79,6 +81,14 @@ self.onmessage = function (e) {
     case 'measureStatistics':
       measureStatistics(channelData, sampleRate)
       break
+    case 'measureSpectrum':
+      try {
+        const spectrum = averageSpectrum(channelData, sampleRate, params.fftSize)
+        postDoneTransfer({ spectrum }, [spectrum.db.buffer, spectrum.peakDb.buffer])
+      } catch (err) {
+        postReply({ type: 'error', message: err.message })
+      }
+      break
     case 'findPhrases':
       findPhrases(channelData, sampleRate, params)
       break
@@ -95,6 +105,14 @@ self.onmessage = function (e) {
       try {
         fadeRegionChannels(channelData, params.type, params.curve, params.played)
         postDoneTransfer({ channelData }, channelData.map(c => c.buffer))
+      } catch (err) {
+        postReply({ type: 'error', message: err.message })
+      }
+      break
+    case 'mixPaste':
+      try {
+        const peak = mixPasteChannels(channelData, params.clip, params.clipRate, sampleRate, params.levelDb)
+        postDoneTransfer({ channelData, peak }, channelData.map(c => c.buffer))
       } catch (err) {
         postReply({ type: 'error', message: err.message })
       }

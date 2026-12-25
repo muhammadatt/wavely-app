@@ -1622,6 +1622,7 @@ export function useEditorState() {
     totalDuration,
     hasSelection,
     hasClipboard,
+    currentClip,
     canUndo,
     canRedo,
     hasFile,

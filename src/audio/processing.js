@@ -1,6 +1,7 @@
 import { getSegmentDuration, sourceChannelData } from './operations.js'
 import { applyGainSegments } from './dsp/autoLevel.js'
 import { playedSampleCount } from './dsp/fade.js'
+import { mixPasteChannels } from './dsp/mixPaste.js'
 import { toMono } from './dsp/mono.js'
 import { mixChannels } from './dsp/channelMix.js'
 import { analysisWindow, analysedWholeRegion, regionPeakDb, voiceProfileSpans, concatChannelParts } from './analysisWindow.js'
@@ -433,6 +434,43 @@ export function renderChannelMix(segments, start, end, shares, audioContext, sam
   const data = renderRegionToBuffer(segments, start, end, sampleRate, 2)
   const peak = mixChannels(data, shares)
   return { buffer: bufferOf(data, audioContext, sampleRate), peak }
+}
+
+/**
+ * A clip mixed onto the timeline from `start` (dsp/mixPaste.js). The region is
+ * as long as the clip, so it may run past the end of the file: the timeline
+ * render is silent there and the clip plays alone.
+ *
+ * @param {{ segments: object[], duration: number, channels: number }} clip  a clipboard clip
+ * @returns {Promise<{ buffer: AudioBuffer, peak: number }>}
+ */
+export function renderMixPaste(segments, start, clip, levelDb, audioContext, sampleRate, channels) {
+  const data = renderRegionToBuffer(segments, start, start + clip.duration, sampleRate, channels)
+  // The clip at its OWN channel count: rendered at a mono file's one channel,
+  // a stereo clip would lose its right side.
+  // And at its OWN sample rate, converted afterwards: read at the file's rate,
+  // a clip copied from a 48 kHz file into a 44.1 kHz one played slow and short.
+  const clipRate = clip.sampleRate || sampleRate
+  const add = renderRegionToBuffer(clip.segments, 0, clip.duration, clipRate, Math.max(1, clip.channels))
+  // Converting a long clip's sample rate takes seconds: in a worker, so the
+  // page stays usable. Without workers (the tests) it runs here.
+  if (typeof Worker === 'undefined') {
+    const peak = mixPasteChannels(data, add, clipRate, sampleRate, levelDb)
+    return Promise.resolve({ buffer: bufferOf(data, audioContext, sampleRate), peak })
+  }
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' })
+    worker.onmessage = (e) => {
+      worker.terminate()
+      if (e.data.type !== 'done') { reject(new Error(e.data.message)); return }
+      resolve({ buffer: bufferOf(e.data.channelData, audioContext, sampleRate), peak: e.data.peak })
+    }
+    worker.onerror = (err) => { worker.terminate(); reject(err) }
+    worker.postMessage(
+      { type: 'mixPaste', channelData: data, sampleRate, params: { clip: add, clipRate, levelDb } },
+      [...data, ...add].map(c => c.buffer),
+    )
+  })
 }
 
 /**
@@ -1306,6 +1344,16 @@ export const cancelPhatassOutputMakeup = outputMakeupJob.cancel
 const statisticsJob = ownedWorkerJob('measureStatistics', ['statistics'], 'statistics failed')
 export function measureRegionStatistics(segments, start, end, sampleRate, channels) {
   return statisticsJob.run(segments, start, end, {}, sampleRate, channels).then(d => d.statistics)
+}
+
+/**
+ * The average spectrum of a region (dsp/averageSpectrum.js), for the Spectrum
+ * Analyzer's SELECTION source: `{ db, peakDb, binWidthHz, frames }`. On a
+ * worker of its own, as Statistics is and for the same reason.
+ */
+const spectrumJob = ownedWorkerJob('measureSpectrum', ['spectrum'], 'spectrum failed')
+export function measureRegionSpectrum(segments, start, end, fftSize, sampleRate, channels) {
+  return spectrumJob.run(segments, start, end, { fftSize }, sampleRate, channels).then(d => d.spectrum)
 }
 
 /**

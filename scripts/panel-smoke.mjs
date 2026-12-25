@@ -44,6 +44,7 @@ const PANELS = [
   // the detail level with. They are here because a rail panel can throw at
   // module scope exactly as a window can, and nothing else in the suite
   // renders a component at all.
+  { name: 'Mix Paste', rail: 'mix-paste' },
   { name: 'Markers', rail: 'markers' },
   { name: 'Beat Slicer', rail: 'beat-slicer' },
 ]

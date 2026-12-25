@@ -28,7 +28,9 @@ import {
  */
 const props = defineProps({
   /**
-   * Returns `{ db, binWidthHz }` or null. A function rather than a value: this
+   * Returns `{ db, binWidthHz }` or null. A frame may carry `peakDb`, a
+   * measured maximum per bin, which is then drawn as the hold; `{ clear: true }`
+   * empties the plot. A function rather than a value: this
    * is thousands of floats at 60 Hz, and reactivity would diff a typed array to
    * redraw a canvas that redraws itself anyway.
    *
@@ -123,12 +125,23 @@ useMeterFrame((dtMs) => {
   // behaviour, and a future caller that keeps feeding frames would otherwise
   // find the hold quietly decaying under a held reading.
   const frame = props.frozen ? null : props.frameFn?.()
+  if (frame?.clear) {
+    haveFrame = false
+    readout.value = { hz: 0, db: -Infinity }
+  }
   if (frame?.db?.length) {
     ensureMapper(frame.db.length, frame.binWidthHz)
     const mapped = mapper.map(frame.db, -200)
     applyTilt(mapped, mapper.centers, props.slope)
     curve.set(mapped)
-    peaks.push(curve, dtMs)
+    if (frame.peakDb) {
+      // A measured maximum, not a hold: it neither waits nor falls.
+      const top = mapper.map(frame.peakDb, -200)
+      applyTilt(top, mapper.centers, props.slope)
+      peaks.values.set(top)
+    } else {
+      peaks.push(curve, dtMs)
+    }
     haveFrame = true
     readout.value = dominant(curve, mapper.centers)
   }

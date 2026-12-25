@@ -2,7 +2,7 @@
   "panel": {
     "src": "/help/shots/spectrum-analyzer/panel.jpg",
     "w": 700,
-    "h": 495,
+    "h": 532,
     "radius": 22
   },
   "controls": {
@@ -28,13 +28,24 @@
         "h": 30
       }
     },
+    "source": {
+      "src": "/help/shots/spectrum-analyzer/source.png",
+      "w": 147,
+      "h": 39,
+      "at": {
+        "x": 14,
+        "y": 72,
+        "w": 135,
+        "h": 27
+      }
+    },
     "display": {
       "src": "/help/shots/spectrum-analyzer/display.png",
       "w": 684,
       "h": 300,
       "at": {
         "x": 14,
-        "y": 72,
+        "y": 109,
         "w": 672,
         "h": 288
       }
@@ -45,7 +56,7 @@
       "h": 57,
       "at": {
         "x": 32,
-        "y": 404,
+        "y": 441,
         "w": 191,
         "h": 45
       }
@@ -56,7 +67,7 @@
       "h": 58,
       "at": {
         "x": 277,
-        "y": 403,
+        "y": 440,
         "w": 146,
         "h": 46
       }
@@ -67,7 +78,7 @@
       "h": 99,
       "at": {
         "x": 531,
-        "y": 384,
+        "y": 421,
         "w": 71,
         "h": 87
       }
@@ -78,7 +89,7 @@
       "h": 99,
       "at": {
         "x": 618,
-        "y": 384,
+        "y": 421,
         "w": 54,
         "h": 87
       }
@@ -87,7 +98,7 @@
   "face": {
     "src": "/help/shots/spectrum-analyzer/face.jpg",
     "w": 700,
-    "h": 437,
+    "h": 474,
     "x": 0,
     "y": 58
   }

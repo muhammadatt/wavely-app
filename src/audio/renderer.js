@@ -7,6 +7,7 @@ import { getSegmentDuration } from './operations.js'
  * Handles devicePixelRatio for retina displays.
  */
 
+const CUT_OFF_RIM = 'rgba(255, 255, 255, 0.7)'
 const WAVEFORM_FILL = '#5df0b0'
 // Selection reads by dimming everything outside it rather than by tinting the
 // inside. A 7% cyan wash over a bright waveform on near-black was close to
@@ -182,6 +183,9 @@ export function renderWaveform(canvas, options) {
     // carries the ruler, and repeating it in a strip a few pixels tall reads as
     // clutter.
     showTimeGrid = true,
+    // Vertical zoom (audio/verticalZoom.js): the waveform is drawn this many
+    // times taller and cut off at its lane's edges.
+    verticalZoom = 1,
   } = options
 
   const dpr = window.devicePixelRatio || 1
@@ -204,7 +208,11 @@ export function renderWaveform(canvas, options) {
   const laneTop = Math.min(topGutter, logicalHeight)
   const laneHeight = (logicalHeight - laneTop) / lanes
   const laneCenterY = i => laneTop + laneHeight * i + laneHeight / 2
-  const amplitude = laneHeight / 2 - 2 // Leave 2px padding
+  const fullScale = laneHeight / 2 - 2 // Leave 2px padding
+  const amplitude = fullScale * verticalZoom
+  // Zoomed, a peak is held at the lane's edge rather than drawn into the next
+  // lane or over the ruler.
+  const laneY = (centerY, v) => centerY + Math.max(-fullScale, Math.min(fullScale, v * amplitude))
 
   // Time grid — drawn first so the waveform fill paints over it, matching
   // the reference design's layering (grid behind the waveform, inside the
@@ -283,7 +291,7 @@ export function renderWaveform(canvas, options) {
       ctx.beginPath()
       for (let i = 0; i < peaks.length; i++) {
         const x = visibleStartPx + i
-        const yTop = centerY + peaks[i].max * amplitude
+        const yTop = laneY(centerY, peaks[i].max)
         if (i === 0) ctx.moveTo(x, yTop)
         else ctx.lineTo(x, yTop)
       }
@@ -292,22 +300,118 @@ export function renderWaveform(canvas, options) {
       // join and drew a segment narrower than a pixel as nothing.
       const last = peaks[peaks.length - 1]
       const xEnd = Math.min(logicalWidth, Math.max(visibleStartPx + peaks.length - 1, visibleEndPx + 0.5))
-      ctx.lineTo(xEnd, centerY + last.max * amplitude)
-      ctx.lineTo(xEnd, centerY + last.min * amplitude)
+      ctx.lineTo(xEnd, laneY(centerY, last.max))
+      ctx.lineTo(xEnd, laneY(centerY, last.min))
       for (let i = peaks.length - 1; i >= 0; i--) {
         const x = visibleStartPx + i
-        const yBottom = centerY + peaks[i].min * amplitude
+        const yBottom = laneY(centerY, peaks[i].min)
         ctx.lineTo(x, yBottom)
       }
       ctx.closePath()
       ctx.fillStyle = WAVEFORM_FILL
       ctx.fill()
+
+      // Zoomed: a pale rim on the lane's edge wherever the waveform runs past
+      // it, so a cut-off peak is not read as the audio's real top.
+      if (verticalZoom > 1) {
+        ctx.fillStyle = CUT_OFF_RIM
+        for (const [edge, pick, y] of [[-1, 'min', centerY - fullScale], [1, 'max', centerY + fullScale - 2]]) {
+          let from = -1
+          for (let i = 0; i <= peaks.length; i++) {
+            const over = i < peaks.length && peaks[i][pick] * amplitude * edge > fullScale
+            if (over && from < 0) from = i
+            else if (!over && from >= 0) { ctx.fillRect(visibleStartPx + from, y, i - from, 2); from = -1 }
+          }
+        }
+      }
     }
   }
 
   // Lane labels last, so they sit above the waveform fill rather than under it.
   if (lanes > 1) drawLaneLabels(ctx, lanes, laneTop, laneHeight)
 
+  return rulerStep
+}
+
+/**
+ * The spectral view: the same box, ruler and lanes as renderWaveform, with a
+ * spectrogram in each lane where the waveform would be.
+ *
+ * @param {Object} options
+ * @param {Array} options.tiles `[{ start, end, canvases }]` in seconds, back
+ *   to front (audio/spectrogramCache.js). A tile is stretched over its span, so
+ *   one made at another zoom still lands on the right audio.
+ * @param {number[]} options.gridFracs where to rule faint frequency lines,
+ *   0 = a lane's bottom, 1 = its top
+ */
+export function renderSpectrogram(canvas, options) {
+  const {
+    tiles = [], scrollLeft = 0, pixelsPerSecond = 100, totalDuration = 0,
+    channelCount = 1, topGutter = 0, gridFracs = [],
+  } = options
+  const dpr = window.devicePixelRatio || 1
+  const logicalWidth = canvas.clientWidth
+  const logicalHeight = canvas.clientHeight
+  canvas.width = logicalWidth * dpr
+  canvas.height = logicalHeight * dpr
+  const ctx = canvas.getContext('2d')
+  ctx.scale(dpr, dpr)
+  ctx.clearRect(0, 0, logicalWidth, logicalHeight)
+
+  const lanes = Math.max(1, channelCount)
+  const laneTop = Math.min(topGutter, logicalHeight)
+  const laneHeight = (logicalHeight - laneTop) / lanes
+
+  const rulerStep = drawTimeGrid(ctx, logicalWidth, logicalHeight, scrollLeft, pixelsPerSecond, totalDuration)
+
+  const fileStartPx = Math.max(0, -scrollLeft * pixelsPerSecond)
+  const fileEndPx = Math.min(logicalWidth, (totalDuration - scrollLeft) * pixelsPerSecond)
+  if (fileEndPx > fileStartPx) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(fileStartPx, laneTop, fileEndPx - fileStartPx, logicalHeight - laneTop)
+    ctx.clip()
+    ctx.fillStyle = '#05080c'
+    ctx.fillRect(fileStartPx, laneTop, fileEndPx - fileStartPx, logicalHeight - laneTop)
+    ctx.imageSmoothingEnabled = true
+    for (const tile of tiles) {
+      const x = (tile.start - scrollLeft) * pixelsPerSecond
+      const w = (tile.end - tile.start) * pixelsPerSecond
+      if (x + w < 0 || x > logicalWidth) continue
+      for (let lane = 0; lane < lanes; lane++) {
+        const image = tile.canvases[Math.min(lane, tile.canvases.length - 1)]
+        // A hair wider than its span, so no seam shows between two tiles.
+        ctx.drawImage(image, x, laneTop + laneHeight * lane, w + 0.5, laneHeight)
+      }
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.07)'
+    for (let lane = 0; lane < lanes; lane++) {
+      for (const frac of gridFracs) {
+        ctx.fillRect(fileStartPx, Math.round(laneTop + laneHeight * (lane + 1 - frac)), fileEndPx - fileStartPx, 1)
+      }
+    }
+    ctx.restore()
+  }
+
+  if (totalDuration > 0) {
+    ctx.fillStyle = OUTSIDE_FILE_FILL
+    const startPx = -scrollLeft * pixelsPerSecond
+    const endPx = (totalDuration - scrollLeft) * pixelsPerSecond
+    if (startPx > 0.5) ctx.fillRect(0, 0, Math.min(startPx, logicalWidth), logicalHeight)
+    if (endPx < logicalWidth - 0.5) ctx.fillRect(Math.max(0, endPx), 0, logicalWidth - Math.max(0, endPx), logicalHeight)
+  }
+
+  if (lanes > 1) {
+    ctx.strokeStyle = LANE_DIVIDER_COLOR
+    ctx.lineWidth = 1
+    for (let i = 1; i < lanes; i++) {
+      ctx.beginPath()
+      ctx.moveTo(0, laneTop + laneHeight * i)
+      ctx.lineTo(logicalWidth, laneTop + laneHeight * i)
+      ctx.stroke()
+    }
+    drawLaneLabels(ctx, lanes, laneTop, laneHeight)
+  }
   return rulerStep
 }
 
