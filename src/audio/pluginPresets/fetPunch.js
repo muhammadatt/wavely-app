@@ -72,12 +72,17 @@ function clamp(v, lo, hi) {
  */
 function normalize(params) {
   const autoMakeup = params.autoMakeup !== false
+  // ⚠ Absent means OFF, the opposite of `analog`: a preset saved before AUTO
+  // release existed was auditioned at its own dial. Under AUTO the dial is
+  // canonicalised to 4, as Output is to 0 under Auto Makeup — the position is
+  // measured per file, so a stored one would be stale.
+  const releaseAuto = params.releaseAuto === true
   return {
     inputDrive: clamp(params.inputDrive ?? 50, 0, 100),
     output: autoMakeup ? 0 : clamp(params.output ?? 0, OUTPUT_MIN_DB, OUTPUT_MAX_DB),
     // Dials, so they round: a stored 4.5 is not a position this control has.
     attack: Math.round(clamp(params.attack ?? 4, 1, 7)),
-    release: Math.round(clamp(params.release ?? 4, 1, 7)),
+    release: releaseAuto ? 4 : Math.round(clamp(params.release ?? 4, 1, 7)),
     // An unrecognised ratio falls back to the stock position rather than
     // reaching the kernel — the kernel's own guard would drop it silently.
     ratio: RATIOS.includes(String(params.ratio)) ? String(params.ratio) : '4',
@@ -90,16 +95,13 @@ function normalize(params) {
     analog: params.analog !== false,
     scHpf: clamp(params.scHpf ?? 0, 0, 500),
     mix: clamp(params.mix ?? 1, 0, 1),
-    // ⚠ Absent means OFF — the opposite of `analog`, for the same reason: a
-    // preset saved before VOICE existed was auditioned WITHOUT the release
-    // floor, and turning it on would slow its release on low voices.
-    voice: params.voice === true,
+    releaseAuto,
     autoMakeup,
   }
 }
 
 export const FET_PUNCH_PARAM_KEYS = [
-  'inputDrive', 'output', 'attack', 'release', 'ratio', 'fetDrive', 'analog', 'scHpf', 'mix', 'voice', 'autoMakeup',
+  'inputDrive', 'output', 'attack', 'release', 'ratio', 'fetDrive', 'analog', 'scHpf', 'mix', 'releaseAuto', 'autoMakeup',
 ]
 
 /**
@@ -155,7 +157,7 @@ export const FET_PUNCH_PRESETS = [
       fetDrive: 0.35,
       analog: true,
       scHpf: 0,
-      voice: true,
+      releaseAuto: false, // dial 3 (260 ms) is its voicing, and slower than AUTO above ~62 Hz
       mix: 1,
       autoMakeup: true,
     },
@@ -182,7 +184,7 @@ export const FET_PUNCH_PRESETS = [
       fetDrive: 0.3,
       analog: true,
       scHpf: 120,
-      voice: true,
+      releaseAuto: true,
       mix: 1,
       autoMakeup: true,
     },
@@ -212,7 +214,7 @@ export const FET_PUNCH_PRESETS = [
       fetDrive: 0.2,
       analog: true,
       scHpf: 80,
-      voice: true,
+      releaseAuto: false, // the slowest dial is its voicing; AUTO would speed it up
       mix: 1,
       autoMakeup: true,
     },
@@ -238,7 +240,7 @@ export const FET_PUNCH_PRESETS = [
       fetDrive: 0.5,
       analog: true,
       scHpf: 100,
-      voice: false, // the fast-release growl is the point
+      releaseAuto: false, // the fast-release growl is the point
       mix: 0.4,
       autoMakeup: true,
     },
@@ -267,7 +269,7 @@ export const FET_PUNCH_PRESETS = [
       fetDrive: 0.6,
       analog: true,
       scHpf: 0,
-      voice: false, // the fast-release growl is the point
+      releaseAuto: false, // the fast-release growl is the point
       // Half wet. All-buttons-in is a distortion and ballistics effect more
       // than a compressor, and at Mix 1 it is a texture rather than a
       // treatment — which is not what a narration plugin should default to

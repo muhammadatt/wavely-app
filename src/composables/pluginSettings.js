@@ -113,7 +113,7 @@ export function fet1176Settings(api) {
       analog: api.fetAnalog.value,
       scHpf: api.fetScHpf.value,
       mix: api.fetMix.value,
-      voice: api.fetVoice.value,
+      releaseAuto: api.fetReleaseAuto.value,
       autoMakeup: api.fetAutoMakeup.value,
     }),
     write: (p) => {
@@ -127,9 +127,10 @@ export function fet1176Settings(api) {
       api.syncAnalog(p.analog !== false)
       api.syncScHpf(p.scHpf)
       api.syncMix(p.mix)
-      // Absent in presets saved before VOICE existed, auditioned without the
-      // release floor — so absent means OFF (see the preset's `normalize`).
-      api.syncVoice(p.voice === true)
+      // After syncRelease, which takes the dial over from AUTO. Absent in
+      // presets saved before AUTO release existed, auditioned at their own
+      // dial — so absent means OFF (see the preset's `normalize`).
+      api.setReleaseAuto(p.releaseAuto === true)
       if (p.autoMakeup) {
         if (!api.fetAutoMakeup.value) api.toggleAutoMakeup()
       } else {

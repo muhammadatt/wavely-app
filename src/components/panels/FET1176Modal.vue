@@ -11,7 +11,7 @@ import FoldedLcd from '../hardware/FoldedLcd.vue'
 import HardwareFader from '../hardware/HardwareFader.vue'
 import HardwareSlideSwitch from '../hardware/HardwareSlideSwitch.vue'
 import ClassicVuMeter from '../hardware/ClassicVuMeter.vue'
-import { engraving, evenAngles, formatSignedDb, valueToDeg, DIAL_MIN_DEG, DIAL_MAX_DEG } from '../hardware/hardwareDial.js'
+import { engraving, evenAngles, formatSignedDb, DIAL_MIN_DEG, DIAL_MAX_DEG } from '../hardware/hardwareDial.js'
 import FloatingWindow from './FloatingWindow.vue'
 import FET1176TuningPanel from './FET1176TuningPanel.vue'
 import { isFET1176TuningVisible } from '../../audio/effects/fet1176Tuning.js'
@@ -29,7 +29,7 @@ const {
   fetInput, fetOutput, fetAttack, fetRelease, fetRatio, fetDrive, fetAnalog, fetScHpf, fetMix,
   fetAutoMakeup, fetPreview, fetReduction,
   fetInputAlignDb, fetInputAuto, syncInputAlign, setInputAlignAuto, fetAttackSeconds, fetReleaseSeconds,
-  fetVoice, syncVoice, fetEffectiveReleaseSeconds, fetReleaseFloored, fetReleaseFloorDial, fetReleaseFloorS,
+  fetReleaseAuto, setReleaseAuto,
   togglePreview, syncInput, syncOutput, syncAttack, syncRelease, syncRatio,
   syncDrive, syncAnalog, syncScHpf, syncMix, toggleAutoMakeup, 
   apply, teardown, closeModal, refreshKernelTuning,
@@ -108,18 +108,7 @@ const formatDial = (v) => `Dial ${Math.round(v)}`
 const inputReadout = computed(() => formatInteger(fetInput.value))
 const outputReadout = computed(() => formatSignedDb(fetOutput.value))
 const attackReadout = computed(() => formatMs(fetAttackSeconds.value))
-/**
- * With VOICE holding the release at its floor, the readout says so — the time
- * the dial asks for, then the time that RUNS. Otherwise just the dial's time.
- */
-const releaseReadout = computed(() => (fetReleaseFloored.value
-  ? `${formatMs(fetReleaseSeconds.value)} → ${formatMs(fetEffectiveReleaseSeconds.value)} (Voice)`
-  : formatMs(fetReleaseSeconds.value)))
-/** VOICE's floor as an amber tick on the Release dial; none with VOICE off. */
-const releaseMarker = computed(() => (fetReleaseFloorDial.value == null ? null : {
-  angle: valueToDeg(fetReleaseFloorDial.value, 1, 7),
-  title: `Voice floor: ${formatMs(fetReleaseFloorS.value)}`,
-}))
+const releaseReadout = computed(() => `${formatMs(fetReleaseSeconds.value)}${fetReleaseAuto.value ? ' (Auto)' : ''}`)
 const mixReadout = computed(() => formatPercent(fetMix.value))
 
 /**
@@ -316,24 +305,22 @@ const toggleHarmonics = () => syncAnalog(!fetAnalog.value)
               :default-value="FET1176_DEFAULTS.release"
               :dots="BALLISTICS_DOTS" :labels="BALLISTICS_LABELS"
               :tip="releaseReadout"
-              :marker="releaseMarker"
               label="Release" :format-value="formatDial"
               :disabled="off"
             />
             <div class="c76-small-title">Release</div>
-            <!-- VOICE: a release FLOOR at 16 periods of the voice's pitch, so a
-                 fast release cannot buzz on low voices. The dial stays where it
-                 is; faster positions run at the floor (amber tick). -->
-            <div class="c76-voice" data-help="voice">
+            <!-- AUTO: the release is set from the voice's pitch (16 periods),
+                 so it cannot buzz on low voices. Turning the dial takes over. -->
+            <div class="c76-release-auto" data-help="release-auto">
               <LampButton
                 class="c76-ctl"
-                :on="fetVoice"
+                :on="fetReleaseAuto"
                 :size="16"
                 :disabled="off"
-                title="Keeps fast release from buzzing on low voices"
-                @click="syncVoice(!fetVoice)"
+                title="Sets the release from the voice's pitch"
+                @click="setReleaseAuto(!fetReleaseAuto)"
               />
-              <div class="c76-tiny-title" :class="{ 'c76-voice--held': fetVoice && fetReleaseFloored }">Voice</div>
+              <div class="c76-tiny-title">Auto</div>
             </div>
           </div>
         </div>
@@ -455,12 +442,10 @@ const toggleHarmonics = () => syncAnalog(!fetAnalog.value)
 .c76-small-knob { position: relative; }
 /* Under the Release title, out of the flow: the bottom row's height is set by
    the Mix column, and the lamp fits in the space below the title. */
-.c76-voice {
+.c76-release-auto {
   position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px; margin-top: 4px;
 }
-/* Amber while the floor is holding the release (the dial asks for faster). */
-.c76-voice--held { color: #e8a33d; }
 
 .c76-makeup { display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
 .c76-makeup-lamp { display: flex; flex-direction: column; align-items: center; gap: 5px; }

@@ -97,22 +97,22 @@
     "release": {
       "src": "/help/shots/la-classic-76/release.png",
       "w": 112,
-      "h": 150,
+      "h": 147,
       "at": {
         "x": 445,
-        "y": 328,
+        "y": 330,
         "w": 100,
-        "h": 138
+        "h": 135
       }
     },
-    "voice": {
-      "src": "/help/shots/la-classic-76/voice.png",
-      "w": 62,
+    "release-auto": {
+      "src": "/help/shots/la-classic-76/release-auto.png",
+      "w": 58,
       "h": 28,
       "at": {
-        "x": 471,
+        "x": 473,
         "y": 450,
-        "w": 50,
+        "w": 46,
         "h": 16
       }
     },
