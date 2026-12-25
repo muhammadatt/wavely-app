@@ -78,6 +78,20 @@ is set by looking. Where two ranges meet, the ruler lane draws one small notch
 rather than two pennants. The Markers list rows are two lines (name over
 time and length).
 
+**Markers and Beat Slicer panels, second pass (December 2026):** the marker
+list and Export ranges sit ABOVE Find phrases and Silences; a range row's time
+selects the range and the row the playhead is in is marked; Make point / Make
+range are words, not glyphs; Hear ‹ › PLAYS the silence; a silence scan
+outlives the panel (module-level in `useAutoCue.js`, dropped when the timeline
+it was found on changes); a label import ADDS to the list, skipping rows
+already there (it replaced the list). Beat Slicer: Prev / Next, Play this
+slice (`sliceAround`), Extend ‹ ›, and a rough tempo from the previewed hits
+(`audio/tempoEstimate.js`, null when they sit on no grid). A selection made by
+Play this slice / Extend does not bound the slicer's scan (`navSelection`).
+Still not built: Merge (needs multi-select), marker editing from the waveform,
+moving a range bodily, and Shrink selection to audio still lives under Find
+phrases.
+
 ⚠ **"SPLIT AT MARKERS" WAS REMOVED** (owner, December 2026, asking what it
 did). It cut the EDL's segment list at every marker and nothing else:
 measured on a 6 s file with four markers, 1 segment became 5 and the render

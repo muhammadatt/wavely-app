@@ -23,7 +23,7 @@ import Icon from '../ui/Icon.vue'
 const {
   hasFile, settings, limits, scanning,
   isDefaultSettings, resetSettings, sliceAtTransients,
-  preview, watchPreview,
+  preview, watchPreview, tempo,
 } = useSlicer()
 
 // While this panel is open the waveform shows, as dashed lines, where a slice
@@ -36,7 +36,7 @@ const { markers, sliceCount } = useMarkers()
 // Stepping is NOT slicing — it marks nothing. The buttons exist so the keys
 // are findable; the gesture is meant to be done from the keyboard.
 const {
-  finding, nextHit, prevHit, extendToNextHit, extendToPrevHit,
+  finding, nextHit, prevHit, extendToNextHit, extendToPrevHit, playSlice,
 } = useTransientNav()
 
 // Collapsed by default. The detector is calibrated to its own material and the
@@ -68,6 +68,7 @@ const showSettings = ref(false)
           <template v-if="preview.ready">
             {{ preview.hits.length }} hit{{ preview.hits.length === 1 ? '' : 's' }} found.
             The dashed lines show each cut.
+            <span v-if="tempo" title="Estimated from how evenly the hits are spaced">About {{ tempo }} BPM.</span>
           </template>
           <template v-else>Looking for hits…</template>
         </p>
@@ -115,24 +116,33 @@ const showSettings = ref(false)
       <div class="sl-card">
         <span class="sl-caption">Step through the hits</span>
         <div class="sl-pair">
-          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding" @click="prevHit">
-            ‹ Hit <span class="sl-key">[</span>
+          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
+            title="Move the playhead to the previous hit" @click="prevHit">
+            ‹ Prev <span class="sl-key">[</span>
           </BaseButton>
-          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding" @click="nextHit">
-            Hit › <span class="sl-key">]</span>
+          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
+            title="Move the playhead to the next hit" @click="nextHit">
+            Next › <span class="sl-key">]</span>
           </BaseButton>
         </div>
+        <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
+          title="Select from this hit to the next one and play it" @click="playSlice">
+          ▶ Play this slice
+        </BaseButton>
+
+        <span class="sl-caption sl-caption--gap">Grow the selection</span>
         <div class="sl-pair">
-          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding" @click="extendToPrevHit">
-            ‹ Select <span class="sl-key">{</span>
+          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
+            title="Extend the selection back to the previous hit" @click="extendToPrevHit">
+            ‹ Extend <span class="sl-key">{</span>
           </BaseButton>
-          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding" @click="extendToNextHit">
-            Select › <span class="sl-key">}</span>
+          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
+            title="Extend the selection to the next hit" @click="extendToNextHit">
+            Extend › <span class="sl-key">}</span>
           </BaseButton>
         </div>
         <p class="sl-note">
-          Moves the playhead hit by hit, or grows the selection to the next
-          one — then Play to hear it. Marks nothing.
+          Step and play to check the hits before slicing. Marks nothing.
         </p>
       </div>
 
@@ -153,6 +163,7 @@ const showSettings = ref(false)
   font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
   color: rgba(255, 255, 255, .42);
 }
+.sl-caption--gap { margin-top: 6px; }
 .sl-pair { display: flex; gap: 6px; }
 
 .sl-key {

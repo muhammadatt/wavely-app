@@ -6,7 +6,8 @@ import {
   TRANSIENT_DEFAULTS, TRANSIENT_LIMITS, normalizeTransientSettings,
 } from '../audio/dsp/transientDetect.js'
 import { resetSlicerSettings, slicerSettings } from './slicerSettings.js'
-import { clearSlicerPreview, slicerPreview } from './slicerPreview.js'
+import { clearSlicerPreview, isNavSelection, slicerPreview } from './slicerPreview.js'
+import { estimateTempo } from '../audio/tempoEstimate.js'
 
 /** How long the settings must rest before the preview re-scans, ms. */
 const PREVIEW_DEBOUNCE_MS = 200
@@ -39,11 +40,15 @@ export function useSlicer() {
   const isDefaultSettings = computed(() =>
     Object.keys(TRANSIENT_DEFAULTS).every(k => settings[k] === TRANSIENT_DEFAULTS[k]))
 
-  /** The selection, else the whole file — the same rule the phrase scan uses. */
+  /** The selection, else the whole file — the rule the phrase scan uses, less one case. */
   const scanSpan = computed(() => {
     if (!hasFile.value || totalDuration.value <= 0) return null
     const sel = state.selection
-    return sel ? { start: sel.start, end: sel.end } : { start: 0, end: totalDuration.value }
+    // A selection made by Play this slice / Extend is not a region to slice —
+    // see navSelection in slicerPreview.js.
+    return sel && !isNavSelection(sel)
+      ? { start: sel.start, end: sel.end }
+      : { start: 0, end: totalDuration.value }
   })
 
   /**
@@ -161,6 +166,13 @@ export function useSlicer() {
     })
   }
 
+  /**
+   * A rough tempo from the previewed hits, or null when they sit on no grid.
+   * A check on the detection, not a measurement: evenly spaced hits at a
+   * believable tempo mean Sensitivity is about right.
+   */
+  const tempo = computed(() => (slicerPreview.ready ? estimateTempo(slicerPreview.hits) : null))
+
   function resetSettings() {
     resetSlicerSettings()
   }
@@ -168,6 +180,6 @@ export function useSlicer() {
   return {
     hasFile, settings, limits, isDefaultSettings, resetSettings,
     scanning, scanSpan, sliceAtTransients,
-    preview: slicerPreview, watchPreview,
+    preview: slicerPreview, watchPreview, tempo,
   }
 }

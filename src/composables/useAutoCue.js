@@ -1,5 +1,7 @@
 import { computed, ref, watch } from 'vue'
 
+import { requestPlayback } from '../ui/transportBus.js'
+
 import { useEditorState } from './useEditorState.js'
 import { phraseSettings, resetPhraseSettings } from './phraseSettings.js'
 import { findRegionPhrases } from '../audio/processing.js'
@@ -37,30 +39,39 @@ import {
  * With nothing selected we scan the whole file rather than refusing — a
  * narrator opening a chapter and asking for its phrases means the chapter.
  */
+/**
+ * What the last scan found — MODULE-LEVEL, so it outlives the panel.
+ *
+ * ⚠ IT USED TO LIVE INSIDE useAutoCue(), which is per call, so closing the
+ * rail and opening it again threw the found silences away and the user had
+ * to scan again to get back to where they were. `scannedSegments` is the
+ * timeline they were found on: anything else on screen and they are stale
+ * (see the watch at the foot of the composable, and the check on entry that
+ * covers edits made while no panel was open to watch).
+ */
+const silences = ref([])
+const silenceIndex = ref(-1)
+const lastScan = ref(null)
+let scannedSegments = null
+
+function forgetScan() {
+  silences.value = []
+  silenceIndex.value = -1
+  lastScan.value = null
+  scannedSegments = null
+}
+
 export function useAutoCue() {
   const {
     state, hasFile, totalDuration, hasSelection,
-    addPhraseRanges, setSelection, showToast,
+    addPhraseRanges, setSelection, setPlayhead, showToast,
     performDeleteSpans, pinActiveDocument, editBlockedByProcessing,
   } = useEditorState()
 
   const scanning = ref(false)
-  /** What the last scan found, for the panel's note. Cleared by any edit. */
-  const lastScan = ref(null)
-  /**
-   * The silences the last scan found, in timeline seconds, and which one the
-   * user is listening to.
-   *
-   * ⚠ HELD SO THEY CAN BE HEARD BEFORE ANYTHING IS DELETED. TwistedWave
-   * auto-selects what its detector found — "In order to preview the silences
-   * detected, they will automatically be selected" (manual §4.7) — because
-   * deleting silence on a threshold you have not checked eats word endings.
-   * It can select all of them at once; our selection is a single range, so
-   * instead they are stepped through one at a time with ‹ ›, which is the
-   * same check made serially.
-   */
-  const silences = ref([])
-  const silenceIndex = ref(-1)
+  // The held scan belongs to one timeline. An edit, or a switch of file,
+  // while no panel was mounted to watch leaves it pointing somewhere else.
+  if (scannedSegments && scannedSegments !== state.segments) forgetScan()
 
   const settings = phraseSettings
   const limits = PHRASE_LIMITS
@@ -222,6 +233,7 @@ export function useAutoCue() {
     }
     silences.value = found.silences
     silenceIndex.value = -1
+    scannedSegments = state.segments
   }
 
   /**
@@ -240,7 +252,15 @@ export function useAutoCue() {
     })
   }
 
-  /** Select the next or previous silence, so it can be played. */
+  /**
+   * Select the next or previous silence AND PLAY IT.
+   *
+   * ⚠ THE BUTTON SAYS "HEAR" AND USED TO ONLY SELECT, with a line under it
+   * reading "Playing silence 1 of 5 — press Play": a label that claimed one
+   * thing and asked for another. It plays from the silence's start, as a
+   * range's ▶ does (see auditionRange in useMarkers.js for why the playhead
+   * is moved first and a plain Play is asked for).
+   */
   function stepSilence(dir) {
     const list = silences.value
     if (!list.length) return null
@@ -250,6 +270,8 @@ export function useAutoCue() {
       : (silenceIndex.value + dir + n) % n
     silenceIndex.value = i
     setSelection(list[i].start, list[i].end)
+    setPlayhead(list[i].start)
+    requestPlayback()
     return list[i]
   }
 
@@ -269,9 +291,7 @@ export function useAutoCue() {
     const result = performDeleteSpans(
       silences.value, mark ? 'delete silences and mark' : 'delete silences', { mark })
     if (!result) return null
-    silences.value = []
-    silenceIndex.value = -1
-    lastScan.value = null
+    forgetScan()
     showToast(`Removed ${result.removed} silence${result.removed === 1 ? '' : 's'}`
       + ` — ${result.seconds.toFixed(1)} s`)
     return result
@@ -290,17 +310,13 @@ export function useAutoCue() {
    * scan away the moment its own results were marked. Every timeline edit
    * assigns a new `segments` array; nothing else does.
    */
-  watch(() => state.segments, () => {
-    silences.value = []
-    silenceIndex.value = -1
-    lastScan.value = null
-  })
+  // Sync, so the scan is dropped AT the edit: the state is shared across
+  // every caller now, and a deferred flush could clear a scan made after it.
+  watch(() => state.segments, forgetScan, { flush: 'sync' })
 
   function resetSettings() {
     resetPhraseSettings()
-    lastScan.value = null
-    silences.value = []
-    silenceIndex.value = -1
+    forgetScan()
   }
 
   return {

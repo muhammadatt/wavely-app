@@ -25,3 +25,28 @@ export function clearSlicerPreview() {
   slicerPreview.ready = false
   slicerPreview.hits = []
 }
+
+/**
+ * The selection hit navigation last made (Play this slice, Extend), or null.
+ *
+ * ⚠ THE SLICER SCANS THE SELECTION, AND ITS OWN STEP BUTTONS MAKE ONE. Play
+ * one slice to check a hit and the selection became that slice — so the
+ * preview re-scanned a quarter of a second, printed "0 hits found", and Slice
+ * at hits answered "No hits found" on a loop full of them. A selection the
+ * navigation made is a place you are listening to, not a region you chose to
+ * slice, so `useSlicer` scans the whole file while the selection is still
+ * exactly this one. Drag a selection of your own and the rule is as before.
+ */
+export const navSelection = { start: null, end: null }
+
+export function noteNavSelection(span) {
+  navSelection.start = span?.start ?? null
+  navSelection.end = span?.end ?? null
+}
+
+/** Whether `selection` is the one navigation made, untouched since. */
+export function isNavSelection(selection) {
+  if (!selection || navSelection.start === null) return false
+  return Math.abs(selection.start - navSelection.start) < 1e-6
+    && Math.abs(selection.end - navSelection.end) < 1e-6
+}

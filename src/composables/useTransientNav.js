@@ -4,7 +4,9 @@ import { useEditorState } from './useEditorState.js'
 import { findRegionTransients } from '../audio/processing.js'
 import { normalizeTransientSettings } from '../audio/dsp/transientDetect.js'
 import { slicerSettings } from './slicerSettings.js'
-import { extendTarget, stepTarget } from '../audio/transientNav.js'
+import { noteNavSelection } from './slicerPreview.js'
+import { extendTarget, sliceAround, stepTarget } from '../audio/transientNav.js'
+import { requestPlayback } from '../ui/transportBus.js'
 
 /**
  * Stepping through a file by its hits — TwistedWave's "Move Cursor to
@@ -125,7 +127,29 @@ export function useTransientNav() {
     })
     if (!next) return null
     setSelection(next.start, next.end)
+    // What setSelection kept (it lands on the sample grid), so the slicer
+    // can tell this selection from one the user dragged.
+    noteNavSelection(state.selection)
     return next
+  }
+
+  /**
+   * Select the slice the playhead is in — from the hit at or before it to the
+   * next one — and play it from its start. The panel's "Play slice": the way
+   * to hear one hit without marking anything or reaching for the waveform.
+   */
+  async function playSlice() {
+    if (!hasFile.value || totalDuration.value <= 0) return null
+    const pin = pinActiveDocument('Play slice')
+    const list = await ensureHits()
+    if (!list || !documentStillPinned(pin)) return null
+    const slice = sliceAround(list, state.playhead, totalDuration.value)
+    if (!slice) return null
+    setSelection(slice.start, slice.end)
+    noteNavSelection(state.selection)
+    setPlayhead(slice.start)
+    requestPlayback()
+    return slice
   }
 
   return {
@@ -137,5 +161,6 @@ export function useTransientNav() {
     prevHit: () => step(-1),
     extendToNextHit: () => extend(1),
     extendToPrevHit: () => extend(-1),
+    playSlice,
   }
 }

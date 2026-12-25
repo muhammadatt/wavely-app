@@ -10,7 +10,7 @@ import {
   DEFAULT_PREFIX, MAX_SLICES, prefixFromFileName, resolvePrefix, sanitizeFileName, slicePlan,
   sliceDocumentsFromPlan,
 } from '../audio/slicePlan.js'
-import { isRange, markerEnd, markerLength } from '../audio/markers.js'
+import { MARKER_EPSILON, isRange, markerEnd, markerLength, rangeAtTime } from '../audio/markers.js'
 
 /**
  * Markers: the list, the two conversions, splitting and slice export.
@@ -131,6 +131,32 @@ export function useMarkers() {
     requestPlayback()
     return true
   }
+
+  /**
+   * Go to a marker from its row: a point takes the playhead, a range is
+   * selected with the playhead at its start. Nothing plays — that is ▶.
+   *
+   * ⚠ A RANGE'S TIME USED TO ONLY MOVE THE PLAYHEAD, so the one way to select
+   * a range from the list was the 20 px ▶, which also started playback.
+   */
+  function goToMarker(m) {
+    if (!m) return false
+    if (isRange(m)) setSelection(m.start, m.end)
+    setPlayhead(m.start)
+    return true
+  }
+
+  /**
+   * The marker the playhead is in — the row the list lights, so a long list
+   * has a "you are here". The smallest range holding the playhead wins, as a
+   * double click on the waveform picks it; failing that, a point sitting on it.
+   */
+  const currentMarkerId = computed(() => {
+    const t = state.playhead
+    const range = rangeAtTime(state.markers, t)
+    if (range) return range.id
+    return state.markers.find(m => !isRange(m) && Math.abs(m.start - t) < MARKER_EPSILON)?.id ?? null
+  })
 
   // ── Slice export ───────────────────────────────────────────────────────────
 
@@ -303,14 +329,34 @@ export function useMarkers() {
       return
     }
 
+    // ⚠ AN IMPORT ADDS TO WHAT IS THERE. It used to REPLACE the whole list
+    // without saying so — an hour of hand-placed markers gone for a label
+    // file opened to look at, recoverable only if you thought to Undo. Rows
+    // matching a marker already present (same edges, same name) are skipped,
+    // so importing a file twice, or re-importing your own export, adds
+    // nothing. To start over, Clear all first.
+    const same = (a, b) => Math.abs(a - b) < MARKER_EPSILON
+    const before = markers.value
+    const fresh = imported.filter(n => !before.some(m =>
+      same(m.start, n.start) && same(markerEnd(m), markerEnd(n))
+      && isRange(m) === isRange(n) && (m.name ?? '') === (n.name ?? '')))
+    const already = imported.length - fresh.length
+    if (!fresh.length) {
+      showToast(`Those ${imported.length} markers are already here`)
+      return
+    }
+
     // setMarkers clamps to this timeline, so what it kept is the only honest
     // number to report — a label file from a longer recording loses its tail.
-    const kept = setMarkers(imported)
-    const past = imported.length - kept
+    const total = setMarkers([...before, ...fresh])
+    if (!total) return
+    const kept = Math.max(0, total - before.length)
+    const past = fresh.length - kept
     const notes = []
+    if (already) notes.push(`${already} already here`)
     if (skipped) notes.push(`skipped ${skipped} bad row${skipped === 1 ? '' : 's'}`)
-    if (past) notes.push(`${past} past the end of this file`)
-    showToast(`Imported ${kept} marker${kept === 1 ? '' : 's'}${notes.length ? ` — ${notes.join(', ')}` : ''}`)
+    if (past > 0) notes.push(`${past} past the end of this file`)
+    showToast(`Added ${kept} marker${kept === 1 ? '' : 's'}${notes.length ? ` — ${notes.join(', ')}` : ''}`)
   }
 
   return {
@@ -320,7 +366,7 @@ export function useMarkers() {
     prefix, seqStart,
     addPoint, addRange,
     deleteMarker, clearMarkers, convertToRange, convertToPoint,
-    setPlayhead, setSelection, auditionRange,
+    setPlayhead, setSelection, auditionRange, goToMarker, currentMarkerId,
     editingId, draftName, setNameInput, startRename, commitRename, cancelRename,
     exportRanges, isExporting, exportProgress,
     exportOpen, exportRows, openExport, closeExport, planExport,

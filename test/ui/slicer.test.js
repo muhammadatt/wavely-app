@@ -165,3 +165,19 @@ test('nothing still offers Split at markers, which was removed', () => {
     new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
   assert.doesNotMatch(panel, /rename, split or export/)
 })
+
+test('a selection the step buttons made is not taken for a region to slice', async () => {
+  // Play this slice selected a quarter of a second, and the preview then
+  // scanned only that: "0 hits found" on a loop full of them.
+  const { isNavSelection, noteNavSelection } = await import('../../src/composables/slicerPreview.js')
+  noteNavSelection({ start: 0.74, end: 1 })
+  assert.equal(isNavSelection({ start: 0.74, end: 1 }), true)
+  assert.equal(isNavSelection({ start: 0.5, end: 1 }), false, 'a selection of your own still bounds the scan')
+  assert.equal(isNavSelection(null), false)
+  noteNavSelection(null)
+  assert.equal(isNavSelection({ start: 0.74, end: 1 }), false)
+  assert.match(src, /!isNavSelection\(sel\)/)
+  const nav = readFileSync(
+    new URL('../../src/composables/useTransientNav.js', import.meta.url), 'utf8')
+  assert.equal((nav.match(/noteNavSelection\(state\.selection\)/g) ?? []).length, 2, 'Extend and Play slice both note theirs')
+})
