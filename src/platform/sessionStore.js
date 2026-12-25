@@ -22,6 +22,7 @@
  */
 
 import { resample } from '../audio/dsp/resample.js'
+import { createOpfsClient, newOpfsWorker } from './opfsClient.js'
 
 export const ROOT_DIR = 'wavely-autosave'
 export const CHUNK_BYTES = 8 * 1024 * 1024
@@ -51,45 +52,7 @@ export async function openSessionStore({ sessionId, nav = globalThis.navigator }
     })
   })
 
-  const worker = new Worker(new URL('../workers/opfsWriteWorker.js', import.meta.url), { type: 'module' })
-  let seq = 0
-  const waiting = new Map()
-  worker.onmessage = ({ data }) => {
-    const w = waiting.get(data.id)
-    if (!w) return
-    waiting.delete(data.id)
-    if (data.ok) w.resolve()
-    else {
-      const err = new Error(data.message)
-      err.name = data.name
-      w.reject(err)
-    }
-  }
-  const send = (msg, transfer = []) => new Promise((resolve, reject) => {
-    const id = ++seq
-    waiting.set(id, { resolve, reject })
-    worker.postMessage({ ...msg, id }, transfer)
-  })
-
-  /** Write `chunks` (an async iterable of ArrayBuffers) to `path`, all or nothing. */
-  async function writeChunks(path, chunks) {
-    let at = 0
-    let first = true
-    try {
-      for await (const bytes of chunks) {
-        // Read the length BEFORE the transfer: transferring detaches the
-        // buffer, and its byteLength reads 0 afterwards.
-        const length = bytes.byteLength
-        await send({ op: 'write', path, at, bytes, first, last: false }, [bytes])
-        at += length
-        first = false
-      }
-      await send({ op: 'write', path, at, bytes: null, first, last: true })
-    } catch (err) {
-      await send({ op: 'abort', path }).catch(() => {})
-      throw err
-    }
-  }
+  const { writeChunks } = createOpfsClient(newOpfsWorker())
 
   const bufferPath = (id, kind) => [ROOT_DIR, 'buffers', `${id}.${kind === 'file' ? 'bin' : 'f32'}`]
   let manifestSlot = 0

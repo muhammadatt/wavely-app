@@ -1,6 +1,6 @@
 /**
- * The buffer store in RAM-only mode (src/platform/bufferStore.js), and the
- * editor's pool routed through it. Design: docs/disk-backed-audio.md.
+ * The buffer store with no disk (src/platform/bufferStore.js), and the
+ * editor's pool routed through it. With a disk: bufferStoreDisk.test.js. Design: docs/disk-backed-audio.md.
  *
  * Run with:  npm test
  */
@@ -39,7 +39,7 @@ test('put, has, meta and delete keep the counters in step', () => {
 
   assert.deepEqual(store.meta('a'), {
     id: 'a', sampleRate: 48000, channels: 2, length: 100, bytes: 800,
-    resident: true, onDisk: false, pins: 0, hot: false,
+    resident: true, onDisk: false, lost: false, pins: 0, hot: false,
   })
   assert.equal(store.meta('missing'), null)
   assert.equal(store.resident('missing'), undefined)
@@ -153,13 +153,12 @@ test('the hot set holds only buffers the store has, and forgets deleted ones', (
   assert.equal(store.isHot('a'), false)
 })
 
-test('an unknown event name and a disk backend are refused for now', () => {
+test('an unknown event name is refused, and an unsubscribed listener is not called', () => {
   const store = createBufferStore()
   assert.throws(() => store.on('nope', () => {}), /unknown event/)
   const off = store.on('stats', () => { throw new Error('unsubscribed listeners must not run') })
   off()
   store.put('a', fakeBuffer(1))
-  assert.throws(() => createBufferStore({ disk: {} }), /not built yet/)
 })
 
 // ── The editor's pool ───────────────────────────────────────────────────────

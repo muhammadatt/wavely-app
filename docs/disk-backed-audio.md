@@ -1,11 +1,9 @@
 # Disk-backed audio — stage 1 design and the buffer store interface
 
-> Status: step 1 of section 8 BUILT (December 2026): `src/platform/bufferStore.js`
-> in RAM-only mode, with the editor's pool routed through it and no behaviour
-> change. Steps 2 to 6 are design only.
-> Stage 1 moves audio nothing is playing ("cold" audio) out of RAM and onto disk.
-> Stage 2 (streaming playback and paged reads, needed for multi-track) is out of
-> scope here except for the store interface, which is specified for it.
+> Status: steps 1 and 2 of section 8 BUILT (December 2026): the buffer store
+> (`src/platform/bufferStore.js`) and its disk (`src/platform/spillStore.js`),
+> tested in Node and in Chromium. The editor still runs it with NO disk
+> attached, so nothing a user does has changed. Steps 3 to 6 are design only.
 
 ---
 
@@ -289,10 +287,31 @@ anything depends on it.
    plain events rather than holding reactive state, so it has no framework
    import; `useEditorState` mirrors `stats.residentBytes` into `poolBytes`.
    A disk backend passed to `createBufferStore` is refused until step 2.
-2. **Disk backend**: the worker's `read` op, spill directory, start-up
-   clean-up, `persist` / `evict` / `ensureResident` / `read`, failure paths.
-   Tested against a fake OPFS in Node and against real OPFS in Chromium
-   (alongside `npm run autosave:check`).
+2. **DONE. Disk backend.** `spillStore.js` (the spill directory, its Web
+   Lock, start-up clean-up, size-checked writes), a `read` op in the OPFS
+   worker (its file operations now in `opfsFileOps.js`, its client in
+   `opfsClient.js`, both shared with autosave), and the store's real
+   `persist` / `evict` / `ensureResident` / `read` with every failure path.
+   Tests: `test/ui/spillStore.test.js` and `test/ui/bufferStoreDisk.test.js`
+   over a stand-in file system (`test/helpers/fakeOpfs.js`) that runs the
+   worker's real file operations; `npm run spill:check` in Chromium.
+   As built, where it differs from section 4:
+   - **The editor does not attach the disk yet.** `attachDisk` exists for it;
+     it is called in step 4, once placeholders make eviction safe. Until then
+     no spill directory, lock or worker is created for a user.
+   - `persist` resolves whether every id is on disk, `evict` resolves the ids
+     that left memory. Neither rejects for a full or failing disk.
+   - Nothing evicts automatically. `trim()` evicts down to the budget and
+     `ensureResident` makes room first; when to call `trim`, and write-behind
+     (section 5.2), belong to step 4.
+   - The store already makes the placeholder (`resident(id)` returns it for an
+     evicted buffer); step 3 is only the swap into segments.
+   - Disk reads of one buffer run one at a time, and the worker runs one
+     operation at a time (a second sync access handle on an open file is
+     refused). Stage 2's playback feeder will want reads in parallel: keep
+     read handles open in the worker then.
+   - A disk state of `'failed'` joins `'full'`: any write error other than a
+     full disk also stops further writes for the visit.
 3. **Placeholders**: the swap on `evicted` / `loaded`, one segment constructor,
    and a smoke pass that evicts everything cold and drives the editor.
 4. **Background files cold**: asynchronous file switch with its loading state,
@@ -319,10 +338,19 @@ and copied into an AudioBuffer:
 - Reading on the main thread through `getFile().slice().arrayBuffer()` took
   0.08 s and 0.80 s for the same two files, so either read path is usable.
 - The browser reported a quota of about 11 GB with 60 GB of disk free.
-- A one-hour stereo case (1.38 GB) did not finish within four minutes in the
-  test harness. The cause was not diagnosed. The harness passed whole channels
-  to the worker in one message, which the design does not do (8 MB chunks);
-  this must be re-run with the real chunked path before step 4.
+- The one-hour case that hung in that first harness was the harness: in
+  Playwright's default (private) context OPFS is held in memory and a file
+  stops growing at about 1 GB with `QuotaExceededError`. A real private window
+  may do the same; the store then reports `'full'` and stays in RAM, which is
+  the designed behaviour.
+
+Through the built store (`npm run spill:check -- --long`, a profile on disk,
+8 MB chunks, evict then `ensureResident`):
+
+| Audio | Size | Write and verify | Load back | One second read from disk |
+|---|---|---|---|---|
+| 30 min stereo, 48 kHz | 691 MB | 0.7 s | 0.7 s | 3 ms |
+| 60 min stereo, 48 kHz | 1.38 GB | 1.4 s | 1.5 s | 3 ms |
 
 These are one machine's numbers, not a user's device.
 
