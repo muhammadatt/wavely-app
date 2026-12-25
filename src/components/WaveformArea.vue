@@ -2,6 +2,10 @@
 import { ref, reactive, watch, onMounted, onUnmounted, computed } from 'vue'
 import { renderWaveform, renderOverlay, RULER_GUTTER_HEIGHT } from '../audio/renderer.js'
 import { MAX_PIXELS_PER_SECOND } from '../audio/zoom.js'
+import {
+  VERTICAL_ZOOM_WHEEL_STEP, VERTICAL_ZOOM_MIN, VERTICAL_ZOOM_MAX,
+  clampVerticalZoom, stepVerticalZoom, isVerticallyZoomed, verticalZoomLabel,
+} from '../audio/verticalZoom.js'
 import { useEditorState } from '../composables/useEditorState.js'
 import { useCanvasRecovery } from '../composables/useCanvasRecovery.js'
 import WaveformLoupe from './WaveformLoupe.vue'
@@ -101,6 +105,9 @@ const containerWidth = ref(0)
 // a mode rather than a value it also survives the first-frame case where the
 // canvas hasn't been laid out yet and the fit scale can't be computed.
 const fitToWindow = ref(true)
+// Vertical zoom (audio/verticalZoom.js): display only, kept per document with
+// the rest of the view.
+const verticalZoom = ref(VERTICAL_ZOOM_MIN)
 
 // One step, shared by the zoom buttons and the keyboard shortcuts, so the three
 // zoom entry points move at a predictable rate.
@@ -209,6 +216,7 @@ function drawMain() {
     // and the product's inputs are mono or stereo voice recordings.
     channelCount: Math.min(state.currentFile.channels ?? 1, 2),
     topGutter: RULER_GUTTER_HEIGHT,
+    verticalZoom: verticalZoom.value,
   })
 
   // Notify other components of view state. The zoom bounds travel with it so
@@ -228,6 +236,7 @@ function drawMain() {
       scrollMin: viewBounds.min,
       scrollMax: viewBounds.max,
       pixelsPerSecond: pixelsPerSecond.value,
+      verticalZoom: verticalZoom.value,
       visibleDuration: containerWidth.value / pixelsPerSecond.value,
       // The part of the file actually on screen. With the touch edge margin in
       // view it is less than visibleDuration and offset from the mapped
@@ -774,8 +783,24 @@ const cursorClass = computed(() => {
   return (draggingEdge.value || hoverEdge.value) ? 'cursor-ew-resize' : 'cursor-crosshair'
 })
 
+function setVerticalZoom(zoom) {
+  const next = clampVerticalZoom(zoom)
+  if (next === verticalZoom.value) return
+  verticalZoom.value = next
+  drawAll()
+}
+const verticalZoomIn = () => setVerticalZoom(stepVerticalZoom(verticalZoom.value, 1))
+const verticalZoomOut = () => setVerticalZoom(stepVerticalZoom(verticalZoom.value, -1))
+const verticalZoomReset = () => setVerticalZoom(VERTICAL_ZOOM_MIN)
+
 function handleWheel(e) {
   e.preventDefault()
+
+  // Alt + wheel → vertical zoom. Wheel up makes the waveform taller.
+  if (e.altKey && e.deltaY !== 0) {
+    setVerticalZoom(stepVerticalZoom(verticalZoom.value, e.deltaY < 0 ? 1 : -1, VERTICAL_ZOOM_WHEEL_STEP))
+    return
+  }
 
   // Ctrl/Meta + wheel → zoom, anchored at the pointer. Plain wheel pans, which
   // is what a two-finger trackpad scroll — the most common gesture over this
@@ -911,11 +936,13 @@ function saveView(docId) {
     scrollLeft: scrollLeft.value,
     pixelsPerSecond: pixelsPerSecond.value,
     fitToWindow: fitToWindow.value,
+    verticalZoom: verticalZoom.value,
   })
 }
 
 function fitView() {
   fitToWindow.value = true
+  verticalZoom.value = VERTICAL_ZOOM_MIN
   // drawMain clamps it to the fitted range, which is one value (0, or −margin).
   scrollLeft.value = 0
 }
@@ -928,6 +955,7 @@ function restoreView(docId) {
   scrollLeft.value = saved.scrollLeft
   pixelsPerSecond.value = saved.pixelsPerSecond
   fitToWindow.value = saved.fitToWindow
+  verticalZoom.value = saved.verticalZoom ?? VERTICAL_ZOOM_MIN
   // Both bounds are re-established by drawMain against the current width and
   // duration, so a view saved before a resize or an edit still lands legally.
 }
@@ -1022,6 +1050,8 @@ onMounted(() => {
   window.addEventListener('wavely:zoom-in', handleZoomIn)
   window.addEventListener('wavely:zoom-out', handleZoomOut)
   window.addEventListener('wavely:zoom-set', handleZoomSet)
+  window.addEventListener('wavely:vertical-zoom-in', verticalZoomIn)
+  window.addEventListener('wavely:vertical-zoom-out', verticalZoomOut)
   window.addEventListener('wavely:view-set', handleViewSet)
   window.addEventListener('wavely:scroll-set', handleScrollSet)
   window.addEventListener('wavely:reveal-time', handleRevealTime)
@@ -1035,6 +1065,8 @@ onUnmounted(() => {
   window.removeEventListener('wavely:zoom-in', handleZoomIn)
   window.removeEventListener('wavely:zoom-out', handleZoomOut)
   window.removeEventListener('wavely:zoom-set', handleZoomSet)
+  window.removeEventListener('wavely:vertical-zoom-in', verticalZoomIn)
+  window.removeEventListener('wavely:vertical-zoom-out', verticalZoomOut)
   window.removeEventListener('wavely:view-set', handleViewSet)
   window.removeEventListener('wavely:scroll-set', handleScrollSet)
   window.removeEventListener('wavely:reveal-time', handleRevealTime)
@@ -1068,6 +1100,27 @@ onUnmounted(() => {
         ref="overlayCanvas"
         class="absolute inset-0 w-full h-full pointer-events-none"
       ></canvas>
+      <!-- Vertical zoom. Not on a phone: no room, and pinch is the time zoom. -->
+      <div v-if="state.currentFile" class="vz max-sm:hidden compact:hidden" :class="{ 'vz-on': isVerticallyZoomed(verticalZoom) }">
+        <button
+          type="button" class="vz-btn" data-testid="vzoom-out"
+          :disabled="verticalZoom <= VERTICAL_ZOOM_MIN"
+          title="Shorter waveform (Down)" aria-label="Shorter waveform"
+          @click="verticalZoomOut"
+        >−</button>
+        <button
+          v-if="isVerticallyZoomed(verticalZoom)"
+          type="button" class="vz-label" data-testid="vzoom-reset"
+          title="Height zoom, and the level at the top edge. Click for true height."
+          @click="verticalZoomReset"
+        >{{ verticalZoomLabel(verticalZoom) }}</button>
+        <button
+          type="button" class="vz-btn" data-testid="vzoom-in"
+          :disabled="verticalZoom >= VERTICAL_ZOOM_MAX"
+          title="Taller waveform (Up, or Alt + wheel)" aria-label="Taller waveform"
+          @click="verticalZoomIn"
+        >+</button>
+      </div>
       <WaveformLoupe
         v-if="loupe.active"
         :x="loupe.x"
@@ -1082,6 +1135,32 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.vz {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(10, 13, 17, 0.72);
+  opacity: 0.45;
+  transition: opacity 0.12s;
+  cursor: default;
+}
+.vz:hover, .vz:focus-within, .vz-on { opacity: 1; }
+.vz-btn, .vz-label {
+  height: 20px;
+  border-radius: 5px;
+  color: rgba(255, 255, 255, 0.8);
+  font: 600 12px 'JetBrains Mono', monospace;
+  cursor: pointer;
+}
+.vz-btn { width: 20px; line-height: 18px; }
+.vz-label { padding: 0 6px; font-size: 10px; color: #7fe9f6; white-space: nowrap; }
+.vz-btn:hover:not(:disabled), .vz-label:hover { background: rgba(255, 255, 255, 0.1); }
+.vz-btn:disabled { opacity: 0.3; cursor: default; }
 /* Every touch gesture here is the app's own: without touch-action the browser
    claims a one-finger drag as a page scroll and a pinch as a page zoom, and
    cancels the pointer. The callout and user-select stop iOS from showing its

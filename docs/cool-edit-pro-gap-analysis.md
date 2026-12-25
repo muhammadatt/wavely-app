@@ -20,7 +20,7 @@ Priorities, not commitments. Move IDs between steps as plans change.
 2. **Markers and silence:** E1, E2, E3 and E15. One silence detector can drive all of them. Built, hidden from production pending tweaks
 3. **Next up** (owner, December 2026), in this order:
    1. ~~**E4 Mix Paste**~~ (shipped): overlap with a level control only; Cool Edit's modulate mode is left out
-   2. **E16 vertical zoom**: the zoom alone; time formats wait until someone asks
+   2. ~~E16 vertical zoom~~ (shipped): the zoom alone; time formats wait until someone asks
    3. **A3 frequency analysis of the selection**, without playing. Builds the STFT worker A1 needs
    4. **A1 spectral view**, display only
 4. **After the spectral view:** E8 selection by frequency
@@ -125,7 +125,7 @@ back the day clips become objects you can grab and move.
 | E13 | Reverse, Invert, Channel Mixer | **Reverse**, **Invert Polarity** and **Channel Mixer** (left and right shares from −200 to 200 %, eight presets), all on the selection | Low–medium | S | Shipped | Registry `reverse`, `invert`, `channel-mixer` (Edit), December 2026; on the branch until merged. Inverting one side is a mixer preset |
 | E14 | Snapping, five clipboards, Paste to New, Copy to New | **Selection to New File** (in Clipboards), **Paste to New File**, **Clipboards** (the last five cuts and copies, any of which can be kept), and snapping to zero crossings, ruler marks and the playhead | Low–medium | M | Shipped | Registry `paste-to-new`, `clipboards` (Edit → Clipboard; the `copy-to-new` menu entry was removed December 2026); snapping is in `selection-edges`. December 2026; on the branch until merged. Snapping to cues waits for markers |
 | E15 | Splitting a file into pieces | **Export ranges** turns marker ranges into files; the standalone Split action is gone | High | M | In progress | December 2026: the no-op `split` operation was REMOVED (measured bit-identical — splitting changed no audio, and segment boundaries are invisible in this editor), and splitting now means exporting marker ranges as files, which is hidden with Markers. `splitAtPlayhead` stays, since cut and trim are built on it |
-| E16 | Vertical zoom and choice of time formats | Neither | Low–medium | S | Not started | |
+| E16 | Vertical zoom and choice of time formats | Zoom only | Low–medium | S | Zoom shipped | Vertical zoom, December 2026 (`audio/verticalZoom.js`); on the branch until merged. Desktop only: Up / Down, Alt + wheel, or the − / + in the waveform's corner; kept per file. Time formats not started |
 | E17 | Play List of looped cue ranges | Loop plays one selection | Low | M | Not started | Needs E1 |
 | E18 | Tone, noise and DTMF generators | None | Low | S | Not started | |
 | E19 | Import audio from CD | None | Low | — | Won't do | Not possible from a browser |

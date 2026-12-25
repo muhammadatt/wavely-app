@@ -1,19 +1,27 @@
 <script setup>
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { edgeLevelDb } from '../audio/verticalZoom.js'
+
 // dBFS scale ticks, top and bottom mirrored around the zero line. Position is
 // derived from linear amplitude (10^(db/20)) since peaks are drawn linearly,
 // so ticks bunch up near the center the way a real meter's dB scale does.
-const DB_LEVELS = [-1, -3, -6, -12, -18]
+// The levels are dB below the lane's EDGE, which is 0 dBFS at true height and
+// lower once the waveform is zoomed vertically (audio/verticalZoom.js): the
+// ticks stay where they are and their numbers change.
+const DB_BELOW_EDGE = [-1, -3, -6, -12, -18]
 
-// The renderer leaves 2px of headroom above full scale, so the 0 dB tick sits
-// 2px from the edge. Centring a label on it puts half the glyph outside the
-// canvas box, where it gets clipped — the extremes hug the edge instead.
-const dbTicks = DB_LEVELS.map(db => {
-  const distPct = Math.pow(10, db / 20) * 50
-  return {
-    db: String(db),
-    pos: db === 0 ? '1px' : `calc(${(50 - distPct).toFixed(2)}%)`,
-    edge: db === 0,
-  }
+const verticalZoom = ref(1)
+const onViewUpdate = e => { verticalZoom.value = e.detail?.verticalZoom ?? 1 }
+onMounted(() => window.addEventListener('wavely:view-update', onViewUpdate))
+onUnmounted(() => window.removeEventListener('wavely:view-update', onViewUpdate))
+
+const dbTicks = computed(() => {
+  const edgeDb = edgeLevelDb(verticalZoom.value)
+  return DB_BELOW_EDGE.map(db => ({
+    db: String(Math.round(db + edgeDb)),
+    pos: `calc(${(50 - Math.pow(10, db / 20) * 50).toFixed(2)}%)`,
+    edge: false,
+  }))
 })
 </script>
 

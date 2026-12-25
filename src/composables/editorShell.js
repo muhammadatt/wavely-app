@@ -26,6 +26,10 @@ import { dismissTopOverlay } from '../ui/backDismiss.js'
 import { useAccountScreen } from './useAccountScreen.js'
 import { useSessionAutosave } from './useSessionAutosave.js'
 
+// Controls that take Up / Down themselves, so the waveform's vertical zoom
+// leaves those keys alone while one has focus.
+const ARROW_KEY_CONTROLS = 'input, select, [role=slider], [role=spinbutton], [role=listbox], [role=option], [role=menu], [role=menuitem], [role=tab], [role=radio], [role=radiogroup]'
+
 export function installEditorShell() {
   const {
     state, appState, performCut, performCopy, performPaste,
@@ -298,6 +302,14 @@ export function installEditorShell() {
       e.preventDefault()
       const step = e.shiftKey ? NUDGE_SECONDS_COARSE : NUDGE_SECONDS
       setPlayhead(state.playhead + (e.key === 'ArrowRight' ? step : -step))
+      return
+    }
+    // Up / Down — taller / shorter waveform (vertical zoom).
+    // Not from a control that uses these keys itself (a slider, a list, a tab).
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (e.altKey || e.target?.closest?.(ARROW_KEY_CONTROLS)) return
+      e.preventDefault()
+      window.dispatchEvent(new CustomEvent(e.key === 'ArrowUp' ? 'wavely:vertical-zoom-in' : 'wavely:vertical-zoom-out'))
       return
     }
     if (e.key === 'Home') {

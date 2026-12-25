@@ -182,6 +182,9 @@ export function renderWaveform(canvas, options) {
     // carries the ruler, and repeating it in a strip a few pixels tall reads as
     // clutter.
     showTimeGrid = true,
+    // Vertical zoom (audio/verticalZoom.js): the waveform is drawn this many
+    // times taller and cut off at its lane's edges.
+    verticalZoom = 1,
   } = options
 
   const dpr = window.devicePixelRatio || 1
@@ -204,7 +207,11 @@ export function renderWaveform(canvas, options) {
   const laneTop = Math.min(topGutter, logicalHeight)
   const laneHeight = (logicalHeight - laneTop) / lanes
   const laneCenterY = i => laneTop + laneHeight * i + laneHeight / 2
-  const amplitude = laneHeight / 2 - 2 // Leave 2px padding
+  const fullScale = laneHeight / 2 - 2 // Leave 2px padding
+  const amplitude = fullScale * verticalZoom
+  // Zoomed, a peak is held at the lane's edge rather than drawn into the next
+  // lane or over the ruler.
+  const laneY = (centerY, v) => centerY + Math.max(-fullScale, Math.min(fullScale, v * amplitude))
 
   // Time grid — drawn first so the waveform fill paints over it, matching
   // the reference design's layering (grid behind the waveform, inside the
@@ -283,7 +290,7 @@ export function renderWaveform(canvas, options) {
       ctx.beginPath()
       for (let i = 0; i < peaks.length; i++) {
         const x = visibleStartPx + i
-        const yTop = centerY + peaks[i].max * amplitude
+        const yTop = laneY(centerY, peaks[i].max)
         if (i === 0) ctx.moveTo(x, yTop)
         else ctx.lineTo(x, yTop)
       }
@@ -292,11 +299,11 @@ export function renderWaveform(canvas, options) {
       // join and drew a segment narrower than a pixel as nothing.
       const last = peaks[peaks.length - 1]
       const xEnd = Math.min(logicalWidth, Math.max(visibleStartPx + peaks.length - 1, visibleEndPx + 0.5))
-      ctx.lineTo(xEnd, centerY + last.max * amplitude)
-      ctx.lineTo(xEnd, centerY + last.min * amplitude)
+      ctx.lineTo(xEnd, laneY(centerY, last.max))
+      ctx.lineTo(xEnd, laneY(centerY, last.min))
       for (let i = peaks.length - 1; i >= 0; i--) {
         const x = visibleStartPx + i
-        const yBottom = centerY + peaks[i].min * amplitude
+        const yBottom = laneY(centerY, peaks[i].min)
         ctx.lineTo(x, yBottom)
       }
       ctx.closePath()
