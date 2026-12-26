@@ -53,7 +53,8 @@ test('a destructive action is coral TEXT, as Discard for good is', () => {
   // EmptyState's .try-own.danger — the same button, not a red one.
   const empty = read('../../src/components/EmptyState.vue')
   assert.match(empty, /\.try-own\.danger\s*\{\s*color:\s*#ff8a80/)
-  const markers = read('../../src/components/panels/MarkersPanel.vue')
-  assert.match(markers, /\.mk-warn\s*\{[^}]*#ff8a80/)
-  assert.match(markers, /class="mk-warn"/)
+  // Delete silences moved to its own tool, and took the rule with it.
+  const panel = read('../../src/components/panels/RemoveSilencesPanel.vue')
+  assert.match(panel, /\.rs-warn\s*\{[^}]*#ff8a80/)
+  assert.match(panel, /class="rs-warn"/)
 })

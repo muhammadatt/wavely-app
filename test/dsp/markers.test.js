@@ -264,3 +264,56 @@ test('clamping drops what fell off and clips what hangs over', () => {
   assert.deepEqual(starts(clampMarkers([pt(-1), pt(2), pt(12)], 10)), [2])
   assert.deepEqual(spans(clampMarkers([rg(8, 14)], 10)), [[8, 10]])
 })
+
+// ── Re-slicing replaces, it does not stack (December 2026 review) ───────────
+
+import { replaceSlices, isSlice, SLICE_KIND } from '../../src/audio/markers.js'
+
+const tile = cuts => cuts.slice(0, -1).map((c, i) => ({ start: c, end: cuts[i + 1] }))
+const edges = list => list.filter(m => m.end !== null).map(m => [m.start, m.end])
+
+test('a second scan replaces the first scan\'s slices instead of overlapping them', () => {
+  const span = { start: 0, end: 8 }
+  const first = replaceSlices([], tile([0, 2, 4, 8]), span)
+  assert.equal(first.added, 3)
+  assert.ok(first.markers.every(isSlice))
+  // A more sensitive scan finds a hit at 6 and loses nothing else.
+  const second = replaceSlices(first.markers, tile([0, 2, 4, 6, 8]), span)
+  assert.deepEqual(edges(second.markers), [[0, 2], [2, 4], [4, 6], [6, 8]])
+  assert.equal(second.added, 2)
+  assert.equal(second.removed, 1)
+})
+
+test('the same scan twice changes nothing, so it costs no undo step', () => {
+  const span = { start: 0, end: 8 }
+  const first = replaceSlices([], tile([0, 2, 4, 8]), span)
+  const again = replaceSlices(first.markers, tile([0, 2, 4, 8]), span)
+  assert.equal(again.changed, false)
+  assert.equal(again.markers, first.markers)
+})
+
+test('hand-made ranges, points and slices outside the span are left alone', () => {
+  const hand = createMarker(1, { end: 3, name: 'Take' })
+  const point = createMarker(5)
+  const outside = createMarker(8, { end: 10, kind: SLICE_KIND })
+  const old = createMarker(0, { end: 8, kind: SLICE_KIND })
+  const out = replaceSlices([hand, point, outside, old], tile([0, 4, 8]), { start: 0, end: 8 })
+  const ids = out.markers.map(m => m.id)
+  assert.ok(ids.includes(hand.id) && ids.includes(point.id) && ids.includes(outside.id))
+  assert.ok(!ids.includes(old.id))
+})
+
+test('a slice that is unchanged keeps its id, and a name follows its hit', () => {
+  const span = { start: 0, end: 8 }
+  const first = replaceSlices([], tile([0, 2, 4, 8]), span).markers
+  const named = first.map(m => (m.start === 4 ? { ...m, name: 'Snare' } : m))
+  const second = replaceSlices(named, tile([0, 2, 4, 6, 8]), span).markers
+  assert.equal(second.find(m => m.start === 0).id, first.find(m => m.start === 0).id)
+  assert.equal(second.find(m => m.start === 4).name, 'Snare', 'the hit at 4 is the same hit')
+  assert.equal(second.find(m => m.start === 6).name, '')
+})
+
+test('only the slicer\'s ranges carry a kind', () => {
+  assert.equal('kind' in createMarker(1), false)
+  assert.equal('kind' in createMarker(1, { end: 2 }), false)
+})

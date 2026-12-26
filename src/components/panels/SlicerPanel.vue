@@ -1,36 +1,53 @@
 <script setup>
 import BaseButton from '../ui/BaseButton.vue'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
 import { useSlicer } from '../../composables/useSlicer.js'
 import { useMarkers } from '../../composables/useMarkers.js'
 import { useTransientNav } from '../../composables/useTransientNav.js'
 import Icon from '../ui/Icon.vue'
+import ExportRangesDialog from './ExportRangesDialog.vue'
 
 /**
  * The beat slicer — its own rail tool, not a card in the markers panel.
  *
  * ⚠ IT WAS INSIDE MARKERS AND THAT WAS WRONG (owner, December 2026): the
- * panel ended up holding two different detectors, a cue list, a splitter, an
+ * panel ended up holding two different detectors, a cue list, a splitter (since
+ * removed), an
  * exporter and a label importer, and read as a settings screen rather than a
  * tool. Slicing a loop and annotating a read are different jobs reached from
  * different intentions; they only happen to leave the same object behind.
  *
  * What stays shared is the OUTPUT. The slices are ordinary ranges, so the
- * markers panel lists them, Split at markers cuts at them, and Export ranges
- * writes them out — this panel is the way in, not a second model.
+ * markers panel lists them and Export ranges writes them out — this panel is the way in, not a second model.
  */
 const {
-  hasFile, settings, limits, scanning, lastSlice,
+  hasFile, settings, limits, scanning,
   isDefaultSettings, resetSettings, sliceAtTransients,
+  preview, watchPreview, tempo, sliceState, slicedCount, expectedCount,
 } = useSlicer()
 
-const { markers, sliceCount } = useMarkers()
+// While this panel is open the waveform shows, as dashed lines, where a slice
+// would cut — so Sensitivity is set by looking, not by slicing and undoing.
+// The composable scans and decides; the panel only prints the count.
+watchPreview()
+
+const {
+  sliceCount, exportOpen, openExport, isExporting, tooManySlices,
+} = useMarkers()
+
+// What the count line shows: the last finished scan, kept while the next one
+// runs so the line does not blank on every settings nudge.
+const shown = ref(null)
+watch(() => [preview.ready, preview.hits.length, tempo.value], () => {
+  if (preview.ready) shown.value = { hits: preview.hits.length, tempo: tempo.value }
+}, { immediate: true })
+watch(hasFile, (has) => { if (!has) shown.value = null })
 
 // Stepping is NOT slicing — it marks nothing. The buttons exist so the keys
 // are findable; the gesture is meant to be done from the keyboard.
 const {
-  finding, nextHit, prevHit, extendToNextHit, extendToPrevHit,
+  finding, nextHit, prevHit, playSlice,
 } = useTransientNav()
 
 // Collapsed by default. The detector is calibrated to its own material and the
@@ -46,20 +63,44 @@ const showSettings = ref(false)
     <!-- Header lives in ContextPanel, which renders it from the registry entry -->
     <div class="p-4 flex flex-col gap-4">
       <div class="sl-card">
-        <BaseButton color="primary" :pill="false" block size="md" :disabled="!hasFile || scanning"
+        <!-- The primary button is the NEXT STEP: Slice until there are
+             slices, Export once they match the hits, Re-slice when the hits
+             have moved away from them. -->
+        <BaseButton :color="sliceState === 'current' ? 'ghost' : 'primary'" :pill="false" block size="md"
+          :disabled="!hasFile || scanning || sliceState === 'current'"
+          :title="sliceState === 'current' ? 'The slices already match the hits' : ''"
           @click="sliceAtTransients">
           <Icon name="split" :size="14" :stroke-width="2" />
           <span v-if="scanning">Scanning…</span>
-          <span v-else>Slice at hits</span>
+          <span v-else-if="sliceState === 'none'">Slice at hits</span>
+          <span v-else>Re-slice</span>
         </BaseButton>
         <p class="sl-note">
           Finds each hit and makes the audio between them a range. Works where
           the level never drops — a kick under a bassline. Scans the selection,
-          or the whole file when nothing is selected.
+          or the whole file when nothing is selected. Slicing again replaces
+          the slices from last time.
         </p>
-        <p v-if="lastSlice" class="sl-last">
-          Last scan: {{ lastSlice.hits }} hit{{ lastSlice.hits === 1 ? '' : 's' }},
-          {{ lastSlice.slices }} slice{{ lastSlice.slices === 1 ? '' : 's' }}
+        <!-- The last count stays up (dimmed) while a re-scan runs, and the
+             line keeps its two-line height, so the panel never jumps. -->
+        <p v-if="hasFile" class="sl-last" :class="{ 'is-stale': !preview.ready, 'is-done': sliceState === 'current', 'is-changed': sliceState === 'stale' }" aria-live="polite">
+          <template v-if="sliceState === 'current'">
+            <span class="sl-ok">✓</span> {{ slicedCount }} slice{{ slicedCount === 1 ? '' : 's' }} marked.
+            <span v-if="shown?.tempo" title="Estimated from how evenly the hits are spaced">About {{ shown.tempo }} BPM.</span>
+          </template>
+          <template v-else-if="sliceState === 'stale' && preview.failed">
+            Couldn't check the hits. Re-slice to try again.
+          </template>
+          <template v-else-if="sliceState === 'stale'">
+            The hits have changed: {{ expectedCount }} slice{{ expectedCount === 1 ? '' : 's' }} now,
+            {{ slicedCount }} marked. Re-slice to update.
+          </template>
+          <template v-else-if="preview.ready || shown">
+            {{ shown.hits }} hit{{ shown.hits === 1 ? '' : 's' }} found.
+            The dashed lines show each cut.
+            <span v-if="shown.tempo" title="Estimated from how evenly the hits are spaced">About {{ shown.tempo }} BPM.</span>
+          </template>
+          <template v-else>Looking for hits…</template>
         </p>
       </div>
 
@@ -95,44 +136,56 @@ const showSettings = ref(false)
             v-if="!isDefaultSettings" type="button" class="sl-link" @click="resetSettings"
           >Reset to defaults</button>
           <p class="sl-note">
-            Raise Sensitivity to catch quieter hits. Shortest slice keeps two
-            hits close together from becoming one tiny file.
+            Raise Sensitivity to catch quieter hits, and watch the dashed
+            lines move. Shortest slice keeps two hits close together from
+            becoming one tiny file.
           </p>
         </template>
       </div>
 
       <div class="sl-card">
         <span class="sl-caption">Step through the hits</span>
-        <div class="sl-pair">
-          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding" @click="prevHit">
-            ‹ Hit <span class="sl-key">[</span>
+        <div class="sl-step">
+          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
+            title="Move the playhead to the previous hit ( [ ). { extends the selection back to it." @click="prevHit">
+            ‹ Prev
           </BaseButton>
-          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding" @click="nextHit">
-            Hit › <span class="sl-key">]</span>
+          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
+            title="Play the slice at the playhead. Press again to replay it." @click="playSlice">
+            ▶ Play
           </BaseButton>
-        </div>
-        <div class="sl-pair">
-          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding" @click="extendToPrevHit">
-            ‹ Select <span class="sl-key">{</span>
-          </BaseButton>
-          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding" @click="extendToNextHit">
-            Select › <span class="sl-key">}</span>
+          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
+            title="Move the playhead to the next hit ( ] ). } extends the selection to it." @click="nextHit">
+            Next ›
           </BaseButton>
         </div>
+
         <p class="sl-note">
-          Moves the playhead hit by hit, or grows the selection to the next
-          one — then Play to hear it. Marks nothing.
+          Step and play to check the hits before slicing. Marks nothing.
+          <span class="sl-key">{</span> and <span class="sl-key">}</span> grow the selection one hit at a time.
         </p>
       </div>
 
-      <div v-if="markers.length" class="sl-card">
+      <div class="sl-card">
+        <span class="sl-caption">Export</span>
+        <BaseButton :color="sliceState === 'current' ? 'primary' : 'ghost'" :pill="false" block size="md"
+          :disabled="sliceCount === 0 || isExporting || tooManySlices"
+          :title="tooManySlices ? 'Too many ranges' : 'Choose names and which ranges to write'"
+          @click="openExport">
+          <Icon name="export" :size="13" :stroke-width="2" />
+          <span v-if="sliceCount">Export {{ sliceCount }} range{{ sliceCount === 1 ? '' : 's' }}…</span>
+          <span v-else>Export ranges…</span>
+        </BaseButton>
         <p class="sl-note">
-          {{ sliceCount }} range{{ sliceCount === 1 ? '' : 's' }} marked.
-          Double-click one on the waveform to select it, then Play to hear it.
-          Open <strong>Markers</strong> to rename, split or export them.
+          <template v-if="sliceCount">
+            One WAV per range, zipped. Double-click a range on the waveform to
+            select it. Rename ranges in <strong>Markers</strong>.
+          </template>
+          <template v-else>Slice first, then export one WAV per slice.</template>
         </p>
       </div>
     </div>
+    <ExportRangesDialog v-if="exportOpen" />
   </div>
 </template>
 
@@ -142,7 +195,8 @@ const showSettings = ref(false)
   font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
   color: rgba(255, 255, 255, .42);
 }
-.sl-pair { display: flex; gap: 6px; }
+.sl-step { display: flex; gap: 6px; }
+.sl-step > * { flex: 1; min-width: 0; }
 
 .sl-key {
   padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .09);
@@ -155,7 +209,12 @@ const showSettings = ref(false)
 .sl-last {
   font-family: 'JetBrains Mono', monospace; font-size: 10px;
   color: rgba(255, 180, 84, .7);
+  min-height: 2.9em; line-height: 1.45; transition: opacity .12s ease;
 }
+.sl-last.is-stale { opacity: .45; }
+.sl-last.is-done { color: rgba(140, 230, 170, .85); }
+.sl-ok { font-weight: 700; }
+.sl-last.is-changed { color: #ff8466; }
 
 .sl-disclose {
   display: flex; align-items: center; gap: 6px; width: 100%;
@@ -194,6 +253,4 @@ const showSettings = ref(false)
   font-family: 'JetBrains Mono', monospace; font-size: 11px;
   color: rgba(255, 255, 255, .6);
 }
-/* BaseButton does the look (see MarkersPanel). Only layout here. */
-.sl-pair > * { flex: 1; min-width: 0; }
 </style>

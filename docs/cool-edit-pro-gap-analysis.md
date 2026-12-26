@@ -47,9 +47,8 @@ where a second reference disagrees with it, and what we took.
   nudge into a deletion. The marker VANISHES while the drag is out, so the
   preview is the warning; dragging back brings it straight back, a cancelled
   drag removes nothing, and it is one undo step like every marker edit.
-  Still lacking: **double-click a marker to type its position and label** —
-  our double click in the lane does nothing and renaming is a click in the
-  side panel.
+  Double-click now renames a flag in place (label only). Still lacking: typing
+  a marker's **position**; positions are set by dragging.
 
   ⚠ THE PANEL'S ✕ WAS THE ONLY ROUTE AND IT WAS HIDDEN (owner, December 2026,
   asking whether one existed at all): `opacity: 0` until the row was hovered,
@@ -73,6 +72,63 @@ where a second reference disagrees with it, and what we took.
   to it** (§4.8), and the detection threshold lives in Preferences, off the
   panel entirely. Keyboard stepping between hits is a better auditioning
   gesture than our double click and we do not have it — see **E22**.
+**Beat Slicer, December 2026 review:** a re-scan now REPLACES the slicer's own
+earlier slices in the scanned span (`replaceSlices` in `markers.js`; slices
+carry `kind: 'slice'`, hand-made and phrase ranges are untouched, a name
+follows its hit) — it used to add, and a Sensitivity change stacked
+overlapping ranges. While the panel is open the waveform shows the hits as
+dashed lines (`slicerPreview.js`, `useSlicer().watchPreview`), so Sensitivity
+is set by looking. Where two ranges meet, the ruler lane draws one small notch
+rather than two pennants. The Markers list rows are two lines (name over
+time and length).
+
+**Markers and Beat Slicer panels, second pass (December 2026):** the marker
+list and Export ranges sit ABOVE Find phrases and Silences; a range row's time
+selects the range and the row the playhead is in is marked; Make point / Make
+range are words, not glyphs; Hear ‹ › PLAYS the silence; a silence scan
+outlives the panel (module-level in `useAutoCue.js`, dropped when the timeline
+it was found on changes); a label import ADDS to the list, skipping rows
+already there (it replaced the list). Beat Slicer: Prev / Next, Play this
+slice (`sliceAround`), Extend ‹ ›, and a rough tempo from the previewed hits
+(`audio/tempoEstimate.js`, null when they sit on no grid). A selection made by
+Play this slice / Extend does not bound the slicer's scan (`navSelection`).
+Later the same month (owner): Prev / Play / Next are one row; Play pressed
+again REPLAYS its slice (`playedSliceFor`) and Next after it is the following
+slice; the count line holds its height and its last figure during a re-scan;
+and the panel has its own Export ranges button (the Markers dialog).
+The primary button is the NEXT STEP (`sliceState` in `useSlicer.js`): Slice at
+hits until there are slices; then Export is primary and the button reads
+Re-slice, disabled while the slices match the hits; Re-slice is primary again
+once a setting or an edit moves the hits (matched within 25 ms, since a
+committed edge snaps to a zero crossing).
+The ‹ Extend / Extend › buttons were REMOVED from the panel (owner); the
+`{` `}` keys still extend the selection hit by hit.
+Find silences MOVED OUT of Markers into its own rail tool, **Remove Silences**
+(Edit → Arrange, `remove-silences`, dev; `RemoveSilencesPanel.vue`; owner,
+December 2026): it deletes pauses, an edit, and only shared the phrase
+detector. The detector and its settings stay shared with Mark phrases.
+While that panel is open each found silence is SHADED coral on the waveform
+(`silencePreview.js`, `shadeSpans` in the renderer), the one Hear is playing
+stronger — shading rather than marker ranges, which would be listed, exported
+and left behind after the delete.
+Its settings are its own (owner, December 2026): **Threshold** and **Maximum
+silence** (`audio/silenceTrim.js`, kept as `wavely:silence-trim`), not the
+phrase detector's four fields. Every silence longer than the maximum is cut
+DOWN TO it from its middle (7 s at a 3 s maximum loses the centre 4 s); the
+shading, Hear and the delete all act on that middle. Once a result is showing,
+a settings change finds again after 250 ms.
+Still not built: Merge (needs multi-select), and Shrink selection to audio
+still lives under Find phrases.
+
+**Markers on the waveform (December 2026):** a right click (touch: long press)
+on a flag opens that marker's menu — Rename, Select range / Go to marker, Play
+range, Make point / Make range, Delete (`openContextMenu`'s `markerId`). A
+double click on a flag renames it in place (`markerInlineRename.js`). The lane
+over a range picks the range up WHOLE, length kept (`hitMarkerBody`,
+`setMarkerTime`); a press that does not move is still a seek. A finger gets a
+22 px radius in a 40 px lane and can drag a flag. Touch was not tried on a
+device or in emulation.
+
 ⚠ **"SPLIT AT MARKERS" WAS REMOVED** (owner, December 2026, asking what it
 did). It cut the EDL's segment list at every marker and nothing else:
 measured on a 6 s file with four markers, 1 segment became 5 and the render
@@ -172,3 +228,7 @@ The crisp.fm side was read from the code. The Cool Edit side comes from the manu
 - [KVR forum on marquee selection](https://www.kvraudio.com/forum/viewtopic.php?t=69343&start=15)
 - [Cool Edit 96 review (RAP)](https://rapmag.com/a/98/sep98/cool-edit-96-review)
 - [Adobe Audition (Wikipedia)](https://en.wikipedia.org/wiki/Adobe_Audition)
+
+**Review fixes for Markers, Beat Slicer and Remove Silences (December 2026).** Nine findings from the PR review. Remove Silences: a selection Hear made is not scanned as a region (`isHeardSelection`; the scan covers what the result on screen covered); the silence result is its own record (`silenceScan`), so a phrase scan in Markers no longer blanks it; the Maximum silence field keeps its own text and only a real number reaches the setting. Waveform: a range held by its span cannot be dragged out to delete (only a handle can) and goes back when carried out of the lane; a second finger ends a touch marker drag uncommitted. Beat Slicer: "up to date" now asks the commit itself (`sliceRangesWouldChange`, the same placement and rule run dry) instead of matching times within 25 ms, so zero-crossing snaps and slices matching imported ranges read right; a failed preview scan leaves Re-slice enabled; re-slicing a selection clips old slices that straddle its edge, so nothing overlaps.
+
+**Copilot review fixes (December 2026).** Remove Silences: anything over Threshold ends a silence (`validMs` 0, was 25 — a 10 ms hit in a pause was cut); a setting changed during the first Find re-finds. Beat Slicer: the commit scan has its own worker owner; Play keeps the region selected before it; a one-slice result replaces old slices; the dashed lines are the cuts a slice would make (`slicerPreview.cuts`), not every hit; an in-flight preview is stale the moment a setting moves; a name follows its hit when the old slice straddled the span. Markers: a range moved to the end cannot snap past the file; a label row running past the end is matched at its clipped end, so importing twice adds nothing.

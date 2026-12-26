@@ -22,7 +22,7 @@ const src = readFileSync(
 test('the slicer marks RANGES, not points — only ranges become files', () => {
   // Points would give a producer something that cannot be exported or split
   // without a second step.
-  assert.match(src, /addPhraseRanges\(spans/)
+  assert.match(src, /replaceSliceRanges\(spans/)
   assert.match(src, /IT MARKS SLICES, NOT HITS/)
 })
 
@@ -36,7 +36,7 @@ test('region-local times are offset back into timeline time', () => {
 test('the scan pins its document, since it commits after an await', () => {
   const pin = src.indexOf('pinActiveDocument')
   const check = src.indexOf('pin.check()')
-  const commit = src.indexOf('addPhraseRanges(')
+  const commit = src.indexOf('replaceSliceRanges(spans')
   assert.ok(pin > -1 && check > pin && commit > check)
 })
 
@@ -71,9 +71,9 @@ test('it records that it replaces Cool Edit\'s rise detector, and why', () => {
 })
 
 test('one scan is one undo step', () => {
-  // addPhraseRanges commits once; autoCue.test.js pins that behaviour. Here,
-  // that the slicer uses it rather than committing per slice.
-  assert.equal((src.match(/addPhraseRanges\(/g) ?? []).length, 1)
+  // replaceSliceRanges commits once (markerState.test.js pins that). Here,
+  // that the slicer calls it once rather than committing per slice.
+  assert.equal((src.match(/replaceSliceRanges\(spans/g) ?? []).length, 1)
 })
 
 // ── The claim the feature exists for, end to end on the two detectors ───────
@@ -124,7 +124,7 @@ test('and the markers panel no longer carries it', () => {
 test('the slices are ORDINARY RANGES, so Markers still owns them', () => {
   // The separation is of the way in, not of the model: a second kind of
   // object would need its own list, split and export.
-  assert.match(src, /addPhraseRanges/)
+  assert.match(src, /replaceSliceRanges/)
   const panel = readFileSync(
     new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
   assert.match(panel, /useMarkers/, 'it reads the shared marker list')
@@ -135,4 +135,160 @@ test('its settings are collapsed until asked for', () => {
     new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
   assert.match(panel, /const showSettings = ref\(false\)/)
   assert.match(panel, /v-if="showSettings"/)
+})
+
+// ── Look before you slice (December 2026 review) ────────────────────────────
+
+test('the panel previews the hits, and the preview cannot cancel the commit', () => {
+  // Slicing was blind: Sensitivity had no feedback until ranges were made.
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /watchPreview\(\)/, 'the panel starts the preview')
+  assert.match(src, /owner: 'preview'/, 'on a worker job of its own')
+  assert.match(src, /onScopeDispose/, 'and it is cleared when the panel closes')
+  const area = readFileSync(
+    new URL('../../src/components/WaveformArea.vue', import.meta.url), 'utf8')
+  assert.match(area, /hitLines: slicerPreview\.active/, 'the waveform draws it')
+})
+
+test('the preview does not re-scan when its own slices are marked', () => {
+  // Keyed on the audio, the span and the settings — not the markers or the
+  // revision, which a marker commit bumps.
+  const watched = src.slice(src.indexOf('function watchPreview'))
+  const deps = watched.slice(watched.indexOf('watch('), watched.indexOf('{ immediate: true }'))
+  assert.match(deps, /state\.segments/)
+  assert.doesNotMatch(deps, /state\.markers|state\.revision/)
+})
+
+test('nothing still offers Split at markers, which was removed', () => {
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(panel, /rename, split or export/)
+})
+
+test('a selection the step buttons made is not taken for a region to slice', async () => {
+  // Play this slice selected a quarter of a second, and the preview then
+  // scanned only that: "0 hits found" on a loop full of them.
+  const { isNavSelection, noteNavSelection } = await import('../../src/composables/slicerPreview.js')
+  noteNavSelection({ start: 0.74, end: 1 })
+  assert.equal(isNavSelection({ start: 0.74, end: 1 }), true)
+  assert.equal(isNavSelection({ start: 0.5, end: 1 }), false, 'a selection of your own still bounds the scan')
+  assert.equal(isNavSelection(null), false)
+  noteNavSelection(null)
+  assert.equal(isNavSelection({ start: 0.74, end: 1 }), false)
+  assert.match(src, /if \(sel && isNavSelection\(sel\)\)/)
+  const nav = readFileSync(
+    new URL('../../src/composables/useTransientNav.js', import.meta.url), 'utf8')
+  assert.match(nav, /noteNavSelection\(next\)[\s\S]*?setSelection\(next\.start/, 'Extend notes its selection BEFORE setting it')
+  assert.match(nav, /noteNavSelection\(slice\)[\s\S]*?setSelection\(slice\.start/, 'and so does Play: noted after, every press re-scanned')
+})
+
+test('Play pressed again replays the slice; Prev / Next let go of it', async () => {
+  // Playback leaves the playhead at the slice's end, which is the next
+  // slice's start, so a second press played the NEXT slice.
+  const { notePlayedSlice, playedSliceFor } = await import('../../src/composables/slicerPreview.js')
+  notePlayedSlice({ start: 0, end: 0.5 })
+  assert.deepEqual(playedSliceFor({ start: 0, end: 0.5 }), { start: 0, end: 0.5 })
+  assert.equal(playedSliceFor({ start: 0.2, end: 0.5 }), null, 'a different selection is not it')
+  assert.equal(playedSliceFor(null), null)
+  notePlayedSlice(null)
+  assert.equal(playedSliceFor({ start: 0, end: 0.5 }), null)
+  const nav = readFileSync(
+    new URL('../../src/composables/useTransientNav.js', import.meta.url), 'utf8')
+  assert.match(nav, /playedSliceFor\(state\.selection\)\s*\?\? sliceAround\(/)
+  // …and Next after a Play is the slice AFTER the played one, not two on.
+  assert.match(nav, /const from = playedSliceFor\(state\.selection\)\?\.start \?\? state\.playhead/)
+})
+
+test('the slicer panel exports, and its count line never collapses', () => {
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /<ExportRangesDialog v-if="exportOpen" \/>/)
+  assert.match(panel, /@click="openExport"/)
+  assert.match(panel, /\.sl-last \{[^}]*min-height/s, 'the line keeps its height while a scan runs')
+  assert.match(panel, /class="sl-step"[\s\S]*?Prev[\s\S]*?Play[\s\S]*?Next/, 'Prev, Play, Next on one row')
+})
+
+test('the primary button is the next step: Slice, then Export, then Re-slice', () => {
+  // none → Slice at hits (primary); current → Re-slice off, Export primary;
+  // stale (the hits moved) → Re-slice primary again.
+  assert.match(src, /if \(!slicerPreview\.ready \|\| !span\) return made\.length \? 'current' : 'none'/, 'a running scan never flashes stale')
+  assert.match(src, /if \(sliceRangesWouldChange\(spans, span\)\) return made\.length \? 'stale' : 'none'/)
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /:color="sliceState === 'current' \? 'ghost' : 'primary'"[\s\S]*?@click="sliceAtTransients"/)
+  assert.match(panel, /:color="sliceState === 'current' \? 'primary' : 'ghost'"[\s\S]*?@click="openExport"/)
+  assert.match(panel, /<span v-else>Re-slice<\/span>/)
+})
+
+// ── Review fixes (PR 251) ────────────────────────────────────────────────────
+test('re-slicing a selection clips an old slice that straddles its edge', async () => {
+  const { createMarker, replaceSlices, isSlice, SLICE_KIND } = await import('../../src/audio/markers.js')
+  const slice = (start, end, name = '') => createMarker(start, { end, name, kind: SLICE_KIND })
+  const old = [slice(0, 1, 'A'), slice(1, 2, 'B'), slice(2, 3, 'C')]
+  // Re-slice 1.5–2.5: B and C each straddle an edge.
+  const r = replaceSlices(old, [{ start: 1.5, end: 2 }, { start: 2, end: 2.5 }], { start: 1.5, end: 2.5 })
+  assert.equal(r.changed, true)
+  const ranges = r.markers.filter(isSlice).map(m => [m.start, m.end])
+  assert.deepEqual(ranges, [[0, 1], [1, 1.5], [1.5, 2], [2, 2.5], [2.5, 3]])
+  for (let i = 1; i < ranges.length; i++) assert.ok(ranges[i][0] >= ranges[i - 1][1], 'no two slices overlap')
+  assert.equal(r.markers.find(m => m.start === 1).name, 'B', 'what is left outside keeps its name')
+
+  // One old slice reaching past both ends leaves a piece on each side.
+  const wide = replaceSlices([slice(0, 4, 'W')], [{ start: 1, end: 2 }, { start: 2, end: 3 }], { start: 1, end: 3 })
+  assert.deepEqual(wide.markers.map(m => [m.start, m.end]), [[0, 1], [1, 2], [2, 3], [3, 4]])
+})
+
+test('a re-slice that matches what is marked changes nothing, imported ranges included', async () => {
+  const { createMarker, replaceSlices, SLICE_KIND } = await import('../../src/audio/markers.js')
+  const marked = [
+    createMarker(0, { end: 1 }), // hand-made or imported: not a slice
+    createMarker(1, { end: 2, kind: SLICE_KIND }),
+  ]
+  const r = replaceSlices(marked, [{ start: 0, end: 1 }, { start: 1, end: 2 }], { start: 0, end: 2 })
+  assert.equal(r.changed, false, 'so the panel reads these as up to date')
+})
+
+test('the slicer asks the commit whether its slices are up to date', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const src = await readFile(new URL('../../src/composables/useSlicer.js', import.meta.url), 'utf8')
+  assert.match(src, /sliceRangesWouldChange\(spans, span\)/)
+  assert.doesNotMatch(src, /SLICE_MATCH_S/, 'no tolerance of its own to disagree with the zero-crossing snap')
+  assert.match(src, /if \(slicerPreview\.failed\) return made\.length \? 'stale' : 'none'/,
+    'a failed preview must not disable Re-slice')
+  assert.match(src, /slicerPreview\.failed = !err\?\.cancelled/)
+})
+
+test('a range held by its span cannot be dragged out, and a pinch ends a marker drag', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const src = await readFile(new URL('../../src/components/WaveformArea.vue', import.meta.url), 'utf8')
+  assert.match(src, /markerDragOut\.value = d\.edge !== 'body' && isDropOut\(/)
+  assert.match(src, /if \(left\) \{\s*draggingMarkerTime\.value = d\.at/, 'carried out of the lane, a range goes back')
+  const pinch = src.slice(src.indexOf('if (touches.size === 2) {'), src.indexOf("kind: 'pinch',", src.indexOf('if (touches.size === 2) {')))
+  assert.match(pinch, /if \(draggingMarker\.value\) handleMarkerUp\(true\)/)
+})
+
+// ── Copilot review (PR 251) ──────────────────────────────────────────────────
+test('a name follows its hit when the old slice straddled the re-sliced span', async () => {
+  const { createMarker, replaceSlices, SLICE_KIND } = await import('../../src/audio/markers.js')
+  const old = [createMarker(2, { end: 3, name: 'Snare', kind: SLICE_KIND })]
+  const r = replaceSlices(old, [{ start: 1.5, end: 2 }, { start: 2, end: 2.5 }], { start: 1.5, end: 2.5 })
+  assert.equal(r.markers.find(m => m.start === 2).name, 'Snare')
+  assert.equal(r.markers.find(m => m.start === 2.5).name, '', 'the piece left outside is not that hit')
+  // No new slice starts at the old hit: the piece keeps the name.
+  const kept = replaceSlices(old, [{ start: 1.5, end: 2.5 }], { start: 1.5, end: 2.5 })
+  assert.equal(kept.markers.find(m => m.start === 2.5).name, 'Snare')
+})
+
+test('the slicer: own owner for the commit, cut lines from the slices, early invalidation', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const src = await readFile(new URL('../../src/composables/useSlicer.js', import.meta.url), 'utf8')
+  assert.match(src, /\{ owner: 'commit' \}/)
+  assert.match(src, /slicerPreview\.cuts = sliceSpans\(/)
+  assert.match(src, /seq\+\+\n\s*slicerPreview\.scanning = true\n\s*clearTimeout\(timer\)/, 'an in-flight scan is stale the moment a setting moves')
+  assert.match(src, /chosen && chosen\.segments === state\.segments \? chosen\.span : whole/, 'Play keeps the region chosen before it')
+  assert.match(src, /spans\.length <= 1 && !slicedHere\.value\.length/, 'a one-slice result still replaces old slices')
+  const wave = await readFile(new URL('../../src/components/WaveformArea.vue', import.meta.url), 'utf8')
+  assert.match(wave, /hitLines: slicerPreview\.active \? slicerPreview\.cuts : \[\]/)
+  assert.match(wave, /Math\.min\(placed, Math\.max\(0, totalDuration\.value - d\.length\)\)/)
 })
