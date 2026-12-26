@@ -415,3 +415,24 @@ test('a real move still commits', () => {
   assert.deepEqual(spans(editor), [[1, 3]], 'the move is its own step')
   editor.closeDocument(id)
 })
+
+// ── Re-slicing (December 2026 review) ───────────────────────────────────────
+
+test('slicing a span twice leaves one tiling and one undo step per scan', () => {
+  const editor = useEditorState()
+  freshDocument(editor, 'loop.wav', 8)
+  edgeSettings.snapMarkersZero = false
+  const span = { start: 0, end: 8 }
+  const tile = cuts => cuts.slice(0, -1).map((c, i) => ({ start: c, end: cuts[i + 1] }))
+
+  assert.deepEqual(editor.replaceSliceRanges(tile([0, 2, 4, 8]), span), { added: 3, removed: 0 })
+  assert.deepEqual(editor.replaceSliceRanges(tile([0, 2, 4, 6, 8]), span), { added: 2, removed: 1 })
+  assert.deepEqual(spans(editor), [[0, 2], [2, 4], [4, 6], [6, 8]])
+  // The same scan again is not an edit.
+  const rev = editor.state.revision
+  assert.deepEqual(editor.replaceSliceRanges(tile([0, 2, 4, 6, 8]), span), { added: 0, removed: 0 })
+  assert.equal(editor.state.revision, rev)
+
+  editor.undo()
+  assert.deepEqual(spans(editor), [[0, 2], [2, 4], [4, 8]])
+})

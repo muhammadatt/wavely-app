@@ -93,3 +93,22 @@ test('a zero-length result is refused rather than clearing the selection', () =>
   // the selection the user is building.
   assert.equal(extendTarget([0.5], { selection: null, playhead: 0.5, dir: 1, duration: 0.5 }), null)
 })
+
+// ── Play this slice (December 2026 review) ──────────────────────────────────
+
+import { sliceAround } from '../../src/audio/transientNav.js'
+
+test('the slice round a time runs from the hit before it to the hit after', () => {
+  assert.deepEqual(sliceAround([1, 2, 3], 2.4, 4), { start: 2, end: 3 })
+})
+
+test('on a hit, it is the slice that hit starts', () => {
+  assert.deepEqual(sliceAround([1, 2, 3], 2, 4), { start: 2, end: 3 })
+})
+
+test('the ends of the file stand in where there is no hit', () => {
+  assert.deepEqual(sliceAround([1, 2], 0.5, 4), { start: 0, end: 1 })
+  assert.deepEqual(sliceAround([1, 2], 3, 4), { start: 2, end: 4 })
+  assert.deepEqual(sliceAround([], 3, 4), { start: 0, end: 4 })
+  assert.equal(sliceAround([1], 0, 0), null)
+})

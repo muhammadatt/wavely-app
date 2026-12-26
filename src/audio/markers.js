@@ -46,11 +46,19 @@ import { v4 as uuidv4 } from 'uuid'
  */
 export const MARKER_EPSILON = 0.001
 
-/** @typedef {{ id: string, start: number, end: number|null, name: string }} Marker */
+/** @typedef {{ id: string, start: number, end: number|null, name: string, kind?: string }} Marker */
 
-/** @returns {Marker} */
-export function createMarker(start, { end = null, name = '' } = {}) {
-  return { id: uuidv4(), start, end, name }
+/**
+ * `kind` is set only on what the Beat Slicer made (`'slice'`), so a second
+ * scan can replace its own earlier slices — see `replaceSlices`. It is absent
+ * on everything else, and nothing but that function reads it.
+ *
+ * @returns {Marker}
+ */
+export function createMarker(start, { end = null, name = '', kind = null } = {}) {
+  const marker = { id: uuidv4(), start, end, name }
+  if (kind) marker.kind = kind
+  return marker
 }
 
 export const isRange = m => m.end !== null && m.end !== undefined
@@ -195,6 +203,93 @@ export function rangeAtTime(markers, time) {
     if (best === null || m.end - m.start < best.end - best.start) best = m
   }
   return best
+}
+
+/** The Beat Slicer's own ranges. */
+export const SLICE_KIND = 'slice'
+export const isSlice = m => isRange(m) && m.kind === SLICE_KIND
+
+/**
+ * Swap the slicer's earlier slices inside a scanned span for a new set.
+ *
+ * ⚠ A RE-SCAN USED TO ADD, AND THAT STACKED OVERLAPPING RANGES. Only a range
+ * with identical edges was skipped, so tuning Sensitivity — the reason anyone
+ * scans twice — left the old slices under the new ones: 24 slices at the
+ * default and 25 at Sensitivity 90 made 26 ranges, two of them overlapping
+ * their neighbours, and Export ranges would have written the overlap out.
+ * A scan's slices TILE its span, so the only consistent result of a second
+ * scan is the second tiling.
+ *
+ * What is replaced is narrow on purpose: ranges the slicer itself made
+ * (`kind: 'slice'`) that lie wholly inside the scanned span. Hand-made ranges,
+ * phrase ranges, points and slices outside the span are left alone.
+ *
+ * A NAME SURVIVES when a new slice starts where an old one did — the hit is
+ * the same hit, and a name typed on "Kick" must not be lost to a re-scan.
+ *
+ * A new slice whose edges match a range that is NOT a slice is skipped, as
+ * the phrase scan skips its duplicates.
+ *
+ * AN OLD SLICE THAT STRADDLES THE SPAN'S EDGE IS CLIPPED TO THE OUTSIDE.
+ * Re-slicing a selection used to keep it whole and lay the new slices over
+ * its inner part, so Export ranges wrote that audio twice. What is left
+ * outside the span stays a slice, with its id and name; one that reaches past
+ * both ends leaves a piece on each side.
+ *
+ * @param {Marker[]} markers
+ * @param {{start: number, end: number}[]} spans  the new slices, timeline seconds
+ * @param {{start: number, end: number}} span     what was scanned
+ * @returns {{ markers: Marker[], added: number, removed: number, changed: boolean }}
+ */
+export function replaceSlices(markers, spans, span) {
+  const same = (a, b) => Math.abs(a - b) < MARKER_EPSILON
+  const inside = m => m.start >= span.start - MARKER_EPSILON && m.end <= span.end + MARKER_EPSILON
+  const old = markers.filter(m => isSlice(m) && inside(m))
+  let clipped = 0
+  // Pieces left after the span whose start moved: their name belongs to the
+  // hit at the OLD start, and goes with it if a new slice starts there.
+  const moved = []
+  const rest = []
+  for (const m of markers) {
+    if (old.includes(m)) continue
+    const straddles = isSlice(m)
+      && m.start < span.end - MARKER_EPSILON && m.end > span.start + MARKER_EPSILON
+    if (!straddles) { rest.push(m); continue }
+    clipped++
+    const before = span.start - m.start > MARKER_EPSILON
+    const after = m.end - span.end > MARKER_EPSILON
+    if (before) rest.push({ ...m, end: span.start })
+    if (after) {
+      const piece = before
+        ? createMarker(span.end, { end: m.end, name: '', kind: SLICE_KIND })
+        : { ...m, start: span.end }
+      if (!before && m.name) moved.push({ piece, from: m.start })
+      rest.push(piece)
+    }
+  }
+  const others = rest.filter(m => isRange(m) && !isSlice(m))
+
+  const fresh = []
+  for (const s of spans) {
+    if (!(s.end - s.start > MARKER_EPSILON)) continue
+    if (others.some(m => same(m.start, s.start) && same(m.end, s.end))) continue
+    // The same slice again keeps its object, so its id — which the export
+    // dialog keys edited file names on — and its name both carry over.
+    const identical = old.find(m => same(m.start, s.start) && same(m.end, s.end))
+    if (identical) { fresh.push(identical); continue }
+    // Among ALL the earlier slices, not only those inside the span: one that
+    // straddled the span's edge started at this hit too.
+    const named = markers.find(m => isSlice(m) && m.name && same(m.start, s.start))
+    fresh.push(createMarker(s.start, { end: s.end, name: named?.name ?? '', kind: SLICE_KIND }))
+  }
+  for (const { piece, from } of moved) {
+    if (fresh.some(f => same(f.start, from))) piece.name = ''
+  }
+
+  const added = fresh.filter(m => !old.includes(m)).length
+  const removed = old.filter(m => !fresh.includes(m)).length
+  if (!added && !removed && !clipped) return { markers, added: 0, removed: 0, changed: false }
+  return { markers: normalizeMarkers([...rest, ...fresh]), added, removed, changed: true }
 }
 
 // ── Edit-following ───────────────────────────────────────────────────────────

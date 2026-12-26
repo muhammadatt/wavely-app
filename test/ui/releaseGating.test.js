@@ -49,6 +49,7 @@ test('the work-in-progress plugins are hidden from production builds', () => {
     'clip-gain-deesser',
     'markers',
     'modula-kit',
+    'remove-silences',
     'saturation-bench',
     'scheps-parallel',
     'vocal-saturation',
@@ -77,7 +78,8 @@ test('every surface reads the gated list, not the full one', () => {
 test('the placeholder Noise Reduction and Remove Silence panels are gone', () => {
   // The id 'noise-reduction' is reused by the real (server-backed) plugin,
   // NoiseReductionModal; the placeholder window without DSP must not return.
-  assert.doesNotMatch(registry, /remove-silence|NoiseReductionWindow|RemoveSilenceWindow/)
+  // ('remove-silences', plural, is the real rail tool: RemoveSilencesPanel.)
+  assert.doesNotMatch(registry, /id: 'remove-silence'|NoiseReductionWindow|RemoveSilenceWindow/)
   for (const f of [
     'src/components/panels/windows/NoiseReductionWindow.vue',
     'src/components/panels/windows/RemoveSilenceWindow.vue',

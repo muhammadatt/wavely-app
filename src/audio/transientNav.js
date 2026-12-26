@@ -56,3 +56,23 @@ export function extendTarget(hits, { selection, playhead, dir, duration }) {
   const end = Math.max(anchor, at)
   return end - start < SAME_HIT_S ? null : { start, end }
 }
+
+/**
+ * The slice holding `at`: from the hit at or before it to the next hit, the
+ * ends of the file standing in where there is none — the same stops stepping
+ * uses, so this is the span one `}` press from a hit would select.
+ *
+ * A playhead sitting on a hit belongs to the slice that hit STARTS, which is
+ * where stepping leaves it.
+ */
+export function sliceAround(hits, at, duration) {
+  if (!(duration > 0)) return null
+  let start = 0
+  let end = duration
+  for (const t of hits ?? []) {
+    if (t <= at + SAME_HIT_S) start = Math.max(start, t)
+    else end = Math.min(end, t)
+  }
+  start = Math.max(0, Math.min(start, duration))
+  return end - start < SAME_HIT_S ? null : { start, end }
+}

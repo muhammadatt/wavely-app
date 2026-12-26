@@ -73,6 +73,39 @@ export function hitMarker({
 }
 
 /**
+ * A finger's reach, either side of a handle and down from the top of the
+ * canvas. The mouse's 7 px by 18 px target cannot be hit by touch at all, so
+ * a finger gets a 22 px radius and a lane 40 px deep — still well clear of
+ * where a selection drag starts on a waveform of any usable height.
+ */
+export const TOUCH_MARKER_GRAB_PX = 22
+export const TOUCH_MARKER_LANE_PX = 40
+
+/**
+ * The range whose SPAN, rather than one of its handles, is under `xPx` — the
+ * grab for moving a range bodily, length kept. Call it only after `hitMarker`
+ * has answered null: a handle always wins.
+ *
+ * The smallest range under the pointer wins, as `rangeAtTime` picks for a
+ * double click, so a slice inside a bar moves the slice.
+ *
+ * @returns {{ id: string, edge: 'body' }|null}
+ */
+export function hitMarkerBody({ markers, xPx, scrollLeft, pixelsPerSecond }) {
+  if (!markers?.length || !(pixelsPerSecond > 0)) return null
+  const t = scrollLeft + xPx / pixelsPerSecond
+  let best = null
+  for (const m of markers) {
+    if (!isRange(m) || t < m.start || t > m.end) continue
+    if (best === null || m.end - m.start < best.end - best.start) best = m
+  }
+  return best ? { id: best.id, edge: 'body' } : null
+}
+
+/** How far a body drag must travel before it moves anything, in pixels. */
+export const BODY_DRAG_THRESHOLD_PX = 4
+
+/**
  * Whether a pointer at `yPx` is in the marker lane.
  *
  * Takes the gutter height rather than importing RULER_GUTTER_HEIGHT so this

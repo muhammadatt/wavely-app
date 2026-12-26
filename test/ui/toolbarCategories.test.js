@@ -35,7 +35,7 @@ test('every operation sits in its menu, in order', () => {
     edit: [
       'Clipboard: cut', 'Clipboard: copy', 'Clipboard: paste',
       'Clipboard: paste-to-new', 'Clipboard: mix-paste', 'Clipboard: clipboards',
-      'Arrange: select-all', 'Arrange: trim', 'Arrange: markers', 'Arrange: beat-slicer', 'Arrange: silence', 'Arrange: insert-silence',
+      'Arrange: select-all', 'Arrange: trim', 'Arrange: markers', 'Arrange: beat-slicer', 'Arrange: silence', 'Arrange: insert-silence', 'Arrange: remove-silences',
       'Arrange: reverse', 'Arrange: selection-edges',
       'Channels: convert-channels', 'Channels: channel-mixer', 'Channels: invert',
     ],

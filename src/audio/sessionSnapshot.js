@@ -54,7 +54,11 @@ export function snapshotDocument(doc) {
     // keep the file — and without this line it kept the file and dropped
     // exactly the work that made it worth keeping. A marker is four plain
     // fields, so it snapshots as itself.
-    markers: (doc.markers ?? []).map(m => ({ id: m.id, start: m.start, end: m.end, name: m.name })),
+    markers: (doc.markers ?? []).map(m => ({
+      id: m.id, start: m.start, end: m.end, name: m.name,
+      // Only the Beat Slicer's ranges carry a kind; see replaceSlices.
+      ...(m.kind ? { kind: m.kind } : {}),
+    })),
     segments: doc.segments.map(snapshotSegment),
   }
 }
