@@ -15,12 +15,13 @@ import {
 import { pollJob } from '../../src/api/pollJob.js'
 import { createWakeLock } from '../../src/platform/wakeLock.js'
 import { buildManifest } from '../../src/audio/sessionSnapshot.js'
+import { namedSource } from '../helpers/sources.js'
 
 const buf = { duration: 10 }
 const segs = (end = 4) => [
-  { id: 'a', sourceBuffer: buf, sourceBufferId: 'A', sourceStart: 0, sourceEnd: 2, outputStart: 0 },
-  { id: 'b', sourceBuffer: null, duration: 0.5, outputStart: 2 },
-  { id: 'c', sourceBuffer: buf, sourceBufferId: 'B', sourceStart: 3, sourceEnd: end, outputStart: 2.5 },
+  { id: 'a', sourceBufferId: namedSource('A', buf), sourceStart: 0, sourceEnd: 2, outputStart: 0 },
+  { id: 'b', sourceBufferId: null, duration: 0.5, outputStart: 2 },
+  { id: 'c', sourceBufferId: namedSource('B', buf), sourceStart: 3, sourceEnd: end, outputStart: 2.5 },
 ]
 
 const record = (over = {}) => ({

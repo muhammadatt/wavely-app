@@ -12,8 +12,9 @@ import { createBufferStore } from '../../src/platform/bufferStore.js'
 import { openSpillStore } from '../../src/platform/spillStore.js'
 import { removeDeadSpillSessions } from '../../src/platform/spillStore.js'
 import { createResidency } from '../../src/platform/residency.js'
-import { hotBufferIds, documentBufferIds } from '../../src/audio/segmentBuffers.js'
+import { hotBufferIds, documentBufferIds } from '../../src/audio/hotBuffers.js'
 import { createFakeOrigin, createFakeBuffer, fakeAudioBuffer } from '../helpers/fakeOpfs.js'
+import { sourceId } from '../helpers/sources.js'
 
 const BYTES = 1000 * 4 // one mono buffer of 1000 samples
 
@@ -158,7 +159,7 @@ test('closed tabs\' audio is cleared without opening a store; an open tab\'s is 
 })
 
 test('hot buffers, as the editor asks today: all of the active file\'s history, every clipboard, the file being loaded', () => {
-  const seg = id => ({ sourceBuffer: {}, sourceBufferId: id })
+  const seg = id => ({ sourceBufferId: sourceId({}), sourceBufferId: id })
   const documents = [
     { id: 'A', segments: [seg('a1')] },
     { id: 'B', segments: [seg('b1')] },

@@ -8,6 +8,7 @@
  */
 import { v4 as uuidv4 } from 'uuid'
 import { toMono } from './dsp/mono.js'
+import { segmentBuffer } from './sources.js'
 
 export const PEAK_SAMPLES = 256
 
@@ -32,12 +33,15 @@ export function peaksOf(data) {
 /**
  * @param {object[]} segments  the clip; left untouched
  * @param {(length: number, sampleRate: number) => AudioBuffer} makeBuffer  an empty mono buffer
- * @returns {{ segments: object[], peaks: Map<string, object> }}  `peaks`: a peak cache per new buffer id
+ * @returns {{ segments: object[], peaks: Map<string, object>, buffers: Map<string, AudioBuffer> }}
+ *   `buffers`: the new buffers by id, for the caller to store BEFORE the segments are read;
+ *   `peaks`: a peak cache per new buffer id
  */
 export function clipToMono(segments, makeBuffer) {
   const peaks = new Map()
+  const buffers = new Map()
   const out = segments.map((seg) => {
-    const src = seg.sourceBuffer
+    const src = segmentBuffer(seg)
     if (!src || !(src.numberOfChannels > 1)) return seg
     const from = Math.max(0, Math.floor(seg.sourceStart * src.sampleRate))
     const to = Math.min(src.length, Math.ceil(seg.sourceEnd * src.sampleRate))
@@ -51,11 +55,11 @@ export function clipToMono(segments, makeBuffer) {
     const buffer = makeBuffer(mono.length, src.sampleRate)
     buffer.copyToChannel(mono, 0)
     const id = uuidv4()
+    buffers.set(id, buffer)
     peaks.set(id, { samplesPerPx: PEAK_SAMPLES, channels: [peaksOf(mono)] })
     const shift = from / src.sampleRate
     return {
       ...seg,
-      sourceBuffer: buffer,
       sourceBufferId: id,
       // ⚠ NEVER BELOW ZERO: rounding can leave -3e-18, which a source node
       // refuses to start at and a render floors to sample -1, copying nothing.
@@ -63,5 +67,5 @@ export function clipToMono(segments, makeBuffer) {
       sourceEnd: seg.sourceEnd - shift,
     }
   })
-  return { segments: out, peaks }
+  return { segments: out, peaks, buffers }
 }

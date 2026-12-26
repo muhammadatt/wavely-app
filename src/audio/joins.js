@@ -16,6 +16,7 @@
  */
 import { v4 as uuidv4 } from 'uuid'
 import { recalcOutputStarts, getSegmentDuration, getSegmentOutputEnd, sourceChannelData } from './operations.js'
+import { segmentBuffer } from './sources.js'
 import { peaksOf, PEAK_SAMPLES } from './monoClip.js'
 
 /** Length of the crossfade. Reasoned: Cool Edit's default, long enough not to click and too short to hear as a fade. */
@@ -39,8 +40,8 @@ const rise = x => 0.5 - 0.5 * Math.cos(Math.PI * x)
  *   the patch's length). Null when there is nothing to smooth.
  */
 export function joinPatch(a, b, sampleRate, fileChannels) {
-  const A = a.sourceBuffer
-  const B = b.sourceBuffer
+  const A = segmentBuffer(a)
+  const B = segmentBuffer(b)
   if (!A && !B) return null
   for (const buf of [A, B]) {
     if (buf && (buf.sampleRate !== sampleRate || typeof buf.getChannelData !== 'function')) return null
@@ -115,7 +116,7 @@ export function smoothJoins(segments, times, { sampleRate, channels, makeBuffer 
     added.push({ id, buffer, peaks: { samplesPerPx: PEAK_SAMPLES, channels: patch.channels.map(peaksOf) } })
     const pieces = [
       left > 0 ? { ...a, sourceEnd: a.sourceEnd - left / sampleRate } : a,
-      { id: uuidv4(), sourceBuffer: buffer, sourceBufferId: id, sourceStart: 0, sourceEnd: length / sampleRate, outputStart: 0 },
+      { id: uuidv4(), sourceBufferId: id, sourceStart: 0, sourceEnd: length / sampleRate, outputStart: 0 },
       right > 0 ? { ...b, sourceStart: b.sourceStart + right / sampleRate } : b,
     ].filter(seg => getSegmentDuration(seg) > near)
     out = recalcOutputStarts([...out.slice(0, i), ...pieces, ...out.slice(i + 2)])

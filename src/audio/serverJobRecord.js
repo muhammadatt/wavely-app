@@ -20,7 +20,7 @@ export const RECORD_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 /** A timeline's identity: which audio plays, from where, in what order. */
 export function timelineKey(segments) {
-  return JSON.stringify((segments ?? []).map(s => s.sourceBuffer === null || s.silence
+  return JSON.stringify((segments ?? []).map(s => s.sourceBufferId == null || s.silence
     ? ['s', round(s.duration)]
     : [s.sourceBufferId, round(s.sourceStart), round(s.sourceEnd)]))
 }

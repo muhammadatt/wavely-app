@@ -21,13 +21,13 @@
  */
 
 /** Bump when the manifest's shape changes; older manifests are ignored. */
-import { audioSegment } from './operations.js'
+import { audioSegment, silenceSegment } from './operations.js'
 
 export const MANIFEST_VERSION = 1
 
-/** One segment, without its AudioBuffer: silence keeps its duration, audio its buffer id. */
+/** One segment as stored: silence keeps its duration, audio its buffer id. */
 function snapshotSegment(seg) {
-  if (seg.sourceBuffer === null || !seg.sourceBufferId) {
+  if (!seg.sourceBufferId) {
     return { id: seg.id, silence: true, duration: seg.duration, outputStart: seg.outputStart }
   }
   return {
@@ -127,13 +127,12 @@ export function isRestorableManifest(m) {
 export function restoreSegments(snapshot, buffers) {
   return snapshot.segments.map((seg) => {
     if (seg.silence) {
-      return { id: seg.id, sourceBuffer: null, duration: seg.duration, outputStart: seg.outputStart }
+      return silenceSegment({ id: seg.id, duration: seg.duration, outputStart: seg.outputStart })
     }
     const buffer = buffers.get(seg.sourceBufferId)
     if (!buffer) throw new Error(`missing buffer ${seg.sourceBufferId}`)
     return audioSegment({
       id: seg.id,
-      buffer,
       bufferId: seg.sourceBufferId,
       sourceStart: seg.sourceStart,
       // Re-decoding at another rate can make the buffer a few samples shorter.

@@ -23,6 +23,7 @@ import {
   inputAlignDbFor, gatedRmsFromBlocks, alignDbForRms,
   ALIGN_TARGET_DBFS, ALIGN_MAX_DB,
 } from '../../src/audio/dsp/inputAlign.js'
+import { sourceId } from '../helpers/sources.js'
 
 const SR = 44100
 
@@ -33,13 +34,13 @@ function segment(samples, { outputStart = 0, sourceStart = 0 } = {}) {
     outputStart,
     sourceStart,
     sourceEnd: sourceStart + samples.length / SR,
-    sourceBuffer: buffer([samples]),
+    sourceBufferId: sourceId(buffer([samples])),
   }
 }
 
 /** A SilenceSegment: no source buffer, an explicit duration. */
 const silence = (duration, outputStart) => ({
-  outputStart, duration, sourceBuffer: null, sourceStart: 0, sourceEnd: 0,
+  outputStart, duration, sourceBufferId: null, sourceStart: 0, sourceEnd: 0,
 })
 
 function speech(seconds, peakDbfs, seed = 99) {
@@ -137,7 +138,7 @@ test('the segment walk sums channels as the mono tap does', () => {
     outputStart: 0,
     sourceStart: 0,
     sourceEnd: x.length / SR,
-    sourceBuffer: buffer([x, flipped]),
+    sourceBufferId: sourceId(buffer([x, flipped])),
   }
   assert.equal(regionAlignDb([seg], 0, x.length / SR, SR, 2), 0)
 
@@ -145,7 +146,7 @@ test('the segment walk sums channels as the mono tap does', () => {
     outputStart: 0,
     sourceStart: 0,
     sourceEnd: x.length / SR,
-    sourceBuffer: buffer([x, new Float32Array(x.length)]),
+    sourceBufferId: sourceId(buffer([x, new Float32Array(x.length)])),
   }
   const oneSided = regionAlignDb([dead], 0, x.length / SR, SR, 2)
   const mono = regionAlignDb([segment(x)], 0, x.length / SR, SR, 1)

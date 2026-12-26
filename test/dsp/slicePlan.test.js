@@ -16,6 +16,8 @@ import {
   sanitizeFileName} from '../../src/audio/slicePlan.js'
 import { createMarker } from '../../src/audio/markers.js'
 import { getTimelineDuration } from '../../src/audio/operations.js'
+import { namedSource } from '../helpers/sources.js'
+import { segmentBuffer } from '../../src/audio/sources.js'
 
 /** A ten-second document over one buffer. */
 function doc(markers, { duration = 10, name = 'chapter-03.wav', ...rest } = {}) {
@@ -27,7 +29,7 @@ function doc(markers, { duration = 10, name = 'chapter-03.wav', ...rest } = {}) 
     markers,
     currentFile: { name, duration, sampleRate: 48000, channels: 1 },
     segments: [{
-      id: 's', sourceBuffer: buffer, sourceBufferId: 'b',
+      id: 's', sourceBufferId: namedSource('b', buffer),
       sourceStart: 0, sourceEnd: duration, outputStart: 0,
     }],
     ...rest,
@@ -132,8 +134,8 @@ test('a slice is shaped like a document, which is what export consumes', () => {
 
 test('the source buffer is shared, not copied', () => {
   const d = doc([range(2, 5)])
-  const original = d.segments[0].sourceBuffer
-  assert.equal(sliceDocuments(d)[0].segments[0].sourceBuffer, original)
+  const original = segmentBuffer(d.segments[0])
+  assert.equal(segmentBuffer(sliceDocuments(d)[0].segments[0]), original)
 })
 
 test('an explicit prefix overrides the file stem', () => {
@@ -263,7 +265,7 @@ function planSegments() {
     duration: 10, getChannelData: () => data,
   }
   return [{
-    id: 's', sourceBuffer: buffer, sourceBufferId: 'b',
+    id: 's', sourceBufferId: namedSource('b', buffer),
     sourceStart: 0, sourceEnd: 10, outputStart: 0,
   }]
 }

@@ -28,6 +28,7 @@
  */
 
 import { getSegmentDuration, sourceChannelData } from './operations.js'
+import { isSilence, sourceBuffer } from './sources.js'
 import { ALIGN_GATE_RANGE_DB } from './dsp/inputAlign.js'
 import { getFFT } from './dsp/fft.js'
 import { magnitudeResponseDb } from './dsp/biquad.js'
@@ -42,7 +43,7 @@ export const BAND_SPECTRUM_FFT = 2048
 function indexSegments(segments) {
   const idx = []
   for (const seg of segments) {
-    if (seg.sourceBuffer === null) continue
+    if (isSilence(seg)) continue
     idx.push({ seg, start: seg.outputStart, end: seg.outputStart + getSegmentDuration(seg) })
   }
   idx.sort((a, b) => a.start - b.start)
@@ -67,7 +68,7 @@ function readChannel(index, ch, t0, n, sampleRate, out) {
     const srcStart = Math.floor((seg.sourceStart + (overlapStart - start)) * sampleRate)
     const count = Math.floor((overlapEnd - overlapStart) * sampleRate)
     const outBase = Math.floor((overlapStart - t0) * sampleRate)
-    const src = sourceChannelData(seg.sourceBuffer, ch)
+    const src = sourceChannelData(sourceBuffer(seg.sourceBufferId), ch)
     const m = Math.min(count, src.length - srcStart)
     for (let i = 0; i < m; i++) {
       const at = outBase + i

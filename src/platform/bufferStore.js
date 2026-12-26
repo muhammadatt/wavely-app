@@ -4,7 +4,7 @@
  *
  *   put / delete / has / meta / ids      registration; sync
  *   read(id, channel, start, length)     samples of any buffer, resident or not
- *   resident(id)                         the AudioBuffer, or a placeholder
+ *   buffer(id)                           the AudioBuffer; throws while it is out of memory
  *   ensureResident / pin / persist / evict / setHot / trim     residency
  *   stats, on('stats' | 'evicted' | 'loaded' | 'lost')         reporting
  *
@@ -25,9 +25,10 @@
  * - The first write the disk refuses stops further writes for the visit
  *   (`diskState` 'full' or 'failed'); what is already on disk stays readable.
  *
- * ⚠ NOTHING IN THE EDITOR EVICTS YET. Segments, undo steps and clipboards hold
- * their AudioBuffer directly, so dropping the store's reference would free
- * nothing; the placeholder swap that fixes that is step 3 of the design.
+ * NOTHING ELSE HOLDS A BUFFER. Segments, undo steps and clipboards name their
+ * audio by id (docs/disk-backed-audio-stage-2.md, step 1) and read it through
+ * `buffer(id)` (audio/sources.js), so dropping the store's reference is what
+ * frees the memory.
  *
  * ON DISK: float32, one channel after another, no header — channel c, sample
  * n at byte (c * length + n) * 4.
@@ -72,22 +73,6 @@ function abortError() {
   const err = new Error('The load was abandoned')
   err.name = 'AbortError'
   return err
-}
-
-/** What stands in for an evicted buffer: its shape, and no samples. */
-function placeholderFor(id, meta) {
-  const refuse = () => { throw new EvictedBufferError(id) }
-  return Object.freeze({
-    evicted: true,
-    bufferId: id,
-    sampleRate: meta.sampleRate,
-    numberOfChannels: meta.channels,
-    length: meta.length,
-    duration: meta.length / meta.sampleRate,
-    getChannelData: refuse,
-    copyFromChannel: refuse,
-    copyToChannel: refuse,
-  })
 }
 
 const defaultCreateBuffer = ({ length, numberOfChannels, sampleRate }) =>
@@ -154,7 +139,6 @@ export function createBufferStore({
     return {
       id,
       buffer,
-      placeholder: null,
       meta: {
         sampleRate: buffer.sampleRate,
         channels: buffer.numberOfChannels,
@@ -220,9 +204,8 @@ export function createBufferStore({
     // Re-checked after the write: it may have been pinned or made hot meanwhile.
     if (entry.deleted || entry.pins > 0 || hot.has(entry.id)) return false
     entry.buffer = null
-    entry.placeholder = placeholderFor(entry.id, entry.meta)
     account({ resident: -entry.meta.bytes })
-    emit('evicted', { id: entry.id, placeholder: entry.placeholder })
+    emit('evicted', { id: entry.id })
     return true
   }
 
@@ -266,7 +249,6 @@ export function createBufferStore({
     if (signal?.aborted) throw abortError()
     if (entry.deleted) return
     entry.buffer = buffer
-    entry.placeholder = null
     entry.touched = ++touchSeq
     account({ resident: meta.bytes })
     emit('loaded', { id: entry.id, buffer })
@@ -294,7 +276,6 @@ export function createBufferStore({
     put(id, buffer) {
       if (!id) throw new TypeError('bufferStore.put: an id is required')
       if (!buffer) throw new TypeError(`bufferStore.put: no buffer given for "${id}"`)
-      if (buffer.evicted) throw new TypeError(`bufferStore.put: "${id}" was given a placeholder, not audio`)
       const prev = entries.get(id)
       if (prev?.buffer === buffer) return
       // A replaced buffer's disk copy is removed before the new one can be written.
@@ -381,13 +362,16 @@ export function createBufferStore({
 
     // ── Residency ───────────────────────────────────────────────────────────
     /**
-     * The buffer to hand to playback and renders. For an evicted buffer, a
-     * frozen placeholder with the same shape whose samples cannot be read
-     * (`evicted: true`). Undefined when the id is unknown.
+     * The AudioBuffer to hand to playback and renders. Throws an
+     * EvictedBufferError while the audio is out of memory (load it first with
+     * `ensureResident`, or check `meta(id).resident`). Undefined when the id is
+     * unknown.
      */
-    resident(id) {
+    buffer(id) {
       const entry = entries.get(id)
-      return entry ? (entry.buffer ?? entry.placeholder) : undefined
+      if (!entry) return undefined
+      if (!entry.buffer) throw new EvictedBufferError(id)
+      return entry.buffer
     },
 
     /**

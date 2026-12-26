@@ -1,4 +1,5 @@
 import { getSegmentOutputEnd } from './operations.js'
+import { segmentBuffer } from './sources.js'
 
 /**
  * Peak envelope of the timeline over a span of seconds, one value per column.
@@ -53,7 +54,7 @@ export function readTimelineEnvelope(segments, startSec, seconds, columns, out) 
     for (let j = cursor; j < segments.length; j++) {
       const seg = segments[j]
       if (seg.outputStart >= t1) break
-      const buf = seg.sourceBuffer
+      const buf = segmentBuffer(seg)
       if (buf === null) continue
 
       const sr = buf.sampleRate

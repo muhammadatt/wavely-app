@@ -5,6 +5,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { register } from 'node:module'
+import { namedSource } from '../helpers/sources.js'
+import { segmentBuffer } from '../../src/audio/sources.js'
 
 const HOOKS = `
 const SRC = ${JSON.stringify(new URL('../../src/', import.meta.url).href)}
@@ -53,7 +55,7 @@ class FakeBuffer {
 }
 const ctx = { createBuffer: (n, len) => new FakeBuffer(Array.from({ length: n }, () => new Float32Array(len))) }
 const stereo = () => new FakeBuffer([new Float32Array(SR).fill(0.5), new Float32Array(SR).fill(-0.25)])
-const seg = b => [{ id: 's', sourceBuffer: b, sourceBufferId: 'b', sourceStart: 0, sourceEnd: 1, outputStart: 0 }]
+const seg = b => [{ id: 's', sourceBufferId: namedSource('b', b), sourceStart: 0, sourceEnd: 1, outputStart: 0 }]
 
 test('the mix averages, and one side is taken as it is', () => {
   const make = () => [Float32Array.of(1, 0.5), Float32Array.of(1, -0.5)]
@@ -84,7 +86,7 @@ test('converting sets the channel count, and undo / redo carry it', async () => 
   assert.equal(editor.state.currentFile.channels, 1)
   editor.undo()
   assert.equal(editor.state.currentFile.channels, 2)
-  assert.equal(editor.state.segments[0].sourceBuffer.numberOfChannels, 2)
+  assert.equal(segmentBuffer(editor.state.segments[0]).numberOfChannels, 2)
   editor.redo()
   assert.equal(editor.state.currentFile.channels, 1)
 })
@@ -109,17 +111,17 @@ test('a stereo clip pasted into a mono file is mixed, and stays stereo on the cl
   assert.equal(editor.performPaste(1), true)
 
   const pasted = editor.state.segments.at(-1)
-  assert.equal(pasted.sourceBuffer.numberOfChannels, 1)
-  assert.equal(pasted.sourceBuffer.length, SR / 2, 'only the part that plays is kept')
+  assert.equal(segmentBuffer(pasted).numberOfChannels, 1)
+  assert.equal(segmentBuffer(pasted).length, SR / 2, 'only the part that plays is kept')
   assert.ok(editor.getPeakCache(pasted.sourceBufferId))
-  assert.equal(editor.getBuffer(pasted.sourceBufferId), pasted.sourceBuffer)
+  assert.equal('sourceBuffer' in pasted, false, 'the segment names its audio, and the store holds it')
   const [out] = renderRegionToBuffer(editor.state.segments, 0, 1.5, SR, 1)
   assert.ok(Math.abs(out[1000 + 100] - (0.35 - 0.5) / 2) < 1e-6)
   assert.ok(Math.abs(ramp.data[0][350] - 0.35) < 1e-6, 'the source is untouched')
 
   editor.createDocument('stereo2.wav', stereo())
   editor.performPaste(0)
-  assert.equal(editor.state.segments[0].sourceBuffer, ramp)
+  assert.equal(segmentBuffer(editor.state.segments[0]), ramp)
 })
 
 test('a restored file is as wide as its widest clip', () => {
@@ -142,7 +144,7 @@ test('mono to stereo is the count alone: no new audio, both sides equal, undoabl
   assert.equal(editor.performMakeStereo(), false, 'already stereo')
   const { state } = editor
   assert.equal(state.currentFile.channels, 2)
-  assert.equal(state.segments[0].sourceBuffer, mono)
+  assert.equal(segmentBuffer(state.segments[0]), mono)
   const [l, r] = renderRegionToBuffer(state.segments, 0, 1, SR, 2)
   assert.deepEqual(l, r)
   assert.equal(l[7], mono.data[0][7])
@@ -179,9 +181,11 @@ test('a pasted clip never starts below zero, whatever its cut time rounds to', a
   const buffer = chans => Object.assign(new FakeBuffer(chans), { sampleRate: rate })
   const src = buffer([new Float32Array(rate * 2).fill(0.5), new Float32Array(rate * 2).fill(0.5)])
   for (const at of [0.028999999999999998, 0.09899999999999999]) {
-    const { segments: [s] } = clipToMono(
-      [{ sourceBuffer: src, sourceBufferId: 's', sourceStart: at, sourceEnd: at + 1, outputStart: 0 }],
+    const { segments: [s], buffers } = clipToMono(
+      [{ sourceBufferId: namedSource('s', src), sourceStart: at, sourceEnd: at + 1, outputStart: 0 }],
       n => buffer([new Float32Array(n)]))
+    // The caller stores the new buffers before the segments are read.
+    for (const [id, made] of buffers) namedSource(id, made)
     assert.ok(s.sourceStart >= 0, `${at} -> ${s.sourceStart}`)
     const [out] = renderRegionToBuffer([s], 0, 1, rate, 1)
     assert.equal(out[1000], 0.5)

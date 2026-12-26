@@ -18,6 +18,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { startPlayback, stopPlayback, setPlaybackLoop, setPlaybackRegion } from '../../src/audio/playback.js'
 import { getEffectChain } from '../../src/audio/effectChain.js'
+import { namedSource } from '../helpers/sources.js'
 
 // ── Fakes ───────────────────────────────────────────────────────────────────
 
@@ -82,8 +83,7 @@ function makeSegments(duration = 10) {
     outputStart: 0,
     sourceStart: 0,
     sourceEnd: duration,
-    sourceBuffer: { duration, numberOfChannels: 1, sampleRate: 48000 },
-    sourceBufferId: 'buf-1',
+    sourceBufferId: namedSource('buf-1', { duration, numberOfChannels: 1, sampleRate: 48000 }),
   }]
 }
 

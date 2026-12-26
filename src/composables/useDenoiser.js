@@ -580,6 +580,7 @@ const copies = pluginCopies((copy, life) => {
               pin.check()
               return renderUpstream(
                 effect.id, segments, a, b,
+                segs => renderRegionToBuffer(segs, a, b, sampleRate, channels),
                 (k, m, label) => { learningStep.value = n > 1 ? `${label} · ${i + 1}/${n}` : label },
               )
             },
@@ -813,18 +814,21 @@ const copies = pluginCopies((copy, life) => {
           const segments = state.segments
           const { sampleRate, channels } = file
           const parts = []
+          const readSpan = sp => segs => renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels)
           for (const sp of spans) {
-            let segs = segments
             if (upstreamDefs(effect.id).length > 0) {
+              let part
               try {
-                segs = await renderUpstream(effect.id, segments, sp.start, sp.end)
+                part = await renderUpstream(effect.id, segments, sp.start, sp.end, readSpan(sp))
               } catch (err) {
                 if (my === seq) console.error('Room decay sample through the chain failed:', err)
                 return false
               }
               if (my !== seq) return false
+              parts.push(part)
+            } else {
+              parts.push(readSpan(sp)(segments))
             }
-            parts.push(renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels))
           }
           const mono = monoOf(parts)
           decayKey = key
@@ -886,11 +890,14 @@ const copies = pluginCopies((copy, life) => {
               parts = []
               try {
                 for (const sp of spans) {
-                  const segs = await renderUpstream(effect.id, segments, sp.start, sp.end)
+                  const part = await renderUpstream(
+                    effect.id, segments, sp.start, sp.end,
+                    segs => renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels),
+                  )
                   // Superseded (a setting, the region, the file or a slot ahead
                   // moved): the newer call renders its own.
                   if (my !== seq) return
-                  parts.push(renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels))
+                  parts.push(part)
                 }
               } catch (err) {
                 if (my !== seq) return

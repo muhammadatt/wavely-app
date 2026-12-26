@@ -10,6 +10,7 @@ import {
   audioKey,
 } from '../../src/audio/spectrogramTiles.js'
 import { spectralTicks } from '../../src/audio/spectralTicks.js'
+import { sourceId } from '../helpers/sources.js'
 
 const SR = 44100
 const N = specFftSize(SR)
@@ -93,9 +94,9 @@ test('frames are read through the timeline: cuts, silence and the ends of the fi
   const sr = 100
   // 2 s from 3 s of the source, 1 s of silence, then the source's first second.
   const segments = [
-    { sourceBuffer: buffer, sourceStart: 3, sourceEnd: 5, outputStart: 0 },
-    { sourceBuffer: null, duration: 1, outputStart: 2 },
-    { sourceBuffer: buffer, sourceStart: 0, sourceEnd: 1, outputStart: 3 },
+    { sourceBufferId: sourceId(buffer), sourceStart: 3, sourceEnd: 5, outputStart: 0 },
+    { sourceBufferId: null, duration: 1, outputStart: 2 },
+    { sourceBufferId: sourceId(buffer), sourceStart: 0, sourceEnd: 1, outputStart: 3 },
   ]
   const out = new Float32Array(8)
   readTimeline(segments, sr, 0, 198, out, 0, 8)
@@ -145,9 +146,9 @@ test('bytes read back as dB, and brightness is whole steps inside its range', ()
 })
 
 test('the audio key changes when an edge moves by one sample', () => {
-  const seg = (start, end) => [{ sourceBufferId: 'a', sourceBuffer: {}, sourceStart: start, sourceEnd: end }]
+  const seg = (start, end) => [{ sourceBufferId: 'a', sourceStart: start, sourceEnd: end }]
   assert.notEqual(audioKey(seg(0, 1)), audioKey(seg(1 / 48000, 1)))
   assert.equal(audioKey(seg(0.5, 1)), audioKey(seg(0.5, 1)))
-  const gap = d => [{ sourceBuffer: null, silence: true, duration: d }]
+  const gap = d => [{ sourceBufferId: null, silence: true, duration: d }]
   assert.notEqual(audioKey(gap(1)), audioKey(gap(1 + 1 / 48000)))
 })

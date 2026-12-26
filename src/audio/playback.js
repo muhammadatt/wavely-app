@@ -1,4 +1,5 @@
 import { getSegmentDuration } from './operations.js'
+import { isSilence, sourceBuffer, sourceInfo } from './sources.js'
 import { getEffectChain, getEffectChainIfExists } from './effectChain.js'
 import { setPlaybackAudioSession } from '../platform/audioSession.js'
 
@@ -108,13 +109,14 @@ function scheduleSegments(segments, from, to, at, audioContext, pass) {
     if (segEnd <= from) continue
     if (seg.outputStart >= to) continue
 
-    if (seg.sourceBuffer === null) {
+    if (isSilence(seg)) {
       // Silence segment — don't schedule any node
       continue
     }
 
+    const buffer = sourceBuffer(seg.sourceBufferId)
     const node = audioContext.createBufferSource()
-    node.buffer = seg.sourceBuffer
+    node.buffer = buffer
     // ⚠ ALWAYS THROUGH THE CHAIN, CREATING IT IF NEED BE. Sources used to go
     // straight to the destination when no chain existed yet, and a node keeps
     // the connection it was started with — so the first plugin opened while
@@ -130,7 +132,7 @@ function scheduleSegments(segments, from, to, at, audioContext, pass) {
     const playLen = Math.min(segEnd, to) - Math.max(seg.outputStart, from)
     // A sliver shorter than the seam guard (a float's worth of audio left
     // before `to`) has nothing to play, and a negative duration throws.
-    const nodeLen = playLen - SEAM_GUARD_SAMPLES / seg.sourceBuffer.sampleRate
+    const nodeLen = playLen - SEAM_GUARD_SAMPLES / buffer.sampleRate
     if (nodeLen <= 0) continue
 
     // Disconnect on end rather than only when the tracking array is pruned:
@@ -553,7 +555,7 @@ function startSilenceFeed(audioContext, segments, at) {
   if (typeof audioContext.createConstantSource !== 'function') return
   let channels = 1
   for (const seg of segments) {
-    channels = Math.max(channels, seg.sourceBuffer?.numberOfChannels ?? 1)
+    channels = Math.max(channels, sourceInfo(seg.sourceBufferId)?.channels ?? 1)
   }
   const source = audioContext.createConstantSource()
   source.offset.value = 0

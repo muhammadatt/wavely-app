@@ -19,6 +19,7 @@ import { SHAPER_CURVES, SHAPER_REF_THD, sineThd, unitDriveU } from '../../src/au
 import { JilesAtherton, hysteresisSineResponse, hysteresisSmallGain } from '../../src/audio/dsp/hysteresis.js'
 import { EMPHASIS_CORNER_HZ, EMPHASIS_MAX_DB, EMPHASIS_DEFAULT } from '../../src/audio/la2aProcessor.js'
 import { BiquadCascade, highpass, lowpass, peaking, magnitudeResponseDb } from '../../src/audio/dsp/biquad.js'
+import { sourceId } from '../helpers/sources.js'
 
 const L = SAT_BENCH_LATENCY_SAMPLES
 
@@ -483,7 +484,7 @@ test('VOICED keeps an exciter out of sibilants and pauses; FULL excites the "s"'
 test('calibration: a band’s reference peak is its gated level plus crest', () => {
   const sr = 44100
   const { x } = makeRichSpeech(sr, { seconds: 4 })
-  const seg = [{ outputStart: 0, sourceStart: 0, sourceEnd: x.length / sr, sourceBuffer: { numberOfChannels: 1, getChannelData: () => x } }]
+  const seg = [{ outputStart: 0, sourceStart: 0, sourceEnd: x.length / sr, sourceBufferId: sourceId({ numberOfChannels: 1, getChannelData: () => x }) }]
   const s = measureBandSpectrum(seg, 0, x.length / sr, sr, 1)
   const full = bandRefPeakDb(s, 20, 20000)
   assert.ok(Math.abs(full - (s.gatedRmsDb + SAT_REF_CREST_DB)) < 0.2, `full ${full} vs gated ${s.gatedRmsDb}`)
@@ -492,7 +493,7 @@ test('calibration: a band’s reference peak is its gated level plus crest', () 
   assert.ok(hf < full - 10 && lo < full, `3k+ ${hf.toFixed(1)}, 80–500 ${lo.toFixed(1)}, full ${full.toFixed(1)}`)
   assert.ok(Math.abs(voicingOffsetDb(s) - (s.gatedRmsDb + 20)) < 1e-9)
   // A silent region measures nothing, and the fallback is the nominal point.
-  const quiet = [{ ...seg[0], sourceBuffer: { numberOfChannels: 1, getChannelData: () => new Float32Array(x.length) } }]
+  const quiet = [{ ...seg[0], sourceBufferId: sourceId({ numberOfChannels: 1, getChannelData: () => new Float32Array(x.length) }) }]
   assert.equal(measureBandSpectrum(quiet, 0, x.length / sr, sr, 1), null)
   assert.equal(bandRefPeakDb(null, 3000, 20000), -8)
 })
@@ -504,9 +505,9 @@ test('analysis: channels are measured apart, never summed', () => {
   const silent = new Float32Array(x.length)
   const stereo = (l, r) => [{
     outputStart: 0, sourceStart: 0, sourceEnd: x.length / sr,
-    sourceBuffer: { numberOfChannels: 2, getChannelData: ch => (ch === 0 ? l : r) },
+    sourceBufferId: sourceId({ numberOfChannels: 2, getChannelData: ch => (ch === 0 ? l : r) }),
   }]
-  const mono = measureBandSpectrum([{ outputStart: 0, sourceStart: 0, sourceEnd: x.length / sr, sourceBuffer: { numberOfChannels: 1, getChannelData: () => x } }], 0, x.length / sr, sr, 1)
+  const mono = measureBandSpectrum([{ outputStart: 0, sourceStart: 0, sourceEnd: x.length / sr, sourceBufferId: sourceId({ numberOfChannels: 1, getChannelData: () => x }) }], 0, x.length / sr, sr, 1)
   // Opposite phase on both sides: a mono sum would cancel to null.
   const anti = measureBandSpectrum(stereo(x, neg), 0, x.length / sr, sr, 2)
   assert.ok(anti, 'opposite-phase stereo must not cancel')
@@ -520,7 +521,7 @@ test('analysis: channels are measured apart, never summed', () => {
 test('analysis: a long file is sampled, not scanned, and agrees with the full read', () => {
   const sr = 44100
   const { x } = makeRichSpeech(sr, { seconds: 8 })
-  const seg = [{ outputStart: 0, sourceStart: 0, sourceEnd: x.length / sr, sourceBuffer: { numberOfChannels: 1, getChannelData: () => x } }]
+  const seg = [{ outputStart: 0, sourceStart: 0, sourceEnd: x.length / sr, sourceBufferId: sourceId({ numberOfChannels: 1, getChannelData: () => x }) }]
   const full = measureBandSpectrum(seg, 0, x.length / sr, sr, 1)
   const sampled = measureBandSpectrum(seg, 0, x.length / sr, sr, 1, { maxRmsBlocks: 32 })
   assert.ok(Math.abs(full.gatedRmsDb - sampled.gatedRmsDb) < 1.5, `${full.gatedRmsDb} vs ${sampled.gatedRmsDb}`)

@@ -175,8 +175,8 @@ export function useSessionAutosave() {
    * Resolves the buffer's description, or null when it was skipped.
    */
   async function storeBuffer(id) {
-    const buffer = editor.bufferPool.get(id)
-    if (!buffer) return null
+    const meta = editor.bufferStore.meta(id)
+    if (!meta) return null
     const file = editor.getBufferSourceFile(id)
     if (file) {
       try {
@@ -190,11 +190,10 @@ export function useSessionAutosave() {
     try {
       // Moved to disk by the buffer store (another tab's file): copied from
       // there a chunk at a time, never loaded back whole.
-      if (buffer.evicted) {
-        const meta = editor.bufferStore.meta(id)
+      if (!meta.resident) {
         return await store.writePcmFrom(id, meta, (c, start, n) => editor.bufferStore.read(id, c, start, n))
       }
-      return await store.writePcm(id, buffer)
+      return await store.writePcm(id, editor.bufferPool.get(id))
     } catch (err) {
       if (err?.name === 'QuotaExceededError') throw err
       console.warn(`Couldn't back up buffer ${id}:`, err)

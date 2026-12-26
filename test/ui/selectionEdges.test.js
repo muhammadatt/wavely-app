@@ -5,6 +5,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { register } from 'node:module'
+import { namedSource } from '../helpers/sources.js'
+import { segmentBuffer } from '../../src/audio/sources.js'
 
 const HOOKS = `
 const SRC = ${JSON.stringify(new URL('../../src/', import.meta.url).href)}
@@ -140,7 +142,7 @@ test('a render has no hole between pieces that meet off the sample grid', () => 
   let at = 0
   for (let k = 0; k < 40; k++) {
     const dur = 0.0101 + k * 0.000123
-    segs.push({ id: String(k), sourceBuffer: ones, sourceBufferId: 'o', sourceStart: 0.1, sourceEnd: 0.1 + dur, outputStart: at })
+    segs.push({ id: String(k), sourceBufferId: namedSource('o', ones), sourceStart: 0.1, sourceEnd: 0.1 + dur, outputStart: at })
     at += dur
   }
   const [x] = renderRegionToBuffer(segs, 0, at, SR, 1)
@@ -171,7 +173,7 @@ test('zero crossings: nearest, one way, and stepping off the one it is on', () =
 
 test('zero crossings: none in a steady offset, any point of silence, and an inverted side', () => {
   const opts = { sampleRate: SR, duration: 1 }
-  const seg = b => [{ id: 's', sourceBuffer: b, sourceBufferId: 'b', sourceStart: 0, sourceEnd: 1, outputStart: 0 }]
+  const seg = b => [{ id: 's', sourceBufferId: namedSource('b', b), sourceStart: 0, sourceEnd: 1, outputStart: 0 }]
   assert.equal(zeroCrossingNear(seg(new FakeBuffer([new Float32Array(SR).fill(0.2)])), 0.5, 'nearest', opts), null)
   assert.equal(zeroCrossingNear(seg(new FakeBuffer([new Float32Array(SR)])), 0.5, 'nearest', opts), 0.5)
   const flipped = seg(new FakeBuffer([sine(SR), sine(SR, -0.5)]))
@@ -246,7 +248,7 @@ test('channel mixer: every preset, and the source is never written to', () => {
   assert.deepEqual(run('invert-right'), [0.5, -0.25, 0.5])
   assert.deepEqual(run('narrow'), [0.4375, 0.3125, 0.4375])
   assert.deepEqual(run('wide'), [0.5625, 0.1875, 0.5625])
-  assert.equal(editor.state.segments[0].sourceBuffer.data[0][9], 0.5)
+  assert.equal(segmentBuffer(editor.state.segments[0]).data[0][9], 0.5)
 })
 
 test('a custom mono mix takes the shares it is given', () => {

@@ -1,4 +1,5 @@
 import { getSegmentDuration, sourceChannelData } from './operations.js'
+import { isSilence, sourceBuffer } from './sources.js'
 import {
   ALIGN_BLOCK_MS, alignDbForRms, gatedRmsFromBlocks,
 } from './dsp/inputAlign.js'
@@ -192,7 +193,7 @@ export function regionPeakDb(segments, start, end, sampleRate, channels) {
     const dur = getSegmentDuration(seg)
     const segEnd = seg.outputStart + dur
     if (segEnd <= start || seg.outputStart >= end) continue
-    if (seg.sourceBuffer === null) continue // silence
+    if (isSilence(seg)) continue // silence
 
     const overlapStart = Math.max(start, seg.outputStart)
     const overlapEnd = Math.min(end, segEnd)
@@ -201,7 +202,7 @@ export function regionPeakDb(segments, start, end, sampleRate, channels) {
     const copySamples = Math.floor((overlapEnd - overlapStart) * sampleRate)
 
     for (let ch = 0; ch < channels; ch++) {
-      const srcData = sourceChannelData(seg.sourceBuffer, ch)
+      const srcData = sourceChannelData(sourceBuffer(seg.sourceBufferId), ch)
       const n = Math.min(copySamples, srcData.length - sourceSampleStart)
       for (let i = 0; i < n; i++) {
         const v = srcData[sourceSampleStart + i]
@@ -268,7 +269,7 @@ export function regionAlignDb(segments, start, end, sampleRate, channels) {
       const dur = getSegmentDuration(seg)
       const segEnd = seg.outputStart + dur
       if (segEnd <= tStart || seg.outputStart >= tEnd) continue
-      if (seg.sourceBuffer === null) continue // silence: contributes zero
+      if (isSilence(seg)) continue // silence: contributes zero
 
       const overlapStart = Math.max(tStart, seg.outputStart)
       const overlapEnd = Math.min(tEnd, segEnd)
@@ -279,7 +280,7 @@ export function regionAlignDb(segments, start, end, sampleRate, channels) {
       const outBase = Math.floor((overlapStart - start) * sampleRate) - blockStart
 
       for (let ch = 0; ch < channels; ch++) {
-        const srcData = sourceChannelData(seg.sourceBuffer, ch)
+        const srcData = sourceChannelData(sourceBuffer(seg.sourceBufferId), ch)
         const n = Math.min(copySamples, srcData.length - sourceSampleStart)
         for (let i = 0; i < n; i++) {
           const at = outBase + i

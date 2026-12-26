@@ -1,4 +1,5 @@
 import { getSegmentDuration } from './operations.js'
+import { isSilence, segmentBuffer, sourceBuffer, sourceInfo } from './sources.js'
 
 /**
  * Waveform Canvas Renderer
@@ -73,7 +74,7 @@ const LANE_LABELS = ['L', 'R']
  * is small enough that scanning it directly every frame is still cheap.
  */
 function getSegmentPeaksForRange(segment, peakCaches, startPx, endPx, samplesPerPx, sampleRate, channelIndex = 0) {
-  if (segment.sourceBuffer === null) {
+  if (isSilence(segment)) {
     // Silence — return flat line
     const count = endPx - startPx
     const result = []
@@ -91,11 +92,11 @@ function getSegmentPeaksForRange(segment, peakCaches, startPx, endPx, samplesPer
   // server-processed mono result dropped into a stereo file, say. Fall back to
   // its last channel so that segment still draws in both lanes rather than
   // vanishing from the right one.
-  const bufferCh = Math.min(channelIndex, segment.sourceBuffer.numberOfChannels - 1)
+  const bufferCh = Math.min(channelIndex, sourceInfo(bufferId).channels - 1)
 
   const useRaw = !cache || samplesPerPx < cache.samplesPerPx
   if (useRaw) {
-    const channelData = segment.sourceBuffer.getChannelData(bufferCh)
+    const channelData = sourceBuffer(bufferId).getChannelData(bufferCh)
     const totalSamples = channelData.length
     const result = []
     for (let px = startPx; px < endPx; px++) {
@@ -900,7 +901,7 @@ export function waveColumns(segments, peakCacheMap, sampleRate, totalDuration, c
   if (!(totalDuration > 0) || !sampleRate || columns <= 0) return out
   const colDur = totalDuration / columns
   for (const seg of segments) {
-    const buf = seg.sourceBuffer
+    const buf = segmentBuffer(seg)
     if (!buf) continue // silence
     const segStart = seg.outputStart
     const segEnd = segStart + getSegmentDuration(seg)

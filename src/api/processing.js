@@ -78,7 +78,7 @@ export async function processAudioOnServer({
  */
 async function renderTimelineToWavBlob(segments, sampleRate, channels) {
   const duration = segments.reduce((sum, seg) => {
-    return sum + (seg.sourceBuffer === null ? seg.duration : seg.sourceEnd - seg.sourceStart)
+    return sum + (seg.sourceBufferId == null ? seg.duration : seg.sourceEnd - seg.sourceStart)
   }, 0)
 
   const channelData = await renderRegionToBuffer(segments, 0, duration, sampleRate, channels)

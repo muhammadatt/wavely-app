@@ -10,6 +10,7 @@ import {
   onContextStopped,
 } from '../../src/platform/audioSession.js'
 import { startPlayback, stopPlayback } from '../../src/audio/playback.js'
+import { namedSource } from '../helpers/sources.js'
 
 /** A context stand-in: counts resume() calls, can refuse or throw, fires statechange. */
 function fakeContext(state, { refuse = false, throwSync = false } = {}) {
@@ -148,7 +149,7 @@ test('starting playback claims the playback audio session', () => {
   withAudioSession((session) => {
     const segments = [{
       id: 's', outputStart: 0, sourceStart: 0, sourceEnd: 1,
-      sourceBuffer: { duration: 1, numberOfChannels: 1, sampleRate: 48000 }, sourceBufferId: 'b',
+      sourceBufferId: namedSource('b', { duration: 1, numberOfChannels: 1, sampleRate: 48000 }),
     }]
     startPlayback(segments, 0, playbackContext(), () => {}, () => {})
     assert.equal(session.type, 'playback')

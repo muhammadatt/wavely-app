@@ -35,7 +35,7 @@ test('persist writes one channel after another and keeps the memory copy', async
   assert.equal(store.stats.diskState, 'ok')
   assert.equal(await store.persist('a'), true)
 
-  assert.equal(store.resident('a'), a)
+  assert.equal(store.buffer('a'), a)
   assert.deepEqual(store.meta('a'), {
     id: 'a', sampleRate: 48000, channels: 2, length: 4, bytes: 32,
     resident: true, onDisk: true, lost: false, pins: 0, hot: false,
@@ -57,7 +57,7 @@ test('a buffer is written to disk once', async () => {
   assert.equal(store.meta('a').resident, false)
 })
 
-test('evict drops the memory copy and leaves a placeholder that refuses samples', async () => {
+test('evict drops the memory copy; the shape stays known and the samples are refused', async () => {
   const { store, events } = await setup()
   store.put('a', fakeAudioBuffer(100, 2, 44100))
   assert.deepEqual(await store.evict(['a']), ['a'])
@@ -65,16 +65,12 @@ test('evict drops the memory copy and leaves a placeholder that refuses samples'
   assert.deepEqual(events, ['evicted:a'])
   assert.deepEqual({ ...store.stats }, { count: 1, residentBytes: 0, diskBytes: 800, diskState: 'ok' })
   assert.equal(store.meta('a').resident, false)
-  const stand = store.resident('a')
-  assert.equal(stand.evicted, true)
-  assert.equal(stand.bufferId, 'a')
-  assert.equal(stand.length, 100)
-  assert.equal(stand.numberOfChannels, 2)
-  assert.equal(stand.sampleRate, 44100)
-  assert.equal(stand.duration, 100 / 44100)
-  assert.ok(Object.isFrozen(stand))
-  assert.throws(() => stand.getChannelData(0), EvictedBufferError)
-  assert.throws(() => store.put('b', stand), TypeError)
+  const meta = store.meta('a')
+  assert.equal(meta.length, 100)
+  assert.equal(meta.channels, 2)
+  assert.equal(meta.sampleRate, 44100)
+  // No stand-in object: asking for the buffer is the error.
+  assert.throws(() => store.buffer('a'), EvictedBufferError)
   // Evicting again does nothing.
   assert.deepEqual(await store.evict('a'), [])
 })
@@ -108,7 +104,7 @@ test('ensureResident brings back the identical samples', async () => {
   await store.evict('a')
   await store.ensureResident(['a'])
 
-  const back = store.resident('a')
+  const back = store.buffer('a')
   assert.notEqual(back, a)
   assert.equal(back.evicted, undefined)
   assert.equal(back.sampleRate, 96000)
@@ -137,7 +133,7 @@ test('a buffer longer than one chunk survives the round trip across chunk edges'
   await store.ensureResident('a')
   for (const c of [0, 1]) {
     assert.equal(Buffer.compare(
-      Buffer.from(store.resident('a').getChannelData(c).buffer), Buffer.from(a.getChannelData(c).buffer)), 0)
+      Buffer.from(store.buffer('a').getChannelData(c).buffer), Buffer.from(a.getChannelData(c).buffer)), 0)
   }
 })
 
@@ -240,7 +236,7 @@ test('a missing disk copy is reported as lost, loudly, once', async () => {
   assert.deepEqual(events, ['evicted:a', 'lost:a'])
   assert.equal(store.meta('a').lost, true)
   assert.equal(store.meta('a').resident, false)
-  assert.equal(store.resident('a').evicted, true)
+  assert.throws(() => store.buffer('a'), EvictedBufferError)
 })
 
 test('a disk copy cut short is lost, whether found by a load or by a read', async () => {
@@ -303,7 +299,7 @@ test('a buffer put again under the same id replaces the disk copy too', async ()
   await store.evict('a')
   const next = fakeAudioBuffer(2, 1, 48000, () => 2)
   store.put('a', next)
-  assert.equal(store.resident('a'), next)
+  assert.equal(store.buffer('a'), next)
   assert.equal(store.meta('a').onDisk, false)
   assert.deepEqual({ ...store.stats }, { count: 1, residentBytes: 8, diskBytes: 0, diskState: 'ok' })
 
@@ -384,7 +380,7 @@ test('evictions and loads asked together leave every buffer whole', async () => 
   ])
   await store.ensureResident(ids)
   for (const [id, b] of originals) {
-    for (const c of [0, 1]) assert.deepEqual(samples(store.resident(id), c), samples(b, c), id)
+    for (const c of [0, 1]) assert.deepEqual(samples(store.buffer(id), c), samples(b, c), id)
   }
   assert.equal(store.stats.residentBytes, [...originals.values()].reduce((n, b) => n + b.length * 8, 0))
 })

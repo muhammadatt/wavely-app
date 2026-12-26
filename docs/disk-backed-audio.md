@@ -76,6 +76,11 @@ Two more facts constrain the fix:
 
 ### Decision: swap in a placeholder for cold segments
 
+> REPLACED in stage 2, step 1 (`docs/disk-backed-audio-stage-2.md`): segments
+> now name their audio by id and hold none of it, so there is no placeholder
+> and no swap. `store.resident(id)` is `store.buffer(id)`, which throws for
+> evicted audio. What follows is the stage 1 record.
+
 When a buffer is evicted, every segment that references it (in any timeline,
 history entry or clipboard) has its `sourceBuffer` replaced by a
 **placeholder**: a frozen plain object with the same `sampleRate`,

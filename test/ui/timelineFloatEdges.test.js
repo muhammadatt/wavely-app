@@ -13,6 +13,7 @@ import {
   replaceRegionWithBuffer, silenceRegion, insertSegments, trimToSelection,
   trimBefore, trimAfter,
 } from '../../src/audio/operations.js'
+import { namedSource } from '../helpers/sources.js'
 
 const TOL = 1e-9
 
@@ -31,7 +32,7 @@ function rng(seed) {
 function editedTimeline(seed, cuts = 8) {
   const r = rng(seed)
   const dur = 30 + r() * 600
-  let segs = [{ id: 'a', sourceBuffer: {}, sourceBufferId: 'src', sourceStart: 0, sourceEnd: dur, outputStart: 0 }]
+  let segs = [{ id: 'a', sourceBufferId: namedSource('src', {}), sourceStart: 0, sourceEnd: dur, outputStart: 0 }]
   for (let k = 0; k < cuts; k++) {
     const d = getTimelineDuration(segs)
     const s = r() * d * 0.9
@@ -62,15 +63,14 @@ test('cut removes exactly the selection after earlier cuts', () => {
 })
 
 test('an apply always lands its render, at the same length', () => {
-  const rendered = {}
   for (let seed = 1; seed <= 500; seed++) {
     const { segs, r } = editedTimeline(seed)
     const [s, e] = randomRegion(segs, r)
-    const out = replaceRegionWithBuffer(segs, s, e, rendered, 'new')
+    const out = replaceRegionWithBuffer(segs, s, e, 'new')
     assert.equal(out.filter(seg => seg.sourceBufferId === 'new').length, 1, `seed ${seed}`)
     assert.ok(Math.abs(getTimelineDuration(out) - getTimelineDuration(segs)) < TOL, `seed ${seed}`)
     const sil = silenceRegion(segs, s, e)
-    assert.equal(sil.filter(seg => seg.sourceBuffer === null).length, 1, `seed ${seed}`)
+    assert.equal(sil.filter(seg => seg.sourceBufferId === null).length, 1, `seed ${seed}`)
     assert.ok(Math.abs(getTimelineDuration(sil) - getTimelineDuration(segs)) < TOL, `seed ${seed}`)
   }
 })

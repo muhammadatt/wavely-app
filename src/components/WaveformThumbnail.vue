@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useEditorState } from '../composables/useEditorState.js'
 import { useCanvasRecovery } from '../composables/useCanvasRecovery.js'
 import { getSegmentDuration, getTimelineDuration } from '../audio/operations.js'
+import { sourceInfo } from '../audio/sources.js'
 
 /**
  * Tiny waveform preview for a document, drawn from cached peaks only — it
@@ -53,7 +54,7 @@ function draw() {
     }
     if (!seg) continue
 
-    if (seg.sourceBuffer === null) {
+    if (seg.sourceBufferId == null) {
       // Silence segment — a hairline reads as "intentionally empty" where a
       // gap would read as "failed to render".
       ctx.fillRect(x, mid - 0.5, 1, 1)
@@ -63,7 +64,8 @@ function draw() {
     const cache = getPeakCache(seg.sourceBufferId)
     if (!cache) continue
 
-    const sampleRate = seg.sourceBuffer.sampleRate
+    const sampleRate = sourceInfo(seg.sourceBufferId)?.sampleRate
+    if (!sampleRate) continue
     const srcStart = seg.sourceStart + (tStart - seg.outputStart)
     const srcEnd = Math.min(seg.sourceEnd, srcStart + (tEnd - tStart))
 

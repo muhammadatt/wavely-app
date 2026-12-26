@@ -13,9 +13,17 @@ export function recalcOutputStarts(segments) {
   return segments
 }
 
+/**
+ * Whether a segment is silence: it names no source and carries a `duration`.
+ * A segment holds no audio either way (audio/sources.js reads it by id).
+ */
+export function isSilence(seg) {
+  return seg.sourceBufferId == null
+}
+
 /** Get the duration of a segment */
 export function getSegmentDuration(seg) {
-  if (seg.sourceBuffer === null) return seg.duration // SilenceSegment
+  if (isSilence(seg)) return seg.duration // SilenceSegment
   return seg.sourceEnd - seg.sourceStart
 }
 
@@ -86,20 +94,24 @@ export function segmentsWithin(segments, start, end) {
 }
 
 /**
- * The one constructor for a segment that plays a buffer. `buffer` is whatever
- * the buffer store currently hands out for `bufferId`: the AudioBuffer, or the
- * store's placeholder while the audio is out of memory (segmentBuffers.js).
- * A segment derived from another (a split, a clone) copies its `sourceBuffer`
- * reference instead, which is already the current one.
+ * The one constructor for a segment that plays a source. It names the source
+ * by id and holds no audio (docs/disk-backed-audio-stage-2.md): `sourceEnd`,
+ * or the source's `duration` in seconds for a segment that plays all of it.
  */
-export function audioSegment({ id = uuidv4(), buffer, bufferId, sourceStart = 0, sourceEnd = buffer?.duration, outputStart = 0 }) {
-  if (!buffer) throw new Error('audioSegment needs a buffer (silence is a segment with sourceBuffer null)')
-  return { id, sourceBuffer: buffer, sourceBufferId: bufferId, sourceStart, sourceEnd, outputStart }
+export function audioSegment({ id = uuidv4(), bufferId, duration, sourceStart = 0, sourceEnd = duration, outputStart = 0 }) {
+  if (!bufferId) throw new Error('audioSegment needs a bufferId (silence is a segment with sourceBufferId null)')
+  if (!Number.isFinite(sourceEnd)) throw new Error('audioSegment needs sourceEnd, or the source\'s duration')
+  return { id, sourceBufferId: bufferId, sourceStart, sourceEnd, outputStart }
+}
+
+/** A silence segment of `duration` seconds. */
+export function silenceSegment({ id = uuidv4(), duration, outputStart = 0 }) {
+  return { id, sourceBufferId: null, duration, outputStart }
 }
 
 /**
- * Deep clone a segment array (for undo snapshots).
- * Does NOT clone AudioBuffer references — they are immutable.
+ * Deep clone a segment array (for undo snapshots). Segments hold no audio,
+ * only the id of the source they play.
  */
 export function cloneSegments(segments) {
   return segments.map(seg => ({ ...seg }))
@@ -120,25 +132,13 @@ export function splitSegmentsAtTime(segments, time) {
     if (time > seg.outputStart + TIME_EPS && time < segEnd - TIME_EPS) {
       const splitOffset = time - seg.outputStart
 
-      if (seg.sourceBuffer === null) {
-        // Silence segment
-        result.push({
-          id: uuidv4(),
-          sourceBuffer: null,
-          duration: splitOffset,
-          outputStart: seg.outputStart,
-        })
-        result.push({
-          id: uuidv4(),
-          sourceBuffer: null,
-          duration: dur - splitOffset,
-          outputStart: time,
-        })
+      if (isSilence(seg)) {
+        result.push(silenceSegment({ duration: splitOffset, outputStart: seg.outputStart }))
+        result.push(silenceSegment({ duration: dur - splitOffset, outputStart: time }))
       } else {
         // Audio segment
         result.push({
           id: uuidv4(),
-          sourceBuffer: seg.sourceBuffer,
           sourceBufferId: seg.sourceBufferId,
           sourceStart: seg.sourceStart,
           sourceEnd: seg.sourceStart + splitOffset,
@@ -146,7 +146,6 @@ export function splitSegmentsAtTime(segments, time) {
         })
         result.push({
           id: uuidv4(),
-          sourceBuffer: seg.sourceBuffer,
           sourceBufferId: seg.sourceBufferId,
           sourceStart: seg.sourceStart + splitOffset,
           sourceEnd: seg.sourceEnd,
@@ -226,12 +225,7 @@ export function silenceRegion(segments, start, end) {
 
     if (isInside) {
       if (!replaced) {
-        newResult.push({
-          id: uuidv4(),
-          sourceBuffer: null,
-          duration: silenceDuration,
-          outputStart: start,
-        })
+        newResult.push(silenceSegment({ duration: silenceDuration, outputStart: start }))
         replaced = true
       }
       // Skip remaining segments inside the region
@@ -281,7 +275,7 @@ export function sourceChannelData(buffer, ch) {
  */
 export function insertSilence(segments, position, duration) {
   if (!(duration > 0)) return segments
-  return insertSegments(segments, position, [{ sourceBuffer: null, duration, outputStart: 0 }])
+  return insertSegments(segments, position, [silenceSegment({ duration })])
 }
 
 /**
@@ -300,9 +294,9 @@ export function selectionAfterInsert(selection, position, duration) {
 
 /**
  * Replace segments in a region [start, end) with a new segment
- * pointing to a processed buffer.
+ * playing the first `end - start` seconds of source `newBufferId`.
  */
-export function replaceRegionWithBuffer(segments, start, end, newBuffer, newBufferId) {
+export function replaceRegionWithBuffer(segments, start, end, newBufferId) {
   if (start >= end) return segments
 
   let result = splitSegmentsAtTime(segments, start)
@@ -316,7 +310,7 @@ export function replaceRegionWithBuffer(segments, start, end, newBuffer, newBuff
 
     if (isInside) {
       if (!replaced) {
-        newResult.push(audioSegment({ buffer: newBuffer, bufferId: newBufferId, sourceEnd: end - start, outputStart: start }))
+        newResult.push(audioSegment({ bufferId: newBufferId, sourceEnd: end - start, outputStart: start }))
         replaced = true
       }
     } else {
@@ -327,7 +321,7 @@ export function replaceRegionWithBuffer(segments, start, end, newBuffer, newBuff
   // A region that STARTS at the end of the timeline covers no segment (Mix
   // Paste with the playhead at the end): the new audio goes on the end.
   if (!replaced && start >= getTimelineDuration(result) - TIME_EPS) {
-    newResult.push(audioSegment({ buffer: newBuffer, bufferId: newBufferId, sourceEnd: end - start, outputStart: start }))
+    newResult.push(audioSegment({ bufferId: newBufferId, sourceEnd: end - start, outputStart: start }))
   }
 
   return recalcOutputStarts(newResult)

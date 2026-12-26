@@ -42,7 +42,8 @@ import { getDefaultOutputProfile, isOutputProfileLocked } from '../audio/presets
 import { createAudioContext, onContextStopped, resumeIfStopped } from '../platform/audioSession.js'
 import { memoryBudget } from '../platform/memoryBudget.js'
 import { createBufferStore } from '../platform/bufferStore.js'
-import { swapSegmentBuffers, isEvictedSegment, hotBufferIds as hotIdsOf, documentBufferIds } from '../audio/segmentBuffers.js'
+import { hotBufferIds as hotIdsOf, documentBufferIds } from '../audio/hotBuffers.js'
+import { setSourceStore, sourceInfo, isEvictedSegment } from '../audio/sources.js'
 import { createResidency } from '../platform/residency.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
@@ -148,10 +149,17 @@ const appState = reactive({
 // document can free the buffers no other document still references. It starts
 // in memory only; `residency` (below) gives it a disk once memory runs short.
 const bufferStore = createBufferStore({ hotOnPut: true })
+// Segments name their audio by id; every reader resolves it here (audio/sources.js).
+setSourceStore(bufferStore)
 
-// Read-only view of the store for code that only looks buffers up.
+// Bumped whenever a buffer moves in or out of memory. Nothing in a segment
+// changes then, so a computed that depends on residency reads this.
+const residentVersion = ref(0)
+
+// Read-only view of the store for code that only looks buffers up. `get`
+// throws an EvictedBufferError for audio that is out of memory.
 const bufferPool = {
-  get: id => bufferStore.resident(id),
+  get: id => bufferStore.buffer(id),
   has: id => bufferStore.has(id),
   keys: () => bufferStore.ids(),
 }
@@ -482,7 +490,6 @@ async function redecodeLostBuffer(id) {
     if (buffer.length !== meta.length || buffer.numberOfChannels !== meta.channels || buffer.sampleRate !== meta.sampleRate) return false
     if (!bufferStore.has(id)) return false
     poolSet(id, buffer)
-    swapSegmentBuffers(allSegmentLists(), id, buffer)
     return true
   } catch (err) {
     console.warn(`Couldn't decode the original of buffer ${id} again:`, err)
@@ -507,15 +514,11 @@ async function holdBuffers(ids, reason, options) {
   return release
 }
 
-// ⚠ A SEGMENT HOLDS ITS AudioBuffer, so a buffer the store moves out of memory
-// is freed only when every segment playing it lets go: each gets the store's
-// placeholder (metadata only; reading samples throws EvictedBufferError), and
-// the real buffer back when it is loaded. Segments made in between copy the
-// reference of the one they came from, so they are swapped with the rest.
-// A list an operation still holds across an await is NOT walked: it keeps the
-// real buffer and works; holdBuffers pins what such a job reads.
-bufferStore.on('evicted', ({ id, placeholder }) => { swapSegmentBuffers(allSegmentLists(), id, placeholder) })
-bufferStore.on('loaded', ({ id, buffer }) => { swapSegmentBuffers(allSegmentLists(), id, buffer) })
+// A segment names its audio by id and holds none of it, so moving a buffer
+// out of memory or back touches no timeline, undo step or clipboard. A job
+// that reads samples across an await pins what it reads (holdBuffers).
+bufferStore.on('evicted', () => { residentVersion.value++ })
+bufferStore.on('loaded', () => { residentVersion.value++ })
 
 if (import.meta.env?.DEV && typeof window !== 'undefined') {
   import('../platform/bufferDebug.js').then(m => m.installBufferDebug({ store: bufferStore, residency, allSegmentLists }))
@@ -695,7 +698,7 @@ export function useEditorState() {
   const hasSelection = computed(() => state.selection !== null)
   const currentClip = computed(() => appState.clips.find(c => c.id === appState.clipId) ?? null)
   /** True while the chosen clipboard's audio is loading from disk. */
-  const clipLoading = computed(() => !!currentClip.value?.segments.some(isEvictedSegment))
+  const clipLoading = computed(() => (residentVersion.value, !!currentClip.value?.segments.some(isEvictedSegment)))
   const hasClipboard = computed(() => !!currentClip.value?.segments.length && !clipLoading.value)
   const canUndo = computed(() => state.undoCount > 0)
   const canRedo = computed(() => state.redoCount > 0)
@@ -935,7 +938,7 @@ export function useEditorState() {
     const bufferId = uuidv4()
     const openedAt = ++revisionSeq
 
-    const segment = audioSegment({ buffer: audioBuffer, bufferId })
+    const segment = audioSegment({ bufferId, duration: audioBuffer.duration })
 
     return {
       id: docId,
@@ -1012,15 +1015,15 @@ export function useEditorState() {
    */
   function restoreDocument(snapshot, buffers, { sourceFiles = new Map(), activate = false } = {}) {
     const segments = restoreSegments(snapshot, buffers)
-    const first = segments.find(s => s.sourceBuffer) ?? null
-    const doc = makeDocument(snapshot.name, first?.sourceBuffer ?? { duration: 0, sampleRate: 44100, numberOfChannels: 1 }, snapshot.sourceFormat)
+    const first = segments.find(s => s.sourceBufferId) ?? null
+    const doc = makeDocument(snapshot.name, buffers.get(first?.sourceBufferId) ?? { duration: 0, sampleRate: 44100, numberOfChannels: 1 }, snapshot.sourceFormat)
     doc.bufferId = first?.sourceBufferId ?? doc.bufferId
     doc.segments = segments
     doc.currentFile.duration = getTimelineDuration(segments)
     // Not the first clip's count: a stereo file can open with a pasted mono
     // clip, or hold nothing else (Convert Channels). Older snapshots carry no
     // count, and the widest clip is the closest answer.
-    doc.currentFile.channels = snapshot.channels ?? Math.max(1, ...segments.map(s => s.sourceBuffer?.numberOfChannels ?? 1))
+    doc.currentFile.channels = snapshot.channels ?? Math.max(1, ...segments.map(s => buffers.get(s.sourceBufferId)?.numberOfChannels ?? 1))
     doc.selection = snapshot.selection
     doc.playhead = Math.min(snapshot.playhead ?? 0, doc.currentFile.duration)
     // Clamped like an imported label file: a snapshot written before a
@@ -1036,7 +1039,8 @@ export function useEditorState() {
     const owned = buffersFor(doc.id)
     for (const [id, buffer] of buffers) {
       if (!segments.some(s => s.sourceBufferId === id)) continue
-      poolSet(id, buffer)
+      // A clip opened as a file plays audio the store already holds.
+      if (!bufferStore.has(id)) poolSet(id, buffer)
       owned.add(id)
       if (sourceFiles.has(id)) bufferSourceFiles.set(id, sourceFiles.get(id))
     }
@@ -1474,12 +1478,18 @@ export function useEditorState() {
    */
   function openClip(clip) {
     if (!clip?.segments.length) return null
+    // Already in the store (a clipboard's audio is never released while the
+    // clip exists); restoreDocument needs only each one's shape, so a clip
+    // whose audio is on disk opens without loading it.
     const buffers = new Map()
-    for (const seg of clip.segments) if (seg.sourceBufferId) buffers.set(seg.sourceBufferId, seg.sourceBuffer)
+    for (const seg of clip.segments) {
+      const info = seg.sourceBufferId ? sourceInfo(seg.sourceBufferId) : null
+      if (info) buffers.set(seg.sourceBufferId, { duration: info.duration, sampleRate: info.sampleRate, numberOfChannels: info.channels, length: info.length })
+    }
     const docId = restoreDocument({
       ...clip,
       name: clipFileName(clip.name, appState.documents.map(d => d.name)),
-      segments: clip.segments.map(seg => ({ ...seg, id: uuidv4(), silence: seg.sourceBuffer === null })),
+      segments: clip.segments.map(seg => ({ ...seg, id: uuidv4(), silence: seg.sourceBufferId == null })),
       selection: null,
       playhead: 0,
     }, buffers, { activate: true })
@@ -1590,14 +1600,12 @@ export function useEditorState() {
       // The clipboard keeps its stereo, for a paste into a stereo file.
       const mono = clipToMono(clip, (length, sampleRate) => new AudioBuffer({ length, sampleRate, numberOfChannels: 1 }))
       clip = mono.segments
+      // Stored before anything reads the segments that name them.
+      for (const [id, buffer] of mono.buffers) poolSet(id, buffer)
       for (const [id, peaks] of mono.peaks) setPeakCache(id, peaks)
     }
     for (const seg of clip) {
-      if (!seg.sourceBufferId) continue
-      owned.add(seg.sourceBufferId)
-      if (!bufferPool.has(seg.sourceBufferId) && seg.sourceBuffer && !seg.sourceBuffer.evicted) {
-        poolSet(seg.sourceBufferId, seg.sourceBuffer)
-      }
+      if (seg.sourceBufferId) owned.add(seg.sourceBufferId)
     }
     state.segments = insertSegments(state.segments, position, clip)
     state.markers = markersAfterInsert(state.markers, position, getTimelineDuration(clip))
@@ -1624,7 +1632,7 @@ export function useEditorState() {
 
     const bufferId = uuidv4()
     addBuffer(bufferId, newBuffer, doc.id)
-    doc.segments = replaceRegionWithBuffer(doc.segments, start, end, newBuffer, bufferId)
+    doc.segments = replaceRegionWithBuffer(doc.segments, start, end, bufferId)
     // Again now the replaced audio has left the timeline (see enforceHistoryBudget).
     dropped += enforceHistoryBudget(doc)
     noteHistoryTrim(doc, dropped)

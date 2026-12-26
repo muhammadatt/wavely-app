@@ -12,7 +12,7 @@ let n = 0
 function setup() {
   const { appState, state } = useEditorState()
   const id = `m${++n}`
-  const segments = [{ id: 's', sourceBuffer: null, duration: 10, outputStart: 0 }]
+  const segments = [{ id: 's', sourceBufferId: null, duration: 10, outputStart: 0 }]
   appState.documents.push({
     id, name: id, segments, selection: { start: 1, end: 3 }, revision: 0,
     currentFile: { sampleRate: 100, channels: 1 },

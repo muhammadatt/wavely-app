@@ -9,6 +9,7 @@
 import { v4 as uuidv4 } from 'uuid'
 import { segmentBufferIds } from './historyBudget.js'
 import { sourceChannelData } from './operations.js'
+import { sourceBuffer, sourceInfo } from './sources.js'
 import { peaksOf, PEAK_SAMPLES } from './monoClip.js'
 
 export const MAX_CLIPS = 5
@@ -73,16 +74,18 @@ const SPARE_S = 0.01
  * @param {object[]} clips  changed in place (a clip's `segments` is replaced)
  * @param {Set<string>} heldIds  buffers a file or its history still holds
  * @param {(channels: number, length: number, sampleRate: number) => AudioBuffer} makeBuffer
- * @returns {{ id: string, buffer: AudioBuffer, peaks: object }[]}  the new buffers
+ * @returns {{ id: string, buffer: AudioBuffer, peaks: object }[]}  the new buffers, for the
+ *   caller to store: the clips' segments already name them
  */
 export function compactClips(clips, { heldIds, makeBuffer }) {
-  const range = ({ sourceBuffer: b, sourceStart, sourceEnd }) => {
+  const range = ({ sourceBufferId, sourceStart, sourceEnd }) => {
+    const b = sourceInfo(sourceBufferId)
     const from = Math.max(0, Math.round((sourceStart - SPARE_S) * b.sampleRate))
     return [from, Math.max(from + 1, Math.min(b.length, Math.round((sourceEnd + SPARE_S) * b.sampleRate)))]
   }
   // Audio out of memory is left where it is: copying it out would mean loading
   // it (docs/disk-backed-audio.md, step 5).
-  const loose = seg => seg.sourceBuffer && !seg.sourceBuffer.evicted && seg.sourceBufferId && !heldIds.has(seg.sourceBufferId)
+  const loose = seg => seg.sourceBufferId && !heldIds.has(seg.sourceBufferId) && sourceInfo(seg.sourceBufferId)?.resident === true
   // The same piece in several clips is copied once.
   const pieces = new Map()
   const played = new Map()
@@ -97,7 +100,7 @@ export function compactClips(clips, { heldIds, makeBuffer }) {
       played.set(seg.sourceBufferId, (played.get(seg.sourceBufferId) ?? 0) + r[1] - r[0])
     }
   }
-  const small = seg => loose(seg) && played.get(seg.sourceBufferId) < seg.sourceBuffer.length / 2
+  const small = seg => loose(seg) && played.get(seg.sourceBufferId) < sourceInfo(seg.sourceBufferId).length / 2
   const added = []
   for (const c of clips) {
     if (!c.segments.some(small)) continue
@@ -107,7 +110,7 @@ export function compactClips(clips, { heldIds, makeBuffer }) {
       const key = keyOf(seg, r)
       let made = pieces.get(key)
       if (!made) {
-        const src = seg.sourceBuffer
+        const src = sourceBuffer(seg.sourceBufferId)
         const data = Array.from({ length: src.numberOfChannels }, (_, ch) => sourceChannelData(src, ch).subarray(r[0], r[1]))
         const buffer = makeBuffer(data.length, r[1] - r[0], src.sampleRate)
         data.forEach((d, ch) => buffer.copyToChannel(d, ch))
@@ -115,10 +118,9 @@ export function compactClips(clips, { heldIds, makeBuffer }) {
         pieces.set(key, made)
         added.push(made)
       }
-      const shift = r[0] / seg.sourceBuffer.sampleRate
+      const shift = r[0] / sourceInfo(seg.sourceBufferId).sampleRate
       return {
         ...seg,
-        sourceBuffer: made.buffer,
         sourceBufferId: made.id,
         sourceStart: seg.sourceStart - shift,
         sourceEnd: seg.sourceEnd - shift,

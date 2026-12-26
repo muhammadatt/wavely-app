@@ -1,7 +1,7 @@
 # Disk-backed audio — stage 2 design
 
-> Status: DESIGN (December 2026). Nothing in this document is built. Stage 1
-> (`docs/disk-backed-audio.md`) is merged.
+> Status: step 1 of section 5 is BUILT (December 2026); steps 2 to 7 are
+> design. Stage 1 (`docs/disk-backed-audio.md`) is merged.
 >
 > Owner's direction (December 2026): the purpose of stage 2 is to prepare for
 > multi-track. No interim release is needed before it is complete. The
@@ -252,10 +252,47 @@ Each step leaves the editor working and the suite green. Steps 1 to 4 are the
 base multi-track needs; 5 to 7 remove the remaining whole-file allocations and
 do not block it.
 
-1. **Segments by id.** Remove `seg.sourceBuffer`; every reader goes through
+1. **DONE. Segments by id.** Remove `seg.sourceBuffer`; every reader goes through
    the store's accessor; placeholders and the swap are deleted. Still one
    chunk per source and the whole active file hot, so behaviour is unchanged.
    The test is the existing suite plus `npm run smoke`.
+   - A segment is `{ id, sourceBufferId, sourceStart, sourceEnd, outputStart }`
+     or silence (`sourceBufferId: null`, `duration`). `audioSegment` /
+     `silenceSegment` / `isSilence` in `operations.js`.
+   - `src/audio/sources.js` is the accessor: `sourceBuffer(id)` and
+     `segmentBuffer(seg)` for samples (they throw `EvictedBufferError` or
+     `UnknownBufferError`), `sourceInfo(id)` for the shape with no audio
+     loaded. The store's `resident(id)` became `buffer(id)`, which throws for
+     evicted audio; `placeholderFor` is gone. `segmentBuffers.js` is gone; its
+     two id lists moved to `src/audio/hotBuffers.js`.
+   - ⚠ Differs from 4.2: the readers do NOT take the reader as an argument.
+     `sources.js` holds the store module-wide (`setSourceStore`, set once by
+     `useEditorState`), because `renderRegionToBuffer` alone has about 50 call
+     sites. Tests register buffers through `test/helpers/sources.js`. Step 2
+     can still pass a reader where `copySamples` needs one.
+   - **Scratch sources** (not in the design): the Effect Chain splices each
+     slot's output into a segment list it never commits. Those buffers are held
+     in `sources.js` under an id of their own (`holdScratchSource`), outside
+     the store, and released when the render ends. `renderUpstream` now takes a
+     synchronous `read(segs)` and returns its result, so no caller holds a
+     scratch list after its audio is released. Step 2 must decide whether they
+     become stored sources.
+   - Code that makes a buffer and segments together (`clipToMono`,
+     `compactClips`, `smoothJoins`) returns the buffers; the caller stores them
+     before anything reads the segments. Paste no longer adds a clip's buffer
+     to the pool from the segment (there is none to add).
+   - Residency is no longer visible in a segment, so `useEditorState` keeps a
+     `residentVersion` ref (bumped on the store's `evicted` / `loaded`) for
+     computeds such as `clipLoading`.
+   - ⚠ A consequence to keep in mind for step 4: an async job that kept a
+     segment list across an await used to keep the buffers alive through the
+     segments. Now a buffer RELEASED meanwhile (undo history trimmed, its file
+     closed) makes the late read throw `UnknownBufferError` where it used to
+     read stale audio. Applies pin their document and block edits, so this
+     reaches only superseded background measurements.
+   - Tests: `test/ui/segmentsById.test.js` (was `segmentBuffers.test.js`), the
+     suite, `npm run smoke` (its Cold buffers pass counts cold ids still named
+     by a segment instead of placeholders).
 2. **Chunked sources.** Source records, sources cut into chunks on entry,
    `copySamples` across chunk boundaries, playback scheduling one node per
    piece (still the whole pass at once). Autosave and the spill directory

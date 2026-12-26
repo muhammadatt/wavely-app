@@ -1,4 +1,5 @@
 import { getSegmentDuration, sourceChannelData } from './operations.js'
+import { isSilence, sourceBuffer } from './sources.js'
 import { applyGainSegments } from './dsp/autoLevel.js'
 import { playedSampleCount } from './dsp/fade.js'
 import { mixPasteChannels } from './dsp/mixPaste.js'
@@ -141,7 +142,7 @@ export function renderRegionToBuffer(segments, start, end, sampleRate, channels)
     // Skip segments outside range
     if (segEnd <= start || seg.outputStart >= end) continue
 
-    if (seg.sourceBuffer === null) continue // silence
+    if (isSilence(seg)) continue // silence
 
     // Calculate overlap
     const overlapStart = Math.max(start, seg.outputStart)
@@ -160,7 +161,7 @@ export function renderRegionToBuffer(segments, start, end, sampleRate, channels)
     const copySamples = Math.floor((overlapEnd - start) * sampleRate + 1e-6) - destSampleStart
 
     for (let ch = 0; ch < channels; ch++) {
-      const srcData = sourceChannelData(seg.sourceBuffer, ch)
+      const srcData = sourceChannelData(sourceBuffer(seg.sourceBufferId), ch)
       // Clamp to actual buffer bounds, then bulk-copy via TypedArray.set().
       // This is orders of magnitude faster than a per-sample loop with
       // per-iteration bounds checks (effectively a memcpy vs. 32M JS calls).
@@ -1740,14 +1741,16 @@ export async function learnNoiseProfileRegion(
   segments, start, end, sampleRate, channels, { mode = 'auto', renderSpan = null, columns = 0 } = {},
 ) {
   const spans = voiceProfileSpans(start, end, NOISE_PROFILE_MAX_S, NOISE_PROFILE_BLOCKS)
-  // `renderSpan(start, end, index, count)` hands back the segment list to read
-  // a span from — a chain slot's upstream render (usePluginChain's
-  // renderUpstream), so the profile is learned on what reaches that slot.
+  // `renderSpan(start, end, index, count)` hands back a span's audio (channel
+  // arrays, as renderRegionToBuffer gives) — a chain slot's upstream render
+  // (usePluginChain's renderUpstream), so the profile is learned on what
+  // reaches that slot.
   const parts = []
   for (let i = 0; i < spans.length; i++) {
     const sp = spans[i]
-    const segs = renderSpan ? await renderSpan(sp.start, sp.end, i, spans.length) : segments
-    parts.push(renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels))
+    parts.push(renderSpan
+      ? await renderSpan(sp.start, sp.end, i, spans.length)
+      : renderRegionToBuffer(segments, sp.start, sp.end, sampleRate, channels))
   }
   const joined = concatChannelParts(parts, channels)
   const n = joined[0]?.length ?? 0

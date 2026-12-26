@@ -392,8 +392,8 @@ test('peakColumns: a segment starting mid-column reads none of the audio cut fro
   // The timeline keeps only the quiet half, starting at 0.25 s of output
   // (after a 0.25 s silence segment) — mid-column for 4 columns over 5.25 s.
   const segs = [
-    { sourceBuffer: null, sourceBufferId: null, sourceStart: 0, sourceEnd: 0.25, outputStart: 0, duration: 0.25 },
-    { sourceBuffer: buf, sourceBufferId: 'b', sourceStart: 5, sourceEnd: 10, outputStart: 0.25 },
+    { sourceBufferId: null, sourceStart: 0, sourceEnd: 0.25, outputStart: 0, duration: 0.25 },
+    { sourceBufferId: namedSource('b', buf), sourceStart: 5, sourceEnd: 10, outputStart: 0.25 },
   ]
   for (const caches of [new Map(), new Map([['b', { samplesPerPx: 8, channels: [peaksOf(data, 8)] }]])]) {
     const cols = peakColumns(segs, caches, sr, 5.25, 4)
@@ -408,7 +408,7 @@ test('waveColumns: signed min / max per column over every channel, from the cach
   const a = new Float32Array(4 * sr), b = new Float32Array(4 * sr)
   for (let i = 0; i < a.length; i++) { a[i] = i < 2 * sr ? 0.5 : 0.1; b[i] = i < 2 * sr ? 0 : -0.8 }
   const buf = { numberOfChannels: 2, length: a.length, getChannelData: ch => (ch ? b : a) }
-  const segs = [{ sourceBuffer: buf, sourceBufferId: 'b', sourceStart: 0, sourceEnd: 4, outputStart: 0 }]
+  const segs = [{ sourceBufferId: namedSource('b', buf), sourceStart: 0, sourceEnd: 4, outputStart: 0 }]
   const cached = new Map([['b', { samplesPerPx: 8, channels: [peaksOf(a, 8), peaksOf(b, 8)] }]])
   for (const caches of [new Map(), cached]) {
     const w = waveColumns(segs, caches, sr, 4, 2)
@@ -623,6 +623,7 @@ test('AUTO: a steady window never bridges a join between spans', () => {
 })
 
 import { quietestSteadyFrames } from '../../src/audio/dsp/spectralDenoise.js'
+import { namedSource } from '../helpers/sources.js'
 
 test('AUTO: a pause too short for minFrames never lets a held vowel set the ceiling', () => {
   // 10 steady noise frames at −65 dBFS, then a long steady "vowel" at −24.

@@ -1,49 +1,14 @@
 /**
- * Segments and the buffers they play, for the buffer store's placeholder swap
- * (design: docs/disk-backed-audio.md, section 3).
+ * Which buffers a file plays, and which must stay in memory
+ * (design: docs/disk-backed-audio.md, section 5.1).
  *
- * A segment carries its AudioBuffer as `sourceBuffer`. When the store moves a
- * buffer out of memory, every segment that plays it must let go of it too, or
- * nothing is freed: its `sourceBuffer` becomes the store's placeholder (same
- * rate, channels and length; reading samples throws EvictedBufferError). When
- * the buffer is loaded again the real one goes back.
+ * Segments name their audio by id and hold none of it
+ * (docs/disk-backed-audio-stage-2.md, step 1; audio/sources.js), so moving a
+ * buffer in or out of memory changes nothing in a timeline, an undo step or a
+ * clipboard. What decides residency is this list of ids.
  *
- * Pure: no store, no framework. useEditorState owns the lists and the events.
+ * Pure: no store, no framework.
  */
-
-/**
- * Give every segment that plays `bufferId` this object as its buffer: the
- * store's placeholder on eviction, the AudioBuffer on load.
- *
- * @param {Iterable<object[]>} lists  segment lists: timelines, undo steps, clipboards
- * @returns {number} segments changed
- */
-export function swapSegmentBuffers(lists, bufferId, object) {
-  let changed = 0
-  for (const list of lists) {
-    for (const seg of list) {
-      if (seg.sourceBufferId !== bufferId || seg.sourceBuffer === null) continue
-      if (seg.sourceBuffer === object) continue
-      seg.sourceBuffer = object
-      changed++
-    }
-  }
-  return changed
-}
-
-/** Whether a segment's audio is out of memory (its buffer is a placeholder). */
-export function isEvictedSegment(seg) {
-  return seg?.sourceBuffer?.evicted === true
-}
-
-/** Ids of the buffers these lists play that are out of memory. */
-export function evictedBufferIds(lists) {
-  const ids = new Set()
-  for (const list of lists) {
-    for (const seg of list) if (isEvictedSegment(seg)) ids.add(seg.sourceBufferId)
-  }
-  return ids
-}
 
 const addIds = (segments, ids) => {
   for (const seg of segments ?? []) if (seg.sourceBufferId) ids.add(seg.sourceBufferId)

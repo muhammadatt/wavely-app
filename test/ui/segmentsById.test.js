@@ -1,19 +1,24 @@
 /**
- * The placeholder swap (src/audio/segmentBuffers.js) and the editor's use of
- * it: a buffer the store moves out of memory is replaced by its placeholder in
- * every timeline, undo step and clipboard, and put back when it is loaded.
- * Design: docs/disk-backed-audio.md, section 3 and step 3 of section 8.
+ * Segments name their audio by id (src/audio/sources.js) and hold none of it,
+ * so a buffer the store moves out of memory changes nothing in a timeline, an
+ * undo step or a clipboard; and the editor's use of that: other files, older
+ * undo steps and other clipboards load from disk when asked for.
+ * Design: docs/disk-backed-audio-stage-2.md (step 1), docs/disk-backed-audio.md.
  *
  * Run with:  npm test
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
+import { hotBufferIds } from '../../src/audio/hotBuffers.js'
 import {
-  swapSegmentBuffers, evictedBufferIds, isEvictedSegment, hotBufferIds,
-} from '../../src/audio/segmentBuffers.js'
-import { audioSegment, cloneSegments, getTimelineDuration, splitSegmentsAtTime } from '../../src/audio/operations.js'
-import { EvictedBufferError } from '../../src/platform/bufferStore.js'
+  setSourceStore, sourceBuffer, sourceInfo, segmentBuffer, isEvictedSegment, holdScratchSource,
+} from '../../src/audio/sources.js'
+import {
+  audioSegment, silenceSegment, isSilence, cloneSegments, getTimelineDuration, splitSegmentsAtTime,
+  replaceRegionWithBuffer,
+} from '../../src/audio/operations.js'
+import { createBufferStore, EvictedBufferError, UnknownBufferError } from '../../src/platform/bufferStore.js'
 import { openSpillStore } from '../../src/platform/spillStore.js'
 import {
   useEditorState, setResidentBudgetBytes, setHistoryBudgetBytes, setDiskHistoryBudgetBytes,
@@ -29,59 +34,92 @@ globalThis.AudioBuffer ??= class {
   }
 }
 
-const placeholderOf = buffer => Object.freeze({
-  evicted: true, sampleRate: buffer.sampleRate, numberOfChannels: buffer.numberOfChannels,
-  length: buffer.length, duration: buffer.duration,
-})
+// ── Segments and sources ────────────────────────────────────────────────────
 
-// ── The pure walk ───────────────────────────────────────────────────────────
-
-test('audioSegment plays the whole buffer unless told otherwise, and refuses no buffer', () => {
-  const buffer = fakeAudioBuffer(48000)
-  const seg = audioSegment({ buffer, bufferId: 'a' })
-  assert.equal(seg.sourceBuffer, buffer)
+test('audioSegment names its source and holds no audio', () => {
+  const seg = audioSegment({ bufferId: 'a', duration: 1 })
+  assert.deepEqual(Object.keys(seg).sort(), ['id', 'outputStart', 'sourceBufferId', 'sourceEnd', 'sourceStart'])
   assert.equal(seg.sourceBufferId, 'a')
   assert.deepEqual([seg.sourceStart, seg.sourceEnd, seg.outputStart], [0, 1, 0])
   assert.ok(seg.id)
   assert.deepEqual(
     (({ sourceStart, sourceEnd, outputStart, id }) => [sourceStart, sourceEnd, outputStart, id])(
-      audioSegment({ id: 'x', buffer, bufferId: 'a', sourceStart: 0.25, sourceEnd: 0.5, outputStart: 3 })),
+      audioSegment({ id: 'x', bufferId: 'a', sourceStart: 0.25, sourceEnd: 0.5, outputStart: 3 })),
     [0.25, 0.5, 3, 'x'])
-  assert.throws(() => audioSegment({ buffer: null, bufferId: 'a' }), /needs a buffer/)
+  assert.throws(() => audioSegment({ duration: 1 }), /needs a bufferId/)
+  assert.throws(() => audioSegment({ bufferId: 'a' }), /needs sourceEnd/)
+  assert.equal(isSilence(seg), false)
+  assert.equal(isSilence(silenceSegment({ duration: 2 })), true)
+  // Every operation that makes segments keeps them free of audio.
+  const made = replaceRegionWithBuffer(splitSegmentsAtTime([seg, silenceSegment({ duration: 1, outputStart: 1 })], 0.5), 0.25, 0.75, 'b')
+  for (const piece of made) assert.equal('sourceBuffer' in piece, false)
+  assert.deepEqual(made.map(piece => piece.sourceBufferId), ['a', 'b', 'a', null])
 })
 
-test('the swap reaches every list, leaves other buffers and silence alone, and goes back', () => {
-  const a = fakeAudioBuffer(48000)
-  const b = fakeAudioBuffer(48000)
-  const silence = { id: 's', sourceBuffer: null, duration: 1, outputStart: 1 }
-  const timeline = [audioSegment({ buffer: a, bufferId: 'a' }), silence, audioSegment({ buffer: b, bufferId: 'b', outputStart: 2 })]
-  const undoStep = cloneSegments(timeline)
-  const clip = splitSegmentsAtTime([audioSegment({ buffer: a, bufferId: 'a' })], 0.5)
-  const lists = [timeline, undoStep, clip]
-  const ghost = placeholderOf(a)
+test('readers resolve a segment through the store; evicting changes no segment and refuses the samples', async () => {
+  const disk = new Map()
+  const store = createBufferStore({
+    createBuffer: createFakeBuffer,
+    disk: {
+      async write(id, chunks) { const parts = []; for await (const c of chunks) parts.push(new Uint8Array(c)); disk.set(id, Buffer.concat(parts)) },
+      async read(id, at, n) { const b = disk.get(id).subarray(at, at + n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) },
+      async size(id) { return disk.get(id)?.length ?? null },
+      async remove(id) { disk.delete(id) },
+    },
+  })
+  const prev = setSourceStore(store)
+  try {
+    const a = fakeAudioBuffer(48000, 2, 48000, (c, i) => c + i / 48000)
+    store.put('a', a)
+    const timeline = [audioSegment({ bufferId: 'a', duration: 1 }), silenceSegment({ duration: 1, outputStart: 1 })]
+    const undoStep = cloneSegments(timeline)
+    const frozen = JSON.stringify([timeline, undoStep])
 
-  assert.equal(swapSegmentBuffers(lists, 'a', ghost), 4)
-  assert.equal(swapSegmentBuffers(lists, 'a', ghost), 0) // nothing left to change
-  assert.deepEqual([...evictedBufferIds(lists)], ['a'])
-  assert.equal(isEvictedSegment(timeline[0]), true)
-  assert.equal(isEvictedSegment(timeline[1]), false)
-  assert.equal(timeline[1].sourceBuffer, null)
-  assert.equal(timeline[2].sourceBuffer, b)
-  // Lengths come from the segment and the placeholder's metadata.
-  assert.equal(getTimelineDuration(timeline), 3)
-  // A list made from a cold one is cold too, and goes back with the rest.
-  const later = cloneSegments(clip)
-  lists.push(later)
-  assert.equal(swapSegmentBuffers(lists, 'a', a), 6)
-  assert.equal(evictedBufferIds(lists).size, 0)
-  assert.equal(later[1].sourceBuffer, a)
+    assert.equal(segmentBuffer(timeline[0]), a)
+    assert.equal(segmentBuffer(timeline[1]), null)
+    assert.deepEqual(sourceInfo('a'), { sampleRate: 48000, channels: 2, length: 48000, duration: 1, resident: true })
+    assert.equal(sourceInfo('nope'), null)
+    assert.throws(() => sourceBuffer('nope'), UnknownBufferError)
+
+    assert.deepEqual(await store.evict('a'), ['a'])
+    assert.equal(JSON.stringify([timeline, undoStep]), frozen, 'no segment was touched')
+    assert.equal(isEvictedSegment(timeline[0]), true)
+    assert.equal(isEvictedSegment(undoStep[0]), true)
+    assert.equal(isEvictedSegment(timeline[1]), false)
+    // The shape is still known, so lengths and channel counts need no audio.
+    assert.equal(sourceInfo('a').resident, false)
+    assert.equal(sourceInfo('a').channels, 2)
+    assert.equal(getTimelineDuration(timeline), 2)
+    // Samples are refused, never read as silence.
+    assert.throws(() => segmentBuffer(timeline[0]), EvictedBufferError)
+
+    await store.ensureResident('a')
+    assert.equal(isEvictedSegment(timeline[0]), false)
+    assert.equal(segmentBuffer(undoStep[0]).getChannelData(1)[100], a.getChannelData(1)[100])
+  } finally {
+    setSourceStore(prev)
+  }
+})
+
+test('a scratch source is readable until its last hold is released, beside the store', () => {
+  const x = fakeAudioBuffer(100)
+  const release = holdScratchSource('scratch-x', x)
+  const again = holdScratchSource('scratch-x', x)
+  assert.equal(sourceBuffer('scratch-x'), x)
+  assert.equal(sourceInfo('scratch-x').length, 100)
+  assert.throws(() => holdScratchSource('scratch-x', fakeAudioBuffer(100)), /already held/)
+  release()
+  release() // once only
+  assert.equal(sourceBuffer('scratch-x'), x)
+  again()
+  assert.throws(() => sourceBuffer('scratch-x'), UnknownBufferError)
 })
 
 test('hot buffers: the active timeline, files processing, its newest undo and redo, the current clip', () => {
-  const seg = id => [{ sourceBufferId: id, sourceBuffer: {} }]
+  const seg = id => [{ sourceBufferId: id }]
   const hot = hotBufferIds({
     documents: [
-      { id: 'A', segments: [...seg('a-now'), { sourceBuffer: null, duration: 1 }] },
+      { id: 'A', segments: [...seg('a-now'), { sourceBufferId: null, duration: 1 }] },
       { id: 'B', segments: seg('b-now') },
       { id: 'C', segments: seg('c-now'), isProcessing: true },
     ],
@@ -130,15 +168,16 @@ test('the editor: older undo steps, other clipboards and other files load from d
 
   // Under the budget nothing leaves memory, and nothing is written.
   await editor.residency.run()
-  assert.equal(evictedBufferIds(editor.allSegmentLists()).size, 0)
+  assert.equal(store.ids().every(inMemory), true)
   assert.equal(store.stats.diskBytes, 0)
 
   // ── Another file ──
   const before = editor.poolBytes.value
   await editor.residency.evictCold()
   assert.equal(before - editor.poolBytes.value, 3 * bytes)
-  assert.equal(docA.segments[0].sourceBuffer.evicted, true)
-  assert.throws(() => editor.bufferPool.get(a.bufferId).getChannelData(0), EvictedBufferError)
+  assert.equal(isEvictedSegment(docA.segments[0]), true)
+  assert.throws(() => editor.bufferPool.get(a.bufferId), EvictedBufferError)
+  assert.throws(() => segmentBuffer(docA.segments[0]), EvictedBufferError)
 
   // Switching to A waits for its timeline: B stays active meanwhile.
   const switching = editor.setActiveDocument(a.docId)
@@ -168,9 +207,8 @@ test('the editor: older undo steps, other clipboards and other files load from d
   assert.equal(await undoing, true)
   assert.equal(appState.historyLoading, null)
   assert.equal(docA.segments[0].sourceBufferId, a.bufferId)
-  // (Vue wraps this stand-in buffer, a plain object; a real AudioBuffer is left as it is.)
-  assert.equal(docA.segments[0].sourceBuffer.getChannelData(0), store.resident(a.bufferId).getChannelData(0))
-  assert.ok(Math.abs(docA.segments[0].sourceBuffer.getChannelData(0)[100] - (1 + 100 / rate)) < 1e-6)
+  assert.equal(segmentBuffer(docA.segments[0]), store.buffer(a.bufferId))
+  assert.ok(Math.abs(segmentBuffer(docA.segments[0]).getChannelData(0)[100] - (1 + 100 / rate)) < 1e-6)
   assert.equal(getTimelineDuration(docA.segments), 1)
   assert.equal(docA.undoCount, 0)
   assert.equal(editor.redo(), true)
@@ -291,14 +329,14 @@ test('the editor: older undo steps, other clipboards and other files load from d
   // ── Jobs on a background file ──
   editor.clearClips()
   await editor.residency.evictCold()
-  assert.equal(docA.segments[0].sourceBuffer.evicted, true)
+  assert.equal(isEvictedSegment(docA.segments[0]), true)
   const release = await editor.holdDocumentAudio(a.docId, 'test')
-  assert.equal(docA.segments[0].sourceBuffer.evicted, undefined)
+  assert.equal(isEvictedSegment(docA.segments[0]), false)
   await editor.residency.evictCold()
-  assert.equal(docA.segments[0].sourceBuffer.evicted, undefined)
+  assert.equal(isEvictedSegment(docA.segments[0]), false)
   release()
   await editor.residency.evictCold()
-  assert.equal(docA.segments[0].sourceBuffer.evicted, true)
+  assert.equal(isEvictedSegment(docA.segments[0]), true)
 
   // Over the resident budget, cold audio leaves by itself.
   await editor.holdDocumentAudio(a.docId, 'test').then(letGo => letGo())

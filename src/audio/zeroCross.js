@@ -11,6 +11,7 @@
  * Digital silence is one long crossing.
  */
 import { getSegmentOutputEnd, sourceChannelData } from './operations.js'
+import { segmentBuffer } from './sources.js'
 
 /** How far a search goes: past the longest half-cycle a voice or a bass has. */
 export const ZERO_SEARCH_S = 0.1
@@ -20,7 +21,7 @@ function readMix(segments, from, count, sampleRate) {
   const mix = new Float32Array(count)
   const left = new Float32Array(count)
   for (const seg of segments) {
-    const buf = seg.sourceBuffer
+    const buf = segmentBuffer(seg)
     if (!buf) continue
     const at = Math.round(seg.outputStart * sampleRate)
     const i0 = Math.max(from, at)

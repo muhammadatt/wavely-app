@@ -666,9 +666,9 @@ try {
    * another file's audio out of memory only when memory runs short, which a
    * smoke file never causes, so the dev hook forces it: everything the
    * residency policy calls cold goes to disk — here the first file, now in the
-   * background, with its undo steps — and every segment playing it holds a
-   * placeholder. Then the editor is driven on the second file. ANY read of a
-   * placeholder's samples throws EvictedBufferError, which lands in `errors`:
+   * background, with its undo steps. Segments name their audio by id, so its
+   * timeline is untouched. Then the editor is driven on the second file. ANY
+   * read of that audio's samples throws EvictedBufferError, which lands in `errors`:
    * that is code touching background audio without loading or pinning it.
    * Then the first file's tab is clicked: its audio must load and the switch
    * follow, and it must play as if nothing had happened. Its older undo steps
@@ -694,7 +694,7 @@ try {
     try { out = await hook(() => window.__wavelyBuffers.evictCold()) } catch (err) { why.push(`evicting failed: ${err.message.slice(0, 160)}; `) }
     if (out) {
       if (out.evicted.length < 2) why.push(`only ${out.evicted.length} buffer(s) left memory (expected the first file's undo steps); `)
-      if (out.placeholders !== out.evicted.length) why.push(`${out.evicted.length} evicted but ${out.placeholders} held as placeholders; `)
+      if (out.coldInUse !== out.evicted.length) why.push(`${out.evicted.length} evicted but ${out.coldInUse} of them still named by a segment; `)
 
       // The second file, with the first one cold behind it.
       await key('Space', 700); await key('Space')
@@ -705,7 +705,7 @@ try {
       await page.locator('[role="tab"][title^="wavely-panel-smoke"]').first().hover(); await page.waitForTimeout(400)
       // Autosave writes 1.5 s after an edit.
       await page.waitForTimeout(2500)
-      const still = await hook(() => window.__wavelyBuffers.placeholders().length)
+      const still = await hook(() => window.__wavelyBuffers.coldInUse().length)
       if (still !== out.evicted.length) why.push(`${out.evicted.length - still} buffer(s) came back unasked; `)
 
       // The first file itself: clicking its tab loads its audio from disk and

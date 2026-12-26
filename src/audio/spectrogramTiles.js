@@ -6,6 +6,7 @@
  * tiles and a column always shows the same moments. Pure: no DOM, no worker.
  */
 import { getSegmentDuration, sourceChannelData } from './operations.js'
+import { isSilence, sourceBuffer } from './sources.js'
 
 export const TILE_COLS = 256
 /** A zoomed-out column spans far more audio than one frame; it samples this many at most. */
@@ -59,10 +60,10 @@ export function readTimeline(segments, sampleRate, ch, startSample, out, offset,
     const segEnd = segStart + Math.round(getSegmentDuration(seg) * sampleRate)
     if (segEnd <= startSample) continue
     if (segStart >= endSample) break
-    if (seg.sourceBuffer === null) continue
+    if (isSilence(seg)) continue
     const from = Math.max(startSample, segStart)
     const to = Math.min(endSample, segEnd)
-    const src = sourceChannelData(seg.sourceBuffer, ch)
+    const src = sourceChannelData(sourceBuffer(seg.sourceBufferId), ch)
     const srcAt = Math.round(seg.sourceStart * sampleRate) + (from - segStart)
     const n = Math.min(to - from, src.length - srcAt)
     if (n > 0) out.set(src.subarray(srcAt, srcAt + n), offset + (from - startSample))
@@ -84,7 +85,7 @@ export function gatherFrames(segments, sampleRate, ch, starts, fftSize) {
  * a zero crossing) left the old tiles marked as current.
  */
 export function audioKey(segments) {
-  return JSON.stringify((segments ?? []).map(s => s.sourceBuffer === null || s.silence
+  return JSON.stringify((segments ?? []).map(s => isSilence(s) || s.silence
     ? ['s', s.duration]
     : [s.sourceBufferId, s.sourceStart, s.sourceEnd]))
 }

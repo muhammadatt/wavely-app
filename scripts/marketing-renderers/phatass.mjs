@@ -6,12 +6,18 @@ import { PHATASS_DEFAULTS, WARMTH_LAYERS, toKernelParams, phatassLatencySamples 
 import { measureTapeMakeup } from '../../src/audio/phatassTapeMakeup.js'
 import { measureOutputMakeup } from '../../src/audio/phatassOutputMakeup.js'
 import { processPhatassBuffer } from '../../src/audio/phatassProcessor.js'
+import { holdScratchSource } from '../../src/audio/sources.js'
+
+let sourceSeq = 0
 
 /** The clip as a one-segment timeline, so the measurements read it the way they read a document. */
 function wholeClip(channels) {
   const dur = channels[0].length / SR
   const sourceBuffer = { numberOfChannels: channels.length, length: channels[0].length, getChannelData: ch => channels[ch] }
-  return { segments: [{ sourceBuffer, sourceStart: 0, sourceEnd: dur, outputStart: 0 }], dur }
+  // Segments name their audio by id (src/audio/sources.js).
+  const sourceBufferId = `marketing-${++sourceSeq}`
+  holdScratchSource(sourceBufferId, sourceBuffer)
+  return { segments: [{ sourceBufferId, sourceStart: 0, sourceEnd: dur, outputStart: 0 }], dur }
 }
 
 /**

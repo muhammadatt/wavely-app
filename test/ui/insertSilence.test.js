@@ -3,13 +3,14 @@ import assert from 'node:assert/strict'
 import { getTimelineDuration, insertSilence, selectionAfterInsert } from '../../src/audio/operations.js'
 import { useEditorState } from '../../src/composables/useEditorState.js'
 import { useInsertSilence } from '../../src/composables/useInsertSilence.js'
+import { namedSource } from '../helpers/sources.js'
 
 globalThis.window ??= new EventTarget()
 globalThis.CustomEvent ??= class extends Event { constructor(t, o) { super(t); this.detail = o?.detail } }
 
 const buffer = { duration: 4, sampleRate: 48000, numberOfChannels: 1 }
-const clip = [{ id: 'a', sourceBuffer: buffer, sourceBufferId: 'b', sourceStart: 0, sourceEnd: 4, outputStart: 0 }]
-const shape = segs => segs.map(s => (s.sourceBuffer
+const clip = [{ id: 'a', sourceBufferId: namedSource('b', buffer), sourceStart: 0, sourceEnd: 4, outputStart: 0 }]
+const shape = segs => segs.map(s => (s.sourceBufferId
   ? [s.outputStart, s.sourceStart, s.sourceEnd] : [s.outputStart, 'silence', s.duration]))
 
 test('silence splits the audio it lands in and moves the rest later', () => {

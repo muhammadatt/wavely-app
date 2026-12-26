@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readTimelineEnvelope } from '../../src/audio/timelineEnvelope.js'
+import { sourceId } from '../helpers/sources.js'
 
 const SR = 1000
 
@@ -19,7 +20,7 @@ function buffer(samples, channels = 1) {
 
 /** A segment playing all of `buf`, laid down at `outputStart`. */
 function seg(buf, outputStart, sourceStart = 0, sourceEnd = buf.length / SR) {
-  return { sourceBuffer: buf, sourceStart, sourceEnd, outputStart }
+  return { sourceBufferId: sourceId(buf), sourceStart, sourceEnd, outputStart }
 }
 
 const ramp = (n, f) => Array.from({ length: n }, (_, i) => f(i))
@@ -62,7 +63,7 @@ test('honours sourceStart — the segment is a window onto its buffer', () => {
 test('a silence segment reads as zero rather than as the next segment', () => {
   const buf = buffer(ramp(SR, () => 0.9))
   const segments = [
-    { sourceBuffer: null, duration: 1, outputStart: 0 },
+    { sourceBufferId: null, duration: 1, outputStart: 0 },
     seg(buf, 1),
   ]
   const out = readTimelineEnvelope(segments, 0, 2, 2)
