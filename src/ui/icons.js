@@ -67,6 +67,7 @@ export const ICONS = {
   copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>',
   paste: '<path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>',
   pasteToNew: '<path d="M8 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M12 10v6M9 13h6"/>',
+  mixPaste: '<path d="M8 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M8 11h8M8 15h8"/>',
   clipboards: '<path d="M15 5h2a2 2 0 0 1 2 2v9M8 9H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2"/><rect x="7" y="7" width="5" height="4" rx="1"/><path d="M8 4a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v2"/>',
   selectAll: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
   deselect: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m9.5 9.5 5 5"/><path d="m14.5 9.5-5 5"/>',
@@ -131,6 +132,8 @@ export const ICONS = {
   // with a tall narrow peak so it is not mistaken for `eq`, whose curve is
   // smooth and centred.
   spectrum: '<path d="M3 20V9M6.5 20v-5M10 20V4M13.5 20v-8M17 20V7M20.5 20v-4"/><path d="M2 22h20" opacity=".35"/>',
+  // Spectral view: bands of frequency over time.
+  spectral: '<path d="M3 6h4M9 6h6M17 6h4" opacity=".45"/><path d="M3 12h7M12 12h3M17 12h4" opacity=".7"/><path d="M3 18h18"/>',
   // Statistics: a list of readings, one value marked per line.
   statistics: '<path d="M4 6h9M4 12h9M4 18h9"/><path d="M17 6h3M17 12h3M17 18h3" opacity=".55"/>',
   // Plugin chain: three units in series joined by the signal line.

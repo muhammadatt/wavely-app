@@ -26,6 +26,10 @@ import { dismissTopOverlay } from '../ui/backDismiss.js'
 import { useAccountScreen } from './useAccountScreen.js'
 import { useSessionAutosave } from './useSessionAutosave.js'
 
+// Controls that take Up / Down themselves, so the waveform's vertical zoom
+// leaves those keys alone while one has focus.
+const ARROW_KEY_CONTROLS = 'input, select, [role=slider], [role=spinbutton], [role=listbox], [role=option], [role=menu], [role=menuitem], [role=tab], [role=radio], [role=radiogroup]'
+
 export function installEditorShell() {
   const {
     state, appState, performCut, performCopy, performPaste,
@@ -42,7 +46,7 @@ export function installEditorShell() {
   installPerFilePluginSettings()
   const { promptForFiles } = useFileImport()
   const { saveDocument, saveDocumentAs } = useFileSave()
-  const { closeTopWindow, anyWindowOpen } = useWindows()
+  const { closeTopWindow, anyWindowOpen, onlyAlongsideOpen } = useWindows()
   const { fileSheetOpen, closeFileSheet, effectsMenuOpen, closeEffectsMenu } = useMobileSheets()
   const { layout, isPhone } = useFormFactor()
   // The export dialog is a scrim over everything, so it belongs on the Escape
@@ -108,6 +112,19 @@ export function installEditorShell() {
       if (!hasFile.value) return
       e.preventDefault()
       openCommandPalette()
+      return
+    }
+
+    // Up / Down still reach the waveform while only the windows that sit beside
+    // it are open (the analyzer, Statistics): they are there to be read while
+    // working on the waveform. Never from inside such a window.
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !inText && !e.altKey && !e.ctrlKey && !e.metaKey &&
+        anyWindowOpen.value && onlyAlongsideOpen.value && !e.target?.closest?.('.win-frame') &&
+        !appState.commandPaletteOpen && !appState.contextMenu && !appState.filesPanelOpen &&
+        !appState.saveDialog && !effectsMenuOpen.value && !exportOpen.value &&
+        !e.target?.closest?.(ARROW_KEY_CONTROLS)) {
+      e.preventDefault()
+      window.dispatchEvent(new CustomEvent(e.key === 'ArrowUp' ? 'wavely:vertical-zoom-in' : 'wavely:vertical-zoom-out'))
       return
     }
 
@@ -298,6 +315,14 @@ export function installEditorShell() {
       e.preventDefault()
       const step = e.shiftKey ? NUDGE_SECONDS_COARSE : NUDGE_SECONDS
       setPlayhead(state.playhead + (e.key === 'ArrowRight' ? step : -step))
+      return
+    }
+    // Up / Down — taller / shorter waveform (vertical zoom).
+    // Not from a control that uses these keys itself (a slider, a list, a tab).
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (e.altKey || e.target?.closest?.(ARROW_KEY_CONTROLS)) return
+      e.preventDefault()
+      window.dispatchEvent(new CustomEvent(e.key === 'ArrowUp' ? 'wavely:vertical-zoom-in' : 'wavely:vertical-zoom-out'))
       return
     }
     if (e.key === 'Home') {

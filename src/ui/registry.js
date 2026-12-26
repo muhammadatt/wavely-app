@@ -1,6 +1,7 @@
 import ChannelsPanel from '../components/panels/ChannelsPanel.vue'
 import InsertSilencePanel from '../components/panels/InsertSilencePanel.vue'
 import ClipboardsPanel from '../components/panels/ClipboardsPanel.vue'
+import MixPastePanel from '../components/panels/MixPastePanel.vue'
 import SelectionEdgesPanel from '../components/panels/SelectionEdgesPanel.vue'
 import ChannelMixerPanel from '../components/panels/ChannelMixerPanel.vue'
 import FadePanel from '../components/panels/FadePanel.vue'
@@ -35,6 +36,7 @@ import LoudnessWindow from '../components/panels/windows/LoudnessWindow.vue'
 import VocalSaturationWindow from '../components/panels/windows/VocalSaturationWindow.vue'
 import InflatorWindow from '../components/panels/windows/InflatorWindow.vue'
 import SpectrumAnalyzerWindow from '../components/panels/windows/SpectrumAnalyzerWindow.vue'
+import { toggleSpectralView, waveformView } from './waveformView.js'
 import StatisticsWindow from '../components/panels/windows/StatisticsWindow.vue'
 import PluginChainWindow from '../components/panels/windows/PluginChainWindow.vue'
 import ModulaGalleryWindow from '../components/modula/ModulaGalleryWindow.vue'
@@ -234,6 +236,20 @@ const ALL_OPERATIONS = [
     action: editor => {
       if (editor.performPasteToNew()) editor.showToast('Clipboard opened as a new file')
     },
+  },
+  {
+    // A rail view, not a tile: it has a level to set. It gates itself (a file
+    // and a clipboard), so the row always opens and says what is missing.
+    id: 'mix-paste',
+    label: 'Mix Paste',
+    desc: 'Layer it over the audio',
+    category: 'edit',
+    group: 'Clipboard',
+    icon: 'mixPaste',
+    keywords: ['overlap', 'overlay', 'layer', 'music bed', 'room tone', 'background music', 'paste special', 'blend'],
+    requires: null,
+    surface: 'rail',
+    component: MixPastePanel,
   },
   {
     id: 'clipboards',
@@ -840,7 +856,7 @@ const ALL_OPERATIONS = [
     group: 'Analysis',
     icon: 'spectrum',
     keywords: [
-      'spectrum', 'analyser', 'analyzer', 'fft', 'frequency', 'rta',
+      'spectrum', 'analyser', 'analyzer', 'fft', 'frequency', 'frequency analysis', 'rta',
       'spectral', 'meter', 'display', 'hum', 'noise', 'hiss',
     ],
     requires: 'file',
@@ -861,6 +877,24 @@ const ALL_OPERATIONS = [
     requires: 'file',
     surface: 'window',
     component: StatisticsWindow,
+  },
+  {
+    // Changes how the audio is drawn, never the audio.
+    id: 'spectral-view',
+    label: 'Spectral View',
+    desc: 'See frequencies over time',
+    category: 'clean',
+    group: 'Analysis',
+    icon: 'spectral',
+    keywords: [
+      'spectrogram', 'spectral', 'frequency', 'spectrum', 'waveform view', 'clicks', 'hum', 'breaths',
+    ],
+    requires: 'file',
+    surface: 'immediate',
+    row: true,
+    // The row shows ON while the view is: it is a switch, not an opener.
+    active: () => waveformView.value === 'spectral',
+    action: () => toggleSpectralView(),
   },
   // DEV ONLY: every Modula control on one page, for review against the kit
   // (docs/design/modula). Stubbed out of production builds (vite.config.js).

@@ -1,7 +1,7 @@
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
-  useSpectrumAnalyzer, FFT_OPTIONS, SLOPE_OPTIONS, SMOOTHING_DEFAULT, FLOOR_DEFAULT_DB,
+  useSpectrumAnalyzer, FFT_OPTIONS, SLOPE_OPTIONS, SOURCE_OPTIONS, SMOOTHING_DEFAULT, FLOOR_DEFAULT_DB,
 } from '../../../composables/useSpectrumAnalyzer.js'
 import FloatingWindow from '../FloatingWindow.vue'
 import ModulaSegmented from '../../modula/ModulaSegmented.vue'
@@ -23,6 +23,7 @@ defineProps({ z: { type: Number, default: 500 } })
 
 const {
   fftSize, smoothing, slope, floorDb, showPeakHold, frozen,
+  source, selectionStatus,
   start, detach, close, frameFn,
 } = useSpectrumAnalyzer()
 
@@ -32,6 +33,11 @@ const {
 const ACCENT = '#3fd0de'
 
 const display = ref(null)
+/** A measured average has no moment to hold and nothing to average over. */
+const live = computed(() => source.value === 'live')
+
+// The peak outline of one source says nothing about the other.
+watch(source, () => display.value?.resetPeaks())
 
 onMounted(start)
 onUnmounted(detach)
@@ -65,21 +71,39 @@ function togglePeakHold() {
       <ModulaLedPill
         data-help="freeze"
         size="sm" label="FREEZE" color="var(--m-second)"
-        :model-value="frozen"
-        title="Hold the display where it is, to read a moment that has gone past"
+        :model-value="live && frozen"
+        :disabled="!live"
+        :title="live ? 'Hold the display where it is, to read a moment that has gone past' : 'Only for the live display'"
         @pointerdown.stop
         @update:model-value="frozen = $event"
       />
       <!-- Turning it on starts a fresh hold. -->
       <ModulaLedPill
         data-help="peak-hold"
-        size="sm" label="PEAK HOLD" color="var(--m-second)"
+        size="sm" :label="live ? 'PEAK HOLD' : 'PEAKS'" color="var(--m-second)"
         :model-value="showPeakHold"
-        title="Outline showing where the trace has peaked. Turning it on starts a fresh hold."
+        :title="live
+          ? 'Outline showing where the trace has peaked. Turning it on starts a fresh hold.'
+          : 'Outline showing the loudest each frequency gets anywhere in the selection'"
         @pointerdown.stop
         @update:model-value="togglePeakHold"
       />
     </template>
+
+    <div class="sa-source">
+      <ModulaSegmented
+        data-help="source"
+        v-model="source" :options="SOURCE_OPTIONS" aria-label="What the display reads"
+      />
+      <span class="sa-right">
+        <span class="sa-status" role="status">{{ selectionStatus }}</span>
+        <!-- What the two lines are: only SELECTION draws a measured pair. -->
+        <span v-if="!live" class="sa-legend" data-testid="sa-legend">
+          <span class="sa-key sa-key-avg">Average</span>
+          <span v-if="showPeakHold" class="sa-key sa-key-peak">Loudest moment</span>
+        </span>
+      </span>
+    </div>
 
     <SpectrumDisplay
       data-help="display"
@@ -89,7 +113,7 @@ function togglePeakHold() {
       :slope="slope"
       :floor-db="floorDb"
       :show-peak-hold="showPeakHold"
-      :frozen="frozen"
+      :frozen="live && frozen"
       :accent="ACCENT"
       :height="270"
     />
@@ -112,6 +136,7 @@ function togglePeakHold() {
       <ModulaKnob
         data-help="averaging"
         variant="small" :size="44" show-value editable
+        :disabled="!live"
         v-model="smoothing" :min="0" :max="0.95" :step="0.01" :default-value="SMOOTHING_DEFAULT"
         label="Averaging" :color="ACCENT" :format-value="percent"
         :parse-value="t => parseFloat(t) / 100"
@@ -130,6 +155,24 @@ function togglePeakHold() {
 </template>
 
 <style scoped>
+.sa-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 10px;
+}
+.sa-status {
+  font: 600 10.5px 'JetBrains Mono', monospace;
+  letter-spacing: .04em;
+  color: var(--m-ink-3);
+  text-align: right;
+}
+.sa-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sa-legend { display: flex; gap: 12px; font: 600 10px 'JetBrains Mono', monospace; color: var(--m-ink-3); }
+.sa-key { display: inline-flex; align-items: center; gap: 5px; }
+.sa-key::before { content: ''; width: 12px; height: 2px; border-radius: 1px; background: #35d3e6; }
+.sa-key-peak::before { background: rgba(255, 255, 255, .55); }
 .sa-panel {
   margin-top: 12px;
   display: flex;

@@ -319,5 +319,18 @@ export function replaceRegionWithBuffer(segments, start, end, newBuffer, newBuff
     }
   }
 
+  // A region that STARTS at the end of the timeline covers no segment (Mix
+  // Paste with the playhead at the end): the new audio goes on the end.
+  if (!replaced && start >= getTimelineDuration(result) - TIME_EPS) {
+    newResult.push({
+      id: uuidv4(),
+      sourceBuffer: newBuffer,
+      sourceBufferId: newBufferId,
+      sourceStart: 0,
+      sourceEnd: end - start,
+      outputStart: start,
+    })
+  }
+
   return recalcOutputStarts(newResult)
 }
