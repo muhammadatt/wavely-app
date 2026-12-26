@@ -5,6 +5,8 @@
  * `composables/useTransientNav.js` supplies the hits and moves the playhead.
  */
 
+import { isSlice } from './markers.js'
+
 /** Closer than this to the playhead and a hit is the one you are already on. */
 export const SAME_HIT_S = 0.002
 
@@ -75,4 +77,25 @@ export function sliceAround(hits, at, duration) {
   }
   start = Math.max(0, Math.min(start, duration))
   return end - start < SAME_HIT_S ? null : { start, end }
+}
+
+/**
+ * The marked slice holding `at`, or null — the shortest when they overlap.
+ *
+ * ⚠ PLAY READS THE MARKED SLICE BEFORE THE HITS. Once the slices are marked
+ * they are what will be exported, and one the user has shortened or lengthened
+ * must play at ITS length: read from the hits alone, Play kept playing the
+ * slice as detected, so an edit could not be checked by ear.
+ *
+ * As `sliceAround`, a time on a boundary belongs to the slice that STARTS
+ * there. In a gap between slices there is none, and the hits answer.
+ */
+export function markedSliceAt(markers, at) {
+  let best = null
+  for (const m of markers ?? []) {
+    if (!isSlice(m)) continue
+    if (m.start > at + SAME_HIT_S || m.end <= at + SAME_HIT_S) continue
+    if (!best || m.end - m.start < best.end - best.start) best = m
+  }
+  return best
 }

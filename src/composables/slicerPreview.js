@@ -79,3 +79,36 @@ export function playedSliceFor(selection) {
   return Math.abs(selection.start - playedSlice.start) < NAV_TOLERANCE_S
     && Math.abs(selection.end - playedSlice.end) < NAV_TOLERANCE_S ? playedSlice : null
 }
+
+/**
+ * What the hits made of each file the last time its slices matched them:
+ * `{ span, spans }` by document id, timeline seconds, BEFORE any snapping.
+ *
+ * ⚠ A SLICE EDITED BY HAND IS NOT A HIT THAT MOVED. The panel asked only
+ * whether Re-slice would change anything, so shortening one slice printed
+ * "The hits have changed" — they had not; the user had changed a range. With
+ * this the two are told apart: the hits have changed when a scan now gives
+ * other slices than it did when they were marked, and not otherwise.
+ *
+ * Kept for the visit only. Without an entry (a reload, slices imported from
+ * labels) the panel falls back to the old question.
+ */
+export const sliceBaselines = reactive(new Map())
+
+export function noteSliceBaseline(docId, span, spans) {
+  if (!docId || !span) return
+  sliceBaselines.set(docId, {
+    span: { start: span.start, end: span.end },
+    spans: spans.map(s => ({ start: s.start, end: s.end })),
+  })
+}
+
+/** Whether a scan of `span` giving `spans` is the one last marked on `docId`. */
+export function matchesSliceBaseline(docId, span, spans) {
+  const base = sliceBaselines.get(docId)
+  if (!base || !span) return false
+  const same = (a, b) => Math.abs(a - b) < NAV_TOLERANCE_S
+  return same(base.span.start, span.start) && same(base.span.end, span.end)
+    && base.spans.length === spans.length
+    && base.spans.every((b, i) => same(b.start, spans[i].start) && same(b.end, spans[i].end))
+}

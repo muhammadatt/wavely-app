@@ -195,7 +195,8 @@ test('Play pressed again replays the slice; Prev / Next let go of it', async () 
   assert.equal(playedSliceFor({ start: 0, end: 0.5 }), null)
   const nav = readFileSync(
     new URL('../../src/composables/useTransientNav.js', import.meta.url), 'utf8')
-  assert.match(nav, /playedSliceFor\(state\.selection\)\s*\?\? sliceAround\(/)
+  assert.match(nav, /const replay = playedSliceFor\(state\.selection\)/)
+  assert.match(nav, /marked \?\? replay \?\? sliceAround\(/)
   // …and Next after a Play is the slice AFTER the played one, not two on.
   assert.match(nav, /const from = playedSliceFor\(state\.selection\)\?\.start \?\? state\.playhead/)
 })
@@ -213,11 +214,11 @@ test('the primary button is the next step: Slice, then Export, then Re-slice', (
   // none → Slice at hits (primary); current → Re-slice off, Export primary;
   // stale (the hits moved) → Re-slice primary again.
   assert.match(src, /if \(!slicerPreview\.ready \|\| !span\) return made\.length \? 'current' : 'none'/, 'a running scan never flashes stale')
-  assert.match(src, /if \(sliceRangesWouldChange\(spans, span\)\) return made\.length \? 'stale' : 'none'/)
+  assert.match(src, /if \(!sliceRangesWouldChange\(spans, span\)\) return 'current'/)
   const panel = readFileSync(
     new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
-  assert.match(panel, /:color="sliceState === 'current' \? 'ghost' : 'primary'"[\s\S]*?@click="sliceAtTransients"/)
-  assert.match(panel, /:color="sliceState === 'current' \? 'primary' : 'ghost'"[\s\S]*?@click="openExport"/)
+  assert.match(panel, /:color="settled \? 'ghost' : 'primary'"[\s\S]*?@click="sliceAtTransients"/)
+  assert.match(panel, /:color="settled \? 'primary' : 'ghost'"[\s\S]*?@click="openExport"/)
   assert.match(panel, /<span v-else>Re-slice<\/span>/)
 })
 
@@ -291,4 +292,52 @@ test('the slicer: own owner for the commit, cut lines from the slices, early inv
   const wave = await readFile(new URL('../../src/components/WaveformArea.vue', import.meta.url), 'utf8')
   assert.match(wave, /hitLines: slicerPreview\.active \? slicerPreview\.cuts : \[\]/)
   assert.match(wave, /Math\.min\(placed, Math\.max\(0, totalDuration\.value - d\.length\)\)/)
+})
+
+// ── A slice edited by hand ──────────────────────────────────────────────────
+
+test('a slice changed by hand is not "the hits have changed"', async () => {
+  // Shortening one slice made Re-slice a change, and the panel called that
+  // moved hits. The hits have changed only when the scan gives other slices
+  // than it did when these were marked.
+  const { noteSliceBaseline, matchesSliceBaseline, sliceBaselines } =
+    await import('../../src/composables/slicerPreview.js')
+  const span = { start: 0, end: 2 }
+  const spans = [{ start: 0, end: 0.5 }, { start: 0.5, end: 1.2 }, { start: 1.2, end: 2 }]
+  assert.equal(matchesSliceBaseline('doc', span, spans), false, 'nothing noted yet')
+  noteSliceBaseline('doc', span, spans)
+  assert.equal(matchesSliceBaseline('doc', span, spans.map(s => ({ ...s }))), true)
+  assert.equal(matchesSliceBaseline('other', span, spans), false, 'per file')
+  assert.equal(matchesSliceBaseline('doc', { start: 0, end: 1.5 }, spans), false, 'another region')
+  assert.equal(matchesSliceBaseline('doc', span, spans.slice(0, 2)), false, 'a hit gone')
+  assert.equal(matchesSliceBaseline('doc', span,
+    [spans[0], { start: 0.5, end: 1.25 }, { start: 1.25, end: 2 }]), false, 'a hit moved')
+  sliceBaselines.delete('doc')
+
+  assert.match(src, /matchesSliceBaseline\(appState\.activeDocumentId, span, spans\) \? 'edited' : 'stale'/)
+  assert.match(src, /sliceState\.value === 'current' && slicerPreview\.ready && slicedHere\.value\.length/,
+    'the baseline is noted only while the slices are exactly the hits')
+  const panel = readFileSync(
+    new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /sliceState === 'edited'">[\s\S]*?with your changes/)
+  assert.match(panel, /:disabled="!hasFile \|\| scanning \|\| sliceState === 'current'"/,
+    'Re-slice stays available to put edited slices back')
+})
+
+test('Play plays a marked slice at the length it has now', async () => {
+  const { markedSliceAt } = await import('../../src/audio/transientNav.js')
+  const slice = (id, start, end) => ({ id, start, end, name: '', kind: 'slice' })
+  // The second slice was shortened by hand: it ends at 0.8, the next hit is at 1.
+  const markers = [
+    slice('a', 0, 0.5), slice('b', 0.5, 0.8), slice('c', 1, 1.5),
+    { id: 'hand', start: 0, end: 1.5, name: 'take' },
+    { id: 'point', start: 0.6, end: null, name: '' },
+  ]
+  assert.equal(markedSliceAt(markers, 0.6).id, 'b')
+  assert.equal(markedSliceAt(markers, 0.5).id, 'b', 'a boundary belongs to the slice that starts there')
+  assert.equal(markedSliceAt(markers, 0.9), null, 'in a gap the hits answer; a hand-made range is not a slice')
+  assert.equal(markedSliceAt([], 0.6), null)
+  const nav = readFileSync(
+    new URL('../../src/composables/useTransientNav.js', import.meta.url), 'utf8')
+  assert.match(nav, /m\.id === playedMarkerId/, 'a replay follows the same marker after its edge is dragged')
 })

@@ -5,7 +5,7 @@ import { findRegionTransients } from '../audio/processing.js'
 import { normalizeTransientSettings } from '../audio/dsp/transientDetect.js'
 import { slicerSettings } from './slicerSettings.js'
 import { noteNavSelection, notePlayedSlice, playedSliceFor } from './slicerPreview.js'
-import { extendTarget, sliceAround, stepTarget } from '../audio/transientNav.js'
+import { extendTarget, markedSliceAt, sliceAround, stepTarget } from '../audio/transientNav.js'
 import { requestPlayback } from '../ui/transportBus.js'
 
 /**
@@ -30,6 +30,8 @@ import { requestPlayback } from '../ui/transportBus.js'
 /** Hits found for one document version at one setting. */
 let cache = null
 let pending = null
+/** The marked slice Play last played, so a replay follows an edit to it. */
+let playedMarkerId = null
 
 /**
  * Whether a pin still describes the live document.
@@ -143,7 +145,8 @@ export function useTransientNav() {
 
   /**
    * Select the slice the playhead is in — from the hit at or before it to the
-   * next one — and play it from its start. The panel's "Play slice": the way
+   * next one, or the marked slice there once slices are marked — and play it
+   * from its start. The panel's "Play slice": the way
    * to hear one hit without marking anything or reaching for the waveform.
    */
   async function playSlice() {
@@ -152,9 +155,15 @@ export function useTransientNav() {
     const list = await ensureHits()
     if (!list || !documentStillPinned(pin)) return null
     // Pressed again on the slice it last played: play that one again.
-    const slice = playedSliceFor(state.selection)
-      ?? sliceAround(list, state.playhead, totalDuration.value)
-    if (!slice) return null
+    const replay = playedSliceFor(state.selection)
+    // A marked slice is played at the length it has NOW — on a replay, the
+    // same marker wherever its edges have been dragged since.
+    const marked = (replay && state.markers?.find(m => m.id === playedMarkerId && m.end != null))
+      || markedSliceAt(state.markers, replay?.start ?? state.playhead)
+    const found = marked ?? replay ?? sliceAround(list, state.playhead, totalDuration.value)
+    if (!found) return null
+    const slice = { start: found.start, end: found.end }
+    playedMarkerId = marked?.id ?? null
     noteNavSelection(slice)
     notePlayedSlice(slice)
     setSelection(slice.start, slice.end)
