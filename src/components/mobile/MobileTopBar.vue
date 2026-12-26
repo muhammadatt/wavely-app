@@ -21,7 +21,7 @@ import { useBackDismiss } from '../../ui/backDismiss.js'
 const {
   state, documents, activeDoc, undo, redo, canUndo, canRedo, hasFile,
   documentHasUnsavedWork, totalDuration,
-  loadingDocument,
+  loadingDocument, historyLoading,
 } = useEditorState()
 const { promptForFiles } = useFileImport()
 const { saveDocument, saveDocumentAs, isSaving } = useFileSave()
@@ -99,11 +99,11 @@ useBackDismiss(() => {
     <div class="m-actions">
       <template v-if="hasFile">
         <div class="m-history" role="group" aria-label="History">
-          <button type="button" :disabled="!canUndo || !!state.isProcessing" aria-label="Undo" title="Undo" @click="undo">
+          <button type="button" :disabled="!canUndo || !!state.isProcessing" aria-label="Undo" :title="historyLoading === 'undo' ? 'Loading this step…' : 'Undo'" :aria-busy="historyLoading === 'undo'" :class="{ 'is-loading': historyLoading === 'undo' }" @click="undo">
             <Icon name="undo" :size="16" />
           </button>
           <span class="m-seam" aria-hidden="true" />
-          <button type="button" :disabled="!canRedo || !!state.isProcessing" aria-label="Redo" title="Redo" @click="redo">
+          <button type="button" :disabled="!canRedo || !!state.isProcessing" aria-label="Redo" :title="historyLoading === 'redo' ? 'Loading this step…' : 'Redo'" :aria-busy="historyLoading === 'redo'" :class="{ 'is-loading': historyLoading === 'redo' }" @click="redo">
             <Icon name="redo" :size="16" />
           </button>
         </div>
@@ -251,6 +251,10 @@ useBackDismiss(() => {
   cursor: pointer;
 }
 .m-history button:disabled { opacity: .35; cursor: default; }
+/* The step's audio is loading from disk; it applies when it arrives. */
+.m-history button.is-loading { animation: m-hist-wait 1s ease-in-out infinite; }
+@keyframes m-hist-wait { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .m-history button.is-loading { animation: none; opacity: .6; } }
 .m-seam { width: 1px; margin: 9px 0; background: rgba(255,255,255,.1); }
 .m-save.is-unsaved { background: #1e2939; box-shadow: none; color: #eaf6f8; }
 .m-dot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: #e8a33d; }

@@ -654,7 +654,7 @@ try {
   }
 
   /**
-   * COLD BUFFERS (docs/disk-backed-audio.md, steps 3 and 4). The editor moves
+   * COLD BUFFERS (docs/disk-backed-audio.md, steps 3 to 5). The editor moves
    * another file's audio out of memory only when memory runs short, which a
    * smoke file never causes, so the dev hook forces it: everything the
    * residency policy calls cold goes to disk — here the first file, now in the
@@ -663,7 +663,10 @@ try {
    * placeholder's samples throws EvictedBufferError, which lands in `errors`:
    * that is code touching background audio without loading or pinning it.
    * Then the first file's tab is clicked: its audio must load and the switch
-   * follow, and it must play and undo as if nothing had happened.
+   * follow, and it must play as if nothing had happened. Its older undo steps
+   * and the clipboard that is not the current one stay on disk until asked
+   * for (step 5): undoing to the first step and pasting that clipboard must
+   * load them.
    */
   {
     const before = errors.length
@@ -702,12 +705,43 @@ try {
       const firstTab = page.locator('[role="tab"][title*="wavely-panel-smoke"]').first()
       await firstTab.click(); await page.waitForTimeout(1500)
       if ((await firstTab.getAttribute('aria-selected')) !== 'true') why.push('clicking the cold file\'s tab did not switch to it; ')
-      const left = await hook(() => window.__wavelyBuffers.placeholders().length)
-      if (left) why.push(`${left} buffer(s) still placeholders after switching to their file; `)
       await key('Space', 700); await key('Space')
-      await key('Control+z', 700); await key('Control+z', 700)
+
+      // Undo all the way down: only the newest step came back with the file,
+      // so the older ones load from disk as they are asked for (step 5). Each
+      // must be applied, and playing the result must read real audio.
+      const enabled = name => page.locator(`button[aria-label="${name}"]`).first().isEnabled()
+      let undone = 0
+      for (; undone < 40 && await enabled('Undo'); undone++) await key('Control+z', 450)
+      if (await enabled('Undo')) why.push('Undo never reached the first step; ')
+      if (undone < 2) why.push(`only ${undone} undo step(s) on the first file; `)
       await key('Space', 700); await key('Space')
-      await key('Control+Shift+z', 700); await key('Control+Shift+z', 700)
+      for (let i = 0; i < 40 && await enabled('Redo'); i++) await key('Control+Shift+z', 450)
+      if (await enabled('Redo')) why.push('Redo never reached the last step; ')
+      await key('Space', 700); await key('Space')
+
+      // A clipboard that is not the current one may be on disk too: choose the
+      // older one, force the other out, then paste the one that left.
+      await page.keyboard.press('Control+k'); await page.waitForTimeout(250)
+      await page.keyboard.type('Clipboards'); await page.waitForTimeout(450)
+      await page.keyboard.press('Enter'); await page.waitForTimeout(800)
+      const cards = page.locator('.cb-card')
+      if ((await cards.count()) < 2) why.push('the Clipboards panel did not list two clipboards; ')
+      else {
+        await cards.nth(1).locator('.cb-pick').click(); await page.waitForTimeout(600)
+        const again = await hook(() => window.__wavelyBuffers.evictCold())
+        if (!again.evicted.length) why.push('no audio left memory with another clipboard chosen; ')
+        await cards.nth(0).getByRole('button', { name: 'Paste', exact: true }).click()
+        let pasted = false
+        for (let i = 0; i < 30 && !pasted; i++) {
+          await page.waitForTimeout(100)
+          pasted = /Pasted at playhead/.test(await page.evaluate(() => document.body.innerText))
+        }
+        if (!pasted) why.push('pasting a clipboard whose audio was on disk did not paste; ')
+        await key('Space', 700); await key('Space')
+        await key('Control+z', 700)
+      }
+      await page.keyboard.press('Escape'); await page.waitForTimeout(300)
     }
     const fresh = errors.slice(before)
     const ok = why.length === 0 && fresh.length === 0

@@ -6,7 +6,7 @@ import Icon from './ui/Icon.vue'
 import AccountMenu from './AccountMenu.vue'
 import { useFormFactor } from '../composables/useFormFactor.js'
 
-const { state, undo, redo, canUndo, canRedo, totalDuration } = useEditorState()
+const { state, undo, redo, canUndo, canRedo, historyLoading, totalDuration } = useEditorState()
 // On a phone someone switched to this layout: the way back to the phone one.
 const { isPhone, chooseLayout } = useFormFactor()
 
@@ -66,14 +66,18 @@ const fileMeta = computed(() => {
         <button
           class="tb-hist"
           :disabled="!canUndo || !!state.isProcessing"
-          title="Undo (Ctrl+Z)"
+          :class="{ 'is-loading': historyLoading === 'undo' }"
+          :title="historyLoading === 'undo' ? 'Loading this step…' : 'Undo (Ctrl+Z)'"
+          :aria-busy="historyLoading === 'undo'"
           aria-label="Undo"
           @click="undo"
         ><Icon name="undo" :size="15" /><span class="tb-hist-label compact:hidden">Undo</span></button>
         <button
           class="tb-hist"
           :disabled="!canRedo || !!state.isProcessing"
-          title="Redo (Ctrl+Shift+Z)"
+          :class="{ 'is-loading': historyLoading === 'redo' }"
+          :title="historyLoading === 'redo' ? 'Loading this step…' : 'Redo (Ctrl+Shift+Z)'"
+          :aria-busy="historyLoading === 'redo'"
           aria-label="Redo"
           @click="redo"
         ><Icon name="redo" :size="15" /><span class="tb-hist-label compact:hidden">Redo</span></button>
@@ -132,6 +136,10 @@ const fileMeta = computed(() => {
 .tb-hist + .tb-hist { box-shadow: inset 1px 0 0 var(--chrome-btn-seam); }
 .tb-hist:hover:not(:disabled) { background: var(--chrome-btn-hover); color: var(--color-text); }
 .tb-hist:disabled { color: rgba(255, 255, 255, .25); cursor: default; }
+/* The step's audio is loading from disk; it applies when it arrives. */
+.tb-hist.is-loading { animation: tb-hist-wait 1s ease-in-out infinite; }
+@keyframes tb-hist-wait { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .tb-hist.is-loading { animation: none; opacity: .6; } }
 .tb-hist:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 
 

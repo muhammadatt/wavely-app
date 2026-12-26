@@ -1,10 +1,10 @@
 # Disk-backed audio — stage 1 design and the buffer store interface
 
-> Status: steps 1 to 4 of section 8 BUILT (December 2026). The editor now
-> moves OTHER files' audio (their timelines and their undo history) to disk
-> when memory runs short, and loads it back when you switch to them. Undo
-> steps of the active file and clipboards still stay in memory (step 5), and
-> the import check still counts memory as before (step 6).
+> Status: steps 1 to 5 of section 8 BUILT (December 2026). When memory runs
+> short the editor moves to disk everything nothing is playing: other files'
+> audio, the active file's older undo and redo steps, and clipboards other
+> than the current one. Each is loaded back when asked for. The import check
+> still counts memory as before (step 6).
 
 ---
 
@@ -397,13 +397,61 @@ anything depends on it.
      before it finishes, it throws `EvictedBufferError` (logged, nothing
      committed). It needs memory pressure at that moment; pin there if it
      shows up.
-5. **Undo and clipboards cold**: asynchronous undo for non-resident steps,
-   background load of the next step, disk-based history budget.
+5. **DONE. Undo and clipboards cold.** All in `useEditorState`
+   (`historyStep`, `warmHistory`, `dropLostSteps`, `warmClip`,
+   `historyBudgetNow`). Test: `test/ui/segmentBuffers.test.js`; the smoke
+   "Cold buffers" pass undoes the first file to its first step, redoes, and
+   pastes a clipboard forced to disk. As built:
+   - **The hot set is the design's** (section 5.1): the active file's
+     timeline, its newest undo step and newest redo step, the current
+     clipboard, files processing, the file a switch is loading, pins.
+   - **Undo and redo** return `true` at once when the step's audio is in
+     memory, and otherwise a promise: `appState.historyLoading` is `'undo'`
+     or `'redo'` (the header button pulses and its tooltip says "Loading this
+     step…"), the step's buffers are held, and the step is applied when they
+     arrive. A second press of the same key joins the wait; the other
+     direction is ignored. An edit, a file switch or processing that starts
+     meanwhile wins and the step is not applied. After every step, and after
+     a file is activated, the new newest undo and redo steps are loaded in
+     the background, so stepping back one at a time rarely waits.
+   - **Switching files** waits for the timeline only now; the newest steps
+     follow in the background.
+   - **Clipboards.** Choosing one (`selectClip`) returns `true`, or a promise
+     while its audio loads; `clipLoading` is true meanwhile, `hasClipboard`
+     false, so Paste, Mix Paste and Paste to New File are unavailable and
+     the Clipboards panel shows "Loading…" on that card. The panel's Paste
+     and New file on another card wait for the load, then act if that card
+     is still the chosen one. Removing the current clipboard loads the one
+     that takes its place.
+   - **A lost undo step** (its disk copy missing or the wrong size, and no
+     source file to decode again): that step and everything under it on its
+     stack are removed, with a warning toast. The timeline is untouched. **A
+     lost clipboard** is removed with a toast.
+   - **How much undo is kept.** While the disk takes writes (`diskState`
+     `'ok'`), one file's history may hold `DISK_HISTORY_BUDGET_MAX` (8 GiB)
+     or a quarter of the quota `navigator.storage.estimate()` reports,
+     whichever is smaller, and never less than the memory allowance.
+     Clipboards share it as before. With no disk, or once it is full or has
+     failed, the memory allowance applies again: `onDiskTrouble` trims every
+     file's history to it, and the existing "Older undo steps were cleared"
+     toast says so. That is the disk-trouble toast section 6 planned; a
+     full disk that costs no undo steps stays silent.
+   - ⚠ The disk is opened only once memory passes half the resident budget,
+     so until then history is still trimmed by memory. In practice the
+     memory allowance for history (half the device budget) cannot be reached
+     before that point; it would matter only if the two shares changed.
+   - ⚠ The disk allowance is per file, as the memory one is. Many files with
+     long histories can fill the disk before any of them reaches it; the
+     disk then reports full and everything falls back to memory trimming.
+   - Not built: a per-step indication of which undo steps are on disk, and
+     the autosave recovery offer for a lost file (section 6, row 4).
+   - Not covered by a test: the quota read (Node has no storage estimate),
+     and a real wait on a slow disk (the fake disk answers in a tick).
 6. **Import check on hot bytes**, and the dev-build pool readout in the Files
    panel extended to show resident and disk bytes.
 
 Steps 1 to 3 shipped nothing visible. Step 4 is the first that changes what
-the editor does. Step 5 can ship separately.
+the editor does; step 5 extends it to undo history and clipboards.
 
 ## 9. Measurements
 
@@ -453,9 +501,10 @@ These are one machine's numbers, not a user's device.
 1. **DECIDED (owner, December 2026): lazy eviction.** Cold audio leaves RAM
    only under the resident budget, with write-behind (section 5.2). Evicting
    on every file switch was the alternative and is not built.
-2. **A short load on undo past the newest step.** Proposed as acceptable, with
-   background loading so that stepping back one at a time rarely waits.
+2. **A short load on undo past the newest step.** Built as proposed (step 5),
+   with background loading so that stepping back one at a time rarely waits.
+   Not yet confirmed by the owner.
 3. **Two disk copies of some audio alongside autosave** in the first version,
    with the duplicate removed in a follow-up.
-4. **The disk budget for undo** (proposed: 8 GB or a quarter of the quota,
-   whichever is smaller).
+4. **The disk budget for undo**: built as proposed (8 GiB or a quarter of the
+   quota, whichever is smaller, per file). Not yet confirmed by the owner.

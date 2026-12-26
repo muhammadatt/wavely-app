@@ -128,7 +128,10 @@ function scheduleSegments(segments, from, to, at, audioContext, pass) {
     const offset = seg.sourceStart + Math.max(0, from - seg.outputStart)
     // Clamp so this node plays neither before `from` nor past `to`.
     const playLen = Math.min(segEnd, to) - Math.max(seg.outputStart, from)
-    if (playLen <= 0) continue
+    // A sliver shorter than the seam guard (a float's worth of audio left
+    // before `to`) has nothing to play, and a negative duration throws.
+    const nodeLen = playLen - SEAM_GUARD_SAMPLES / seg.sourceBuffer.sampleRate
+    if (nodeLen <= 0) continue
 
     // Disconnect on end rather than only when the tracking array is pruned:
     // a pass cancelled by setPlaybackLoop is stopped at a *future* time, so
@@ -143,7 +146,7 @@ function scheduleSegments(segments, from, to, at, audioContext, pass) {
       }
     }
 
-    node.start(scheduleAt, offset, playLen - SEAM_GUARD_SAMPLES / seg.sourceBuffer.sampleRate)
+    node.start(scheduleAt, offset, nodeLen)
     activeNodes.push({ node, endsAt: scheduleAt + playLen, pass })
   }
 }

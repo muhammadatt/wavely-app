@@ -16,10 +16,11 @@ const seconds = s => (s < 60 ? `${s.toFixed(2)} s` : `${Math.floor(s / 60)}:${(s
  * file makes the file longer.
  */
 export function useMixPaste() {
-  const { state, hasFile, hasClipboard, currentClip, totalDuration, showToast } = useEditorState()
+  const { state, hasFile, hasClipboard, clipLoading, currentClip, totalDuration, showToast } = useEditorState()
 
   const unmet = computed(() => {
     if (!hasFile.value) return 'Open a file first'
+    if (clipLoading.value) return 'Loading the clipboard…'
     return hasClipboard.value ? '' : 'Copy or cut something first'
   })
   const levelValid = computed(() => Number.isFinite(levelDb.value)

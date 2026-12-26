@@ -13,12 +13,12 @@ const { clips, canPaste, hasSelection, select, paste, openAsFile, keep, remove, 
       <p v-if="!clips.length" class="cb-note">Cut or copy something and it shows up here.</p>
       <p v-else class="cb-note">Paste uses the highlighted one.</p>
 
-      <div v-for="{ clip, length, current } in clips" :key="clip.id" class="cb-card" :class="{ 'is-current': current }">
+      <div v-for="{ clip, length, current, loading } in clips" :key="clip.id" class="cb-card" :class="{ 'is-current': current }">
         <button type="button" class="cb-pick" :aria-pressed="current" @click="select(clip.id)">
           <WaveformThumbnail :doc="clip" :width="226" :height="34" :color="current ? '#35d3e6' : 'rgba(255,255,255,.35)'" />
           <span class="cb-line">
             <span class="cb-name" :title="clip.name">{{ clip.name }}</span>
-            <span class="cb-length">{{ length }}</span>
+            <span class="cb-length">{{ loading ? 'Loading…' : length }}</span>
           </span>
         </button>
         <div class="cb-actions">
