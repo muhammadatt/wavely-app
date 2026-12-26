@@ -80,7 +80,9 @@ export function compactClips(clips, { heldIds, makeBuffer }) {
     const from = Math.max(0, Math.round((sourceStart - SPARE_S) * b.sampleRate))
     return [from, Math.max(from + 1, Math.min(b.length, Math.round((sourceEnd + SPARE_S) * b.sampleRate)))]
   }
-  const loose = seg => seg.sourceBuffer && seg.sourceBufferId && !heldIds.has(seg.sourceBufferId)
+  // Audio out of memory is left where it is: copying it out would mean loading
+  // it (docs/disk-backed-audio.md, step 5).
+  const loose = seg => seg.sourceBuffer && !seg.sourceBuffer.evicted && seg.sourceBufferId && !heldIds.has(seg.sourceBufferId)
   // The same piece in several clips is copied once.
   const pieces = new Map()
   const played = new Map()

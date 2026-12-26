@@ -654,6 +654,64 @@ try {
   }
 
   /**
+   * COLD BUFFERS (docs/disk-backed-audio.md, step 3). The editor never moves
+   * audio out of memory by itself yet, so the dev hook does it: everything the
+   * residency policy calls cold goes to disk — here the first file, now in the
+   * background, with its undo steps — and every segment playing it holds a
+   * placeholder. Then the editor is driven on the second file. ANY read of a
+   * placeholder's samples throws EvictedBufferError, which lands in `errors`:
+   * that is code touching background audio without loading or pinning it.
+   * Loaded back, the first file must play and undo as if nothing had happened.
+   */
+  {
+    const before = errors.length
+    const why = []
+    const hook = fn => page.evaluate(fn)
+    const key = async (k, wait = 500) => { await page.keyboard.press(k); await page.waitForTimeout(wait) }
+    // Take the focus out of whatever the last step left it in.
+    await page.evaluate(() => document.activeElement?.blur?.()); await page.waitForTimeout(300)
+    // A clipboard from the first file: its buffer must stay in memory.
+    await key('Control+a'); await key('Control+c')
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Add audio files' }).click()
+    await (await chooser).setFiles(wav2)
+    await page.waitForTimeout(3500)
+
+    let out = null
+    try { out = await hook(() => window.__wavelyBuffers.evictCold()) } catch (err) { why.push(`evicting failed: ${err.message.slice(0, 160)}; `) }
+    if (out) {
+      if (out.evicted.length < 2) why.push(`only ${out.evicted.length} buffer(s) left memory (expected the first file's undo steps); `)
+      if (out.placeholders !== out.evicted.length) why.push(`${out.evicted.length} evicted but ${out.placeholders} held as placeholders; `)
+
+      // The second file, with the first one cold behind it.
+      await key('Space', 700); await key('Space')
+      await key('Control+a'); await key('Control+c')
+      await key('End'); await key('Control+v', 900)
+      await key('Control+z', 700); await key('Control+Shift+z', 700)
+      await key('Control+p', 1000); await key('Escape')
+      await page.locator('[role="tab"][title^="wavely-panel-smoke"]').first().hover(); await page.waitForTimeout(400)
+      // Autosave writes 1.5 s after an edit.
+      await page.waitForTimeout(2500)
+      const still = await hook(() => window.__wavelyBuffers.placeholders().length)
+      if (still !== out.evicted.length) why.push(`${out.evicted.length - still} buffer(s) came back unasked; `)
+
+      // Back in memory, then the first file itself.
+      try { await hook(() => window.__wavelyBuffers.load()) } catch (err) { why.push(`loading back failed: ${err.message.slice(0, 160)}; `) }
+      const left = await hook(() => window.__wavelyBuffers.placeholders().length)
+      if (left) why.push(`${left} buffer(s) still placeholders after loading; `)
+      await page.locator('[role="tab"][title^="wavely-panel-smoke"]').first().click(); await page.waitForTimeout(1200)
+      await key('Space', 700); await key('Space')
+      await key('Control+z', 700); await key('Control+z', 700)
+      await key('Space', 700); await key('Space')
+      await key('Control+Shift+z', 700); await key('Control+Shift+z', 700)
+    }
+    const fresh = errors.slice(before)
+    const ok = why.length === 0 && fresh.length === 0
+    if (!ok) failures++
+    console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Cold buffers'.padEnd(16)} ${why.join('')}${fresh.join(' | ')}`)
+  }
+
+  /**
    * A PHONE, held sideways, driven by touch. The desktop pass above never
    * touches the screen, and every touch path in the editor is wiring a unit
    * test cannot see: pointer capture on the waveform, the long-press timer,

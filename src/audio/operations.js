@@ -86,6 +86,18 @@ export function segmentsWithin(segments, start, end) {
 }
 
 /**
+ * The one constructor for a segment that plays a buffer. `buffer` is whatever
+ * the buffer store currently hands out for `bufferId`: the AudioBuffer, or the
+ * store's placeholder while the audio is out of memory (segmentBuffers.js).
+ * A segment derived from another (a split, a clone) copies its `sourceBuffer`
+ * reference instead, which is already the current one.
+ */
+export function audioSegment({ id = uuidv4(), buffer, bufferId, sourceStart = 0, sourceEnd = buffer?.duration, outputStart = 0 }) {
+  if (!buffer) throw new Error('audioSegment needs a buffer (silence is a segment with sourceBuffer null)')
+  return { id, sourceBuffer: buffer, sourceBufferId: bufferId, sourceStart, sourceEnd, outputStart }
+}
+
+/**
  * Deep clone a segment array (for undo snapshots).
  * Does NOT clone AudioBuffer references — they are immutable.
  */
@@ -304,14 +316,7 @@ export function replaceRegionWithBuffer(segments, start, end, newBuffer, newBuff
 
     if (isInside) {
       if (!replaced) {
-        newResult.push({
-          id: uuidv4(),
-          sourceBuffer: newBuffer,
-          sourceBufferId: newBufferId,
-          sourceStart: 0,
-          sourceEnd: end - start,
-          outputStart: start,
-        })
+        newResult.push(audioSegment({ buffer: newBuffer, bufferId: newBufferId, sourceEnd: end - start, outputStart: start }))
         replaced = true
       }
     } else {
@@ -322,14 +327,7 @@ export function replaceRegionWithBuffer(segments, start, end, newBuffer, newBuff
   // A region that STARTS at the end of the timeline covers no segment (Mix
   // Paste with the playhead at the end): the new audio goes on the end.
   if (!replaced && start >= getTimelineDuration(result) - TIME_EPS) {
-    newResult.push({
-      id: uuidv4(),
-      sourceBuffer: newBuffer,
-      sourceBufferId: newBufferId,
-      sourceStart: 0,
-      sourceEnd: end - start,
-      outputStart: start,
-    })
+    newResult.push(audioSegment({ buffer: newBuffer, bufferId: newBufferId, sourceEnd: end - start, outputStart: start }))
   }
 
   return recalcOutputStarts(newResult)

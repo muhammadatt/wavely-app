@@ -1,6 +1,7 @@
 import { reactive, computed, ref, readonly } from 'vue'
 import { v4 as uuidv4 } from 'uuid'
 import {
+  audioSegment,
   cloneSegments,
   getTimelineDuration,
   deleteRegion,
@@ -40,6 +41,7 @@ import { getDefaultOutputProfile, isOutputProfileLocked } from '../audio/presets
 import { createAudioContext, onContextStopped, resumeIfStopped } from '../platform/audioSession.js'
 import { memoryBudget } from '../platform/memoryBudget.js'
 import { createBufferStore } from '../platform/bufferStore.js'
+import { swapSegmentBuffers, hotBufferIds as hotIdsOf } from '../audio/segmentBuffers.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
 import { clipToMono } from '../audio/monoClip.js'
@@ -329,6 +331,46 @@ function liveBufferIds() {
   return ids
 }
 
+/** Every segment list the editor holds: clipboards, timelines, undo and redo steps. */
+function allSegmentLists() {
+  const lists = appState.clips.map(c => c.segments)
+  for (const d of appState.documents) lists.push(d.segments)
+  for (const h of docHistory.values()) {
+    for (const e of h.undo) lists.push(e.segments)
+    for (const e of h.redo) lists.push(e.segments)
+  }
+  return lists
+}
+
+/**
+ * The buffers that must stay in memory right now (docs/disk-backed-audio.md,
+ * section 5.1). Nothing reads it in normal use yet: the store has no disk
+ * until step 4, so nothing is ever evicted.
+ */
+function hotBufferIds() {
+  return hotIdsOf({
+    documents: appState.documents,
+    activeDocumentId: appState.activeDocumentId,
+    history: docHistory,
+    clips: appState.clips,
+    clipId: appState.clipId,
+  })
+}
+
+// ⚠ A SEGMENT HOLDS ITS AudioBuffer, so a buffer the store moves out of memory
+// is freed only when every segment playing it lets go: each gets the store's
+// placeholder (metadata only; reading samples throws EvictedBufferError), and
+// the real buffer back when it is loaded. Segments made in between copy the
+// reference of the one they came from, so they are swapped with the rest.
+// A list an operation still holds across an await is NOT walked: it keeps the
+// real buffer and works; step 4 pins those buffers so they are not evicted.
+bufferStore.on('evicted', ({ id, placeholder }) => { swapSegmentBuffers(allSegmentLists(), id, placeholder) })
+bufferStore.on('loaded', ({ id, buffer }) => { swapSegmentBuffers(allSegmentLists(), id, buffer) })
+
+if (import.meta.env?.DEV && typeof window !== 'undefined') {
+  import('../platform/bufferDebug.js').then(m => m.installBufferDebug({ store: bufferStore, hotBufferIds, allSegmentLists }))
+}
+
 /**
  * Drop pool buffers nothing reaches any more — no timeline, no history step of
  * any file, not a clipboard — so the browser can reclaim them. Until this
@@ -336,13 +378,7 @@ function liveBufferIds() {
  * output stayed in memory after undo had long forgotten it.
  */
 function releaseUnreferencedBuffers() {
-  const lists = appState.clips.map(c => c.segments)
-  for (const d of appState.documents) lists.push(d.segments)
-  for (const h of docHistory.values()) {
-    for (const e of h.undo) lists.push(e.segments)
-    for (const e of h.redo) lists.push(e.segments)
-  }
-  for (const id of unreferencedBufferIds([...bufferPool.keys()], lists)) {
+  for (const id of unreferencedBufferIds([...bufferPool.keys()], allSegmentLists())) {
     poolDelete(id)
     peakCaches.delete(id)
     for (const owned of docBuffers.values()) owned.delete(id)
@@ -626,14 +662,7 @@ export function useEditorState() {
     const bufferId = uuidv4()
     const openedAt = ++revisionSeq
 
-    const segment = {
-      id: uuidv4(),
-      sourceBuffer: audioBuffer,
-      sourceBufferId: bufferId,
-      sourceStart: 0,
-      sourceEnd: audioBuffer.duration,
-      outputStart: 0,
-    }
+    const segment = audioSegment({ buffer: audioBuffer, bufferId })
 
     return {
       id: docId,
@@ -1178,7 +1207,7 @@ export function useEditorState() {
     for (const seg of clip) {
       if (!seg.sourceBufferId) continue
       owned.add(seg.sourceBufferId)
-      if (!bufferPool.has(seg.sourceBufferId) && seg.sourceBuffer) {
+      if (!bufferPool.has(seg.sourceBufferId) && seg.sourceBuffer && !seg.sourceBuffer.evicted) {
         poolSet(seg.sourceBufferId, seg.sourceBuffer)
       }
     }
@@ -1626,6 +1655,8 @@ export function useEditorState() {
     appState,
     bufferPool,
     bufferStore,
+    hotBufferIds,
+    allSegmentLists,
     peakCaches,
     /** Bytes of decoded audio held by every open document (read-only). */
     poolBytes: readonly(poolBytes),

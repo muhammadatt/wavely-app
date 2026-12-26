@@ -1,9 +1,9 @@
 # Disk-backed audio — stage 1 design and the buffer store interface
 
-> Status: steps 1 and 2 of section 8 BUILT (December 2026): the buffer store
+> Status: steps 1 to 3 of section 8 BUILT (December 2026): the buffer store
 > (`src/platform/bufferStore.js`) and its disk (`src/platform/spillStore.js`),
 > tested in Node and in Chromium. The editor still runs it with NO disk
-> attached, so nothing a user does has changed. Steps 3 to 6 are design only.
+> attached, so nothing a user does has changed. Steps 4 to 6 are design only.
 
 ---
 
@@ -312,8 +312,34 @@ anything depends on it.
      read handles open in the worker then.
    - A disk state of `'failed'` joins `'full'`: any write error other than a
      full disk also stops further writes for the visit.
-3. **Placeholders**: the swap on `evicted` / `loaded`, one segment constructor,
-   and a smoke pass that evicts everything cold and drives the editor.
+3. **DONE. Placeholders.** `src/audio/segmentBuffers.js` (the walk, and
+   `hotBufferIds`, section 5.1's rule as a pure function); `useEditorState`
+   swaps on the store's `evicted` / `loaded` events across every timeline,
+   undo and redo step and clipboard; `audioSegment` in `operations.js` is the
+   constructor. Tests: `test/ui/segmentBuffers.test.js`. `npm run smoke` has a
+   "Cold buffers" pass. As built:
+   - **Still nothing evicts in normal use.** The only way audio leaves memory
+     in the running app is the dev-build hook `window.__wavelyBuffers`
+     (`src/platform/bufferDebug.js`, loaded only under `import.meta.env.DEV`),
+     which the smoke pass uses.
+   - `audioSegment` takes the buffer object; it does not look it up. The
+     places that make a segment from a buffer (a new document, an apply's
+     output, a restored session) have just made or loaded that buffer, and
+     every other segment is derived from one that already holds the current
+     object. Step 4 must keep it so: a segment built for a buffer that may be
+     cold takes `store.resident(id)`.
+   - A segment list an operation holds across an `await` is not walked. It
+     keeps the real buffer and works, and that buffer's memory is not freed
+     until the operation ends. Step 4's pins stop those buffers being evicted
+     in the first place.
+   - `compactClips` skips evicted segments (copying a piece out would mean
+     loading it); paste no longer re-adds a placeholder to the pool.
+   - What the smoke pass covers: with the background file and its undo steps
+     cold, the active file plays, copies, pastes, undoes, redoes, opens the
+     Files panel and autosaves with no sample read from a placeholder. It
+     loads everything back BEFORE switching to the cold file or undoing into
+     a cold step: doing those without the load is exactly what steps 4 and 5
+     build.
 4. **Background files cold**: asynchronous file switch with its loading state,
    `pin` around save, export, autosave and server-job landing.
 5. **Undo and clipboards cold**: asynchronous undo for non-resident steps,

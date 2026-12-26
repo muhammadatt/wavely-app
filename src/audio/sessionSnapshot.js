@@ -21,6 +21,8 @@
  */
 
 /** Bump when the manifest's shape changes; older manifests are ignored. */
+import { audioSegment } from './operations.js'
+
 export const MANIFEST_VERSION = 1
 
 /** One segment, without its AudioBuffer: silence keeps its duration, audio its buffer id. */
@@ -125,15 +127,15 @@ export function restoreSegments(snapshot, buffers) {
     }
     const buffer = buffers.get(seg.sourceBufferId)
     if (!buffer) throw new Error(`missing buffer ${seg.sourceBufferId}`)
-    return {
+    return audioSegment({
       id: seg.id,
-      sourceBuffer: buffer,
-      sourceBufferId: seg.sourceBufferId,
+      buffer,
+      bufferId: seg.sourceBufferId,
       sourceStart: seg.sourceStart,
       // Re-decoding at another rate can make the buffer a few samples shorter.
       sourceEnd: Math.min(seg.sourceEnd, buffer.duration),
       outputStart: seg.outputStart,
-    }
+    })
   })
 }
 
