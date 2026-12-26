@@ -29,8 +29,8 @@ const {
 // Delete would take can be seen before it is taken.
 showOnWaveform()
 
-// "0.5 s", "3 s" — the maximum as the panel says it.
-const seconds = v => `${Number(v.toFixed(2))} s`
+// "0.5s", "3s" — the maximum as the panel says it.
+const seconds = v => `${Number(v.toFixed(2))}s`
 </script>
 
 <template>
@@ -40,13 +40,15 @@ const seconds = v => `${Number(v.toFixed(2))} s`
       <!-- Two questions a user can answer: how quiet is silence, and how
            long may a pause be. See audio/silenceTrim.js. -->
       <div class="rs-card">
+        <!-- A slider, as the Beat Slicer's Sensitivity is: the shading
+             follows it, so it is set by looking rather than by typing. -->
         <div class="rs-rule">
-          <label class="rs-sub" for="rs-thr" title="Anything quieter than this counts as silence">Threshold</label>
+          <label class="rs-sub rs-sub--fixed" for="rs-thr" title="Anything quieter than this counts as silence">Threshold</label>
           <input
-            id="rs-thr" v-model.number="trim.thresholdDb" type="number"
+            id="rs-thr" v-model.number="trim.thresholdDb" type="range" class="rs-range"
             :min="trimLimits.thresholdDb.min" :max="trimLimits.thresholdDb.max" step="1"
           >
-          <span class="rs-unit">dB</span>
+          <span class="rs-num">{{ trim.thresholdDb }} dB</span>
         </div>
         <div class="rs-rule">
           <label class="rs-sub" for="rs-max" title="Longer silences are cut down to this">Maximum silence</label>
@@ -64,9 +66,7 @@ const seconds = v => `${Number(v.toFixed(2))} s`
           <button v-if="!isDefaultTrim" type="button" class="rs-link" @click="resetTrim">Reset</button>
         </div>
         <p class="rs-note">
-          Silences longer than {{ seconds(trim.maxSilenceS) }} are cut down to
-          it. The cut comes out of the middle, so each side keeps its own
-          room tone.
+          Trim silences to a maximum of {{ seconds(trim.maxSilenceS) }}
         </p>
       </div>
 
@@ -82,22 +82,18 @@ const seconds = v => `${Number(v.toFixed(2))} s`
         <!-- Keeps its height with or without a result, so the panel never jumps. -->
         <p v-if="hasFile" class="rs-found" aria-live="polite">
           <template v-if="silences.length">
-            {{ silences.length }} long silence{{ silences.length === 1 ? '' : 's' }}.
-            The shaded parts, {{ formatSpan(lastScan?.silentSeconds ?? 0) }} in all, would be cut.
+            {{ silences.length }} silence{{ silences.length === 1 ? '' : 's' }} to trim,
+            {{ formatSpan(lastScan?.silentSeconds ?? 0) }} in all.
             <span v-if="silenceIndex >= 0">Playing {{ silenceIndex + 1 }} of {{ silences.length }}.</span>
           </template>
           <template v-else-if="lastScan?.maxSilenceS !== undefined">
             No silence longer than {{ seconds(lastScan.maxSilenceS) }}.
           </template>
-          <template v-else>
-            Scans the selection, or the whole file when nothing is selected.
-            Nothing is cut until you say so.
-          </template>
         </p>
       </div>
 
       <div class="rs-card">
-        <span class="rs-caption">Check them</span>
+        <span class="rs-caption">Preview silence</span>
         <div class="rs-pair">
           <BaseButton color="ghost" :pill="false" block size="md" :disabled="!silences.length"
             title="Select the previous cut and play it" @click="stepSilence(-1)">‹ Hear</BaseButton>
@@ -117,13 +113,13 @@ const seconds = v => `${Number(v.toFixed(2))} s`
         <BaseButton color="ghost" :pill="false" block size="md" class="rs-warn"
           :disabled="!silences.length" @click="deleteSilences()">
           <Icon name="close" :size="12" :stroke-width="2.5" />
-          <span v-if="silences.length">Shorten {{ silences.length }} silence{{ silences.length === 1 ? '' : 's' }}</span>
-          <span v-else>Shorten silences</span>
+          <span v-if="silences.length">Trim {{ silences.length }} silence{{ silences.length === 1 ? '' : 's' }}</span>
+          <span v-else>Trim silences</span>
         </BaseButton>
         <BaseButton color="ghost" :pill="false" block size="md" class="rs-warn" :disabled="!silences.length"
-          title="Shorten them and leave a marker at each cut" @click="deleteSilences({ mark: true })">
+          title="Trim them and leave a marker at each cut" @click="deleteSilences({ mark: true })">
           <Icon name="markers" :size="13" :stroke-width="2" />
-          Shorten and mark the cuts
+          Trim and mark the cuts
         </BaseButton>
         <p class="rs-note">
           <template v-if="silences.length">Cuts the shaded parts. One Undo puts them all back.</template>
@@ -143,7 +139,7 @@ const seconds = v => `${Number(v.toFixed(2))} s`
 .rs-sub { font-size: 11px; color: rgba(255, 255, 255, .5); }
 .rs-note { font-size: 10.5px; line-height: 1.45; color: rgba(255, 255, 255, .38); }
 .rs-found {
-  min-height: 4.35em; line-height: 1.45;
+  min-height: 2.9em; line-height: 1.45;
   font-family: 'JetBrains Mono', monospace; font-size: 10px;
   color: rgba(255, 180, 84, .75);
 }
@@ -168,5 +164,12 @@ const seconds = v => `${Number(v.toFixed(2))} s`
   text-align: right;
 }
 .rs-rule input:focus { outline: none; border-color: rgba(255, 180, 84, .5); }
+.rs-sub--fixed { flex: none !important; width: 62px; }
+.rs-range { flex: 1; min-width: 0; accent-color: #ffb454; }
+.rs-rule input.rs-range { width: auto; flex: 1; padding: 0; border: none; background: none; }
+.rs-num {
+  flex: none; min-width: 48px; text-align: right;
+  font-family: 'JetBrains Mono', monospace; font-size: 11px; color: rgba(255, 255, 255, .6);
+}
 .rs-unit { font-size: 10px; color: rgba(255, 255, 255, .38); }
 </style>

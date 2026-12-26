@@ -40,7 +40,8 @@ test('settings are clamped and fall back to the defaults', () => {
 test('the panel asks for a threshold and a maximum, and holds the CUTS', () => {
   const read = p => readFileSync(new URL(p, import.meta.url), 'utf8')
   const panel = read('../../src/components/panels/RemoveSilencesPanel.vue')
-  assert.match(panel, /v-model\.number="trim\.thresholdDb"/)
+  assert.match(panel, /id="rs-thr" v-model\.number="trim\.thresholdDb" type="range"/, 'Threshold is a slider')
+  assert.doesNotMatch(panel, /Shorten/, 'the action is called Trim')
   assert.match(panel, /v-model\.number="trim\.maxSilenceS"/)
   assert.doesNotMatch(panel, /silenceMs|validDb/, 'the phrase detector\'s four fields are not on this tool')
   const cue = read('../../src/composables/useAutoCue.js')
