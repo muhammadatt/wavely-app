@@ -51,7 +51,11 @@ export function detectorSettingsFor(settings) {
     silenceDb: s.thresholdDb,
     validDb: s.thresholdDb,
     silenceMs: Math.round(clamp(s.maxSilenceS * 1000, { min: MIN_DETECT_MS, max: MAX_DETECT_MS })),
-    validMs: 25,
+    // ⚠ 0, NOT THE PHRASE SCAN'S 25. With a qualifier, a sound shorter than
+    // it never ends a silence — a 10 ms hit in a long pause stayed inside
+    // the cut and was deleted, though it was above Threshold. Here anything
+    // over the threshold (one detector block) is audio and is kept.
+    validMs: 0,
   }
 }
 

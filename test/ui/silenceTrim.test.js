@@ -26,7 +26,7 @@ test('a maximum of 0 takes the whole silence', () => {
 
 test('the detector gets one threshold, and the maximum as its shortest silence', () => {
   assert.deepEqual(detectorSettingsFor({ thresholdDb: -40, maxSilenceS: 1.5 }),
-    { silenceDb: -40, validDb: -40, silenceMs: 1500, validMs: 25 })
+    { silenceDb: -40, validDb: -40, silenceMs: 1500, validMs: 0 })
   // Outside what the detector accepts: clamped, and centerCuts does the rest.
   assert.equal(detectorSettingsFor({ thresholdDb: -40, maxSilenceS: 0 }).silenceMs, 50)
   assert.equal(detectorSettingsFor({ thresholdDb: -40, maxSilenceS: 20 }).silenceMs, 5000)
@@ -83,4 +83,13 @@ test('an empty Maximum silence field changes nothing and cannot break the panel'
   const panel = await readFile(new URL('../../src/components/panels/RemoveSilencesPanel.vue', import.meta.url), 'utf8')
   assert.doesNotMatch(panel, /v-model\.number="trim\.maxSilenceS"/, 'the setting is never bound to the raw field')
   assert.match(panel, /Number\(v\) \|\| 0/, 'the note survives a value that is not a number')
+})
+
+test('anything over Threshold ends a silence, however short', () => {
+  assert.equal(detectorSettingsFor({ thresholdDb: -48, maxSilenceS: 0.5 }).validMs, 0)
+})
+
+test('a setting changed during the first Find still re-finds', async () => {
+  const src = await readFile(new URL('../../src/composables/useAutoCue.js', import.meta.url), 'utf8')
+  assert.match(src, /if \(!silenceScan\.value && !findingSilences\) return/)
 })

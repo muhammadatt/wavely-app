@@ -246,6 +246,9 @@ export function replaceSlices(markers, spans, span) {
   const inside = m => m.start >= span.start - MARKER_EPSILON && m.end <= span.end + MARKER_EPSILON
   const old = markers.filter(m => isSlice(m) && inside(m))
   let clipped = 0
+  // Pieces left after the span whose start moved: their name belongs to the
+  // hit at the OLD start, and goes with it if a new slice starts there.
+  const moved = []
   const rest = []
   for (const m of markers) {
     if (old.includes(m)) continue
@@ -257,9 +260,11 @@ export function replaceSlices(markers, spans, span) {
     const after = m.end - span.end > MARKER_EPSILON
     if (before) rest.push({ ...m, end: span.start })
     if (after) {
-      rest.push(before
-        ? createMarker(span.end, { end: m.end, name: m.name ?? '', kind: SLICE_KIND })
-        : { ...m, start: span.end })
+      const piece = before
+        ? createMarker(span.end, { end: m.end, name: '', kind: SLICE_KIND })
+        : { ...m, start: span.end }
+      if (!before && m.name) moved.push({ piece, from: m.start })
+      rest.push(piece)
     }
   }
   const others = rest.filter(m => isRange(m) && !isSlice(m))
@@ -272,8 +277,13 @@ export function replaceSlices(markers, spans, span) {
     // dialog keys edited file names on — and its name both carry over.
     const identical = old.find(m => same(m.start, s.start) && same(m.end, s.end))
     if (identical) { fresh.push(identical); continue }
-    const named = old.find(m => m.name && same(m.start, s.start))
+    // Among ALL the earlier slices, not only those inside the span: one that
+    // straddled the span's edge started at this hit too.
+    const named = markers.find(m => isSlice(m) && m.name && same(m.start, s.start))
     fresh.push(createMarker(s.start, { end: s.end, name: named?.name ?? '', kind: SLICE_KIND }))
+  }
+  for (const { piece, from } of moved) {
+    if (fresh.some(f => same(f.start, from))) piece.name = ''
   }
 
   const added = fresh.filter(m => !old.includes(m)).length

@@ -337,8 +337,11 @@ export function useMarkers() {
     // nothing. To start over, Clear all first.
     const same = (a, b) => Math.abs(a - b) < MARKER_EPSILON
     const before = markers.value
+    // Against the end as setMarkers will CLIP it: a row running past the
+    // end of this file lands at the file's end, and must match itself there.
+    const clip = t => Math.min(t, totalDuration.value)
     const fresh = imported.filter(n => !before.some(m =>
-      same(m.start, n.start) && same(markerEnd(m), markerEnd(n))
+      same(m.start, clip(n.start)) && same(markerEnd(m), clip(markerEnd(n)))
       && isRange(m) === isRange(n) && (m.name ?? '') === (n.name ?? '')))
     const already = imported.length - fresh.length
     if (!fresh.length) {

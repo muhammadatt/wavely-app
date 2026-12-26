@@ -93,6 +93,8 @@ export function useAutoCue() {
   } = useEditorState()
 
   const scanning = ref(false)
+  // True while Find silences is running, first run included.
+  let findingSilences = false
   // The held scan belongs to one timeline. An edit, or a switch of file,
   // while no panel was mounted to watch leaves it pointing somewhere else.
   if (scannedSegments && scannedSegments !== state.segments) forgetScan()
@@ -285,7 +287,13 @@ export function useAutoCue() {
     return guarded(async () => {
       // The settings as they are NOW; a change mid-scan re-scans (below).
       const trim = normalizeSilenceTrim(silenceTrimSettings)
-      const found = await scan({ what: 'Find silences', detector: detectorSettingsFor(trim) })
+      findingSilences = true
+      let found
+      try {
+        found = await scan({ what: 'Find silences', detector: detectorSettingsFor(trim) })
+      } finally {
+        findingSilences = false
+      }
       if (!found) return null
       const cuts = noteSilences(found, trim)
       if (!cuts.length && !quiet) showToast('No silence that long — lower Maximum silence or raise Threshold')
@@ -387,7 +395,9 @@ export function useAutoCue() {
     const stop = watch(
       () => [silenceTrimSettings.thresholdDb, silenceTrimSettings.maxSilenceS],
       () => {
-        if (!silenceScan.value) return
+        // A change DURING the first Find counts too: that scan publishes cuts
+        // for the settings it started with, and Trim would act on them.
+        if (!silenceScan.value && !findingSilences) return
         clearTimeout(timer)
         const again = () => {
           // A scan already running would refuse this one; wait it out.

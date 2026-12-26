@@ -377,7 +377,7 @@ function drawOverlay() {
     markers: displayMarkers.value,
     activeMarkerId: draggingMarker.value?.id ?? null,
     hoverMarkerId: hoverMarker.value?.id ?? null,
-    hitLines: slicerPreview.active ? slicerPreview.hits : [],
+    hitLines: slicerPreview.active ? slicerPreview.cuts : [],
     shadeSpans: silencePreview.active ? silences.value : [],
     shadeActive: silenceIndex.value,
   })
@@ -565,12 +565,17 @@ function handleMarkerMove(e) {
   } else {
     raw = Math.max(0, Math.min(pxToTime(x), totalDuration.value))
   }
-  draggingMarkerTime.value = snapMarkerTime(raw, {
+  const placed = snapMarkerTime(raw, {
     settings: edgeSettings,
     segments: state.segments,
     sampleRate: state.currentFile?.sampleRate ?? 0,
     duration: totalDuration.value,
   })
+  // The snap comes after the bound above and can step past it: a range at
+  // the very end snapped forward ran off the file.
+  draggingMarkerTime.value = d.edge === 'body'
+    ? Math.min(placed, Math.max(0, totalDuration.value - d.length))
+    : placed
   drawOverlay()
 }
 
@@ -1276,7 +1281,7 @@ watch(() => state.playhead, () => drawOverlay())
 watch(() => state.markers, () => drawOverlay(), { deep: true })
 
 // The Beat Slicer's preview lines, which come and go with its panel.
-watch(() => [slicerPreview.active, slicerPreview.hits], () => drawOverlay())
+watch(() => [slicerPreview.active, slicerPreview.cuts], () => drawOverlay())
 watch(() => [silencePreview.active, silences.value, silenceIndex.value], () => drawOverlay())
 
 // Peak cache updated → full redraw. Not drawMain alone: it re-establishes the

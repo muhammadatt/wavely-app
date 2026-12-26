@@ -19,6 +19,8 @@ export const slicerPreview = reactive({
   /** True when the last preview scan failed, so `hits` says nothing. */
   failed: false,
   hits: [],
+  /** Where a slice would cut: the hits less any absorbed into a neighbour. */
+  cuts: [],
 })
 
 export function clearSlicerPreview() {
@@ -27,6 +29,7 @@ export function clearSlicerPreview() {
   slicerPreview.ready = false
   slicerPreview.failed = false
   slicerPreview.hits = []
+  slicerPreview.cuts = []
 }
 
 /**

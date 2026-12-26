@@ -176,7 +176,7 @@ test('a selection the step buttons made is not taken for a region to slice', asy
   assert.equal(isNavSelection(null), false)
   noteNavSelection(null)
   assert.equal(isNavSelection({ start: 0.74, end: 1 }), false)
-  assert.match(src, /!isNavSelection\(sel\)/)
+  assert.match(src, /if \(sel && isNavSelection\(sel\)\)/)
   const nav = readFileSync(
     new URL('../../src/composables/useTransientNav.js', import.meta.url), 'utf8')
   assert.match(nav, /noteNavSelection\(next\)[\s\S]*?setSelection\(next\.start/, 'Extend notes its selection BEFORE setting it')
@@ -266,4 +266,29 @@ test('a range held by its span cannot be dragged out, and a pinch ends a marker 
   assert.match(src, /if \(left\) \{\s*draggingMarkerTime\.value = d\.at/, 'carried out of the lane, a range goes back')
   const pinch = src.slice(src.indexOf('if (touches.size === 2) {'), src.indexOf("kind: 'pinch',", src.indexOf('if (touches.size === 2) {')))
   assert.match(pinch, /if \(draggingMarker\.value\) handleMarkerUp\(true\)/)
+})
+
+// ── Copilot review (PR 251) ──────────────────────────────────────────────────
+test('a name follows its hit when the old slice straddled the re-sliced span', async () => {
+  const { createMarker, replaceSlices, SLICE_KIND } = await import('../../src/audio/markers.js')
+  const old = [createMarker(2, { end: 3, name: 'Snare', kind: SLICE_KIND })]
+  const r = replaceSlices(old, [{ start: 1.5, end: 2 }, { start: 2, end: 2.5 }], { start: 1.5, end: 2.5 })
+  assert.equal(r.markers.find(m => m.start === 2).name, 'Snare')
+  assert.equal(r.markers.find(m => m.start === 2.5).name, '', 'the piece left outside is not that hit')
+  // No new slice starts at the old hit: the piece keeps the name.
+  const kept = replaceSlices(old, [{ start: 1.5, end: 2.5 }], { start: 1.5, end: 2.5 })
+  assert.equal(kept.markers.find(m => m.start === 2.5).name, 'Snare')
+})
+
+test('the slicer: own owner for the commit, cut lines from the slices, early invalidation', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const src = await readFile(new URL('../../src/composables/useSlicer.js', import.meta.url), 'utf8')
+  assert.match(src, /\{ owner: 'commit' \}/)
+  assert.match(src, /slicerPreview\.cuts = sliceSpans\(/)
+  assert.match(src, /seq\+\+\n\s*slicerPreview\.scanning = true\n\s*clearTimeout\(timer\)/, 'an in-flight scan is stale the moment a setting moves')
+  assert.match(src, /chosen && chosen\.segments === state\.segments \? chosen\.span : whole/, 'Play keeps the region chosen before it')
+  assert.match(src, /spans\.length <= 1 && !slicedHere\.value\.length/, 'a one-slice result still replaces old slices')
+  const wave = await readFile(new URL('../../src/components/WaveformArea.vue', import.meta.url), 'utf8')
+  assert.match(wave, /hitLines: slicerPreview\.active \? slicerPreview\.cuts : \[\]/)
+  assert.match(wave, /Math\.min\(placed, Math\.max\(0, totalDuration\.value - d\.length\)\)/)
 })

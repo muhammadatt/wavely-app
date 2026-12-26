@@ -1333,7 +1333,11 @@ export function useEditorState() {
 
   function setMarkerTime(id, start) {
     if (!hasMarker(id)) return false
-    const next = moveMarker(state.markers, id, placeMarkerTime(start))
+    // A range keeps its length, so its start stops where its end meets the
+    // end of the file — checked AFTER the snap, which can step past it.
+    const m = state.markers.find(k => k.id === id)
+    const room = m?.end != null ? Math.max(0, totalDuration.value - (m.end - m.start)) : totalDuration.value
+    const next = moveMarker(state.markers, id, Math.min(placeMarkerTime(start), room))
     if (markerUnmoved(next, id)) return false
     return commitMarkers(next, 'move marker')
   }
