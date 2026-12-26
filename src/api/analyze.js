@@ -12,8 +12,10 @@
  */
 
 import {
-  renderRegionToBuffer, floatChannelsToWavBlob, renderVadWavBlob,
+  floatChannelsToWavBlob,
+  renderVadWavBlob,
 } from '../audio/processing.js'
+import { readRegion } from '../audio/regionAudio.js'
 import { uploadAudio, postWithUpload } from './uploadAudio.js'
 
 /**
@@ -51,7 +53,7 @@ function rescaleEvents(events, fromRate, toRate) {
 export async function analyzeSibilance({
   segments, start, end, sampleRate, channels, params = {},
 }) {
-  const channelData = renderRegionToBuffer(segments, start, end, sampleRate, channels)
+  const channelData = await readRegion(segments, start, end, sampleRate, channels)
   const wavBlob = floatChannelsToWavBlob(channelData, sampleRate, channels)
 
   const uploadId = await uploadAudio(wavBlob, { filename: 'selection.wav' })
@@ -91,7 +93,7 @@ export async function analyzeSibilance({
  *                     frameDurationS: number, noiseFloorDbfs: number|null }>}
  */
 export async function analyzeVoiceActivity({ segments, start, end, sampleRate, channels }) {
-  const channelData = renderRegionToBuffer(segments, start, end, sampleRate, channels)
+  const channelData = await readRegion(segments, start, end, sampleRate, channels)
   // Mono 16 kHz 16-bit, not the full-rate float the sibilance route uploads:
   // this plugin's selections are chapters, and the detector reads nothing else.
   // See renderVadWavBlob for what that costs and what it does not.

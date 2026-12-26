@@ -1,3 +1,4 @@
+import { whenRegionAudio } from '../audio/regionAudio.js'
 import { computed, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
@@ -299,10 +300,20 @@ const copies = pluginCopies((copy, life) => {
       if (alignedFor === key && segments === state.segments) return
       const end = timelineEnd(segments)
       if (!(end > 0)) return
-      const db = regionAlignDb(segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels)
+      const { sampleRate, channels } = state.currentFile
+      const own = segments === state.segments
+      // Recorded now, so a second call while the audio loads measures nothing twice.
+      const before = alignedFor
       alignedFor = key
-      voxAlignDb.value = db
-      pushParam('alignDb', db)
+      // Done at once when the file's audio is in memory; otherwise a promise,
+      // which an apply awaits and a preview lets land when it lands.
+      return whenRegionAudio(segments, 0, end, () => regionAlignDb(segments, 0, end, sampleRate, channels), (db) => {
+        voxAlignDb.value = db
+        pushParam('alignDb', db)
+      }, {
+        current: () => !own || state.segments === segments,
+        failed: () => { if (alignedFor === key) alignedFor = before },
+      })
     }
 
     /**
@@ -344,7 +355,7 @@ const copies = pluginCopies((copy, life) => {
      * cannot have an older measurement land after a newer one.
      */
     async function solve(segments, start, end, { guide = false } = {}) {
-      ensureAlignment(segments)
+      await ensureAlignment(segments)
       const seq = ++solveSeq
       const key = solveKey(segments, start, end)
       const regionKey = key.split('|').slice(0, 3).join('|')
@@ -648,7 +659,7 @@ const copies = pluginCopies((copy, life) => {
      * whatever the panel's state holds by the time it starts.
      */
     async function prepareApply(segments, start, end) {
-      ensureAlignment(segments)
+      await ensureAlignment(segments)
       let measured = solvedFor === solveKey(segments, start, end) && segments === state.segments
         ? { ...voxMeasured.value } : null
       for (let attempt = 0; !measured; attempt++) {

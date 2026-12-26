@@ -8,7 +8,7 @@
  */
 import { v4 as uuidv4 } from 'uuid'
 import { segmentBufferIds } from './historyBudget.js'
-import { sourceInfo, sourceSamples } from './sources.js'
+import { chunkBuffer, chunkRuns, sourceInfo, sourceSamples } from './sources.js'
 import { peaksOf, PEAK_SAMPLES } from './monoClip.js'
 
 export const MAX_CLIPS = 5
@@ -83,8 +83,12 @@ export function compactClips(clips, { heldIds, makeBuffer }) {
     return [from, Math.max(from + 1, Math.min(b.length, Math.round((sourceEnd + SPARE_S) * b.sampleRate)))]
   }
   // Audio out of memory is left where it is: copying it out would mean loading
-  // it (docs/disk-backed-audio.md, step 5).
-  const loose = seg => seg.sourceBufferId && !heldIds.has(seg.sourceBufferId) && sourceInfo(seg.sourceBufferId)?.resident === true
+  // it, and on disk it costs no memory.
+  const inMemory = (seg) => {
+    const [from, to] = range(seg)
+    return chunkRuns(seg.sourceBufferId, from, to).every(run => chunkBuffer(seg.sourceBufferId, run.chunk))
+  }
+  const loose = seg => seg.sourceBufferId && !heldIds.has(seg.sourceBufferId) && inMemory(seg)
   // The same piece in several clips is copied once.
   const pieces = new Map()
   const played = new Map()

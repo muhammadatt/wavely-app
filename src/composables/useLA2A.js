@@ -1,3 +1,4 @@
+import { whenRegionAudio } from '../audio/regionAudio.js'
 import { computed, ref, watch } from 'vue'
 import { SC_EMPH_MAX_DB, LA2A_GAIN_MIN_DB, LA2A_GAIN_MAX_DB } from '../audio/la2aProcessor.js'
 import { la2aTuningOverrides } from '../audio/effects/la2aTuning.js'
@@ -413,12 +414,19 @@ const copies = pluginCopies((copy, life) => {
 
       const end = totalDuration.value
       if (!(end > 0)) return
-      const db = regionAlignDb(
-        segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels,
-      )
+      const { sampleRate, channels } = state.currentFile
+      // Recorded now, so a second call while the audio loads measures nothing twice.
+      const before = alignedFor
       alignedFor = key
-      la2aInputDb.value = db
-      pushParam('inputAlignDb', db)
+      // Done at once when the file's audio is in memory; otherwise a promise,
+      // which an apply awaits and a preview lets land when it lands.
+      return whenRegionAudio(segments, 0, end, () => regionAlignDb(segments, 0, end, sampleRate, channels), (db) => {
+        la2aInputDb.value = db
+        pushParam('inputAlignDb', db)
+      }, {
+        current: () => !own || state.segments === segments,
+        failed: () => { if (alignedFor === key) alignedFor = before },
+      })
     }
 
     /**
@@ -465,7 +473,7 @@ const copies = pluginCopies((copy, life) => {
        * the selection watcher that drives this function never refreshed it, and
        * preview ran on whatever offset was left over.
        */
-      refreshInputAlign(segments)
+      await refreshInputAlign(segments)
       if (!la2aAutoMakeup.value || !state.currentFile) return
 
       /**
@@ -647,7 +655,7 @@ const copies = pluginCopies((copy, life) => {
 
     /** What apply re-measures first, so it renders with exact rather than live values. */
     async function prepareApply(segments = state.segments) {
-      refreshInputAlign(segments)
+      await refreshInputAlign(segments)
       if (la2aAutoMakeup.value) await refreshAutoMakeup(segments)
     }
 

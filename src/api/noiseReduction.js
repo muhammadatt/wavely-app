@@ -8,7 +8,8 @@
  * selection is done in about that long, and the user is waiting on a modal.
  */
 
-import { renderRegionToBuffer, floatChannelsToWavBlob } from '../audio/processing.js'
+import { floatChannelsToWavBlob } from '../audio/processing.js'
+import { readRegion } from '../audio/regionAudio.js'
 import { decodeWav } from '../audio/wavDecode.js'
 import { toServerParams } from '../audio/noiseReductionParams.js'
 import { uploadAudio, postWithUpload, discardAudioUpload } from './uploadAudio.js'
@@ -54,7 +55,7 @@ export async function denoiseRegion({
   onStage = () => {}, onSubmitted = () => {},
 }) {
   onStage('upload')
-  const dry = renderRegionToBuffer(segments, start, end, sampleRate, channels)
+  const dry = await readRegion(segments, start, end, sampleRate, channels)
 
   // Cancel is a poll, so watch it and abort the upload: otherwise the rest of
   // a chapter keeps going up after the user gave up on it.

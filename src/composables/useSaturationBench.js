@@ -1,3 +1,4 @@
+import { whenRegionAudio } from '../audio/regionAudio.js'
 import { computed, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
@@ -93,10 +94,16 @@ const copies = pluginCopies((copy, life) => {
       const end = totalDuration.value
       if (!(end > 0)) return
       measuredFor = key
-      sbSpectrum.value = measureBandSpectrum(
-        segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels,
-      )
-      pushAll()
+      const { sampleRate, channels } = state.currentFile
+      // Done at once when the file's audio is in memory; otherwise a promise,
+      // which an apply awaits and a preview lets land when it lands.
+      return whenRegionAudio(segments, 0, end, () => measureBandSpectrum(segments, 0, end, sampleRate, channels), (spectrum) => {
+        sbSpectrum.value = spectrum
+        pushAll()
+      }, {
+        current: () => !own || state.segments === segments,
+        failed: () => { if (measuredFor === key) measuredFor = null },
+      })
     }
 
     function startMeters(chain) {
@@ -221,7 +228,7 @@ const copies = pluginCopies((copy, life) => {
 
     /** What apply re-measures first, so it renders with exact rather than live values. */
     async function prepareApply(segments = state.segments) {
-      refreshSpectrum(segments)
+      await refreshSpectrum(segments)
     }
 
     /** Render [start, end) of `segments` with the current settings, uncommitted. */

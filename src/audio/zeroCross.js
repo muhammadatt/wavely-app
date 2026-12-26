@@ -12,6 +12,7 @@
  */
 import { getSegmentOutputEnd } from './operations.js'
 import { forEachRun, isSilence, sourceInfo } from './sources.js'
+import { holdRegionAudio } from './regionAudio.js'
 
 /** How far a search goes: past the longest half-cycle a voice or a bass has. */
 export const ZERO_SEARCH_S = 0.1
@@ -72,6 +73,27 @@ export function zeroCrossingNear(segments, time, direction, { sampleRate, durati
     if (direction !== 'left' && crosses(n + d)) return (n + d) / sampleRate
   }
   return null
+}
+
+/**
+ * `zeroCrossingNear` for a caller that cannot wait (a drag snapping as the
+ * pointer moves): when the audio round `time` is not in memory there is no
+ * crossing to offer (null), and that audio is asked for, so the pointer's next
+ * move finds it. The audio round the playhead and the selection's edges is
+ * always in memory; this covers an edge dragged far from where it was.
+ */
+export function zeroCrossingIfLoaded(segments, time, direction, opts) {
+  const reach = (opts.reach ?? ZERO_SEARCH_S) + 2 / opts.sampleRate
+  const held = holdRegionAudio(segments, time - reach, time + reach, { why: 'snap' })
+  if (!held.resident) {
+    held.ready.then(held.release, held.release)
+    return null
+  }
+  try {
+    return zeroCrossingNear(segments, time, direction, opts)
+  } finally {
+    held.release()
+  }
 }
 
 /**

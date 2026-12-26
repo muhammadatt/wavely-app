@@ -14,7 +14,8 @@
  * chain's own Python vocalSaturation stage is untouched.
  */
 
-import { renderRegionToBuffer, floatChannelsToWavBlob } from '../audio/processing.js'
+import { floatChannelsToWavBlob } from '../audio/processing.js'
+import { readRegion } from '../audio/regionAudio.js'
 import { uploadAudio, postWithUpload } from './uploadAudio.js'
 
 /**
@@ -33,7 +34,7 @@ import { uploadAudio, postWithUpload } from './uploadAudio.js'
 export async function runSpotEffect({
   operation, segments, start, end, sampleRate, channels, params = {},
 }) {
-  const channelData = renderRegionToBuffer(segments, start, end, sampleRate, channels)
+  const channelData = await readRegion(segments, start, end, sampleRate, channels)
   const wavBlob = floatChannelsToWavBlob(channelData, sampleRate, channels)
 
   const uploadId = await uploadAudio(wavBlob, { filename: 'selection.wav' })

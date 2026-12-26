@@ -35,7 +35,7 @@ const saveProgress = ref(null)
 
 export function useFileSave() {
   const {
-    getDocument, appState, showToast, renameDocument, holdDocumentAudio,
+    getDocument, appState, showToast, renameDocument,
     markDocumentSaved, getSaveTarget, setSaveTarget,
     getSaveSettings, setSaveSettings, getSourceHandle,
   } = useEditorState()
@@ -82,28 +82,24 @@ export function useFileSave() {
     // The revision these bytes are of. Editing stays open while the worker
     // encodes, so marking the document's revision AT THE END would call an edit
     // made during the encode saved, and closing the tab would lose it silently.
-    // The render reads `doc.segments` synchronously before its first await, so
-    // this is exactly the state written. A file in another tab may have its
-    // audio on disk: it is brought back first, and held until the render has
-    // read it.
-    let release = () => {}
+    // The render is handed `doc.segments` as it stands now, before its first
+    // await, so this is exactly the state written (an edit replaces the array,
+    // it never changes one). Audio on disk is loaded by the render itself and
+    // let go when it has been read.
     let revision
     let file
     try {
-      release = await holdDocumentAudio(doc.id, 'save')
       revision = doc.revision
       file = await renderTimelineForSave(
         doc.segments, doc.currentFile.sampleRate, doc.currentFile.channels, settings,
         { onProgress: (stage, fraction) => { saveProgress.value = { stage, fraction } } },
       )
     } catch (err) {
-      release()
       console.error(`Failed to render ${doc.name}:`, err)
       // A too-long WAV says why and what to do; anything else is a fault.
       showToast(err?.name === 'WavTooLargeError' ? err.message : `Couldn't save ${doc.name}`, 6000)
       return false
     }
-    release()
     if (!file) {
       showToast('Nothing to save — the timeline is empty')
       return false

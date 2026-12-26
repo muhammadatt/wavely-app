@@ -1,7 +1,8 @@
 import { computed } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { edgeSettings } from './edgeSettings.js'
-import { selectionToZero, zeroCrossingNear } from '../audio/zeroCross.js'
+import { selectionToZero, zeroCrossingNear, ZERO_SEARCH_S } from '../audio/zeroCross.js'
+import { whenRegionAudio, whenSpansAudio } from '../audio/regionAudio.js'
 import { playheadAfterEdgeAdjust } from '../audio/selectionDrag.js'
 
 export const SNAP_OPTIONS = [
@@ -15,6 +16,9 @@ export const SNAP_OPTIONS = [
 export const MARKER_SNAP_OPTIONS = [
   { id: 'snapMarkersZero', label: 'Zero crossings', desc: 'A range edge becomes a file’s first sample' },
 ]
+
+/** How far round an edge a zero-crossing search reads, with a few samples to spare, seconds. */
+const REACH_S = ZERO_SEARCH_S + 0.001
 
 /** Selection Edges: move them to zero crossings, and how edges and joins behave. */
 export function useSelectionEdges() {
@@ -38,15 +42,26 @@ export function useSelectionEdges() {
 
   /** Both edges, 'inward' or 'outward'. */
   function moveBoth(way) {
-    if (hasSelection.value) move(selectionToZero(state.segments, state.selection, way, opts()))
+    if (!hasSelection.value) return
+    const { start, end } = state.selection
+    // The selection's edges are kept in memory, so this runs at once nearly always.
+    whenSpansAudio(state.segments, [start, end].map(t => [t - REACH_S, t + REACH_S]),
+      () => selectionToZero(state.segments, { start, end }, way, opts()), move,
+      { current: () => state.selection?.start === start && state.selection?.end === end })
   }
 
   /** One edge to the next crossing, 'left' or 'right'. */
   function stepEdge(edge, direction) {
     if (!hasSelection.value) return
-    const to = zeroCrossingNear(state.segments, state.selection[edge], direction, { ...opts(), step: true })
-    const next = { ...state.selection, [edge]: to }
-    move(to !== null && next.end > next.start ? next : null)
+    const selection = { ...state.selection }
+    const at = selection[edge]
+    whenRegionAudio(state.segments, at - REACH_S, at + REACH_S,
+      () => zeroCrossingNear(state.segments, at, direction, { ...opts(), step: true }),
+      (to) => {
+        const next = { ...selection, [edge]: to }
+        move(to !== null && next.end > next.start ? next : null)
+      },
+      { current: () => state.selection?.[edge] === at })
   }
 
   return { settings: edgeSettings, hasSelection, times, moveBoth, stepEdge }

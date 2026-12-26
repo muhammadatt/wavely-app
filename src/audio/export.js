@@ -1,4 +1,4 @@
-import { renderRegionToBuffer } from './processing.js'
+import { readRegion } from './regionAudio.js'
 import { getTimelineDuration } from './operations.js'
 import { toWavFileName, downloadBlob } from './download.js'
 import { encodeWav } from './wavEncode.js'
@@ -9,21 +9,21 @@ import { encodeWav } from './wavEncode.js'
  * Kept separate from downloading so the same render feeds a single-file
  * download, a zip entry, or anything else that needs bytes.
  *
- * @returns {ArrayBuffer|null} null when the timeline is empty
+ * @returns {Promise<ArrayBuffer|null>} null when the timeline is empty
  */
-export function renderTimelineToWav(segments, sampleRate, channels) {
+export async function renderTimelineToWav(segments, sampleRate, channels) {
   const totalDuration = getTimelineDuration(segments)
   if (totalDuration === 0) return null
 
-  const channelData = renderRegionToBuffer(segments, 0, totalDuration, sampleRate, channels)
+  const channelData = await readRegion(segments, 0, totalDuration, sampleRate, channels)
   return encodeWav(channelData, sampleRate, channels)
 }
 
 /**
  * Render the entire timeline and download it as WAV.
  */
-export function exportAsWav(segments, sampleRate, channels, fileName) {
-  const wavBuffer = renderTimelineToWav(segments, sampleRate, channels)
+export async function exportAsWav(segments, sampleRate, channels, fileName) {
+  const wavBuffer = await renderTimelineToWav(segments, sampleRate, channels)
   if (!wavBuffer) return
   downloadBlob(new Blob([wavBuffer], { type: 'audio/wav' }), toWavFileName(fileName))
 }
@@ -46,7 +46,7 @@ export async function renderTimelineForSave(segments, docRate, channels, setting
   const totalDuration = getTimelineDuration(segments)
   if (totalDuration === 0) return null
 
-  const channelData = renderRegionToBuffer(segments, 0, totalDuration, docRate, channels)
+  const channelData = await readRegion(segments, 0, totalDuration, docRate, channels)
   return encodeInWorker(channelData, docRate, settings, { onProgress })
 }
 

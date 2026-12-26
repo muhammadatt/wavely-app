@@ -3,7 +3,8 @@ import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
 import { useEntitlements } from './useEntitlements.js'
 import { analyzeVoiceActivity } from '../api/analyze.js'
-import { applyAutoLevelRegion, computePeakCache, renderRegionToBuffer } from '../audio/processing.js'
+import { applyAutoLevelRegion, computePeakCache } from '../audio/processing.js'
+import { readRegion } from '../audio/regionAudio.js'
 import {
   AUTOLEVEL_DEFAULTS, expandVoicedRuns, prepareAutoLevel, solveAutoLevel,
 } from '../audio/dsp/autoLevel.js'
@@ -169,7 +170,7 @@ export function useAutoLevel() {
       // measurements, and the gain that comes out is applied to every channel.
       // Rendered after the upload rather than reused, so a chapter-length
       // mixdown is not held across the round trip.
-      const mono = monoMixdown(renderRegionToBuffer(state.segments, start, end, sampleRate, channels))
+      const mono = monoMixdown(await readRegion(state.segments, start, end, sampleRate, channels))
       const prepared = prepareAutoLevel({
         audio: mono,
         sampleRate,
@@ -185,7 +186,7 @@ export function useAutoLevel() {
         return false
       }
 
-      const buffer = applyAutoLevelRegion(
+      const buffer = await applyAutoLevelRegion(
         state.segments, start, end, solved.segments, start, sampleRate, channels,
       )
       pin.check()

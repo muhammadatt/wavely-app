@@ -2,7 +2,8 @@ import { computed, reactive, ref } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useEntitlements } from './useEntitlements.js'
 import { useWindows } from './useWindows.js'
-import { computePeakCache, renderRegionToBuffer } from '../audio/processing.js'
+import { computePeakCache } from '../audio/processing.js'
+import { readRegion } from '../audio/regionAudio.js'
 import { denoiseRegion } from '../api/noiseReduction.js'
 import { useServerJobs } from './useServerJobs.js'
 import { timelineKey } from '../audio/serverJobRecord.js'
@@ -238,7 +239,7 @@ export function useNoiseReduction() {
         : null
 
       showStage(r, 'apply')
-      const dry = renderRegionToBuffer(state.segments, start, end, sampleRate, channels)
+      const dry = await readRegion(state.segments, start, end, sampleRate, channels)
       const blended = blendDryWet(dry, wet, settings.mix)
       const buffer = getAudioContext().createBuffer(blended.length, blended[0].length, sampleRate)
       blended.forEach((d, ch) => buffer.copyToChannel(d, ch))

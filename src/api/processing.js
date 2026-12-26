@@ -12,7 +12,8 @@
  */
 
 
-import { renderRegionToBuffer, floatChannelsToWavBlob } from '../audio/processing.js'
+import { floatChannelsToWavBlob } from '../audio/processing.js'
+import { readRegion } from '../audio/regionAudio.js'
 import { uploadAudio, postWithUpload } from './uploadAudio.js'
 import { pollJob } from './pollJob.js'
 import { fetchJobStatus, downloadJob } from './jobs.js'
@@ -81,7 +82,7 @@ async function renderTimelineToWavBlob(segments, sampleRate, channels) {
     return sum + (seg.sourceBufferId == null ? seg.duration : seg.sourceEnd - seg.sourceStart)
   }, 0)
 
-  const channelData = await renderRegionToBuffer(segments, 0, duration, sampleRate, channels)
+  const channelData = await readRegion(segments, 0, duration, sampleRate, channels)
   return floatChannelsToWavBlob(channelData, sampleRate, channels)
 }
 

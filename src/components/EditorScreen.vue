@@ -12,11 +12,10 @@ import SelectionBar from './SelectionBar.vue'
 import TransportBar from './TransportBar.vue'
 import ContextPanel from './ContextPanel.vue'
 import EmptyState from './EmptyState.vue'
-import FileLoading from './FileLoading.vue'
 import ProcessingOverlay from './ProcessingOverlay.vue'
 import RotateHint from './RotateHint.vue'
 
-const { state, hasFile, loadingDocument } = useEditorState()
+const { state, hasFile } = useEditorState()
 // Shortcuts, the unsaved-work guard and per-file plugin settings: shared with
 // the mobile shell (composables/editorShell.js).
 installEditorShell()
@@ -77,7 +76,6 @@ const { isDragOver, onDragEnter, onDragOver, onDragLeave, onDrop } = useWorkspac
               </div>
             </div>
           </template>
-          <FileLoading v-else-if="loadingDocument" :name="loadingDocument.name" class="flex-1 min-h-0" />
           <EmptyState v-else class="flex-1 min-h-0" />
         </div>
         <TransportBar />

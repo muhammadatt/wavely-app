@@ -1,3 +1,4 @@
+import { whenRegionAudio } from '../audio/regionAudio.js'
 import { computed, reactive, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
@@ -165,20 +166,27 @@ const copies = pluginCopies((copy, life) => {
       if (own && levelMeasuredFor === key) return
       const end = totalDuration.value
       if (!(end > 0)) return
-      const gated = ALIGN_TARGET_DBFS - regionAlignDb(
-        segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels,
-      )
+      const { sampleRate, channels } = state.currentFile
+      // Recorded now, so a second call while the audio loads measures nothing twice.
       levelMeasuredFor = key
-      phParams.voiceLevelDb = gated
-      pushParam('voiceLevelDb', gated)
-      // Warmth's calibration, the Saturation Bench's: each layer's band level on
-      // this file, so a Warmth setting means the same on a quiet take and a hot one.
-      const spectrum = measureBandSpectrum(
-        segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels,
-      )
-      const refs = WARMTH_LAYERS.map(l => bandRefPeakDb(spectrum, l.loHz, l.hiHz))
-      phParams.warmthRefPeaksDb = refs
-      pushParam('warmthRefPeaksDb', refs)
+      // Done at once when the file's audio is in memory; otherwise a promise,
+      // which an apply awaits and a preview lets land when it lands.
+      return whenRegionAudio(segments, 0, end, () => ({
+        alignDb: regionAlignDb(segments, 0, end, sampleRate, channels),
+        // Warmth's calibration, the Saturation Bench's: each layer's band level on
+        // this file, so a Warmth setting means the same on a quiet take and a hot one.
+        spectrum: measureBandSpectrum(segments, 0, end, sampleRate, channels),
+      }), ({ alignDb, spectrum }) => {
+        const gated = ALIGN_TARGET_DBFS - alignDb
+        phParams.voiceLevelDb = gated
+        pushParam('voiceLevelDb', gated)
+        const refs = WARMTH_LAYERS.map(l => bandRefPeakDb(spectrum, l.loHz, l.hiHz))
+        phParams.warmthRefPeaksDb = refs
+        pushParam('warmthRefPeaksDb', refs)
+      }, {
+        current: () => !own || state.segments === segments,
+        failed: () => { if (levelMeasuredFor === key) levelMeasuredFor = null },
+      })
     }
 
     function togglePreview() {
@@ -305,10 +313,13 @@ const copies = pluginCopies((copy, life) => {
         setTapeMakeup(0)
         return 0
       }
-      refreshLevel()
+      // Usually done at once; they wait only when this file's audio is on disk.
+      const level = refreshLevel()
+      if (level) await level
       const { start, end } = selectionSpan()
       if (!(end > start)) return null
-      refreshCeiling(start, end)
+      const ceiling = refreshCeiling(start, end)
+      if (ceiling) await ceiling
       // Settings already measured exactly (back to an earlier position): no render.
       const known = exactMakeups.get(tapeMakeupKey(start, end))
       if (known !== undefined) {
@@ -385,10 +396,13 @@ const copies = pluginCopies((copy, life) => {
         return
       }
       if (phTapeMakeup.value.pending) return
-      refreshLevel()
+      // Usually done at once; they wait only when this file's audio is on disk.
+      const level = refreshLevel()
+      if (level) await level
       const { start, end } = selectionSpan()
       if (!(end > start)) return
-      refreshCeiling(start, end)
+      const ceiling = refreshCeiling(start, end)
+      if (ceiling) await ceiling
       phOutputMakeup.value = { pending: true }
       try {
         const { makeupDb } = await measurePhatassOutputMakeup(
@@ -436,11 +450,16 @@ const copies = pluginCopies((copy, life) => {
         : `${appState.activeDocumentId}:chain`
       if (own && ceilingMeasuredFor === key) return
       ceilingMeasuredFor = key
-      const db = regionPeakDb(segments, start, end, state.currentFile.sampleRate, state.currentFile.channels)
-      const v = Number.isFinite(db) ? db : null
-      if (phParams.warmthCeilingDb === v) return
-      phParams.warmthCeilingDb = v
-      pushParam('warmthCeilingDb', v)
+      const { sampleRate, channels } = state.currentFile
+      return whenRegionAudio(segments, start, end, () => regionPeakDb(segments, start, end, sampleRate, channels), (db) => {
+        const v = Number.isFinite(db) ? db : null
+        if (phParams.warmthCeilingDb === v) return
+        phParams.warmthCeilingDb = v
+        pushParam('warmthCeilingDb', v)
+      }, {
+        current: () => !own || (state.segments === segments && ceilingMeasuredFor === key),
+        failed: () => { if (ceilingMeasuredFor === key) ceilingMeasuredFor = null },
+      })
     }
 
     function selectionSpan() {
@@ -461,10 +480,13 @@ const copies = pluginCopies((copy, life) => {
         phWarmthReadout.value = { bandsDb: null, peakDb: null, inputPeakDb: null, bandsPending: false, peakPending: false }
         return
       }
-      refreshLevel() // the layers' calibration must be this file's before measuring
+      // Usually done at once; they wait only when this file's audio is on disk.
+      const level = refreshLevel() // the layers' calibration must be this file's before measuring
+      if (level) await level
       const { start, end } = selectionSpan()
       if (!(end > start)) return
-      refreshCeiling(start, end)
+      const ceiling = refreshCeiling(start, end)
+      if (ceiling) await ceiling
       const { sampleRate, channels } = state.currentFile
       const params = { ...phParams }
       phWarmthReadout.value = { ...phWarmthReadout.value, bandsPending: true, peakPending: true }
@@ -530,8 +552,8 @@ const copies = pluginCopies((copy, life) => {
       // During a chain apply `segments` is the chain's running result: measured
       // fresh, and never read from or written to the per-revision makeup cache.
       const own = segments === state.segments
-      refreshLevel(segments)
-      refreshCeiling(start, end, segments)
+      await refreshLevel(segments)
+      await refreshCeiling(start, end, segments)
       // Never apply a stale (debounced or interim) makeup: the exact one for
       // this span and these settings — from the background measurement when it
       // already ran, otherwise measured now.

@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { readTimelineEnvelope } from '../audio/timelineEnvelope.js'
+import { readIfLoaded } from '../audio/regionAudio.js'
 import { transportPositionFor } from '../audio/playback.js'
 import { createPeakHold, useMeterFrame } from '../components/meters/ballistics.js'
 
@@ -42,7 +43,11 @@ export function useTimelineEnvelope() {
     // playhead + latency: across a loop seam, or while the latency fills at
     // the start, that is not where the transport is.
     const at = transportPositionFor(state.playhead)
-    return readTimelineEnvelope(state.segments, at + offsetSeconds, seconds, columns, scratch[side])
+    // The audio round the transport is in memory while it plays. Stopped far
+    // from the playhead's window it may not be: no picture until it is in.
+    const from = at + offsetSeconds
+    return readIfLoaded(state.segments, from, from + seconds,
+      () => readTimelineEnvelope(state.segments, from, seconds, columns, scratch[side]))
   }
   /** Where the playhead is now, so a scope can tell a seek from playback. */
   envelope.playhead = () => state.playhead

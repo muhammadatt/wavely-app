@@ -25,7 +25,9 @@ export const WRITE_BEHIND_SHARE = 0.5
 /**
  * @param {object} options
  * @param {object} options.store            a buffer store (bufferStore.js)
- * @param {() => Iterable<string>} options.hotIds   the buffers that must stay in memory now
+ * @param {() => Iterable<string> | { sources: Iterable<string>, chunks?: Map<string, Iterable<number>> }} options.hotIds
+ *   what must stay in memory now: whole sources, and with `chunks` single
+ *   chunks of others (source id → chunk numbers; a source store only)
  * @param {number} options.budgetBytes      resident bytes to stay under
  * @param {() => Promise<object|null>} [options.openDisk]  opens the store's disk; null when there is none
  * @param {(fn: () => void) => void} [options.defer]  runs `fn` soon, off the caller's stack
@@ -47,8 +49,10 @@ export function createResidency({
 
   /** Tell the store what is hot. Synchronous: call it the moment the answer changes. */
   function syncHot() {
-    const hot = new Set(hotIds())
-    store.setHot(hot)
+    const answer = hotIds()
+    const whole = answer && !answer[Symbol.iterator] ? answer.sources : answer
+    const hot = new Set(whole)
+    store.setHot(hot, answer?.chunks ?? null)
     return hot
   }
 
@@ -86,7 +90,10 @@ export function createResidency({
         .map(id => store.meta(id))
         // Not wholly on disk means some chunk in memory has no copy yet (a
         // source's chunks leave memory one by one, each only once written).
-        .find(m => m && !m.onDisk && !m.hot && m.pins === 0 && !m.lost)
+        // A source with only some chunks hot (the active file's windows) is
+        // written whole: its other chunks are what leaves next, and a pinned
+        // chunk (one that is playing) is copied like any other.
+        .find(m => m && !m.onDisk && !m.hot && !m.lost)
       if (!next) break
       if (!(await store.persist([next.id]))) break
     }

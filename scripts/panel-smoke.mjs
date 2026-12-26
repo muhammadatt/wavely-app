@@ -703,6 +703,11 @@ try {
     if (out) {
       if (out.evicted.length < 2) why.push(`only ${out.evicted.length} buffer(s) left memory (expected the first file's undo steps); `)
       if (out.coldInUse !== out.evicted.length) why.push(`${out.evicted.length} evicted but ${out.coldInUse} of them still named by a segment; `)
+      // The first file's audio, all of it on disk now. (The active file keeps
+      // the chunks round its playhead; playing it below loads the rest.)
+      const active = new Set(await hook(() => window.__wavelyBuffers.activeIds()))
+      const background = out.evicted.filter(id => !active.has(id))
+      if (!background.length) why.push('none of the first file\'s audio left memory; ')
 
       // The second file, with the first one cold behind it.
       await key('Space', 700); await key('Space')
@@ -713,19 +718,19 @@ try {
       await page.locator('[role="tab"][title^="wavely-panel-smoke"]').first().hover(); await page.waitForTimeout(400)
       // Autosave writes 1.5 s after an edit.
       await page.waitForTimeout(2500)
-      const still = await hook(() => window.__wavelyBuffers.coldInUse().length)
-      if (still !== out.evicted.length) why.push(`${out.evicted.length - still} buffer(s) came back unasked; `)
+      const cold = new Set(await hook(() => window.__wavelyBuffers.coldInUse()))
+      const back = background.filter(id => !cold.has(id)).length
+      if (back) why.push(`${back} of the first file's buffer(s) came back unasked; `)
 
-      // The first file itself: clicking its tab loads its audio from disk and
-      // then switches, with nothing loaded by hand.
+      // The first file itself: clicking its tab switches at once (a segment
+      // holds no audio), and playing it loads what it plays from disk.
       const firstTab = page.locator('[role="tab"][title*="wavely-panel-smoke"]').first()
       await firstTab.click(); await page.waitForTimeout(1500)
       if ((await firstTab.getAttribute('aria-selected')) !== 'true') why.push('clicking the cold file\'s tab did not switch to it; ')
       await key('Space', 700); await key('Space')
 
-      // Undo all the way down: only the newest step came back with the file,
-      // so the older ones load from disk as they are asked for (step 5). Each
-      // must be applied, and playing the result must read real audio.
+      // Undo all the way down: every step is a pointer change, whatever of its
+      // audio is on disk, and playing the result must read real audio.
       const enabled = name => page.locator(`button[aria-label="${name}"]`).first().isEnabled()
       let undone = 0
       for (; undone < 40 && await enabled('Undo'); undone++) await key('Control+z', 450)
@@ -735,6 +740,34 @@ try {
       for (let i = 0; i < 40 && await enabled('Redo'); i++) await key('Control+Shift+z', 450)
       if (await enabled('Redo')) why.push('Redo never reached the last step; ')
       await key('Space', 700); await key('Space')
+
+      // With nearly all of this file on disk (only the chunks round its
+      // playhead and selection stay): an apply over the whole file reads it
+      // through, and a plugin's preview measures the whole file.
+      await hook(() => window.__wavelyBuffers.evictCold())
+      await key('Control+a')
+      await page.keyboard.press('Control+k'); await page.waitForTimeout(250)
+      await page.keyboard.type('Reverse'); await page.waitForTimeout(450)
+      await page.keyboard.press('Enter')
+      let reversed = false
+      for (let i = 0; i < 60 && !reversed; i++) {
+        await page.waitForTimeout(100)
+        reversed = /Reversed/.test(await page.evaluate(() => document.body.innerText))
+      }
+      if (!reversed) why.push('Reverse over a file whose audio was on disk did not finish; ')
+      await key('Space', 700); await key('Space')
+      await key('Control+z', 700)
+      await hook(() => window.__wavelyBuffers.evictCold())
+      await page.keyboard.press('Control+k'); await page.waitForTimeout(250)
+      await page.keyboard.type('LA Vintage 2A'); await page.waitForTimeout(450)
+      await page.keyboard.press('Enter'); await page.waitForTimeout(1500)
+      const preview = page.locator('.win-frame').getByRole('button', { name: /^Preview/ }).first()
+      if (!(await preview.count())) why.push('no Preview button in the compressor window; ')
+      else {
+        await preview.click(); await page.waitForTimeout(2500)
+        await preview.click(); await page.waitForTimeout(400)
+      }
+      await page.keyboard.press('Escape'); await page.waitForTimeout(500)
 
       // A clipboard that is not the current one may be on disk too: choose the
       // older one, force the other out, then paste the one that left.
@@ -746,7 +779,7 @@ try {
       else {
         await cards.nth(1).locator('.cb-pick').click(); await page.waitForTimeout(600)
         const again = await hook(() => window.__wavelyBuffers.evictCold())
-        if (!again.evicted.length) why.push('no audio left memory with another clipboard chosen; ')
+        if (!(again.evictedBytes > 0)) why.push('no audio left memory with another clipboard chosen; ')
         await cards.nth(0).getByRole('button', { name: 'Paste', exact: true }).click()
         let pasted = false
         for (let i = 0; i < 30 && !pasted; i++) {

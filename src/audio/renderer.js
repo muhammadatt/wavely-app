@@ -1,5 +1,5 @@
 import { getSegmentDuration } from './operations.js'
-import { forEachRun, isSilence, sourceInfo, sourceSamples } from './sources.js'
+import { forEachRun, isSilence, samplesResident, sourceInfo, sourceSamples, wantSamples } from './sources.js'
 
 /**
  * Waveform Canvas Renderer
@@ -94,7 +94,20 @@ function getSegmentPeaksForRange(segment, peakCaches, startPx, endPx, samplesPer
   // vanishing from the right one.
   const bufferCh = Math.min(channelIndex, sourceInfo(bufferId).channels - 1)
 
-  const useRaw = !cache || samplesPerPx < cache.samplesPerPx
+  // Closer in than the cache resolves, the samples themselves are read. They
+  // may be on disk (a view scrolled far from the playhead): the cache is drawn
+  // meanwhile, blocky, and the samples are asked for — the view draws again
+  // when they are in (the store's 'loaded' event).
+  const wantsRaw = !cache || samplesPerPx < cache.samplesPerPx
+  let useRaw = wantsRaw
+  if (wantsRaw && cache && endPx > startPx) {
+    const base = Math.max(0, sourceStartSample + Math.floor(startPx * samplesPerPx))
+    const top = sourceStartSample + Math.floor(endPx * samplesPerPx) + 1
+    if (!samplesResident(bufferId, base, top)) {
+      wantSamples(bufferId, base, top)
+      useRaw = false
+    }
+  }
   if (useRaw) {
     // Only the samples these columns cover: a source is stored in chunks, and
     // a zoomed-in view spans a sliver of one (or the join of two).
@@ -940,9 +953,21 @@ function sourceRange(id, channels, cache, s0, s1, out, at) {
     }
   }
   for (let ch = 0; ch < channels; ch++) {
-    const raw = (a, b) => forEachRun(id, ch, a, b, scan)
     const spp = cache?.samplesPerPx
     const peaks = cache?.channels?.[Math.min(ch, cache.channels.length - 1)]
+    // The ragged ends of a column are read from the samples when they are in
+    // memory. When they are on disk, the cache's buckets that cover them stand
+    // in (up to one bucket wider than the truth): a whole-file picture must
+    // not load the whole file.
+    const raw = (a, b) => {
+      if (b <= a) return
+      if (!peaks || !(spp >= 1) || samplesResident(id, a, b)) { forEachRun(id, ch, a, b, scan); return }
+      const last = Math.min(peaks.length / 2 - 1, Math.floor((b - 1) / spp))
+      for (let k = Math.max(0, Math.floor(a / spp)); k <= last; k++) {
+        if (peaks[k * 2] < lo) lo = peaks[k * 2]
+        if (peaks[k * 2 + 1] > hi) hi = peaks[k * 2 + 1]
+      }
+    }
     if (!peaks || !(spp >= 1) || s1 - s0 < 2 * spp) { raw(s0, s1); continue }
     // Whole buckets wholly inside the range from the cache; the partial ones raw.
     const b0 = Math.ceil(s0 / spp)

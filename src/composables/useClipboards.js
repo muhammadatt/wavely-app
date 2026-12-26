@@ -8,31 +8,26 @@ const lengthLabel = s => (s < 60 ? `${s.toFixed(2)} s` : `${Math.floor(s / 60)}:
 export function useClipboards() {
   const {
     state, appState, hasFile, hasSelection, showToast,
-    performPaste, performCopyToNew, performPasteToNew, selectClip, toggleKeepClip, removeClip, clipLoading,
+    performPaste, performCopyToNew, performPasteToNew, selectClip, toggleKeepClip, removeClip,
   } = useEditorState()
 
   const clips = computed(() => appState.clips.map(c => ({
     clip: c,
     length: lengthLabel(c.duration),
     current: c.id === appState.clipId,
-    // Its audio is on its way back from disk; Paste waits for it.
-    loading: c.id === appState.clipId && clipLoading.value,
   })))
   const canPaste = computed(() => hasFile.value && !state.isProcessing)
 
-  // Another clipboard's audio may be on disk: choosing it loads it, and the
-  // paste follows unless the user chose a different one meanwhile.
+  // Choosing a clipboard is a pointer change. The paste itself may wait a
+  // moment for the audio at the clip's edges (performPaste returns a promise
+  // then), and lands only if the file is still the one it was pressed on.
   async function paste(id) {
-    // The file Paste was pressed on: after a switch while the clipboard
-    // loaded, `state` is another file, and the paste would land in it.
-    const docId = appState.activeDocumentId
-    if (!(await selectClip(id)) || appState.clipId !== id) return
-    if (appState.activeDocumentId !== docId) return
-    if (performPaste(state.playhead)) showToast('Pasted at playhead')
+    if (!selectClip(id)) return
+    if (await performPaste(state.playhead)) showToast('Pasted at playhead')
   }
 
-  async function openAsFile(id) {
-    if (!(await selectClip(id)) || appState.clipId !== id) return
+  function openAsFile(id) {
+    if (!selectClip(id)) return
     if (performPasteToNew()) showToast('Clipboard opened as a new file')
   }
 

@@ -6,7 +6,7 @@
  * with it switched on, the edge goes to the nearest zero crossing, which is
  * too close to see but not too close to hear.
  */
-import { zeroCrossingNear } from './zeroCross.js'
+import { zeroCrossingIfLoaded } from './zeroCross.js'
 
 export const SNAP_PX = 8
 
@@ -52,7 +52,7 @@ export function snapTime(time, {
   }
   if (best !== null) return best
   if (settings.snapZero && sampleRate > 0) {
-    const zero = zeroCrossingNear(segments, time, 'nearest', { sampleRate, duration, reach: SNAP_ZERO_REACH_S })
+    const zero = zeroCrossingIfLoaded(segments, time, 'nearest', { sampleRate, duration, reach: SNAP_ZERO_REACH_S })
     if (zero !== null && !onAnchor(zero)) return zero
   }
   return time
@@ -69,7 +69,7 @@ export function snapTime(time, {
  */
 export function snapMarkerTime(time, { settings, segments, sampleRate, duration }) {
   if (!settings.snapMarkersZero || !(sampleRate > 0)) return time
-  const zero = zeroCrossingNear(segments, time, 'nearest', {
+  const zero = zeroCrossingIfLoaded(segments, time, 'nearest', {
     sampleRate, duration, reach: SNAP_ZERO_REACH_S,
   })
   return zero === null ? time : zero

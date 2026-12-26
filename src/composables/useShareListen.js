@@ -7,7 +7,7 @@ import { useAuth } from './useAuth.js'
 import { AUTH_ENABLED, SUPABASE_URL, SUPABASE_KEY } from '../auth/config.js'
 import { getSupabase } from '../auth/supabaseClient.js'
 import { createShareApi } from '../api/shares.js'
-import { renderRegionToBuffer } from '../audio/processing.js'
+import { readRegion } from '../audio/regionAudio.js'
 import { getTimelineDuration } from '../audio/operations.js'
 import { encodeInWorker } from '../audio/export.js'
 import {
@@ -134,7 +134,7 @@ export function useShareListen() {
     state.made = null
     try {
       state.stage = 'render'
-      const dry = renderRegionToBuffer(editor.segments, start, end, rate, channels)
+      const dry = await readRegion(editor.segments, start, end, rate, channels)
       const rendered = await chain.renderLive(start, end, { check: () => pin.check() })
       pin.check()
       const n = Math.min(dry[0].length, rendered.length)

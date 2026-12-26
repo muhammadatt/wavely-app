@@ -12,7 +12,6 @@ import { createBufferStore } from '../../src/platform/bufferStore.js'
 import { openSpillStore } from '../../src/platform/spillStore.js'
 import { removeDeadSpillSessions } from '../../src/platform/spillStore.js'
 import { createResidency } from '../../src/platform/residency.js'
-import { hotBufferIds, documentBufferIds } from '../../src/audio/hotBuffers.js'
 import { createFakeOrigin, createFakeBuffer, fakeAudioBuffer } from '../helpers/fakeOpfs.js'
 import { sourceId } from '../helpers/sources.js'
 
@@ -158,25 +157,3 @@ test('closed tabs\' audio is cleared without opening a store; an open tab\'s is 
   live.close(); third.close()
 })
 
-test('hot buffers, as the editor asks today: all of the active file\'s history, every clipboard, the file being loaded', () => {
-  const seg = id => ({ sourceBufferId: sourceId({}), sourceBufferId: id })
-  const documents = [
-    { id: 'A', segments: [seg('a1')] },
-    { id: 'B', segments: [seg('b1')] },
-    { id: 'C', segments: [seg('c1')] },
-  ]
-  const history = new Map([
-    ['A', { undo: [{ segments: [seg('a-old')] }, { segments: [seg('a-new')] }], redo: [{ segments: [seg('a-redo')] }] }],
-    ['B', { undo: [{ segments: [seg('b-old')] }], redo: [] }],
-    ['C', { undo: [{ segments: [seg('c-old')] }], redo: [] }],
-  ])
-  const clips = [{ id: 'k1', segments: [seg('clip1')] }, { id: 'k2', segments: [seg('clip2')] }]
-  const ids = hotBufferIds({
-    documents, activeDocumentId: 'A', loadingDocumentId: 'B', history, clips, clipId: 'k1',
-    historyReach: 'all', clipReach: 'all',
-  })
-  assert.deepEqual([...ids].sort(), ['a-new', 'a-old', 'a-redo', 'a1', 'b-old', 'b1', 'clip1', 'clip2'])
-  assert.deepEqual([...documentBufferIds(documents[2], history.get('C'))].sort(), ['c-old', 'c1'])
-  assert.deepEqual([...documentBufferIds(documents[2])], ['c1'])
-  assert.equal(documentBufferIds(null).size, 0)
-})

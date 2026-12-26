@@ -4,7 +4,7 @@ import { createEqInstance } from './useEqInstance.js'
 import { pluginCopies, effectForCopy, idForCopy, baseId, copyOfId } from './pluginCopies.js'
 import { usePluginChain } from './usePluginChain.js'
 import { voiceRxEqEffect } from '../audio/effects/manualEq.js'
-import { renderRegionToBuffer } from '../audio/processing.js'
+import { readRegion } from '../audio/regionAudio.js'
 import {
   getRole, bandForRole, ROLES_IN_ORDER, roleForRegion,
   roleFreqRange, clamp,
@@ -587,7 +587,7 @@ const copies = pluginCopies((copy, life) => {
           sel.start, sel.end, getTimelineDuration(state.segments), sampleRate,
         )
 
-        const rendered = renderRegionToBuffer(
+        const rendered = await readRegion(
           state.segments, range.start, range.end, sampleRate, channels,
         )
         // Mono for analysis: the envelope is a single-channel measurement and a

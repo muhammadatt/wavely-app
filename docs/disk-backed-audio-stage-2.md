@@ -1,6 +1,6 @@
 # Disk-backed audio — stage 2 design
 
-> Status: steps 1 to 3 of section 5 are BUILT (December 2026); steps 4 to 7
+> Status: steps 1 to 4 of section 5 are BUILT (December 2026); steps 5 to 7
 > are design. Stage 1 (`docs/disk-backed-audio.md`) is merged.
 >
 > Owner's direction (December 2026): the purpose of stage 2 is to prepare for
@@ -156,7 +156,7 @@ What this removes from stage 1: because a segment no longer holds audio,
 **switching files, undo, redo and choosing a clipboard are pointer changes
 again and go back to being synchronous.** The loading states added for them
 (`loadingDocumentId`, `historyLoading`, `clipLoading`, `holdDocumentAudio`)
-are deleted in step 4. What can still wait is the thing that reads samples:
+were deleted in step 4. What can still wait is the thing that reads samples:
 Play, a zoomed-in redraw, an edit whose edge chunk is cold.
 
 - **Edits** read a few milliseconds at the selection's edges, which are hot.
@@ -337,8 +337,8 @@ do not block it.
      node resamples across the joins). It gets one node per segment over a
      whole buffer, as before; `playback.js` builds that buffer when the source
      is in several chunks and drops it at Stop. Restore resamples stored
-     samples to the context's rate, so this should not arise; step 4 must
-     decide what it costs if it does.
+     samples to the context's rate, so this should not arise; step 4 left
+     it so (see its notes).
    - **Autosave:** an apply's output is `buffers/<id>.c<n>.f32`, one file per
      chunk, each read through `store.read` from memory or the audio disk. The
      manifest's buffer entry carries `chunkFrames`; an entry without it is a
@@ -455,6 +455,94 @@ do not block it.
    test, the promise path for edits; the stage 1 loading states for file
    switch, undo and clipboards are removed. *A long open file now costs a few
    chunks while you play and edit it. The multi-track design can start here.*
+
+   **Built (December 2026).** What it turned out to be:
+   - **Windows** (`audio/hotWindows.js`, pure; the editor's `hotBufferIds`
+     returns its result). Residency is now per chunk: `store.setHot(ids,
+     windows)` takes a map of source to chunk numbers, and the policy passes
+     it through. For the active file: the chunk before the playhead and two
+     after; a quarter second either side of each selection edge
+     (`EDGE_MARGIN_S`, enough for a zero-crossing search and a join's
+     crossfade, and reaching past a piece's own ends into the source, which is
+     where a crossfade's overlap comes from); a looping selection whole up to
+     2 min, its first chunks beyond that. Also the current clipboard's edges.
+     Nothing is kept for another file, an undo step or another clipboard. The
+     editor loads the windows when the playhead, selection, loop, file,
+     revision or clipboard changes (`warmWindows`, a synchronous watcher), but
+     only once a disk exists: under the write-behind threshold nothing has
+     left memory and nothing is asked.
+   - **Reading** (`audio/regionAudio.js`). `withRegionAudio(segments, start,
+     end, fn, { lead, tail, beyond })` works out the region's chunks, pins
+     them, loads the cold ones, runs `fn`, and releases when `fn`'s result has
+     settled. ⚠ **When every chunk is already in memory it calls `fn` at once
+     and returns its plain value.** That was the decision that kept the step
+     small: a session that fits in memory (most of them) runs exactly the code
+     paths it ran before, synchronously, and only a cold read becomes a
+     promise. Round it: `readRegion` (the common render), `withSpansAudio`
+     (several spans, e.g. a spread sample of a long file), `whenRegionAudio` /
+     `whenSpansAudio` (a measurement: `use(read())` now, or when loaded and
+     still `current()`), `readIfLoaded` (drawing: null and a load request, a
+     callback when it lands), `afterAudio` (use a maybe-promise).
+   - **The guard** (`test/ui/regionAudioGuard.test.js`) scans `src/` for calls
+     of the twelve readers that are not lexically inside a wrapper's
+     arguments. Six calls are listed with reasons (a reader calling a reader;
+     two wrapped by reference). A second test fails when a module outside the
+     known readers touches samples directly, so a new reader cannot be added
+     without joining the list.
+   - **Edits** (`editWithAudio` in the editor). Cut, paste, silence, insert
+     silence and delete-spans name the times they read round. In memory: the
+     edit runs and returns `true`, as before. Otherwise a promise: the audio
+     loads, and the edit lands only if the file is still active, its revision
+     has not moved and it is not processing; an edit overtaken resolves
+     `false`. A paste also needs the clip's edges (the whole clip when a
+     stereo clip goes into a mono file). `applyToRegion` with `smoothEdges`
+     holds both edges from before its render to its commit.
+   - **Removed:** `loadingDocumentId`, `historyLoading`, `clipLoading`,
+     `holdDocumentAudio`, `FileLoading.vue`, `hotBuffers.js`, the warm-up of
+     the newest undo steps, and the rule that a processing file's audio stays
+     in memory (its readers pin what they read). `setActiveDocument`, `undo`,
+     `redo` and `selectClip` are synchronous.
+   - **Drawing never waits.** The waveform draws from the peak cache where the
+     samples are on disk (never lower than the truth, at most a bucket wider)
+     and asks for them; the loupe, the plugin scopes and a drag's snap to zero
+     crossings show nothing until their audio is in; spectrogram tiles load
+     their frames through `withRegionAudio`. The store's `loaded` event bumps
+     `residentVersion`, and the waveform redraws on it.
+   - **Lost audio** (`setLostAudioHandler`): a chunk that will not load is
+     decoded again from the opened file when we hold it, for playback and for
+     every wrapper alike (this was left over from step 3). Otherwise the read
+     rejects, and the editor drops the undo steps and clipboards that need the
+     source, with a toast. A timeline that plays it keeps its steps.
+   - **A source at another sample rate** (a paste from a 44.1 kHz file into a
+     48 kHz one) still plays as one node over the whole source, so playback
+     holds all of its chunks while it is near. Left as it is: the cost is one
+     clip, and the fix is resampling at the paste.
+   - ⚠ **A whole-region read still holds its whole region.** An apply, a save
+     or a measurement over three hours loads three hours, as before this
+     step; only then does it let go. Steps 6 and 7 are what change that.
+   - Tests: `test/ui/windowedResidency.test.js` (the windows; the wrappers
+     against a real store on a fake disk; the editor on 1,000-frame chunks: a
+     40 s file is 320 chunks and keeps 6 or fewer, a cut at warm edges is
+     immediate, a cut made before its edges arrive lands later, an overtaken
+     edit is dropped, undo / file switch / clipboard choice wait for nothing,
+     a lost chunk). `npm run smoke`'s cold pass now evicts down to the windows
+     and then plays, edits, undoes, reverses the whole file and previews a
+     compressor.
+   - **Measured** (`npm run playback:check`, Chromium in this sandbox):
+     - *Three hours of stereo* (1,080 chunks, 3.86 GB in OPFS, written in
+       about 20 s), played through on a clock running 120x under the windows
+       with no budget beyond them: **14 MB in memory at the median, 18 MB at
+       most** (a chunk is 4 MB). Ten minutes read whole half way through took
+       0.8 to 1.0 s and held 238 MB until it was done; 6 MB were left at the
+       end. Two stalls in the run, at a speed where a chunk plays for 91 ms.
+     - *Time to first sound from cold:* 45 to 46 ms on a real AudioContext
+       (one chunk's load, 13 ms median).
+     - *24 timelines from one store* (five minutes each, 2.57 GB, every chunk
+       cold, a clock running 10x, one scheduler a timeline): all 24 sounding
+       0.37 to 0.46 s after Play, no underruns, 288 MB in memory throughout,
+       which is three chunks a timeline.
+     - ⚠ The fast clocks drive the scheduler, the store and the disk; no audio
+       is rendered at those speeds. Chromium only. Not tried on a phone.
 5. **Streaming import** for WAV, AIFF and FLAC, then MP3 / M4A through
    WebCodecs.
 6. **Streaming applies and measurements.**
@@ -487,7 +575,9 @@ do not block it.
   Safari and Firefox. Each step keeps a fallback to today's behaviour.
 - **Not measurable in this sandbox:** whether browsers return an evicted
   chunk's memory promptly, and real phone disks. Stage 1's manual protocol
-  has the same gap and should be run before step 4 lands.
+  has the same gap. ⚠ It was NOT run before step 4 was built: step 4 is on
+  the stage 2 branch only, and the protocol should be run on a real phone
+  and a real long file before that branch is released.
 
 ## 7. What gets measured, and when
 

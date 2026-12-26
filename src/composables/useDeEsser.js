@@ -1,3 +1,4 @@
+import { whenRegionAudio } from '../audio/regionAudio.js'
 import { computed, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
@@ -267,14 +268,21 @@ const copies = pluginCopies((copy, life) => {
       if (!(end > 0)) return
       // regionAlignDb answers "how far below the alignment target", so the
       // gated level itself is the target minus that.
-      const gated = ALIGN_TARGET_DBFS - regionAlignDb(
-        segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels,
-      )
+      const { sampleRate, channels } = state.currentFile
+      // Recorded now, so a second call while the audio loads measures nothing twice.
       levelMeasuredFor = key
-      hfFileLevelDb.value = gated
-      hfLevelOffset.value = levelOffsetDbFor(gated)
-      pushParam('levelOffset', hfLevelOffset.value)
-      scheduleAutoAir()
+      // Done at once when the file's audio is in memory; otherwise a promise,
+      // which an apply awaits and a preview lets land when it lands.
+      return whenRegionAudio(segments, 0, end, () => regionAlignDb(segments, 0, end, sampleRate, channels), (db) => {
+        const gated = ALIGN_TARGET_DBFS - db
+        hfFileLevelDb.value = gated
+        hfLevelOffset.value = levelOffsetDbFor(gated)
+        pushParam('levelOffset', hfLevelOffset.value)
+        scheduleAutoAir()
+      }, {
+        current: () => !own || state.segments === segments,
+        failed: () => { if (levelMeasuredFor === key) levelMeasuredFor = null },
+      })
     }
 
     /**
@@ -544,7 +552,7 @@ const copies = pluginCopies((copy, life) => {
 
     /** What apply re-measures first, so it renders with exact rather than live values. */
     async function prepareApply(segments = state.segments) {
-      refreshLevel(segments)
+      await refreshLevel(segments)
       // With AUTO on, render with the Air measured for exactly these settings, not
       // whatever a debounced request last left on the knob.
       if (hfComp.value) {

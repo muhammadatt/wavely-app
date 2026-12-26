@@ -61,7 +61,7 @@ export function useChannelConvert() {
       start: 0,
       end: totalDuration.value,
       render: async r => ({
-        buffer: renderMono(r.segments, r.start, r.end, from, r.ctx, r.sampleRate, r.channels),
+        buffer: await renderMono(r.segments, r.start, r.end, from, r.ctx, r.sampleRate, r.channels),
         fileChannels: 1,
       }),
       failed: 'Could not convert to mono',

@@ -1,3 +1,4 @@
+import { whenRegionAudio } from '../audio/regionAudio.js'
 import { ref, watch } from 'vue'
 import { la2aTuningOverrides } from '../audio/effects/la2aTuning.js'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
@@ -267,12 +268,19 @@ const copies = pluginCopies((copy, life) => {
       if (own && alignedFor === key) return // already measured for this exact timeline
       const end = totalDuration.value
       if (!(end > 0)) return
-      const db = regionAlignDb(
-        segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels,
-      )
+      const { sampleRate, channels } = state.currentFile
+      // Recorded now, so a second call while the audio loads measures nothing twice.
+      const before = alignedFor
       alignedFor = key
-      schepsInputAlignDb.value = db
-      pushParam('inputAlignDb', db)
+      // Done at once when the file's audio is in memory; otherwise a promise,
+      // which an apply awaits and a preview lets land when it lands.
+      return whenRegionAudio(segments, 0, end, () => regionAlignDb(segments, 0, end, sampleRate, channels), (db) => {
+        schepsInputAlignDb.value = db
+        pushParam('inputAlignDb', db)
+      }, {
+        current: () => !own || state.segments === segments,
+        failed: () => { if (alignedFor === key) alignedFor = before },
+      })
     }
 
     /**
@@ -423,7 +431,7 @@ const copies = pluginCopies((copy, life) => {
 
     /** What apply re-measures first, so it renders with exact rather than live values. */
     async function prepareApply(segments = state.segments) {
-      refreshInputAlign(segments)
+      await refreshInputAlign(segments)
     }
 
     /** Render [start, end) of `segments` with the current settings, uncommitted. */

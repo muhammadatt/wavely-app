@@ -13,6 +13,10 @@
  *      one chunk in a set time (stated in playback seconds), one at a time.
  *   4. A real AudioContext for 14 s from cold: time to first sound, and no
  *      stall across the chunk boundary.
+ *   5. (Step 4.) Three hours of stereo, all on disk, played through on a fast
+ *      clock under the editor's windows and a small budget: how much audio is
+ *      in memory meanwhile. Then 24 timelines playing at once from one store.
+ *      PLAYBACK_CHECK_HOURS=0.5 shortens the first.
  *
  *   npm run playback:check
  *
@@ -422,6 +426,171 @@ try {
   check(live.cold && live.stalls === 1, `Play from audio on disk waits once, ${live.firstSoundMs.toFixed(0)} ms to first sound, and not again across the chunk boundary`)
   check(Math.abs(live.position - (live.advanced - live.firstSoundMs / 1000)) < 0.1, `the position follows the clock (${live.position.toFixed(2)} s after ${live.advanced.toFixed(2)} s)`)
   note(`${live.held} chunks held, ${live.resident} in memory at 14 s`)
+
+  // ── 5. Step 4: three hours open and playing, and 24 timelines at once ────
+  const long = await page.evaluate(async ({ HOURS, SPEED }) => {
+    const { createSourceStore, SOURCE_CHUNK_FRAMES, sources, createPlaybackScheduler, ops, slowDisk } = window.__p
+    const { createResidency } = await import('/src/platform/residency.js')
+    const { hotWindows } = await import('/src/audio/hotWindows.js')
+    const { readRegion } = await import('/src/audio/regionAudio.js')
+    const rate = 48000
+    const { disk } = slowDisk()
+    const store = createSourceStore({ disk })
+    const prev = sources.setSourceStore(store)
+    const chunkBytes = SOURCE_CHUNK_FRAMES * 8
+    try {
+      // Three hours of stereo as one timeline of minute-long sources, each
+      // written to disk and dropped from memory as it is made.
+      const minute = rate * 60
+      const segs = []
+      const t0 = performance.now()
+      for (let m = 0; m < HOURS * 60; m++) {
+        const buffer = new AudioBuffer({ length: minute, numberOfChannels: 2, sampleRate: rate })
+        for (let c = 0; c < 2; c++) buffer.getChannelData(c).fill(((m % 100) + 1) / 128)
+        store.put(`m${m}`, buffer)
+        store.setHot([])
+        await store.evict(`m${m}`)
+        segs.push(ops.audioSegment({ bufferId: `m${m}`, sourceStart: 0, sourceEnd: 60 }))
+      }
+      const segments = ops.recalcOutputStarts(segs)
+      const writeSeconds = (performance.now() - t0) / 1000
+      const onDisk = store.stats.diskBytes
+
+      // The editor's policy, windows round the playhead, with NO budget beyond
+      // them: what is in memory is what has to be.
+      const doc = { id: 'doc', segments, playhead: 0, selection: null, isLooping: false }
+      const residency = createResidency({
+        store,
+        hotIds: () => hotWindows({ documents: [doc], activeDocumentId: 'doc', shapeOf: id => store.shape(id) }),
+        budgetBytes: 0,
+        openDisk: async () => disk,
+      })
+      const start = performance.now()
+      const ctx = {
+        get currentTime() { return (performance.now() - start) / 1000 * SPEED },
+        sampleRate: rate,
+        createBufferSource: () => ({ connect() {}, disconnect() {}, start() {}, stop() {} }),
+      }
+      let stalls = -1 // the cold start is one
+      let failed = null
+      const scheduler = createPlaybackScheduler({
+        context: ctx, output: {}, timerMs: 0, isHidden: () => false,
+        onWaiting: (w) => { if (w) stalls++ },
+        onError: (err) => { failed = String(err?.message ?? err) },
+      })
+      scheduler.start(segments, 0, null)
+      const samples = []
+      const during = [] // from the ten-minute read on
+      let midRead = null
+      await new Promise((resolve) => {
+        const timer = setInterval(() => {
+          scheduler.pump()
+          doc.playhead = scheduler.positionAt(ctx.currentTime)
+          residency.refresh()
+          ;(midRead ? during : samples).push(store.stats.residentBytes)
+          // Half way: a reader takes ten minutes from the far end of the file.
+          if (!midRead && doc.playhead > HOURS * 1800) {
+            const from = performance.now()
+            midRead = Promise.resolve(readRegion(segments, 600, 1200, rate, 2)).then(data => ({
+              ms: performance.now() - from, frames: data[0].length, ok: Math.abs(data[0][0] - 11 / 128) < 1e-6,
+            }))
+          }
+          if (failed || scheduler.ended() || !scheduler.running) { clearInterval(timer); resolve() }
+        }, 4)
+      })
+      scheduler.stop()
+      const read = await midRead
+      await residency.settled()
+      samples.sort((a, b) => a - b)
+      during.sort((a, b) => a - b)
+      const out = {
+        hours: HOURS, duringMax: during.at(-1), duringMedian: during[during.length >> 1], chunks: store.stats.chunkCount, onDisk, writeSeconds, failed, stalls,
+        median: samples[samples.length >> 1], p99: samples[Math.floor(samples.length * 0.99)], max: samples.at(-1),
+        chunkBytes, read, after: store.stats.residentBytes,
+      }
+      for (const id of store.ids()) store.delete(id)
+      await new Promise(r => setTimeout(r, 500))
+      return out
+    } finally {
+      sources.setSourceStore(prev)
+    }
+  }, { HOURS: Number(process.env.PLAYBACK_CHECK_HOURS ?? 3), SPEED: 120 })
+  const mb = bytes => `${(bytes / 2 ** 20).toFixed(0)} MB`
+  check(!long.failed, `${long.hours} hours of stereo (${long.chunks} chunks, ${(long.onDisk / 2 ** 30).toFixed(2)} GB on disk, written in ${long.writeSeconds.toFixed(0)} s) played through on a clock running 120x`)
+  check(long.max <= 12 * long.chunkBytes, `audio in memory while it played: median ${mb(long.median)}, 99th percentile ${mb(long.p99)}, most ${mb(long.max)} ` +
+    `(a chunk is ${mb(long.chunkBytes)})`)
+  // A whole-region read holds its region until it is done (streaming it is step 6).
+  check(long.duringMax <= 70 * long.chunkBytes && long.after <= 12 * long.chunkBytes,
+    `ten minutes read whole half way through: ${long.read.ms.toFixed(0)} ms, ${mb(long.duringMax)} in memory at most while it was held, ` +
+    `${mb(long.duringMedian)} at the median after it, ${mb(long.after)} at the end`)
+  note(`${long.stalls} stalls at 120x (a chunk plays for 91 ms on that clock)`)
+  check(long.read.ok, 'the read in the middle of playback got the timeline\'s own samples')
+
+  const many = await page.evaluate(async ({ TRACKS, SPEED }) => {
+    const { createSourceStore, SOURCE_CHUNK_FRAMES, sources, createPlaybackScheduler, ops, slowDisk } = window.__p
+    const rate = 48000
+    const { disk } = slowDisk()
+    const store = createSourceStore({ disk })
+    const prev = sources.setSourceStore(store)
+    const chunkBytes = SOURCE_CHUNK_FRAMES * 8
+    try {
+      // TRACKS timelines of five minutes each, every one on disk.
+      const length = rate * 300
+      const timelines = []
+      for (let t = 0; t < TRACKS; t++) {
+        const buffer = new AudioBuffer({ length, numberOfChannels: 2, sampleRate: rate })
+        for (let c = 0; c < 2; c++) buffer.getChannelData(c).fill((t + 1) / 64)
+        store.put(`t${t}`, buffer)
+        store.setHot([])
+        await store.evict(`t${t}`)
+        timelines.push([ops.audioSegment({ bufferId: `t${t}`, sourceStart: 0, sourceEnd: 300, outputStart: 0 })])
+      }
+      store.setBudget(0) // keep nothing that is not held
+      const start = performance.now()
+      const ctx = {
+        get currentTime() { return (performance.now() - start) / 1000 * SPEED },
+        sampleRate: rate,
+        createBufferSource: () => ({ connect() {}, disconnect() {}, start() {}, stop() {} }),
+      }
+      let stalls = -TRACKS // each cold start is one
+      const failed = []
+      const schedulers = timelines.map(() => createPlaybackScheduler({
+        context: ctx, output: {}, timerMs: 0, isHidden: () => false,
+        onWaiting: (w) => { if (w) stalls++ },
+        onError: err => failed.push(String(err?.message ?? err)),
+      }))
+      schedulers.forEach((s, i) => s.start(timelines[i], 0, null))
+      const firstAll = await new Promise((resolve) => {
+        const timer = setInterval(() => {
+          if (schedulers.every(s => !s.waiting)) { clearInterval(timer); resolve(performance.now() - start) }
+        }, 1)
+      })
+      const samples = []
+      await new Promise((resolve) => {
+        const timer = setInterval(async () => {
+          for (const s of schedulers) s.pump()
+          samples.push(store.stats.residentBytes)
+          store.trim()
+          if (failed.length || schedulers.every(s => s.ended() || !s.running)) { clearInterval(timer); resolve() }
+        }, 4)
+      })
+      for (const s of schedulers) s.stop()
+      samples.sort((a, b) => a - b)
+      const out = {
+        tracks: TRACKS, failed, stalls, firstAll, chunkBytes,
+        median: samples[samples.length >> 1], max: samples.at(-1), onDisk: store.stats.diskBytes,
+      }
+      for (const id of store.ids()) store.delete(id)
+      await new Promise(r => setTimeout(r, 500))
+      return out
+    } finally {
+      sources.setSourceStore(prev)
+    }
+  }, { TRACKS: 24, SPEED: 10 })
+  check(many.failed.length === 0, `${many.tracks} timelines of five minutes played together from one store, every chunk from disk, on a clock running 10x`)
+  note(`all ${many.tracks} sounding ${many.firstAll.toFixed(0)} ms after Play; ${many.stalls} underruns; in memory: median ${mb(many.median)}, most ${mb(many.max)} ` +
+    `(${(many.median / many.chunkBytes / many.tracks).toFixed(1)} chunks a track) of ${(many.onDisk / 2 ** 30).toFixed(2)} GB`)
+  check(many.max < many.onDisk / 2, 'the store holds what the schedulers hold, not the timelines')
 
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {

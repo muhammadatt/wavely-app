@@ -1,5 +1,9 @@
+import { holdRegionAudio } from '../audio/regionAudio.js'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { computePeakCache } from '../audio/processing.js'
+
+/** How far round a region's edge the join crossfade reads, with room, seconds. */
+const EDGE_S = 0.05
 
 /**
  * Render a region and commit it as one undo step — the shape every simple
@@ -49,7 +53,13 @@ export async function applyToRegion(
 
   const pin = editor.pinActiveDocument(what)
   editor.startProcessing(busy, pin.docId)
+  // The crossfade at each edge reads a few milliseconds just outside the
+  // region, which the render itself does not: held from here to the commit.
+  const edges = smoothEdges
+    ? [start, end].map(t => holdRegionAudio(state.segments, t - EDGE_S, t + EDGE_S, { beyond: EDGE_S, why: 'apply edges' }))
+    : []
   try {
+    await Promise.all(edges.map(h => h.ready))
     const { sampleRate, channels } = state.currentFile
     const out = await render({
       segments: state.segments, start, end, ctx: editor.getAudioContext(), sampleRate, channels,
@@ -68,6 +78,7 @@ export async function applyToRegion(
       : (typeof failed === 'function' ? failed(err) : failed) ?? `${what} failed`)
     return null
   } finally {
+    for (const h of edges) h.release()
     editor.endProcessing(pin.docId)
   }
 }

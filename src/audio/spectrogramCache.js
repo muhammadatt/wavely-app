@@ -14,6 +14,7 @@ import { SPEC_ROWS, boostBytes, byteToDb } from './dsp/spectrogram.js'
 import {
   TILE_COLS, framesPerColumn, visibleTiles, tileSpan, frameStarts, gatherFrames,
 } from './spectrogramTiles.js'
+import { withRegionAudio } from './regionAudio.js'
 
 // ~330 kB a channel each (canvas + bytes): 42 MB of stereo tiles at most.
 const MAX_TILES = 64
@@ -132,15 +133,30 @@ export function createSpectrogramCache(onChange) {
     if (!job) return
     const { view } = job
     const starts = frameStarts(job.index, view.pixelsPerSecond, view.sampleRate, view.fftSize, job.framesPerCol)
-    const frames = []
-    for (let ch = 0; ch < view.channels; ch++) {
-      frames.push(gatherFrames(view.segments, view.sampleRate, ch, starts, view.fftSize))
+    const mine = inFlight = { ...job, id: ++nextId }
+    const send = () => {
+      // Dropped or replaced while its audio loaded.
+      if (inFlight !== mine || disposed) return
+      const frames = []
+      for (let ch = 0; ch < view.channels; ch++) {
+        frames.push(gatherFrames(view.segments, view.sampleRate, ch, starts, view.fftSize))
+      }
+      getWorker().postMessage({
+        id: mine.id, frames, cols: TILE_COLS, framesPerCol: job.framesPerCol,
+        fftSize: view.fftSize, sampleRate: view.sampleRate, scale: view.scale, rows: SPEC_ROWS,
+      }, frames.map(f => f.buffer))
     }
-    inFlight = { ...job, id: ++nextId }
-    getWorker().postMessage({
-      id: inFlight.id, frames, cols: TILE_COLS, framesPerCol: job.framesPerCol,
-      fftSize: view.fftSize, sampleRate: view.sampleRate, scale: view.scale, rows: SPEC_ROWS,
-    }, frames.map(f => f.buffer))
+    // A tile far from the playhead may be on disk: its frames are read once
+    // they are in memory. In memory already, this runs `send` at once.
+    let first = Infinity
+    let last = -Infinity
+    for (const at of starts) {
+      if (at < first) first = at
+      if (at > last) last = at
+    }
+    const waited = withRegionAudio(
+      view.segments, first / view.sampleRate, (last + view.fftSize) / view.sampleRate, send, { why: 'spectrogram' })
+    if (waited?.then) waited.catch(() => { if (inFlight === mine) jobFailed() })
   }
 
   /** The tile's canvases at this brightness, repainted when it changed. */

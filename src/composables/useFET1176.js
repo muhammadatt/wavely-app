@@ -1,3 +1,4 @@
+import { whenRegionAudio } from '../audio/regionAudio.js'
 import { computed, ref, watch } from 'vue'
 import { createMeasureThrottle } from './measureThrottle.js'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
@@ -336,12 +337,19 @@ const copies = pluginCopies((copy, life) => {
       }
       const end = totalDuration.value
       if (!(end > 0)) return
-      const db = regionAlignDb(
-        segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels,
-      )
+      const { sampleRate, channels } = state.currentFile
+      // Recorded now, so a second call while the audio loads measures nothing twice.
+      const before = fetAlignedFor
       fetAlignedFor = key
-      fetInputAlignDb.value = db
-      pushParam('inputAlignDb', db)
+      // Done at once when the file's audio is in memory; otherwise a promise,
+      // which an apply awaits and a preview lets land when it lands.
+      return whenRegionAudio(segments, 0, end, () => regionAlignDb(segments, 0, end, sampleRate, channels), (db) => {
+        fetInputAlignDb.value = db
+        pushParam('inputAlignDb', db)
+      }, {
+        current: () => !own || state.segments === segments,
+        failed: () => { if (fetAlignedFor === key) fetAlignedFor = before },
+      })
     }
 
     /**
@@ -644,7 +652,7 @@ const copies = pluginCopies((copy, life) => {
 
     /** What apply re-measures first, so it renders with exact rather than live values. */
     async function prepareApply(segments = state.segments) {
-      refreshInputAlign(segments)
+      await refreshInputAlign(segments)
       /**
        * ⚠ THE F0 BEFORE THE MAKEUP, AND THE CHAIN'S OWN. Apply renders at the
        * AUTO release this sets, so the solve must too; a chain's running segments carry

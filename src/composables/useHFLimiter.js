@@ -1,3 +1,4 @@
+import { whenRegionAudio } from '../audio/regionAudio.js'
 import { reactive, ref } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
@@ -124,12 +125,19 @@ const copies = pluginCopies((copy, life) => {
       if (own && levelMeasuredFor === key) return
       const end = totalDuration.value
       if (!(end > 0)) return
-      const gated = ALIGN_TARGET_DBFS - regionAlignDb(
-        segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels,
-      )
+      const { sampleRate, channels } = state.currentFile
+      // Recorded now, so a second call while the audio loads measures nothing twice.
       levelMeasuredFor = key
-      hflParams.voiceLevelDb = gated
-      pushParam('voiceLevelDb', gated)
+      // Done at once when the file's audio is in memory; otherwise a promise,
+      // which an apply awaits and a preview lets land when it lands.
+      return whenRegionAudio(segments, 0, end, () => regionAlignDb(segments, 0, end, sampleRate, channels), (db) => {
+        const gated = ALIGN_TARGET_DBFS - db
+        hflParams.voiceLevelDb = gated
+        pushParam('voiceLevelDb', gated)
+      }, {
+        current: () => !own || state.segments === segments,
+        failed: () => { if (levelMeasuredFor === key) levelMeasuredFor = null },
+      })
     }
 
     function togglePreview() {
@@ -184,7 +192,7 @@ const copies = pluginCopies((copy, life) => {
 
     /** What apply re-measures first, so it renders with exact rather than live values. */
     async function prepareApply(segments = state.segments) {
-      refreshLevel(segments)
+      await refreshLevel(segments)
     }
 
     /** Render [start, end) of `segments` with the current settings, uncommitted. */

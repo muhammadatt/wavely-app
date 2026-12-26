@@ -229,11 +229,35 @@ export function chunkBuffer(id, n) {
 
 const settled = Promise.resolve()
 
+// Called when a chunk's disk copy is gone: resolves true once the source's
+// audio is back in the store (the editor decodes the opened file again).
+let lostHandler = null
+
+/** Install what brings a lost source back: `async (sourceId, err) => boolean`. Returns the one it replaces. */
+export function setLostAudioHandler(next) {
+  const prev = lostHandler
+  lostHandler = next
+  return prev
+}
+
+async function loadChunks(id, first, last) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await store.ensureChunks(id, first, last)
+      return
+    } catch (err) {
+      if (err?.name !== 'BufferLostError' || attempt >= 2 || !lostHandler) throw err
+      if (!(await lostHandler(err.bufferId ?? id, err))) throw err
+    }
+  }
+}
+
 /**
  * Hold chunks `first`..`last` of a source for a reader that will need them
  * soon: they are pinned (not evicted once in memory) and loaded. `ready`
  * resolves when all are in memory, and rejects when one cannot be loaded (its
- * disk copy is lost); `release()` lets them go. Loads nothing that is there.
+ * disk copy is lost and the source could not be brought back); `release()`
+ * lets them go. Loads nothing that is there.
  */
 export function holdChunks(id, first, last = first, why = '') {
   if (scratch.has(id)) return { release() {}, ready: settled }
@@ -241,7 +265,38 @@ export function holdChunks(id, first, last = first, why = '') {
   const release = store.pinChunks(id, first, last, why)
   let resident = true
   for (let n = first; n <= last && resident; n++) resident = store.chunkResident(id, n)
-  return { release, ready: resident ? settled : store.ensureChunks(id, first, last) }
+  return { release, ready: resident ? settled : loadChunks(id, first, last) }
+}
+
+/** Whether source frames [start, end) are all in memory. */
+export function samplesResident(id, start, end) {
+  if (scratch.has(id)) return true
+  for (const run of chunkRuns(id, start, end)) if (!store.chunkResident(id, run.chunk)) return false
+  return true
+}
+
+// Loads asked for by drawing code and not yet in, by "<id>:<first>-<last>".
+const wanted = new Set()
+
+/**
+ * Ask for source frames [start, end) to be brought into memory, without
+ * waiting: for drawing code, which draws what it can now and again when the
+ * store says the audio has loaded (its 'loaded' event). Asking twice for the
+ * same chunks while they load does nothing.
+ */
+export function wantSamples(id, start, end) {
+  const runs = chunkRuns(id, start, end)
+  if (!runs.length) return
+  const first = runs[0].chunk
+  const last = runs[runs.length - 1].chunk
+  const key = `${id}:${first}-${last}`
+  if (wanted.has(key)) return
+  wanted.add(key)
+  const held = holdChunks(id, first, last, 'draw')
+  held.ready.catch(err => console.warn('Could not load audio to draw:', err)).finally(() => {
+    held.release()
+    wanted.delete(key)
+  })
 }
 
 /** The AudioBuffer a segment plays, or null for silence. Throws as `sourceBuffer` does. */

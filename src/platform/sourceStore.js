@@ -65,6 +65,8 @@ export function createSourceStore({
   /** chunk id → { rec, index } */
   const owners = new Map()
   let hotSources = new Set()
+  /** chunk ids that must stay in memory though their source is not hot as a whole */
+  let hotWindow = new Set()
   const listeners = { stats: new Set(), evicted: new Set(), loaded: new Set(), lost: new Set() }
   const stats = { count: 0, chunkCount: 0, residentBytes: 0, diskBytes: 0, diskState: chunks.stats.diskState }
 
@@ -384,11 +386,11 @@ export function createSourceStore({
 
     /**
      * Drop from memory every chunk of these sources that is safely on disk.
-     * Hot and pinned sources are left alone. Resolves the ids of the sources
+     * Hot and pinned CHUNKS are left alone. Resolves the ids of the sources
      * that lost a chunk and now have none in memory.
      */
     async evict(ids) {
-      const wanted = idsOf(ids).map(recOf).filter(rec => !hotSources.has(rec.id))
+      const wanted = idsOf(ids).map(recOf)
       const gone = []
       for (const rec of wanted) {
         const left = await chunks.evict(rec.chunkIds)
@@ -402,12 +404,31 @@ export function createSourceStore({
     },
 
     // ── Policy and reporting ────────────────────────────────────────────────
-    /** The sources that must stay in memory, every chunk of them. Unknown ids are dropped. */
-    setHot(ids) {
+    /**
+     * What must stay in memory: every chunk of the sources in `ids`, and the
+     * chunks named in `windows` (source id → chunk numbers) of sources that
+     * are not hot as a whole — the chunks round a playhead or a selection's
+     * edges. Unknown ids and chunks are dropped. Being hot does not load a
+     * chunk; it only keeps it once it is in memory.
+     */
+    setHot(ids, windows = null) {
       hotSources = new Set(idsOf(ids).filter(id => sources.has(id)))
-      chunks.setHot(chunkIdsOf(hotSources))
+      hotWindow = new Set()
+      for (const [id, numbers] of windows ?? []) {
+        const rec = sources.get(id)
+        if (!rec || hotSources.has(id)) continue
+        for (const n of numbers) if (rec.chunkIds[n]) hotWindow.add(rec.chunkIds[n])
+      }
+      chunks.setHot([...chunkIdsOf(hotSources), ...hotWindow])
     },
 
+    /** Whether one chunk must stay in memory. */
+    chunkHot(id, index) {
+      const chunkId = sources.get(id)?.chunkIds[index]
+      return !!chunkId && (hotSources.has(id) || hotWindow.has(chunkId))
+    },
+
+    /** Whether EVERY chunk of a source must stay in memory. */
     isHot(id) {
       return hotSources.has(id)
     },
