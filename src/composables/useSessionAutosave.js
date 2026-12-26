@@ -180,7 +180,8 @@ export function useSessionAutosave() {
     const file = editor.getBufferSourceFile(id)
     if (file) {
       try {
-        return await store.writeSourceFile(id, file)
+        // `streamed`: opened a chunk at a time, and restored the same way.
+        return { ...(await store.writeSourceFile(id, file)), ...(editor.isStreamedSource(id) ? { streamed: true } : {}) }
       } catch (err) {
         if (err?.name === 'QuotaExceededError') throw err
         console.warn(`Couldn't read the original of buffer ${id}; storing its samples instead:`, err)
@@ -257,6 +258,27 @@ export function useSessionAutosave() {
    * needs the AudioContext, which may only start on a gesture. On a phone,
    * stops before the memory budget runs out and leaves the rest on offer.
    */
+  /**
+   * One stored buffer back. A file that was opened a chunk at a time is
+   * decoded that way again, straight into the editor's store, and what comes
+   * back is a description of it (duration, rate, channels), not its audio.
+   */
+  async function readStored(id, meta, ctx) {
+    if (meta.kind === 'file' && meta.streamed) {
+      const sourceFile = await store.readSourceFile(id, meta)
+      const r = editor.bufferStore.has(id) ? { ok: true, ...editor.bufferStore.shape(id) } : await editor.importStreamedSource(sourceFile, { id })
+      if (r.ok) {
+        return {
+          buffer: { streamed: true, duration: r.length / r.sampleRate, length: r.length, sampleRate: r.sampleRate, numberOfChannels: r.channels },
+          sourceFile,
+        }
+      }
+      // Not streamable here (another browser's decoders): the old way, if it fits.
+      if (r.reason !== 'unsupported' && r.reason !== 'disk') throw new Error(r.message ?? 'could not decode the stored file')
+    }
+    return store.readBuffer(id, meta, ctx)
+  }
+
   async function restore() {
     if (!store || autosave.restoring) return
     autosave.restoring = true
@@ -288,7 +310,7 @@ export function useSessionAutosave() {
             const buffers = new Map()
             const sourceFiles = new Map()
             for (const id of bufferIdsOf([snapshot])) {
-              if (!loaded.has(id)) loaded.set(id, await store.readBuffer(id, manifest.buffers[id], ctx))
+              if (!loaded.has(id)) loaded.set(id, await readStored(id, manifest.buffers[id], ctx))
               const r = loaded.get(id)
               buffers.set(id, r.buffer)
               if (r.sourceFile) sourceFiles.set(id, r.sourceFile)

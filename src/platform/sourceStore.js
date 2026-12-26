@@ -202,6 +202,88 @@ export function createSourceStore({
       }
     },
 
+    /**
+     * Add a source a chunk at a time (a streamed import): each chunk is
+     * written to disk and dropped from memory as it arrives, so the source is
+     * never in memory whole. It joins the store at `finish()`; until then no
+     * reader sees it. Every chunk but the last holds exactly `chunkFrames`.
+     *
+     *   const w = store.begin(id, { sampleRate, channels })
+     *   await w.append(buffer)   // → true when it left memory, false when it had to stay
+     *   w.finish()               // → the source's shape
+     *   w.abort()                // forget what was written
+     */
+    begin(id, { sampleRate, channels }) {
+      if (!id) throw new TypeError('sourceStore.begin: an id is required')
+      if (sources.has(id)) throw new Error(`sourceStore.begin: "${id}" is already in the store`)
+      const rec = { id, shape: null, bytes: 0, chunkIds: [], residentChunks: 0, diskChunks: 0, lostChunks: 0 }
+      let length = 0
+      let state = 'open'
+      let short = false
+      return {
+        get length() { return length },
+        async append(buffer) {
+          if (state !== 'open') throw new Error(`sourceStore: the writer for "${id}" is ${state}`)
+          if (short) throw new Error('sourceStore: only the last chunk may be shorter than chunkFrames')
+          if (buffer.length > chunkFrames || buffer.length < 1) throw new RangeError(`sourceStore: a chunk of ${buffer.length} frames`)
+          if (buffer.numberOfChannels !== channels || buffer.sampleRate !== sampleRate) throw new Error('sourceStore: a chunk in another format than its source')
+          short = buffer.length < chunkFrames
+          const index = rec.chunkIds.length
+          const chunkId = chunkIdOf(id, index)
+          rec.chunkIds.push(chunkId)
+          rec.residentChunks++
+          owners.set(chunkId, { rec, index })
+          chunks.put(chunkId, buffer, { hot: false })
+          length += buffer.length
+          if (!(await chunks.persist(chunkId))) return false
+          if (state !== 'open') return false
+          await chunks.evict(chunkId)
+          return chunks.meta(chunkId)?.resident === false
+        },
+        finish() {
+          if (state !== 'open') throw new Error(`sourceStore: the writer for "${id}" is ${state}`)
+          if (sources.has(id)) throw new Error(`sourceStore.begin: "${id}" is already in the store`)
+          state = 'finished'
+          rec.shape = Object.freeze({ sampleRate, channels, length, chunkFrames, chunks: rec.chunkIds.length })
+          rec.bytes = length * channels * 4
+          sources.set(id, rec)
+          stats.count = sources.size
+          emit('stats', stats)
+          return rec.shape
+        },
+        abort() {
+          if (state !== 'open') return
+          state = 'aborted'
+          forget(rec)
+        },
+      }
+    },
+
+    /** Whether a chunk's disk copy was found missing or damaged (and it is not in memory). */
+    chunkLost(id, index) {
+      const chunkId = sources.get(id)?.chunkIds[index]
+      return chunkId ? chunks.meta(chunkId)?.lost === true : false
+    },
+
+    /**
+     * Put one chunk's audio back (decoded again from the file it came from).
+     * It is written to disk again and leaves memory unless something holds it.
+     */
+    async restoreChunk(id, index, buffer) {
+      const rec = recOf(id)
+      const chunkId = rec.chunkIds[index]
+      if (!chunkId) throw new RangeError(`sourceStore: "${id}" has no chunk ${index}`)
+      const frames = Math.min(chunkFrames, rec.shape.length - index * chunkFrames)
+      if (buffer.length !== frames || buffer.numberOfChannels !== rec.shape.channels) throw new Error('sourceStore: a restored chunk of another shape')
+      const before = chunks.meta(chunkId)
+      chunks.put(chunkId, buffer, { hot: chunks.isHot(chunkId) })
+      if (!before?.resident) rec.residentChunks++
+      if (before?.onDisk) rec.diskChunks--
+      if (before?.lost) rec.lostChunks--
+      emit('loaded', { id, chunk: index })
+      if (await chunks.persist(chunkId)) await chunks.evict(chunkId)
+    },
+
     /** Forget a source: every chunk, in memory and on disk. Unknown ids are ignored. */
     delete(id) {
       const rec = sources.get(id)

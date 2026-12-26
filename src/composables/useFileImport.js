@@ -7,7 +7,9 @@ import { isCancellation } from '../audio/fileSave.js'
 import { useWorkingFolder } from './useWorkingFolder.js'
 import {
   checkImport, estimateDecodedBytes, importMessage, CLOSABLE_BYTES, isMobileDevice, memoryBudget,
+  shouldStreamImport, storageRoomFor, storageMessage,
 } from '../platform/memoryBudget.js'
+import { streamKindOf } from '../audio/import/importFile.js'
 
 /**
  * Shared file import. Every entry point into the app — the empty state, the
@@ -29,16 +31,40 @@ const BASE_SAMPLES_PER_PX = 256
 const isImporting = ref(false)
 const importProgress = ref({ done: 0, total: 0 })
 
+// A long file being opened a chunk at a time (ImportNotice.vue draws it):
+// { name, fraction } while it runs, else null.
+const streamingImport = ref(null)
+let streamingAbort = null
+
+/** Stop the long file being opened; nothing of it is kept. */
+function cancelStreamingImport() {
+  streamingAbort?.abort()
+}
+
+/**
+ * Dev builds: `localStorage['wavely:stream-import'] = '1'` opens every file
+ * the streaming decoders read through them, whatever its length, so the path
+ * can be driven with short files (`npm run smoke`).
+ */
+function forceStreamImport() {
+  try {
+    return !!import.meta.env?.DEV && globalThis.localStorage?.getItem('wavely:stream-import') === '1'
+  } catch {
+    return false
+  }
+}
+
 export function useFileImport() {
   const {
     createDocument, getAudioContext, setPeakCache, showToast, poolBytes, clipOnlyBytes, clearClips, freeMemory,
+    canStreamImport, importStreamedDocument,
   } = useEditorState()
 
   /**
    * Whether a file's decoded audio fits in this device's memory budget
-   * (memoryBudget.js), with the files already open. Shows the warning or the
-   * refusal itself. A file whose length cannot be read is let through.
-   * @returns {Promise<'ok'|'warn'|'refuse'>}
+   * (memoryBudget.js), with the files already open. `tell()` shows the warning
+   * or the refusal. A file whose length cannot be read is let through.
+   * @returns {Promise<{ action: 'ok'|'warn'|'refuse', newBytes: number|null, budgetBytes: number, tell: (noStream?: string|null) => void }>}
    */
   async function checkFits(file, sourceFormat, sampleRate) {
     let newBytes = null
@@ -60,16 +86,60 @@ export function useFileImport() {
       ;({ action, peakBytes } = check())
     }
     const clipBytes = action === 'refuse' ? clipOnlyBytes() : 0
-    const message = importMessage(action, {
-      fileName: file.name, newBytes, peakBytes, poolBytes: poolBytes.value, clipBytes, budgetBytes, mobile,
+    const messageFor = noStream => importMessage(action, {
+      fileName: file.name, newBytes, peakBytes, poolBytes: poolBytes.value, clipBytes, budgetBytes, mobile, noStream,
     })
     // The Clipboards panel needs an open file, which there may not be here.
     const clear = clipBytes < CLOSABLE_BYTES ? null : {
       label: 'Clear clipboards',
       run: () => { clearClips(); showToast('Clipboards cleared. Try opening the file again.') },
     }
-    if (message) showToast(message, action === 'refuse' ? 12000 : 9000, { tone: 'warn', action: clear })
-    return action
+    const tell = (noStream = null) => {
+      const message = messageFor(noStream)
+      if (message) showToast(message, action === 'refuse' ? 12000 : 9000, { tone: 'warn', action: clear })
+    }
+    return { action, newBytes, budgetBytes, tell }
+  }
+
+  /**
+   * Open a file a chunk at a time, straight to disk (audio/import): for a
+   * file too long to decode in memory. Resolves the new document's
+   * `{ docId }`; `{ fallback: 'format' | 'disk' }` when this file or this
+   * browser cannot be streamed (the caller decodes it the old way, under the
+   * old limits, and says why); or 'refused' / 'failed' / 'cancelled', already
+   * explained to the user.
+   */
+  async function openStreamed(file, { handle, sourceFormat, newBytes, activate }) {
+    let kind = null
+    try { kind = await streamKindOf(file) } catch { /* unreadable: the old way reports it */ }
+    if (!kind) return { fallback: 'format' }
+    if (!(await canStreamImport())) return { fallback: 'disk' }
+    const room = await storageRoomFor(newBytes)
+    if (!room.ok) {
+      showToast(storageMessage({ fileName: file.name, newBytes, freeBytes: room.freeBytes }), 12000, { tone: 'warn' })
+      return 'refused'
+    }
+    streamingAbort = new AbortController()
+    streamingImport.value = { name: file.name, fraction: 0 }
+    try {
+      const result = await importStreamedDocument(file, {
+        activate, sourceFormat, sourceHandle: handle ?? null, kind,
+        signal: streamingAbort.signal,
+        onProgress: (fraction) => { if (streamingImport.value) streamingImport.value = { name: file.name, fraction } },
+      })
+      if (result.ok) return result
+      if (result.reason === 'unsupported') return { fallback: 'format' }
+      if (result.reason === 'cancelled') return 'cancelled'
+      if (result.reason === 'disk') {
+        showToast(`${file.name} could not be opened: the browser’s storage is full. Close other files, or free some disk space.`, 12000, { tone: 'warn' })
+        return 'refused'
+      }
+      console.error(`Failed to open ${file.name}:`, result.message)
+      return 'failed'
+    } finally {
+      streamingImport.value = null
+      streamingAbort = null
+    }
   }
 
   /**
@@ -120,7 +190,23 @@ export function useFileImport() {
           // Will it fit? Checked BEFORE decoding: on a phone, decoding a file
           // that does not fit kills the tab and every open file with it.
           const fits = await checkFits(file, sourceFormat, ctx.sampleRate)
-          if (fits === 'refuse') {
+          // Long, or more than memory would take: not decoded in memory at all.
+          let noStream = null
+          if (forceStreamImport() || shouldStreamImport(fits)) {
+            const opened = await openStreamed(file, {
+              handle, sourceFormat, newBytes: fits.newBytes, activate: activateFirst && createdIds.length === 0,
+            })
+            if (opened.fallback) noStream = opened.fallback
+            else {
+              if (opened === 'failed') failed.push(file.name)
+              else if (opened === 'refused') refused.push(file.name)
+              else if (opened !== 'cancelled') createdIds.push(opened.docId)
+              importProgress.value = { done: i + 1, total: supported.length }
+              continue
+            }
+          }
+          fits.tell(noStream)
+          if (fits.action === 'refuse') {
             refused.push(file.name)
             importProgress.value = { done: i + 1, total: supported.length }
             continue
@@ -244,5 +330,8 @@ export function useFileImport() {
     input.click()
   }
 
-  return { importFiles, importDataTransfer, promptForFiles, isImporting, importProgress }
+  return {
+    importFiles, importDataTransfer, promptForFiles, isImporting, importProgress,
+    streamingImport, cancelStreamingImport,
+  }
 }

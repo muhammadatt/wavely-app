@@ -155,7 +155,7 @@ const MP3_KBPS = {
 const MP3_RATES = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] }
 
 /** A Layer III frame header at `i`: its fields, or null if this is not one. */
-function mp3Header(view, i) {
+export function mp3Header(view, i) {
   if (i + 4 > view.byteLength) return null
   const b1 = view.getUint8(i + 1), b2 = view.getUint8(i + 2), b3 = view.getUint8(i + 3)
   if (view.getUint8(i) !== 0xff || (b1 & 0xe0) !== 0xe0) return null

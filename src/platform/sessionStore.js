@@ -171,6 +171,12 @@ export async function openSessionStore({ sessionId, nav = globalThis.navigator }
      * Load a stored buffer as an AudioBuffer: a file's bytes are decoded
      * again; float32 samples are read a channel at a time.
      */
+    /** The stored bytes of an opened file, as a File under its own name. */
+    async readSourceFile(id, meta) {
+      const file = await (await buffersDir.getFileHandle(`${id}.bin`)).getFile()
+      return new File([file], meta.name, { type: meta.type })
+    },
+
     async readBuffer(id, meta, ctx) {
       if (meta.kind === 'file') {
         const file = await (await buffersDir.getFileHandle(`${id}.bin`)).getFile()

@@ -4,7 +4,7 @@
  * leaves memory only once it runs short; this forces it. Loaded with a dynamic
  * import behind `import.meta.env.DEV` so none of it reaches a production bundle.
  */
-export function installBufferDebug({ store, residency, allSegmentLists, activeSegments = () => [] }) {
+export function installBufferDebug({ store, residency, allSegmentLists, activeSegments = () => [], isStreamed = () => false }) {
   const outOfMemory = () => store.ids().filter(id => store.meta(id)?.resident === false)
   /** Ids some timeline, undo step or clipboard plays whose audio is out of memory. */
   const coldInUse = () => {
@@ -43,5 +43,7 @@ export function installBufferDebug({ store, residency, allSegmentLists, activeSe
     /** The sources the active file's timeline plays. */
     activeIds: () => [...new Set(activeSegments().map(seg => seg.sourceBufferId).filter(Boolean))],
     stats: () => ({ ...store.stats }),
+    /** Whether a source was opened a chunk at a time (audio/import), and how much of it is in memory. */
+    source: id => ({ streamed: isStreamed(id), ...store.meta(id) }),
   }
 }

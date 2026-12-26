@@ -278,8 +278,12 @@ export function createBufferStore({
 
   return {
     // ── Registration ────────────────────────────────────────────────────────
-    /** Add (or replace) a buffer. It is resident from this moment. */
-    put(id, buffer) {
+    /**
+     * Add (or replace) a buffer. It is resident from this moment. `hot: false`
+     * leaves it cold whatever `hotOnPut` says: a chunk of a streamed import
+     * goes to disk and out of memory at once.
+     */
+    put(id, buffer, { hot: makeHot = hotOnPut } = {}) {
       if (!id) throw new TypeError('bufferStore.put: an id is required')
       if (!buffer) throw new TypeError(`bufferStore.put: no buffer given for "${id}"`)
       const prev = entries.get(id)
@@ -291,7 +295,7 @@ export function createBufferStore({
       // holds it (decoded again after its disk copy was lost) is still held.
       entry.pins = prev?.pins ?? 0
       entries.set(id, entry)
-      if (hotOnPut) hot.add(id)
+      if (makeHot) hot.add(id)
       account({ resident: entry.meta.bytes, count: 1 })
     },
 

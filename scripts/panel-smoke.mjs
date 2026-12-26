@@ -1207,6 +1207,71 @@ try {
     if (!ok) failures++
     console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Phone (mobile)'.padEnd(16)} ${why.join('')}${fresh.join(' | ')}`)
   }
+
+  /**
+   * STREAMED IMPORT (docs/disk-backed-audio-stage-2.md, step 5). A long file
+   * is not decoded in memory: a worker decodes it a chunk at a time and each
+   * chunk goes straight to disk. Files that long cannot be made here, so the
+   * dev build's `wavely:stream-import` switch sends this short one the same
+   * way: the worker, the store's writer, the document opened on a source that
+   * was never in memory whole, its waveform from the peaks made on the way,
+   * then playback, an edit over the whole file and its undo.
+   */
+  {
+    const before = errors.length
+    const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const sp = await ctx2.newPage()
+    await sp.addInitScript(setChunkFrames, CHUNK_FRAMES)
+    await sp.addInitScript(() => { window.showOpenFilePicker = undefined; localStorage.setItem('wavely:stream-import', '1') })
+    sp.on('pageerror', e => errors.push(`PAGEERROR (streamed) ${e.message}`))
+    sp.on('console', (m) => { if (m.type() === 'error') errors.push(`CONSOLE (streamed) ${m.text()}`) })
+    const why = []
+    try {
+      await sp.goto(URL_, { waitUntil: 'networkidle' })
+      const chooserS = sp.waitForEvent('filechooser')
+      await sp.getByText('Choose audio files').click()
+      await (await chooserS).setFiles(wav)
+      let source = null
+      for (let i = 0; i < 80 && !source; i++) {
+        await sp.waitForTimeout(100)
+        source = await sp.evaluate(() => {
+          const b = window.__wavelyBuffers
+          const id = b?.activeIds()[0]
+          return id ? b.source(id) : null
+        })
+      }
+      if (!source) why.push('no file opened; ')
+      else {
+        if (!source.streamed) why.push('the file was decoded in memory, not streamed; ')
+        if (!source.onDisk) why.push('not every chunk of it is on disk; ')
+        if (source.resident) why.push('the whole file is in memory; ')
+        if (!(source.chunks > 4)) why.push(`only ${source.chunks} chunk(s); `)
+      }
+      if (await sp.locator('[data-testid=import-notice]').count()) why.push('the import notice is still up; ')
+      const sKey = async (k, ms = 500) => { await sp.keyboard.press(k); await sp.waitForTimeout(ms) }
+      await sKey('Space', 900); await sKey('Space')
+      await sKey('Control+a')
+      await sp.keyboard.press('Control+k'); await sp.waitForTimeout(250)
+      await sp.keyboard.type('Reverse'); await sp.waitForTimeout(450)
+      await sp.keyboard.press('Enter')
+      let reversed = false
+      for (let i = 0; i < 60 && !reversed; i++) {
+        await sp.waitForTimeout(100)
+        reversed = /Reversed/.test(await sp.evaluate(() => document.body.innerText))
+      }
+      if (!reversed) why.push('Reverse over a streamed file did not finish; ')
+      await sKey('Space', 700); await sKey('Space')
+      await sKey('Control+z', 700)
+    } catch (err) {
+      why.push(`threw: ${err.message.split('\n')[0]}; `)
+    } finally {
+      await ctx2.close()
+    }
+    const fresh = errors.slice(before)
+    const ok = why.length === 0 && fresh.length === 0
+    if (!ok) failures++
+    console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Streamed import'.padEnd(16)} ${why.join('')}${fresh.join(' | ')}`)
+  }
 } finally {
   await browser.close()
   server?.kill()

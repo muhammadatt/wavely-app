@@ -46,6 +46,7 @@ import { hotWindows } from '../audio/hotWindows.js'
 import { holdRegionAudio } from '../audio/regionAudio.js'
 import { setSourceStore, sourceInfo, holdChunks, setLostAudioHandler } from '../audio/sources.js'
 import { createResidency } from '../platform/residency.js'
+import { importStreamed, rewriteLostChunks } from '../audio/import/importFile.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
 import { clipToMono } from '../audio/monoClip.js'
@@ -197,6 +198,7 @@ function poolSet(id, buffer) {
 function poolDelete(id) {
   if (!bufferStore.delete(id)) return
   bufferSourceFiles.delete(id)
+  streamedSources.delete(id)
 }
 
 /** Decoded size of a pooled buffer, in memory or not; 0 when unknown. */
@@ -210,6 +212,23 @@ function poolBytesOf(id) {
 // restore. A File from a picker or a drop is backed by the disk, so holding it
 // costs nothing.
 const bufferSourceFiles = new Map()
+
+// Sources opened by the streaming decoders (audio/import): written to disk a
+// chunk at a time and never in memory whole. A lost chunk of one is decoded
+// again the same way, and session autosave restores it the same way, so its
+// samples are the ones first imported.
+const streamedSources = new Set()
+
+// What a streamed import runs on: the decode worker and the buffers its
+// chunks land in. Tests put an in-process worker here (Node has neither).
+let importEnv = {}
+
+/** Replace the streamed import's worker / buffer makers. Returns the previous ones. */
+export function setImportEnv(env) {
+  const prev = importEnv
+  importEnv = env ?? {}
+  return prev
+}
 
 // Peak caches — Map<bufferId, { samplesPerPx, peaks }>
 const peakCaches = new Map()
@@ -472,6 +491,14 @@ async function redecodeLostBuffer(id) {
   const file = bufferSourceFiles.get(id)
   const meta = bufferStore.meta(id)
   if (!file || !meta || !audioContext) return false
+  if (streamedSources.has(id)) {
+    try {
+      return await rewriteLostChunks(file, { store: bufferStore, id, ...importEnv })
+    } catch (err) {
+      console.warn(`Couldn't decode the original of buffer ${id} again:`, err)
+      return false
+    }
+  }
   try {
     const buffer = await audioContext.decodeAudioData(await file.arrayBuffer())
     if (buffer.length !== meta.length || buffer.numberOfChannels !== meta.channels || buffer.sampleRate !== meta.sampleRate) return false
@@ -539,6 +566,7 @@ bufferStore.on('loaded', () => { residentVersion.value++ })
 if (import.meta.env?.DEV && typeof window !== 'undefined') {
   import('../platform/bufferDebug.js').then(m => m.installBufferDebug({
     store: bufferStore, residency, allSegmentLists, activeSegments: () => activeDocument.value?.segments ?? [],
+    isStreamed: id => streamedSources.has(id),
   }))
 }
 
@@ -900,9 +928,8 @@ export function useEditorState() {
   }
 
   // ── Documents ──────────────────────────────────────────────────────────────
-  function makeDocument(name, audioBuffer, sourceFormat = null) {
+  function makeDocument(name, audioBuffer, sourceFormat = null, bufferId = uuidv4()) {
     const docId = uuidv4()
-    const bufferId = uuidv4()
     const openedAt = ++revisionSeq
 
     const segment = audioSegment({ bufferId, duration: audioBuffer.duration })
@@ -949,21 +976,64 @@ export function useEditorState() {
    * Create a document from a decoded buffer and make it active.
    * @returns {{ docId: string, bufferId: string }}
    */
-  function createDocument(name, audioBuffer, { activate = true, sourceFormat = null, sourceHandle = null, sourceFile = null, unsaved = false } = {}) {
-    const doc = makeDocument(name, audioBuffer, sourceFormat)
+  function createDocument(name, audioBuffer, { activate = true, sourceFormat = null, sourceHandle = null, sourceFile = null, unsaved = false, source = null } = {}) {
+    // `source`: audio already in the store (a streamed import), named by id.
+    const shape = source
+      ? { duration: source.length / source.sampleRate, sampleRate: source.sampleRate, numberOfChannels: source.channels }
+      : audioBuffer
+    const doc = makeDocument(name, shape, sourceFormat, source?.id)
     // Audio that exists nowhere on disk (a server result with no file to land
     // on) opens unsaved, so autosave keeps it and closing it asks first.
     if (unsaved) doc.savedRevision = -1
     if (sourceHandle) docSourceHandles.set(doc.id, sourceHandle)
     appState.documents.push(doc)
 
-    poolSet(doc.bufferId, audioBuffer)
+    if (source) residency.refresh()
+    else poolSet(doc.bufferId, audioBuffer)
     if (sourceFile) bufferSourceFiles.set(doc.bufferId, sourceFile)
     buffersFor(doc.id).add(doc.bufferId)
     historyFor(doc.id)
 
     if (activate) setActiveDocument(doc.id)
     return { docId: doc.id, bufferId: doc.bufferId }
+  }
+
+  /**
+   * Whether a file can be opened without holding it in memory: there is a
+   * working audio disk to stream it to. Opens the disk if it is not open yet.
+   */
+  async function canStreamImport() {
+    return (await residency.ensureDisk()) && bufferStore.stats.diskState === 'ok'
+  }
+
+  /**
+   * Decode a file straight into the store, a chunk at a time (audio/import/
+   * importFile.js), with its peak cache. Nothing references the new source
+   * yet: the caller opens a document on it in the same turn.
+   * @returns {Promise<{ ok: boolean, id: string, reason?: string, message?: string, length?: number, sampleRate?: number, channels?: number }>}
+   */
+  async function importStreamedSource(file, { id = uuidv4(), kind = null, onProgress = null, signal = null, env = {} } = {}) {
+    const ctx = getAudioContext()
+    if (!(await canStreamImport())) return { ok: false, id, reason: 'disk', message: 'There is no storage to open the file from' }
+    const result = await importStreamed(file, { store: bufferStore, id, targetRate: ctx.sampleRate, kind, onProgress, signal, ...importEnv, ...env })
+    if (!result.ok) return { ...result, id }
+    streamedSources.add(id)
+    bufferSourceFiles.set(id, file)
+    peakCaches.set(id, result.peaks)
+    return { ok: true, id, length: result.length, sampleRate: result.sampleRate, channels: result.channels, sourceRate: result.sourceRate }
+  }
+
+  /** Open a file as a document through the streaming decoders. See importStreamedSource. */
+  async function importStreamedDocument(file, { name = file.name, activate = true, sourceFormat = null, sourceHandle = null, ...options } = {}) {
+    const result = await importStreamedSource(file, options)
+    if (!result.ok) return result
+    const { docId, bufferId } = createDocument(name, null, { activate, sourceFormat, sourceHandle, sourceFile: file, source: result })
+    return { ...result, docId, bufferId }
+  }
+
+  /** Whether a source was opened by the streaming decoders. */
+  function isStreamedSource(id) {
+    return streamedSources.has(id)
   }
 
   function getDocument(docId) {
@@ -1007,7 +1077,11 @@ export function useEditorState() {
     for (const [id, buffer] of buffers) {
       if (!segments.some(s => s.sourceBufferId === id)) continue
       // A clip opened as a file plays audio the store already holds.
-      if (!bufferStore.has(id)) poolSet(id, buffer)
+      if (!bufferStore.has(id)) {
+        // A streamed file is in the store already; only its description comes here.
+        if (buffer.streamed) throw new Error(`the audio of buffer ${id} is not in the store`)
+        poolSet(id, buffer)
+      }
       owned.add(id)
       if (sourceFiles.has(id)) bufferSourceFiles.set(id, sourceFiles.get(id))
     }
@@ -2087,6 +2161,10 @@ export function useEditorState() {
     createDocument,
     restoreDocument,
     getBufferSourceFile,
+    canStreamImport,
+    importStreamedSource,
+    importStreamedDocument,
+    isStreamedSource,
     forgetBufferSourceFile,
     getDocument,
     pinActiveDocument,

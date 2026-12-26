@@ -251,6 +251,64 @@ try {
   await page.locator('[data-testid=recovery]').getByRole('button', { name: 'Discard' }).click()
   await page.getByRole('button', { name: 'Discard for good' }).click()
   await page.waitForTimeout(1500)
+
+  // 7. A file opened a chunk at a time (a long one is; the dev build's switch
+  //    sends this short one the same way) is restored the same way: decoded
+  //    from its stored bytes straight to disk, never whole in memory.
+  {
+    const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const sp = await fresh.newPage()
+    await sp.addInitScript(() => {
+      window.showOpenFilePicker = undefined
+      localStorage.setItem('wavely:chunk-frames', '4099')
+      localStorage.setItem('wavely:stream-import', '1')
+    })
+    sp.on('pageerror', e => errors.push(`(streamed) ${e.message}`))
+    const sourceOf = () => sp.evaluate(async () => {
+      const { useEditorState } = await import('/src/composables/useEditorState.js')
+      const { readRegion } = await import('/src/audio/regionAudio.js')
+      const { getTimelineDuration } = await import('/src/audio/operations.js')
+      const editor = useEditorState()
+      const doc = editor.getDocument(editor.appState.activeDocumentId)
+      if (!doc) return null
+      const id = doc.segments[0].sourceBufferId
+      // Before the read below loads it.
+      const resident = editor.bufferStore.meta(id).resident
+      const duration = getTimelineDuration(doc.segments)
+      const audio = await readRegion(doc.segments, 0, duration, doc.currentFile.sampleRate, doc.currentFile.channels)
+      const pick = d => [...d.filter((_, i) => i % 997 === 0)]
+      return {
+        streamed: editor.isStreamedSource(id), resident,
+        segments: doc.segments.length, duration, frames: audio[0].length, samples: audio.map(pick),
+      }
+    })
+    try {
+      await sp.goto(URL_, { waitUntil: 'networkidle' })
+      const chooser7 = sp.waitForEvent('filechooser')
+      await sp.getByText('Choose audio files').click()
+      await (await chooser7).setFiles(wav)
+      await sp.waitForTimeout(2500)
+      const box7 = await sp.locator('canvas.waveform-canvas').boundingBox()
+      const y7 = box7.y + box7.height / 2
+      await sp.mouse.move(box7.x + box7.width * 0.2, y7); await sp.mouse.down()
+      await sp.mouse.move(box7.x + box7.width * 0.4, y7, { steps: 8 }); await sp.mouse.up()
+      await sp.keyboard.press('Delete')
+      await sp.waitForTimeout(3500)
+      const opened = await sourceOf()
+      check(opened?.streamed === true && opened.resident === false, 'the file was opened a chunk at a time, and is not in memory whole')
+      await sp.reload({ waitUntil: 'networkidle' })
+      await sp.waitForTimeout(800)
+      await sp.locator('[data-testid=recovery]').getByRole('button', { name: 'Restore' }).click()
+      await sp.waitForTimeout(3500)
+      const back = await sourceOf()
+      check(back?.streamed === true && back.resident === false, 'restored, it was decoded a chunk at a time again')
+      const same7 = !!opened && !!back && back.segments === opened.segments && back.frames === opened.frames
+        && opened.samples.every((c, i) => c.every((v, j) => v === back.samples[i][j]))
+      check(same7, `the restored timeline is the cut one, sample for sample (${back?.duration?.toFixed(2)} s, ${back?.segments} pieces)`)
+    } finally {
+      await fresh.close()
+    }
+  }
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
   await browser.close()

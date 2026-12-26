@@ -31,6 +31,8 @@ server/bin/
 *.flac
 *.aiff
 *.m4a
+# …except the streaming decoders' test files (0.2 s each, made by ffmpeg).
+!test/fixtures/import/*
 
 # Reconstructed by `npm run fet:recut` from the as-cut commit; never edited by hand.
 src/audio/.fet-as-cut.generated.mjs

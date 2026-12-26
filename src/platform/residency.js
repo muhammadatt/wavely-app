@@ -144,6 +144,8 @@ export function createResidency({
         run()
       })
     },
+    /** Open the disk now, whatever the budget (a streamed import writes to it). Resolves whether there is one. */
+    ensureDisk,
     /** Evict everything cold whatever the budget: the import check's `freeMemory`, tests and the dev hook. */
     evictCold: () => run({ force: true }),
     /** Resolves when no pass is running or scheduled to follow one. */

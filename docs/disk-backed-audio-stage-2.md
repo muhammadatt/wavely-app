@@ -1,6 +1,6 @@
 # Disk-backed audio — stage 2 design
 
-> Status: steps 1 to 4 of section 5 are BUILT (December 2026); steps 5 to 7
+> Status: steps 1 to 5 of section 5 are BUILT (December 2026); steps 6 and 7
 > are design. Stage 1 (`docs/disk-backed-audio.md`) is merged.
 >
 > Owner's direction (December 2026): the purpose of stage 2 is to prepare for
@@ -544,7 +544,102 @@ do not block it.
      - ⚠ The fast clocks drive the scheduler, the store and the disk; no audio
        is rendered at those speeds. Chromium only. Not tried on a phone.
 5. **Streaming import** for WAV, AIFF and FLAC, then MP3 / M4A through
-   WebCodecs.
+   WebCodecs. **BUILT (December 2026).**
+   - **When.** A file is opened this way when today's check would warn about
+     it or refuse it, or when it decodes to more than a quarter of the device
+     budget (`shouldStreamImport` in `platform/memoryBudget.js`;
+     `decodeAudioData` holds about twice the decoded size while it works).
+     Shorter files keep using `decodeAudioData`. It needs a working disk, a
+     format the decoders read, and room in the browser's storage
+     (`storageRoomFor`, from `navigator.storage.estimate`); with no disk or
+     another format the old path and the old limits apply, and the refusal
+     says which of the two it was. Dev builds:
+     `localStorage['wavely:stream-import'] = '1'` streams every file that can
+     be, which is how `npm run smoke` and `autosave:check` drive it.
+   - **The decoders** (`src/audio/import/`) are pull-based over a byte reader
+     (`file.slice` a window at a time), each giving `{ sampleRate, channels,
+     frames, blocks() }`: `pcmStream.js` (WAV incl. RF64, extensible and open
+     `data` sizes; AIFF / AIFF-C `sowt` / `fl32`), `flacStream.js` (our own
+     decoder: every subframe type, the stereo modes, variable block sizes; no
+     CRC check), and `codecStream.js` over WebCodecs `AudioDecoder` with two
+     small demuxers, `mp3Demux.js` (frames, the Xing / LAME header) and
+     `mp4Demux.js` (the first audio track's sample tables and edit list).
+     `streamImport.js` resamples to the editor's rate, cuts store chunks and
+     builds the peak cache as it goes. It all runs in
+     `workers/importWorker.js` (protocol in `importServer.js`), which sends
+     one chunk and waits for the main thread to say it is stored.
+   - **Into the store.** `store.begin(id, …)` is a writer: each chunk is put,
+     written to disk and dropped from memory before the next is asked for; the
+     source joins the store only at `finish()`, and `abort()` deletes what was
+     written. `importStreamed` (`import/importFile.js`) drives it and resolves
+     `ok`, or `unsupported` / `disk` / `cancelled` / `failed` with nothing
+     left behind. The editor opens the document on the finished source
+     (`importStreamedDocument`), remembers it as streamed, and keeps the File:
+     a lost chunk is decoded again by the same path (`rewriteLostChunks`
+     writes only the chunks that are missing), and session autosave restores
+     such a file from its stored bytes the same way.
+   - **Resampler.** `dsp/resample.js` gained `createResampler` (blocks in,
+     blocks out, the same samples as `resample()` of the whole to the bit);
+     the kernel is unchanged, and now a polyphase table for rational ratios.
+   - **UI.** A card at the bottom of the screen while a long file opens (name,
+     percentage, Cancel; `ImportNotice.vue`, state in `useFileImport`).
+   - ⚠ **16-bit scaling.** Chrome's `decodeAudioData` scales a negative 16-bit
+     sample by 1/32768 and a positive one by 1/32767. The streaming decoders
+     do the same (`int16ToFloat`), so both paths give the same samples, and it
+     is the exact inverse of our encoders, so a 16-bit file opened and saved
+     unchanged is bit for bit the same file. (The first cut scaled both by
+     1/32768 and measured −90 dB from the browser.)
+   - **Measured** (`npm run import:check`, Chromium in this sandbox; files
+     made by ffmpeg, 5 rate / channel combinations per encoding, opened at
+     44.1 and 48 kHz):
+     - *At the file's own rate, the two paths give the same samples:* WAV
+       24-bit and float, FLAC 24-bit, MP3 (with and without a Xing header) and
+       M4A identical (−240 dB), same length, no offset; WAV and FLAC 16-bit
+       −145 dB re peak (one float32 rounding).
+     - *Resampled, they differ by the resamplers:* largest difference −28 to
+       −32 dB re peak, −40 to −45 dB rms, same length (±1 frame for an MP3
+       with no Xing header), no time offset. The browser's resampler rolls
+       off from 18 kHz (−0.7 dB at 18 k, −2.6 at 19 k, −7 at 20 k) and leaves
+       residue 40 to 50 dB under a tone; ours is the Save dialog's (flat to
+       0.95 of Nyquist, −90 dB stopband). So a streamed file at another rate
+       is slightly BRIGHTER above 18 kHz than the same file decoded the old
+       way. Not auditioned.
+     - *Twenty minutes of stereo at 44.1 kHz* (439 MB decoded), opened at 48
+       kHz / at 44.1 kHz, against `decodeAudioData`:
+
+       | File | Streamed, resampled | Streamed, same rate | `decodeAudioData` | Browser memory rise, streamed / old |
+       |---|---|---|---|---|
+       | WAV 16-bit | 22.9 s | 3.8 s | 4.4 s | 212 MB / 1031 MB |
+       | WAV 24-bit | 25.2 s | 4.2 s | 4.6 s | 169 MB / 1089 MB |
+       | AIFF 24-bit | 23.1 s | 3.8 s | not decoded | 124 MB / — |
+       | FLAC 16-bit | 27.3 s | 8.3 s | 5.1 s | 150 MB / 903 MB |
+       | MP3 | 23.7 s | 5.3 s | 6.1 s | 174 MB / 811 MB |
+       | M4A | 24.2 s | 4.5 s | 5.8 s | 179 MB / 1404 MB |
+
+       The store never held more than one chunk (4 MB) and nothing afterwards.
+       ⚠ **Resampling is the cost:** about a second per minute of stereo, five
+       times the browser's, in one worker. Splitting the channels across
+       workers would halve it for stereo; a shorter kernel would change what
+       Save shares. Neither is done.
+   - **Not done:**
+     - ⚠ **AIFF is not accepted by the editor yet.** The decoder is built and
+       tested, but `SUPPORTED_FORMATS` has no AIFF, and this Chromium's
+       `decodeAudioData` does not decode it at all, so a short AIFF would have
+       no path. It needs the streaming decoders run in memory for short files.
+     - OGG / Opus and fragmented MP4 fall back to `decodeAudioData`.
+     - A streamed import is one file at a time and shows no time remaining.
+     - `probeDuration` decides the path from metadata; a file whose length
+       cannot be read goes the old way.
+     - Measured in Chromium only. Safari and Firefox are untested; where
+       `AudioDecoder` is missing or refuses the codec, MP3 / M4A keep today's
+       limit (open decision 4).
+   - Tests: `test/dsp/streamImport.test.js` (each decoder against ffmpeg-made
+     fixtures in `test/fixtures/import/` and against our own encoders, the
+     demuxers, the resampler in blocks, the pipeline) and
+     `test/ui/streamedImport.test.js` (the writer on a fake disk: nothing left
+     in memory, full disk, cancel, unsupported, a lost chunk rewritten; the
+     editor on 1,000-frame chunks). `npm run smoke` has a "Streamed import"
+     step, and `npm run autosave:check` restores a streamed file.
 6. **Streaming applies and measurements.**
 7. **Streaming save, export, share and server upload.** A mixdown is this
    step's render over several timelines.
