@@ -88,6 +88,9 @@ const showSettings = ref(false)
             <span class="sl-ok">✓</span> {{ slicedCount }} slice{{ slicedCount === 1 ? '' : 's' }} marked.
             <span v-if="shown?.tempo" title="Estimated from how evenly the hits are spaced">About {{ shown.tempo }} BPM.</span>
           </template>
+          <template v-else-if="sliceState === 'stale' && preview.failed">
+            Couldn't check the hits. Re-slice to try again.
+          </template>
           <template v-else-if="sliceState === 'stale'">
             The hits have changed: {{ expectedCount }} slice{{ expectedCount === 1 ? '' : 's' }} now,
             {{ slicedCount }} marked. Re-slice to update.

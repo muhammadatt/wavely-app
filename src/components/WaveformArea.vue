@@ -537,15 +537,28 @@ function handleMarkerMove(e) {
   const x = e.clientX - rect.left
   // Snapped live, not at the drop, so the flag shows where it will land —
   // the reach is 20 ms, far enough to see at a working zoom.
-  markerDragOut.value = isDropOut(e.clientY - rect.top, RULER_GUTTER_HEIGHT)
   const d = draggingMarker.value
+  // ⚠ ONLY A HANDLE CAN BE THROWN OUT. A range held by its span is picked up
+  // anywhere in the lane over it, and on a sliced loop the ranges cover the
+  // whole file — so a press in the ruler dragged down into the waveform, the
+  // way a selection is started, deleted a slice.
+  markerDragOut.value = d.edge !== 'body' && isDropOut(e.clientY - rect.top, RULER_GUTTER_HEIGHT)
   let raw
   if (d.edge === 'body') {
     // ⚠ A RANGE HELD BY ITS SPAN MOVES WHOLE, AND ONLY ONCE THE POINTER HAS
     // REALLY MOVED. The lane over a range is also where you click to seek, so
     // a press that wobbles a pixel must stay a click (handleMarkerUp seeks).
-    if (!d.moved && Math.abs(x - d.x0) < BODY_DRAG_THRESHOLD_PX && !markerDragOut.value) return
+    const left = isDropOut(e.clientY - rect.top, RULER_GUTTER_HEIGHT)
+    if (!d.moved && Math.abs(x - d.x0) < BODY_DRAG_THRESHOLD_PX && !left) return
     d.moved = true
+    // Carried out of the lane, the range goes back where it was: the drag is
+    // called off, neither a delete nor a move. Back in the lane it follows
+    // the pointer again.
+    if (left) {
+      draggingMarkerTime.value = d.at
+      drawOverlay()
+      return
+    }
     // The range keeps its length, so its start stops where its end would
     // meet the end of the file.
     raw = Math.max(0, Math.min(pxToTime(x) - d.grabOffset, totalDuration.value - d.length))
@@ -855,6 +868,10 @@ function touchDown(e) {
     hideLoupe()
     isSelecting.value = false
     draggingEdge.value = null
+    // A marker drag commits only on release, and the pinch takes the gesture
+    // over, so end it here uncommitted: left alone the marker stayed drawn
+    // where the finger was, a place that was never saved.
+    if (draggingMarker.value) handleMarkerUp(true)
     const [a, b] = [...touches.values()]
     const mid = pinchMidX(a, b)
     touchGesture = {

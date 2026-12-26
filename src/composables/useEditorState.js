@@ -1418,11 +1418,27 @@ export function useEditorState() {
    *
    * @returns {{ added: number, removed: number }|null} null when refused
    */
+  function placedSlices(spans, span) {
+    const placed = spans.map(s => ({ start: placeMarkerTime(s.start), end: placeMarkerTime(s.end) }))
+    return replaceSlices(state.markers, placed,
+      { start: placeMarkerTime(span.start), end: placeMarkerTime(span.end) })
+  }
+
+  /**
+   * Whether `replaceSliceRanges` would change anything — the SAME placement
+   * and the same rule, run dry. The Beat Slicer asks this to tell slices that
+   * are up to date from ones the hits have moved away from; a comparison of
+   * its own disagreed with the commit (an edge may snap 100 ms to a zero
+   * crossing, and a slice matching a hand-made range is never added).
+   */
+  function sliceRangesWouldChange(spans, span) {
+    if (!activeDocument.value) return false
+    return placedSlices(spans, span).changed
+  }
+
   function replaceSliceRanges(spans, span, label = 'slice at hits') {
     if (!activeDocument.value || editBlockedByProcessing()) return null
-    const placed = spans.map(s => ({ start: placeMarkerTime(s.start), end: placeMarkerTime(s.end) }))
-    const result = replaceSlices(state.markers, placed,
-      { start: placeMarkerTime(span.start), end: placeMarkerTime(span.end) })
+    const result = placedSlices(spans, span)
     if (!result.changed) return { added: 0, removed: 0 }
     commitMarkers(clampMarkers(result.markers, totalDuration.value), label)
     return { added: result.added, removed: result.removed }
@@ -1725,7 +1741,7 @@ export function useEditorState() {
     mergeMarkerIds,
     setMarkers,
     addPhraseRanges,
-    replaceSliceRanges,
+    replaceSliceRanges, sliceRangesWouldChange,
     smoothJoinsAt,
 
     // Selection / Playhead

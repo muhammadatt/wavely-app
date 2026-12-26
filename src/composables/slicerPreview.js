@@ -16,6 +16,8 @@ export const slicerPreview = reactive({
   scanning: false,
   /** Whether `hits` describes the current file, span and settings. */
   ready: false,
+  /** True when the last preview scan failed, so `hits` says nothing. */
+  failed: false,
   hits: [],
 })
 
@@ -23,6 +25,7 @@ export function clearSlicerPreview() {
   slicerPreview.active = false
   slicerPreview.scanning = false
   slicerPreview.ready = false
+  slicerPreview.failed = false
   slicerPreview.hits = []
 }
 

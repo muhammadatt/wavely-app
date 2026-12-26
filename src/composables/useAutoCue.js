@@ -7,7 +7,9 @@ import {
 import { resetSilenceTrimSettings, silenceTrimSettings } from './silenceTrimSettings.js'
 
 import { useEditorState } from './useEditorState.js'
-import { silencePreview, silenceIndex, silences } from './silencePreview.js'
+import {
+  isHeardSelection, noteHeardSelection, silencePreview, silenceIndex, silences,
+} from './silencePreview.js'
 import { phraseSettings, resetPhraseSettings } from './phraseSettings.js'
 import { findRegionPhrases } from '../audio/processing.js'
 import {
@@ -56,13 +58,29 @@ import {
  */
 const lastScan = ref(null)
 
+/**
+ * What Remove Silences last found — ITS OWN record, not `lastScan`.
+ *
+ * ⚠ THE TWO TOOLS SHARED ONE. A phrase scan in Markers overwrote it without
+ * the silence figures while the cuts stayed shaded, so Remove Silences read
+ * "0 ms in all", offered "Find silences" over a result, and stopped
+ * re-finding when a control moved.
+ */
+const silenceScan = ref(null)
+
 /** How long Remove Silences' settings must rest before it finds again, ms. */
 const RESCAN_REST_MS = 250
 let scannedSegments = null
 
-function forgetScan() {
+function forgetSilences() {
   silences.value = []
   silenceIndex.value = -1
+  silenceScan.value = null
+  noteHeardSelection(null)
+}
+
+function forgetScan() {
+  forgetSilences()
   lastScan.value = null
   scannedSegments = null
 }
@@ -88,7 +106,11 @@ export function useAutoCue() {
   const scanSpan = computed(() => {
     if (!hasFile.value || totalDuration.value <= 0) return null
     const sel = state.selection
-    return sel ? { start: sel.start, end: sel.end } : { start: 0, end: totalDuration.value }
+    const whole = { start: 0, end: totalDuration.value }
+    // A selection Hear made is one cut being played, not a region to scan:
+    // scan what the result on screen covered instead.
+    if (isHeardSelection(sel)) return silenceScan.value?.span ?? whole
+    return sel ? { start: sel.start, end: sel.end } : whole
   })
 
   /**
@@ -241,8 +263,7 @@ export function useAutoCue() {
    */
   function noteSilences(found, trim) {
     const cuts = centerCuts(found.silences, trim.maxSilenceS)
-    lastScan.value = {
-      count: found.phrases.length,
+    silenceScan.value = {
       span: found.span,
       silences: cuts.length,
       silentSeconds: cuts.reduce((a, g) => a + (g.end - g.start), 0),
@@ -307,6 +328,9 @@ export function useAutoCue() {
       : (silenceIndex.value + dir + n) % n
     silenceIndex.value = i
     setSelection(list[i].start, list[i].end)
+    // As the selection landed (it is put on the sample grid), so the next
+    // scan knows it for Hear's and not a region the user chose.
+    noteHeardSelection(state.selection)
     setPlayhead(list[i].start)
     requestPlayback()
     return list[i]
@@ -363,7 +387,7 @@ export function useAutoCue() {
     const stop = watch(
       () => [silenceTrimSettings.thresholdDb, silenceTrimSettings.maxSilenceS],
       () => {
-        if (!lastScan.value || lastScan.value.maxSilenceS === undefined) return
+        if (!silenceScan.value) return
         clearTimeout(timer)
         const again = () => {
           // A scan already running would refuse this one; wait it out.
@@ -381,18 +405,32 @@ export function useAutoCue() {
     Object.keys(SILENCE_TRIM_DEFAULTS).every(k => trim[k] === SILENCE_TRIM_DEFAULTS[k]))
   function resetTrim() { resetSilenceTrimSettings() }
 
+  /**
+   * Take what was typed into Maximum silence. An empty or half-typed field
+   * changes nothing: stored as it was, '' read as 0 s, and the re-find a
+   * quarter second later shaded every pause whole.
+   */
+  function setMaxSilence(value) {
+    if (value === '' || value === null) return
+    const n = Number(value)
+    if (!Number.isFinite(n)) return
+    const { min, max } = SILENCE_TRIM_LIMITS.maxSilenceS
+    silenceTrimSettings.maxSilenceS = Math.min(Math.max(n, min), max)
+  }
+
   function resetSettings() {
     resetPhraseSettings()
-    forgetScan()
+    // The phrase settings only: Remove Silences keeps its own result.
+    lastScan.value = null
   }
 
   return {
     hasFile, hasSelection,
     settings, limits, isDefaultSettings, resetSettings,
-    scanning, lastScan, scanSpan,
+    scanning, lastScan, silenceScan, scanSpan,
     silences, silenceIndex,
     findPhrasesAndMark, trimSelectionToPhrase, findLevels,
     findSilences, stepSilence, deleteSilences, showOnWaveform,
-    trim, trimLimits: SILENCE_TRIM_LIMITS, isDefaultTrim, resetTrim, findThreshold,
+    trim, trimLimits: SILENCE_TRIM_LIMITS, isDefaultTrim, resetTrim, findThreshold, setMaxSilence,
   }
 }

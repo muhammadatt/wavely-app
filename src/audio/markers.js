@@ -230,6 +230,12 @@ export const isSlice = m => isRange(m) && m.kind === SLICE_KIND
  * A new slice whose edges match a range that is NOT a slice is skipped, as
  * the phrase scan skips its duplicates.
  *
+ * AN OLD SLICE THAT STRADDLES THE SPAN'S EDGE IS CLIPPED TO THE OUTSIDE.
+ * Re-slicing a selection used to keep it whole and lay the new slices over
+ * its inner part, so Export ranges wrote that audio twice. What is left
+ * outside the span stays a slice, with its id and name; one that reaches past
+ * both ends leaves a piece on each side.
+ *
  * @param {Marker[]} markers
  * @param {{start: number, end: number}[]} spans  the new slices, timeline seconds
  * @param {{start: number, end: number}} span     what was scanned
@@ -239,8 +245,24 @@ export function replaceSlices(markers, spans, span) {
   const same = (a, b) => Math.abs(a - b) < MARKER_EPSILON
   const inside = m => m.start >= span.start - MARKER_EPSILON && m.end <= span.end + MARKER_EPSILON
   const old = markers.filter(m => isSlice(m) && inside(m))
-  const rest = markers.filter(m => !old.includes(m))
-  const others = rest.filter(isRange)
+  let clipped = 0
+  const rest = []
+  for (const m of markers) {
+    if (old.includes(m)) continue
+    const straddles = isSlice(m)
+      && m.start < span.end - MARKER_EPSILON && m.end > span.start + MARKER_EPSILON
+    if (!straddles) { rest.push(m); continue }
+    clipped++
+    const before = span.start - m.start > MARKER_EPSILON
+    const after = m.end - span.end > MARKER_EPSILON
+    if (before) rest.push({ ...m, end: span.start })
+    if (after) {
+      rest.push(before
+        ? createMarker(span.end, { end: m.end, name: m.name ?? '', kind: SLICE_KIND })
+        : { ...m, start: span.end })
+    }
+  }
+  const others = rest.filter(m => isRange(m) && !isSlice(m))
 
   const fresh = []
   for (const s of spans) {
@@ -256,7 +278,7 @@ export function replaceSlices(markers, spans, span) {
 
   const added = fresh.filter(m => !old.includes(m)).length
   const removed = old.filter(m => !fresh.includes(m)).length
-  if (!added && !removed) return { markers, added: 0, removed: 0, changed: false }
+  if (!added && !removed && !clipped) return { markers, added: 0, removed: 0, changed: false }
   return { markers: normalizeMarkers([...rest, ...fresh]), added, removed, changed: true }
 }
 

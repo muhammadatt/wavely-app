@@ -10,9 +10,6 @@ import { clearSlicerPreview, isNavSelection, slicerPreview } from './slicerPrevi
 import { estimateTempo } from '../audio/tempoEstimate.js'
 import { isSlice, MARKER_EPSILON } from '../audio/markers.js'
 
-/** How far a marked slice may sit from its hit and still be that hit's slice, s. */
-const SLICE_MATCH_S = 0.025
-
 /** How long the settings must rest before the preview re-scans, ms. */
 const PREVIEW_DEBOUNCE_MS = 200
 
@@ -34,7 +31,7 @@ const PREVIEW_DEBOUNCE_MS = 200
 export function useSlicer() {
   const {
     state, hasFile, totalDuration,
-    replaceSliceRanges, showToast, pinActiveDocument, editBlockedByProcessing,
+    replaceSliceRanges, sliceRangesWouldChange, showToast, pinActiveDocument, editBlockedByProcessing,
   } = useEditorState()
 
   const scanning = ref(false)
@@ -128,7 +125,7 @@ export function useSlicer() {
     async function run() {
       const my = ++seq
       const span = scanSpan.value
-      if (!span) { slicerPreview.hits = []; slicerPreview.ready = false; return }
+      if (!span) { slicerPreview.hits = []; slicerPreview.ready = false; slicerPreview.failed = false; return }
       const segments = state.segments
       const { sampleRate, channels } = state.currentFile ?? {}
       slicerPreview.scanning = true
@@ -143,9 +140,14 @@ export function useSlicer() {
         if (my !== seq || segments !== state.segments) return
         slicerPreview.hits = transients.map(t => span.start + t)
         slicerPreview.ready = true
-      } catch {
+        slicerPreview.failed = false
+      } catch (err) {
         // Superseded or failed: a preview says nothing rather than toasting.
-        if (my === seq) { slicerPreview.hits = []; slicerPreview.ready = false }
+        if (my === seq) {
+          slicerPreview.hits = []
+          slicerPreview.ready = false
+          slicerPreview.failed = !err?.cancelled
+        }
       } finally {
         if (my === seq) slicerPreview.scanning = false
       }
@@ -203,25 +205,32 @@ export function useSlicer() {
    * It decides which button is the next step: Slice, then Export, then
    * Re-slice when the two disagree. While a scan is running the answer is
    * held at `current` rather than flashing `stale`.
+   *
+   * ⚠ IT ASKS THE COMMIT, NOT A COMPARISON OF ITS OWN: `current` means
+   * Re-slice would change nothing (`sliceRangesWouldChange`). Matching hit
+   * times against marked starts within 25 ms called fresh slices out of date
+   * whenever an edge had snapped further to a zero crossing, and counting
+   * slices never agreed once one matched a hand-made or imported range,
+   * which the commit skips.
    */
   const sliceState = computed(() => {
     const made = slicedHere.value
-    if (!made.length) return 'none'
     const span = scanSpan.value
-    if (!slicerPreview.ready || !span) return 'current'
-    // What a slice would make now, by the detector's own rule (slivers
-    // under the shortest slice are absorbed), against what is marked.
+    // A failed scan is not "up to date": Re-slice must stay available, or a
+    // file whose preview cannot run has no way to slice again.
+    if (slicerPreview.failed) return made.length ? 'stale' : 'none'
+    if (!slicerPreview.ready || !span) return made.length ? 'current' : 'none'
     const expected = expectedSlices.value
-    if (expected.length !== made.length) return 'stale'
-    // ⚠ NOT AN EXACT COMPARISON. A committed edge is moved to the nearest
-    // zero crossing (placeMarkerTime), so it sits a few ms off its hit; an
-    // exact test called freshly made slices out of date. Half the shortest
-    // slice is the most two different hits can be confused by.
-    const tol = Math.min(SLICE_MATCH_S, normalizeTransientSettings(settings).minSliceMs / 2000)
-    const starts = made.map(m => m.start).sort((a, b) => a - b)
-    return expected.every((e, i) => Math.abs(span.start + e.start - starts[i]) <= tol)
-      ? 'current' : 'stale'
+    if (expected.length <= 1) return made.length ? 'stale' : 'none'
+    const spans = expected.map(e => ({ start: span.start + e.start, end: span.start + e.end }))
+    if (sliceRangesWouldChange(spans, span)) return made.length ? 'stale' : 'none'
+    return 'current'
   })
+
+  /** Every range a slice would leave standing here — imported ones included. */
+  const slicedCount = computed(() => (
+    sliceState.value === 'current' && !slicedHere.value.length
+      ? expectedSlices.value.length : slicedHere.value.length))
 
   function resetSettings() {
     resetSlicerSettings()
@@ -231,7 +240,7 @@ export function useSlicer() {
     hasFile, settings, limits, isDefaultSettings, resetSettings,
     scanning, scanSpan, sliceAtTransients,
     preview: slicerPreview, watchPreview, tempo,
-    sliceState, slicedCount: computed(() => slicedHere.value.length),
+    sliceState, slicedCount,
     expectedCount: computed(() => expectedSlices.value.length),
   }
 }

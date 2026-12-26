@@ -212,13 +212,58 @@ test('the slicer panel exports, and its count line never collapses', () => {
 test('the primary button is the next step: Slice, then Export, then Re-slice', () => {
   // none → Slice at hits (primary); current → Re-slice off, Export primary;
   // stale (the hits moved) → Re-slice primary again.
-  assert.match(src, /if \(!made\.length\) return 'none'/)
-  assert.match(src, /if \(!slicerPreview\.ready \|\| !span\) return 'current'/, 'a running scan never flashes stale')
-  assert.match(src, /expected\.length !== made\.length\) return 'stale'/)
-  assert.match(src, /SLICE_MATCH_S/, 'a snapped edge still counts as its hit')
+  assert.match(src, /if \(!slicerPreview\.ready \|\| !span\) return made\.length \? 'current' : 'none'/, 'a running scan never flashes stale')
+  assert.match(src, /if \(sliceRangesWouldChange\(spans, span\)\) return made\.length \? 'stale' : 'none'/)
   const panel = readFileSync(
     new URL('../../src/components/panels/SlicerPanel.vue', import.meta.url), 'utf8')
   assert.match(panel, /:color="sliceState === 'current' \? 'ghost' : 'primary'"[\s\S]*?@click="sliceAtTransients"/)
   assert.match(panel, /:color="sliceState === 'current' \? 'primary' : 'ghost'"[\s\S]*?@click="openExport"/)
   assert.match(panel, /<span v-else>Re-slice<\/span>/)
+})
+
+// ── Review fixes (PR 251) ────────────────────────────────────────────────────
+test('re-slicing a selection clips an old slice that straddles its edge', async () => {
+  const { createMarker, replaceSlices, isSlice, SLICE_KIND } = await import('../../src/audio/markers.js')
+  const slice = (start, end, name = '') => createMarker(start, { end, name, kind: SLICE_KIND })
+  const old = [slice(0, 1, 'A'), slice(1, 2, 'B'), slice(2, 3, 'C')]
+  // Re-slice 1.5–2.5: B and C each straddle an edge.
+  const r = replaceSlices(old, [{ start: 1.5, end: 2 }, { start: 2, end: 2.5 }], { start: 1.5, end: 2.5 })
+  assert.equal(r.changed, true)
+  const ranges = r.markers.filter(isSlice).map(m => [m.start, m.end])
+  assert.deepEqual(ranges, [[0, 1], [1, 1.5], [1.5, 2], [2, 2.5], [2.5, 3]])
+  for (let i = 1; i < ranges.length; i++) assert.ok(ranges[i][0] >= ranges[i - 1][1], 'no two slices overlap')
+  assert.equal(r.markers.find(m => m.start === 1).name, 'B', 'what is left outside keeps its name')
+
+  // One old slice reaching past both ends leaves a piece on each side.
+  const wide = replaceSlices([slice(0, 4, 'W')], [{ start: 1, end: 2 }, { start: 2, end: 3 }], { start: 1, end: 3 })
+  assert.deepEqual(wide.markers.map(m => [m.start, m.end]), [[0, 1], [1, 2], [2, 3], [3, 4]])
+})
+
+test('a re-slice that matches what is marked changes nothing, imported ranges included', async () => {
+  const { createMarker, replaceSlices, SLICE_KIND } = await import('../../src/audio/markers.js')
+  const marked = [
+    createMarker(0, { end: 1 }), // hand-made or imported: not a slice
+    createMarker(1, { end: 2, kind: SLICE_KIND }),
+  ]
+  const r = replaceSlices(marked, [{ start: 0, end: 1 }, { start: 1, end: 2 }], { start: 0, end: 2 })
+  assert.equal(r.changed, false, 'so the panel reads these as up to date')
+})
+
+test('the slicer asks the commit whether its slices are up to date', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const src = await readFile(new URL('../../src/composables/useSlicer.js', import.meta.url), 'utf8')
+  assert.match(src, /sliceRangesWouldChange\(spans, span\)/)
+  assert.doesNotMatch(src, /SLICE_MATCH_S/, 'no tolerance of its own to disagree with the zero-crossing snap')
+  assert.match(src, /if \(slicerPreview\.failed\) return made\.length \? 'stale' : 'none'/,
+    'a failed preview must not disable Re-slice')
+  assert.match(src, /slicerPreview\.failed = !err\?\.cancelled/)
+})
+
+test('a range held by its span cannot be dragged out, and a pinch ends a marker drag', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const src = await readFile(new URL('../../src/components/WaveformArea.vue', import.meta.url), 'utf8')
+  assert.match(src, /markerDragOut\.value = d\.edge !== 'body' && isDropOut\(/)
+  assert.match(src, /if \(left\) \{\s*draggingMarkerTime\.value = d\.at/, 'carried out of the lane, a range goes back')
+  const pinch = src.slice(src.indexOf('if (touches.size === 2) {'), src.indexOf("kind: 'pinch',", src.indexOf('if (touches.size === 2) {')))
+  assert.match(pinch, /if \(draggingMarker\.value\) handleMarkerUp\(true\)/)
 })

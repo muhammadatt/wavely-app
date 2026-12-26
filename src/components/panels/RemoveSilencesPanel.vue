@@ -1,4 +1,5 @@
 <script setup>
+import { ref, watch } from 'vue'
 import BaseButton from '../ui/BaseButton.vue'
 import Icon from '../ui/Icon.vue'
 import { useAutoCue } from '../../composables/useAutoCue.js'
@@ -20,8 +21,8 @@ import { formatSpan } from '../../utils/format.js'
  * The composable scans, steps and deletes; this only draws.
  */
 const {
-  hasFile, scanning, lastScan,
-  trim, trimLimits, isDefaultTrim, resetTrim, findThreshold,
+  hasFile, scanning, silenceScan,
+  trim, trimLimits, isDefaultTrim, resetTrim, findThreshold, setMaxSilence,
   silences, silenceIndex, findSilences, stepSilence, deleteSilences, showOnWaveform,
 } = useAutoCue()
 
@@ -30,7 +31,14 @@ const {
 showOnWaveform()
 
 // "0.5s", "3s" — the maximum as the panel says it.
-const seconds = v => `${Number(v.toFixed(2))}s`
+const seconds = v => `${Number((Number(v) || 0).toFixed(2))}s`
+
+// The field's own text. It may be empty or half typed, and the setting never
+// is: only a real number is passed on, and leaving the field puts the
+// setting's value back.
+const maxText = ref(String(trim.maxSilenceS))
+watch(() => trim.maxSilenceS, (v) => { if (Number(maxText.value) !== v) maxText.value = String(v) })
+function showMaxSetting() { maxText.value = String(trim.maxSilenceS) }
 </script>
 
 <template>
@@ -53,7 +61,8 @@ const seconds = v => `${Number(v.toFixed(2))}s`
         <div class="rs-rule">
           <label class="rs-sub" for="rs-max" title="Longer silences are cut down to this">Maximum silence</label>
           <input
-            id="rs-max" v-model.number="trim.maxSilenceS" type="number"
+            id="rs-max" v-model="maxText" type="number"
+            @input="setMaxSilence(maxText)" @blur="showMaxSetting"
             :min="trimLimits.maxSilenceS.min" :max="trimLimits.maxSilenceS.max" step="0.1"
           >
           <span class="rs-unit">s</span>
@@ -76,18 +85,18 @@ const seconds = v => `${Number(v.toFixed(2))}s`
           :disabled="!hasFile || scanning" @click="findSilences()">
           <Icon name="search" :size="13" :stroke-width="2" />
           <span v-if="scanning">Scanning…</span>
-          <span v-else-if="lastScan?.maxSilenceS !== undefined">Find again</span>
+          <span v-else-if="silenceScan">Find again</span>
           <span v-else>Find silences</span>
         </BaseButton>
         <!-- Keeps its height with or without a result, so the panel never jumps. -->
         <p v-if="hasFile" class="rs-found" aria-live="polite">
           <template v-if="silences.length">
             {{ silences.length }} silence{{ silences.length === 1 ? '' : 's' }} to trim,
-            {{ formatSpan(lastScan?.silentSeconds ?? 0) }} in all.
+            {{ formatSpan(silenceScan?.silentSeconds ?? 0) }} in all.
             <span v-if="silenceIndex >= 0">Playing {{ silenceIndex + 1 }} of {{ silences.length }}.</span>
           </template>
-          <template v-else-if="lastScan?.maxSilenceS !== undefined">
-            No silence longer than {{ seconds(lastScan.maxSilenceS) }}.
+          <template v-else-if="silenceScan">
+            No silence longer than {{ seconds(silenceScan.maxSilenceS) }}.
           </template>
         </p>
       </div>

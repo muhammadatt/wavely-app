@@ -24,6 +24,25 @@ export const silences = ref([])
 /** The silence Hear last played, or −1. */
 export const silenceIndex = ref(-1)
 
+/**
+ * The selection Hear made, so a scan can tell it from a region the user chose.
+ *
+ * ⚠ HEAR SELECTS THE CUT IT PLAYS, AND A SCAN COVERS THE SELECTION. Without
+ * this, moving Threshold or pressing Find again after a Hear scanned that one
+ * cut and every other shaded silence vanished. The Beat Slicer keeps the same
+ * note for Play (navSelection in slicerPreview.js).
+ */
+const HEARD_TOLERANCE_S = 5e-4
+let heard = null
+export function noteHeardSelection(span) {
+  heard = span ? { start: span.start, end: span.end } : null
+}
+export function isHeardSelection(selection) {
+  if (!selection || !heard) return false
+  return Math.abs(selection.start - heard.start) < HEARD_TOLERANCE_S
+    && Math.abs(selection.end - heard.end) < HEARD_TOLERANCE_S
+}
+
 export const silencePreview = reactive({
   /** True while the Remove Silences panel is showing. */
   active: false,
