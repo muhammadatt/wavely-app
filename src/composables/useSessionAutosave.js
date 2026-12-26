@@ -188,12 +188,9 @@ export function useSessionAutosave() {
       }
     }
     try {
-      // Moved to disk by the buffer store (another tab's file): copied from
-      // there a chunk at a time, never loaded back whole.
-      if (!meta.resident) {
-        return await store.writePcmFrom(id, meta, (c, start, n) => editor.bufferStore.read(id, c, start, n))
-      }
-      return await store.writePcm(id, editor.bufferPool.get(id))
+      // A file per chunk, each read from wherever it lives: memory, or the
+      // audio disk (another file's audio moved there), never loaded back whole.
+      return await store.writePcm(id, meta, (c, start, n) => editor.bufferStore.read(id, c, start, n))
     } catch (err) {
       if (err?.name === 'QuotaExceededError') throw err
       console.warn(`Couldn't back up buffer ${id}:`, err)

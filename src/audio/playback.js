@@ -1,5 +1,6 @@
 import { getSegmentDuration } from './operations.js'
-import { isSilence, sourceBuffer, sourceInfo } from './sources.js'
+import { copySamples, isSilence, sourceInfo, sourcePieces } from './sources.js'
+import { planPlayback } from './playbackPlan.js'
 import { getEffectChain, getEffectChainIfExists } from './effectChain.js'
 import { setPlaybackAudioSession } from '../platform/audioSession.js'
 
@@ -43,12 +44,6 @@ let activeNodes = []
 let playbackStartTime = 0   // context time at which the current pass began
 let playbackOffset = 0      // timeline position at which the current pass began
 let animationFrameId = null
-
-// ⚠ A piece is scheduled this fraction of a sample SHORT. Pieces that meet
-// exactly on a sample made Chrome drop or double one there about every other
-// join, by which way the seconds rounded: a click no edit put there. Measured
-// against the source over 15 joins: 7 wrong samples without it, none with.
-const SEAM_GUARD_SAMPLES = 1e-4
 
 // Loop bookkeeping. `loopFrom` is the timeline position each *repeat* starts
 // from, which is not necessarily where the first pass started: playing a whole
@@ -95,45 +90,45 @@ function prunePasses(now) {
   while (passes.length > 1 && passes[0].until < now - PASS_HISTORY_SEC) passes.shift()
 }
 
+// Whole buffers built for sources at another rate than the context that are
+// stored in several chunks (playbackPlan.js). Dropped when the transport stops.
+const wholeBuffers = new Map()
+
+function wholeBufferFor(id, audioContext) {
+  const info = sourceInfo(id)
+  const pieces = sourcePieces(id, 0, info.length)
+  // One chunk: the stored buffer is the whole source.
+  if (pieces.length === 1) return pieces[0].buffer
+  let buffer = wholeBuffers.get(id)
+  if (!buffer) {
+    buffer = audioContext.createBuffer(info.channels, info.length, info.sampleRate)
+    for (let ch = 0; ch < info.channels; ch++) copySamples(id, ch, 0, info.length, buffer.getChannelData(ch))
+    wholeBuffers.set(id, buffer)
+  }
+  return buffer
+}
+
 /**
- * Schedule every audible segment of [from, to] to sound at context time `at`.
+ * Schedule every audible segment of [from, to] to sound at context time `at`:
+ * one node per piece of the plan (a segment's part in one chunk of its
+ * source; playbackPlan.js). Still the whole pass at once.
  * Returns nothing; nodes are pushed onto `activeNodes` with the context time
  * they finish, so finished ones can be dropped as passes accumulate.
  */
 function scheduleSegments(segments, from, to, at, audioContext, pass) {
-  for (const seg of segments) {
-    const dur = getSegmentDuration(seg)
-    const segEnd = seg.outputStart + dur
-
-    // Skip segments entirely before the start or at/beyond the end
-    if (segEnd <= from) continue
-    if (seg.outputStart >= to) continue
-
-    if (isSilence(seg)) {
-      // Silence segment — don't schedule any node
-      continue
-    }
-
-    const buffer = sourceBuffer(seg.sourceBufferId)
+  const plan = planPlayback(segments, from, to, at, audioContext.sampleRate)
+  if (!plan.length) return
+  // ⚠ ALWAYS THROUGH THE CHAIN, CREATING IT IF NEED BE. Sources used to go
+  // straight to the destination when no chain existed yet, and a node keeps
+  // the connection it was started with — so the first plugin opened while
+  // audio played (which is what creates the chain) never heard that pass,
+  // and only came alive once the transport was restarted. An empty chain is
+  // two gain nodes in series, input → output.
+  const input = getEffectChain(audioContext).getInputNode()
+  for (const piece of plan) {
     const node = audioContext.createBufferSource()
-    node.buffer = buffer
-    // ⚠ ALWAYS THROUGH THE CHAIN, CREATING IT IF NEED BE. Sources used to go
-    // straight to the destination when no chain existed yet, and a node keeps
-    // the connection it was started with — so the first plugin opened while
-    // audio played (which is what creates the chain) never heard that pass,
-    // and only came alive once the transport was restarted. An empty chain is
-    // two gain nodes in series, input → output.
-    node.connect(getEffectChain(audioContext).getInputNode())
-
-    const scheduleAt = at + Math.max(0, seg.outputStart - from)
-    // Starting in the middle of a segment reads into it by the same amount.
-    const offset = seg.sourceStart + Math.max(0, from - seg.outputStart)
-    // Clamp so this node plays neither before `from` nor past `to`.
-    const playLen = Math.min(segEnd, to) - Math.max(seg.outputStart, from)
-    // A sliver shorter than the seam guard (a float's worth of audio left
-    // before `to`) has nothing to play, and a negative duration throws.
-    const nodeLen = playLen - SEAM_GUARD_SAMPLES / buffer.sampleRate
-    if (nodeLen <= 0) continue
+    node.buffer = piece.whole ? wholeBufferFor(piece.sourceId, audioContext) : piece.buffer
+    node.connect(input)
 
     // Disconnect on end rather than only when the tracking array is pruned:
     // a pass cancelled by setPlaybackLoop is stopped at a *future* time, so
@@ -148,8 +143,8 @@ function scheduleSegments(segments, from, to, at, audioContext, pass) {
       }
     }
 
-    node.start(scheduleAt, offset, nodeLen)
-    activeNodes.push({ node, endsAt: scheduleAt + playLen, pass })
+    node.start(piece.when, piece.offset, piece.duration)
+    activeNodes.push({ node, endsAt: piece.endsAt, pass })
   }
 }
 
@@ -437,6 +432,7 @@ export function setPlaybackRegion(regionStart, regionEnd) {
  * Stop all active playback.
  */
 export function stopPlayback() {
+  wholeBuffers.clear()
   if (animationFrameId) {
     cancelAnimationFrame(animationFrameId)
     animationFrameId = null

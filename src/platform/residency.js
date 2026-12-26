@@ -84,7 +84,9 @@ export function createResidency({
       if (store.stats.diskState !== 'ok') break
       const next = store.ids()
         .map(id => store.meta(id))
-        .find(m => m && m.resident && !m.onDisk && !m.hot && m.pins === 0 && !m.lost)
+        // Not wholly on disk means some chunk in memory has no copy yet (a
+        // source's chunks leave memory one by one, each only once written).
+        .find(m => m && !m.onDisk && !m.hot && m.pins === 0 && !m.lost)
       if (!next) break
       if (!(await store.persist([next.id]))) break
     }

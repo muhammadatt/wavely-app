@@ -149,7 +149,7 @@ test('starting playback claims the playback audio session', () => {
   withAudioSession((session) => {
     const segments = [{
       id: 's', outputStart: 0, sourceStart: 0, sourceEnd: 1,
-      sourceBufferId: namedSource('b', { duration: 1, numberOfChannels: 1, sampleRate: 48000 }),
+      sourceBufferId: namedSource('b', { duration: 1, length: 48000, numberOfChannels: 1, sampleRate: 48000 }),
     }]
     startPlayback(segments, 0, playbackContext(), () => {}, () => {})
     assert.equal(session.type, 'playback')

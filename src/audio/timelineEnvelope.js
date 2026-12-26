@@ -1,5 +1,5 @@
 import { getSegmentOutputEnd } from './operations.js'
-import { segmentBuffer } from './sources.js'
+import { forEachRun, isSilence, sourceInfo } from './sources.js'
 
 /**
  * Peak envelope of the timeline over a span of seconds, one value per column.
@@ -54,8 +54,8 @@ export function readTimelineEnvelope(segments, startSec, seconds, columns, out) 
     for (let j = cursor; j < segments.length; j++) {
       const seg = segments[j]
       if (seg.outputStart >= t1) break
-      const buf = segmentBuffer(seg)
-      if (buf === null) continue
+      if (isSilence(seg)) continue
+      const buf = sourceInfo(seg.sourceBufferId)
 
       const sr = buf.sampleRate
       const into = Math.max(0, t0 - seg.outputStart)
@@ -63,12 +63,13 @@ export function readTimelineEnvelope(segments, startSec, seconds, columns, out) 
       const i0 = Math.max(0, Math.floor((seg.sourceStart + into) * sr))
       const i1 = Math.min(buf.length, Math.ceil((seg.sourceStart + upto) * sr))
 
-      for (let ch = 0; ch < buf.numberOfChannels; ch++) {
-        const data = buf.getChannelData(ch)
-        for (let i = i0; i < i1; i++) {
-          const a = data[i] < 0 ? -data[i] : data[i]
-          if (a > peak) peak = a
-        }
+      for (let ch = 0; ch < buf.channels; ch++) {
+        forEachRun(seg.sourceBufferId, ch, i0, i1, (data, from, to) => {
+          for (let i = from; i < to; i++) {
+            const a = data[i] < 0 ? -data[i] : data[i]
+            if (a > peak) peak = a
+          }
+        })
       }
     }
     res[c] = peak

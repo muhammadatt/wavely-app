@@ -1,5 +1,5 @@
-import { getSegmentDuration, sourceChannelData } from './operations.js'
-import { isSilence, sourceBuffer } from './sources.js'
+import { getSegmentDuration } from './operations.js'
+import { forEachRun, isSilence } from './sources.js'
 import {
   ALIGN_BLOCK_MS, alignDbForRms, gatedRmsFromBlocks,
 } from './dsp/inputAlign.js'
@@ -202,13 +202,13 @@ export function regionPeakDb(segments, start, end, sampleRate, channels) {
     const copySamples = Math.floor((overlapEnd - overlapStart) * sampleRate)
 
     for (let ch = 0; ch < channels; ch++) {
-      const srcData = sourceChannelData(sourceBuffer(seg.sourceBufferId), ch)
-      const n = Math.min(copySamples, srcData.length - sourceSampleStart)
-      for (let i = 0; i < n; i++) {
-        const v = srcData[sourceSampleStart + i]
-        const a = v < 0 ? -v : v
-        if (a > peak) peak = a
-      }
+      forEachRun(seg.sourceBufferId, ch, sourceSampleStart, sourceSampleStart + copySamples, (data, from, to) => {
+        for (let i = from; i < to; i++) {
+          const v = data[i]
+          const a = v < 0 ? -v : v
+          if (a > peak) peak = a
+        }
+      })
     }
   }
   return peak > 0 ? 20 * Math.log10(peak) : -Infinity
@@ -280,13 +280,14 @@ export function regionAlignDb(segments, start, end, sampleRate, channels) {
       const outBase = Math.floor((overlapStart - start) * sampleRate) - blockStart
 
       for (let ch = 0; ch < channels; ch++) {
-        const srcData = sourceChannelData(sourceBuffer(seg.sourceBufferId), ch)
-        const n = Math.min(copySamples, srcData.length - sourceSampleStart)
-        for (let i = 0; i < n; i++) {
-          const at = outBase + i
-          if (at < 0 || at >= block) continue
-          mono[at] += srcData[sourceSampleStart + i]
-        }
+        forEachRun(seg.sourceBufferId, ch, sourceSampleStart, sourceSampleStart + copySamples, (data, from, to, srcAt) => {
+          const shift = outBase + (srcAt - sourceSampleStart) - from
+          for (let i = from; i < to; i++) {
+            const at = shift + i
+            if (at < 0 || at >= block) continue
+            mono[at] += data[i]
+          }
+        })
       }
     }
 

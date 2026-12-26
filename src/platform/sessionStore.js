@@ -7,8 +7,11 @@
  *                                          files in turn: a write cut short
  *                                          leaves the other one whole
  *   buffers/<bufferId>.bin                 an opened file's own bytes
- *   buffers/<bufferId>.f32                 an apply's output: float32, one
- *                                          channel after another
+ *   buffers/<bufferId>.c<n>.f32            an apply's output, one file per
+ *                                          chunk of the source (sourceStore.js):
+ *                                          float32, one channel after another
+ *   buffers/<bufferId>.f32                 the same as ONE file, as written
+ *                                          before stage 2; still read
  *
  * LIVE OR DEAD. Each tab holds the lock `wavely-autosave:<sessionId>` for as
  * long as it lives; the browser drops it when the tab closes, crashes or is
@@ -55,6 +58,8 @@ export async function openSessionStore({ sessionId, nav = globalThis.navigator }
   const { writeChunks } = createOpfsClient(newOpfsWorker())
 
   const bufferPath = (id, kind) => [ROOT_DIR, 'buffers', `${id}.${kind === 'file' ? 'bin' : 'f32'}`]
+  const chunkName = (id, n) => `${id}.c${n}.f32`
+  const chunkPath = (id, n) => [ROOT_DIR, 'buffers', chunkName(id, n)]
   let manifestSlot = 0
 
   return {
@@ -71,37 +76,29 @@ export async function openSessionStore({ sessionId, nav = globalThis.navigator }
       return { kind: 'file', name: file.name, type: file.type || '', size: file.size }
     },
 
-    /** Store a decoded buffer as float32, channel after channel. */
-    async writePcm(id, buffer) {
-      const per = CHUNK_BYTES / 4
-      async function* chunks() {
-        for (let c = 0; c < buffer.numberOfChannels; c++) {
-          const data = buffer.getChannelData(c)
-          for (let i = 0; i < data.length; i += per) yield data.slice(i, i + per).buffer
-        }
-      }
-      await writeChunks(bufferPath(id, 'pcm'), chunks())
-      return { kind: 'pcm', sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels, length: buffer.length }
-    },
-
     /**
-     * The same file as writePcm, for a buffer whose samples are not in memory:
-     * `read(channel, start, length)` resolves that stretch of one channel
-     * (the buffer store's `read`), so the audio goes disk to disk a chunk at a
-     * time and is never loaded whole.
+     * Store a source's samples as float32, ONE FILE PER CHUNK of `chunkFrames`
+     * frames (the source store's own chunks), each channel after channel.
+     * `read(channel, start, length)` resolves that stretch of one channel (the
+     * source store's `read`): it serves a chunk from memory or from the audio
+     * disk alike, so a source is copied a chunk at a time and never loaded
+     * whole. Chunks are written in order; the manifest names the source only
+     * once every one is down.
      */
-    async writePcmFrom(id, { sampleRate, channels, length }, read) {
-      const per = CHUNK_BYTES / 4
-      async function* chunks() {
-        for (let c = 0; c < channels; c++) {
-          for (let i = 0; i < length; i += per) {
-            const data = await read(c, i, Math.min(per, length - i))
+    async writePcm(id, { sampleRate, channels, length, chunkFrames }, read) {
+      const count = Math.max(1, Math.ceil(length / chunkFrames))
+      for (let n = 0; n < count; n++) {
+        const from = n * chunkFrames
+        const frames = Math.min(chunkFrames, length - from)
+        async function* parts() {
+          for (let c = 0; c < channels; c++) {
+            const data = await read(c, from, frames)
             yield data.buffer.byteLength === data.byteLength ? data.buffer : data.slice().buffer
           }
         }
+        await writeChunks(chunkPath(id, n), parts())
       }
-      await writeChunks(bufferPath(id, 'pcm'), chunks())
-      return { kind: 'pcm', sampleRate, channels, length }
+      return { kind: 'pcm', sampleRate, channels, length, chunkFrames }
     },
 
     /** Write this tab's manifest to the slot the last write did not use. */
@@ -155,14 +152,17 @@ export async function openSessionStore({ sessionId, nav = globalThis.navigator }
       return [...bySession.values()]
     },
 
-    /** Every stored buffer file, complete or not: id → when it was last written (ms). */
+    /**
+     * Every stored buffer, complete or not: id → when a file of it was last
+     * written (ms). A source's chunk files count as one buffer.
+     */
     async storedBuffers() {
       const out = new Map()
       for await (const [name, handle] of buffersDir.entries()) {
-        const m = /^(.+)\.(bin|f32)$/.exec(name)
+        const m = /^(.+?)(?:\.c\d+)?\.(bin|f32)$/.exec(name)
         if (!m || handle.kind !== 'file') continue
         const file = await handle.getFile().catch(() => null)
-        out.set(m[1], file?.lastModified ?? 0)
+        out.set(m[1], Math.max(out.get(m[1]) ?? 0, file?.lastModified ?? 0))
       }
       return out
     },
@@ -172,9 +172,8 @@ export async function openSessionStore({ sessionId, nav = globalThis.navigator }
      * again; float32 samples are read a channel at a time.
      */
     async readBuffer(id, meta, ctx) {
-      const handle = await buffersDir.getFileHandle(`${id}.${meta.kind === 'file' ? 'bin' : 'f32'}`)
-      const file = await handle.getFile()
       if (meta.kind === 'file') {
+        const file = await (await buffersDir.getFileHandle(`${id}.bin`)).getFile()
         const decoded = await ctx.decodeAudioData(await file.arrayBuffer())
         // The stored bytes stand in for the original file from now on.
         return { buffer: decoded, sourceFile: new File([file], meta.name, { type: meta.type }) }
@@ -183,14 +182,29 @@ export async function openSessionStore({ sessionId, nav = globalThis.navigator }
       // bytes decode to it, above). Samples stored at another rate — the
       // output device changed since — are resampled to match, or a timeline
       // mixing the two would play and render at the wrong pitch.
-      const bytesPer = meta.length * 4
-      const channels = []
-      for (let c = 0; c < meta.channels; c++) {
-        const samples = new Float32Array(await file.slice(c * bytesPer, (c + 1) * bytesPer).arrayBuffer())
-        channels.push(meta.sampleRate === ctx.sampleRate ? samples : resample(samples, meta.sampleRate, ctx.sampleRate))
+      const channels = Array.from({ length: meta.channels }, () => new Float32Array(meta.length))
+      if (meta.chunkFrames) {
+        const count = Math.max(1, Math.ceil(meta.length / meta.chunkFrames))
+        for (let n = 0; n < count; n++) {
+          const from = n * meta.chunkFrames
+          const frames = Math.min(meta.chunkFrames, meta.length - from)
+          const part = await (await buffersDir.getFileHandle(chunkName(id, n))).getFile()
+          if (part.size !== frames * meta.channels * 4) throw new Error(`stored chunk ${n} of buffer ${id} is ${part.size} bytes`)
+          for (let c = 0; c < meta.channels; c++) {
+            channels[c].set(new Float32Array(await part.slice(c * frames * 4, (c + 1) * frames * 4).arrayBuffer()), from)
+          }
+        }
+      } else {
+        // Written before sources were stored in chunks: one file for the whole buffer.
+        const file = await (await buffersDir.getFileHandle(`${id}.f32`)).getFile()
+        const bytesPer = meta.length * 4
+        for (let c = 0; c < meta.channels; c++) {
+          channels[c].set(new Float32Array(await file.slice(c * bytesPer, (c + 1) * bytesPer).arrayBuffer()))
+        }
       }
-      const out = ctx.createBuffer(meta.channels, channels[0].length, ctx.sampleRate)
-      channels.forEach((d, c) => out.copyToChannel(d, c))
+      const samples = meta.sampleRate === ctx.sampleRate ? channels : channels.map(d => resample(d, meta.sampleRate, ctx.sampleRate))
+      const out = ctx.createBuffer(meta.channels, samples[0].length, ctx.sampleRate)
+      samples.forEach((d, c) => out.copyToChannel(d, c))
       return { buffer: out, sourceFile: null }
     },
 
@@ -202,6 +216,10 @@ export async function openSessionStore({ sessionId, nav = globalThis.navigator }
 
     async deleteBuffer(id) {
       for (const ext of ['bin', 'f32']) await buffersDir.removeEntry(`${id}.${ext}`).catch(() => {})
+      // Chunk files are written in order, so they run from 0 with no gap.
+      for (let n = 0; ; n++) {
+        try { await buffersDir.removeEntry(chunkName(id, n)) } catch { break }
+      }
     },
   }
 }

@@ -49,3 +49,22 @@ export function namedSource(id, buffer) {
   named.set(id, holdScratchSource(id, buffer))
   return id
 }
+
+/**
+ * Run `fn` with a source store of its own installed, its sources cut into
+ * chunks of `chunkFrames` frames (stage 2, step 2), and put back what was
+ * installed before. `fn(store)` may be async. Tests use it to read one
+ * timeline at several chunk sizes and compare.
+ */
+export async function withChunkedStore(chunkFrames, fn, options = {}) {
+  const { createSourceStore } = await import('../../src/platform/sourceStore.js')
+  const { setSourceStore } = await import('../../src/audio/sources.js')
+  const { createFakeBuffer } = await import('./fakeOpfs.js')
+  const store = createSourceStore({ chunkFrames, createBuffer: createFakeBuffer, ...options })
+  const prev = setSourceStore(store)
+  try {
+    return await fn(store)
+  } finally {
+    setSourceStore(prev)
+  }
+}

@@ -62,6 +62,9 @@ const browser = await chromium.launch(executablePath ? { executablePath } : {})
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
 const page = await context.newPage()
 await page.addInitScript(() => { window.showOpenFilePicker = undefined })
+// Small chunks (dev builds read the length from localStorage), so the applied
+// audio this check autosaves and restores is many chunk files, not one.
+await context.addInitScript(() => localStorage.setItem('wavely:chunk-frames', '4099'))
 const errors = []
 page.on('pageerror', e => errors.push(e.message))
 const toasts = []
@@ -135,6 +138,9 @@ try {
   const applied = await probe()
   const before = await storage()
   check(before.buffers.some(b => b.name.endsWith('.f32')), 'the apply\'s output is kept as samples (.f32)')
+  const chunkFiles = before.buffers.filter(b => /\.c\d+\.f32$/.test(b.name))
+  check(chunkFiles.length > 1 && chunkFiles.length === before.buffers.filter(b => b.name.endsWith('.f32')).length,
+    `as one file per chunk of the source (${chunkFiles.length} files)`)
   check(!before.buffers.some(b => b.name.endsWith('.bin')), 'the original\'s bytes are dropped once no unsaved timeline plays them')
 
   // A second tab, while this one is still open, must not offer its work.

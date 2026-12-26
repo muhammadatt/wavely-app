@@ -10,8 +10,8 @@
  * A position is a sample index `n`: the edge falls BETWEEN samples n − 1 and n.
  * Digital silence is one long crossing.
  */
-import { getSegmentOutputEnd, sourceChannelData } from './operations.js'
-import { segmentBuffer } from './sources.js'
+import { getSegmentOutputEnd } from './operations.js'
+import { forEachRun, isSilence, sourceInfo } from './sources.js'
 
 /** How far a search goes: past the longest half-cycle a voice or a bass has. */
 export const ZERO_SEARCH_S = 0.1
@@ -21,21 +21,23 @@ function readMix(segments, from, count, sampleRate) {
   const mix = new Float32Array(count)
   const left = new Float32Array(count)
   for (const seg of segments) {
-    const buf = segmentBuffer(seg)
-    if (!buf) continue
+    if (isSilence(seg)) continue
     const at = Math.round(seg.outputStart * sampleRate)
     const i0 = Math.max(from, at)
     const i1 = Math.min(from + count, Math.round(getSegmentOutputEnd(seg) * sampleRate))
     if (i1 <= i0) continue
     const shift = Math.round(seg.sourceStart * sampleRate) - at
-    const n = buf.numberOfChannels
+    const n = sourceInfo(seg.sourceBufferId).channels
     for (let ch = 0; ch < n; ch++) {
-      const data = sourceChannelData(buf, ch)
-      for (let i = i0; i < i1; i++) {
-        const v = data[i + shift] ?? 0
-        mix[i - from] += v / n
-        if (ch === 0) left[i - from] = v
-      }
+      // Frames past the source's end are not visited: they stay zero.
+      forEachRun(seg.sourceBufferId, ch, i0 + shift, i1 + shift, (data, a, b, srcAt) => {
+        const out = srcAt - shift - from
+        for (let j = a; j < b; j++) {
+          const v = data[j]
+          mix[out + j - a] += v / n
+          if (ch === 0) left[out + j - a] = v
+        }
+      })
     }
   }
   return mix.some(v => v !== 0) ? mix : left

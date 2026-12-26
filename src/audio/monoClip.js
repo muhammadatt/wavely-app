@@ -8,7 +8,7 @@
  */
 import { v4 as uuidv4 } from 'uuid'
 import { toMono } from './dsp/mono.js'
-import { segmentBuffer } from './sources.js'
+import { copySamples, isSilence, sourceInfo, sourceSamples } from './sources.js'
 
 export const PEAK_SAMPLES = 256
 
@@ -41,15 +41,17 @@ export function clipToMono(segments, makeBuffer) {
   const peaks = new Map()
   const buffers = new Map()
   const out = segments.map((seg) => {
-    const src = segmentBuffer(seg)
-    if (!src || !(src.numberOfChannels > 1)) return seg
+    const src = isSilence(seg) ? null : sourceInfo(seg.sourceBufferId)
+    if (!src || !(src.channels > 1)) return seg
     const from = Math.max(0, Math.floor(seg.sourceStart * src.sampleRate))
     const to = Math.min(src.length, Math.ceil(seg.sourceEnd * src.sampleRate))
     if (!(to > from)) return seg
-    const parts = Array.from({ length: src.numberOfChannels }, (_, c) => {
-      const data = src.getChannelData(c)
-      // toMono mixes into the first array, so only that one is a copy.
-      return c === 0 ? data.slice(from, to) : data.subarray(from, to)
+    const parts = Array.from({ length: src.channels }, (_, c) => {
+      // toMono mixes into the first array, so that one must be a copy of our own.
+      if (c > 0) return sourceSamples(seg.sourceBufferId, c, from, to)
+      const first = new Float32Array(to - from)
+      copySamples(seg.sourceBufferId, 0, from, to - from, first)
+      return first
     })
     const mono = toMono(parts, 'all')
     const buffer = makeBuffer(mono.length, src.sampleRate)

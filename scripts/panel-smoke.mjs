@@ -110,6 +110,14 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 // Playwright raises no 'filechooser' for that picker. Hide it so the app falls
 // back to the <input type="file"> path, which Playwright can drive.
 await page.addInitScript(() => { window.showOpenFilePicker = undefined })
+// Sources are stored in chunks of 2^19 frames (11 s), longer than the clips
+// used here, so every pass would run on one-chunk sources. The dev build takes
+// a chunk length from localStorage: 4,099 frames (a prime, on no block grid)
+// puts a chunk join every 85 ms of every file, under every render, edit and
+// playback this script drives. SMOKE_CHUNK_FRAMES=0 runs the real length.
+const CHUNK_FRAMES = process.env.SMOKE_CHUNK_FRAMES ?? '4099'
+const setChunkFrames = (frames) => { if (Number(frames) > 0) localStorage.setItem('wavely:chunk-frames', frames) }
+await page.addInitScript(setChunkFrames, CHUNK_FRAMES)
 const errors = []
 page.on('pageerror', e => errors.push(`PAGEERROR ${e.message}`))
 /**
@@ -771,6 +779,7 @@ try {
       viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2,
     })
     const pp = await phone.newPage()
+    await pp.addInitScript(setChunkFrames, CHUNK_FRAMES)
     // The DESKTOP layout on a phone: a touch phone now opens the mobile shell
     // (checked below), and this pass keeps covering what "Use desktop layout"
     // leaves a phone user with.
@@ -934,6 +943,7 @@ try {
       hasTouch: true, isMobile: true, deviceScaleFactor: 2,
     })
     const pp = await phone.newPage()
+    await pp.addInitScript(setChunkFrames, CHUNK_FRAMES)
     await pp.addInitScript(() => { window.showOpenFilePicker = undefined })
     pp.on('pageerror', e => errors.push(`PAGEERROR (mobile) ${e.message}`))
     const why = []

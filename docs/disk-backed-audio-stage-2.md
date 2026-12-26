@@ -1,7 +1,7 @@
 # Disk-backed audio — stage 2 design
 
-> Status: step 1 of section 5 is BUILT (December 2026); steps 2 to 7 are
-> design. Stage 1 (`docs/disk-backed-audio.md`) is merged.
+> Status: steps 1 and 2 of section 5 are BUILT (December 2026); steps 3 to 7
+> are design. Stage 1 (`docs/disk-backed-audio.md`) is merged.
 >
 > Owner's direction (December 2026): the purpose of stage 2 is to prepare for
 > multi-track. No interim release is needed before it is complete. The
@@ -171,7 +171,8 @@ pass. It becomes a rolling scheduler over (segment, chunk) pieces:
 
 - A piece is the part of one segment that lies in one chunk; its node plays
   that chunk's AudioBuffer from an offset. Pieces of one segment meet
-  sample-exactly, with the existing `SEAM_GUARD_SAMPLES` rule.
+  sample-exactly, with the existing `SEAM_GUARD_SAMPLES` rule. (Built in step
+  2, in whole frames: see section 5.)
 - Schedule pieces only up to a horizon (proposed 10 s ahead of the audio
   clock). A timer and each chunk's arrival top it up. Chunks ahead of the
   horizon are loaded; scheduled ones are pinned until their node ends.
@@ -293,11 +294,83 @@ do not block it.
    - Tests: `test/ui/segmentsById.test.js` (was `segmentBuffers.test.js`), the
      suite, `npm run smoke` (its Cold buffers pass counts cold ids still named
      by a segment instead of placeholders).
-2. **Chunked sources.** Source records, sources cut into chunks on entry,
+2. **DONE. Chunked sources.** Source records, sources cut into chunks on entry,
    `copySamples` across chunk boundaries, playback scheduling one node per
    piece (still the whole pass at once). Autosave and the spill directory
-   move to chunk files. Test: renders, playback, undo, autosave restore and
-   `timelineKey` are bit-identical to step 1.
+   move to chunk files.
+   - **Two layers.** `platform/sourceStore.js` (new) holds a record per source
+     and cuts its audio into chunks of `SOURCE_CHUNK_FRAMES` (2^19). Each chunk
+     is one buffer of stage 1's `bufferStore.js`, unchanged but for a
+     `persisted` event, under the id `<sourceId>.c<n>`. So the spill directory
+     holds `<sourceId>.c<n>.f32` with no change to `spillStore.js`, and write-
+     behind, verified eviction and the full-disk rule are per chunk already.
+     The source store has the buffer store's interface by SOURCE id (the
+     editor and `residency.js` use it as before) plus `shape`, `isResident`,
+     `copySamples` and `chunk(id, n)`. Errors and events name the source.
+   - A source of one chunk keeps the very AudioBuffer it was put with. A longer
+     one is copied into chunk buffers and the original is let go, so opening a
+     long file briefly holds it twice (as decoding already did); step 5 removes
+     that.
+   - `store.buffer(id)` THROWS for a source in several chunks: no whole buffer
+     exists. `audio/sources.js` gives readers `copySamples`, `sourceSamples`
+     (a view when the range lies in one chunk), `forEachRun` (chunk by chunk,
+     no copy) and `sourcePieces` (the chunk AudioBuffers of a range). All
+     twelve readers were moved to them; `sourceChannelData` is gone.
+     `renderRegionToBuffer` moved to `audio/regionRender.js` so the suite can
+     run it.
+   - Still true: the policy keeps a hot source's EVERY chunk in memory. A cold
+     source's chunks leave one by one, so `meta(id).resident` is "every chunk",
+     and a source can be partly in memory.
+   - **Scratch sources stay outside the store, whole.** A render's result is
+     one array until step 6, so cutting it up would only copy it.
+   - **Playback is planned in whole frames** (`audio/playbackPlan.js`, pure;
+     `playback.js` starts the nodes). ⚠ This was forced, not chosen: a source
+     node started between two context frames, or from between two samples, is
+     interpolated for its whole length (measured in Chromium), and two nodes
+     meeting inside a segment each interpolate toward a sample they do not
+     hold, so the join was wrong by up to the full signal. A pass now maps the
+     timeline onto context frames once and every piece starts on a frame from a
+     whole sample. Side effect: a pass that starts off the grid (a clicked
+     playhead) is no longer interpolated, and starts at most half a frame from
+     where it did. `SEAM_GUARD_SAMPLES` applies to every piece.
+   - A source at another rate than the context cannot be played in pieces (its
+     node resamples across the joins). It gets one node per segment over a
+     whole buffer, as before; `playback.js` builds that buffer when the source
+     is in several chunks and drops it at Stop. Restore resamples stored
+     samples to the context's rate, so this should not arise; step 4 must
+     decide what it costs if it does.
+   - **Autosave:** an apply's output is `buffers/<id>.c<n>.f32`, one file per
+     chunk, each read through `store.read` from memory or the audio disk. The
+     manifest's buffer entry carries `chunkFrames`; an entry without it is a
+     pre-stage-2 single `.f32`, still restored. `MANIFEST_VERSION` did not
+     change (a bump would discard users' existing recovery copies). An opened
+     file's own bytes (`.bin`) are unchanged.
+   - Dev builds take a chunk length from `localStorage['wavely:chunk-frames']`;
+     `npm run smoke` and `autosave:check` set 4,099 frames, so the whole editor
+     runs on sources with a join every 85 ms.
+   - Tests: `test/ui/sourceStore.test.js`; `test/ui/chunkedReads.test.js` runs
+     every reader and the playback plan at chunk sizes from one frame up and
+     requires results identical to the one-chunk store's;
+     `npm run chunks:check` (below).
+   - **Measured** (`npm run chunks:check`, Chromium in this sandbox):
+     - *The playback graph rendered offline*, five passes at 4,096-frame chunks
+       and five at the real 2^19: every sample is the timeline's. Not always to
+       the bit: for about one frame count in ten `n / rate * rate` is not `n`
+       in doubles, and that node is interpolated by about 1e-12 of a frame. At
+       most 1,365 of 3.2 million samples differ, by at most 2.3e-10 (−193
+       dBFS). The old one-node-per-segment scheduling was right on passes that
+       started on a frame and interpolated everything on the two that did not.
+       ⚠ Not yet listened to, in any browser; Firefox and Safari not measured.
+     - *1,000 chunk files in one directory* (131 MB): written 6.2 s, listed
+       with sizes 0.28 s, loaded back 8.0 s, deleted 0.31 s, a dead tab's
+       swept in 0.34 s. About 6 to 8 ms per FILE, whatever its size.
+     - *Chunk length, one minute of stereo:* 2^16 / 2^17 / 2^18 / 2^19 / 2^20
+       frames = 44 / 22 / 11 / 6 / 3 files, loaded in 366 / 225 / 142 / 96 /
+       53 ms; one channel of one chunk read cold in 4 to 10 ms at every length.
+       So shorter chunks load no faster per chunk and cost more per second of
+       audio. 2^19 stands (decision 2).
+     - Three hours at the real length (`-- --long`, about 1,000 files, 4 GB)
+       was NOT run here.
 3. **Rolling playback.** The look-ahead scheduler, pinning, cold start and
    underrun handling, taking a timeline, a clock and an output. The whole file
    is still hot, so any regression is a scheduling bug and not a loading one.
@@ -326,7 +399,9 @@ do not block it.
   editor. Step 3 changes it while everything is still in memory.
 - **Many small files in OPFS.** Three hours of stereo is about 1,000 chunk
   files. Clean-up, quota accounting and the dead-session sweep were written
-  for tens. Step 2 measures them at that count.
+  for tens. Step 2 measured them at that count: fine (section 5). The cost
+  that showed is per file, 6 to 8 ms to write or load one, which step 3's
+  look-ahead has to allow for.
 - **Decode parity.** A file opened by the streaming path must sound the same
   as one opened by `decodeAudioData`. MP3 decoder delay and resampler
   differences are the known traps.
@@ -374,10 +449,13 @@ Settled:
 1. **Architecture C** (section 3): segments by id, sources stored in chunks.
    Owner, December 2026.
 
+2. **Chunk length: 2^19 frames** (10.9 s at 48 kHz, 4.2 MB stereo). Step 2
+   measured about 6 to 8 ms per chunk file whatever its length, so shorter
+   chunks only add files. Longer ones would raise the memory a playing track
+   holds (three chunks) past the 13 MB section 8 counts on.
+
 Open:
 
-2. **Chunk length.** Proposed 2^19 frames (about 11 s). Shorter means less
-   memory per track and more files; settled by step 2's measurements.
 3. **When the multi-track design starts.** Recommended: after step 4, with
    steps 5 to 7 following or running alongside.
 4. **Compressed formats on browsers without WebCodecs audio:** keep today's

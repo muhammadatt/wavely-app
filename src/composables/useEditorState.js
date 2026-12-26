@@ -41,7 +41,7 @@ import { stopPlayback } from '../audio/playback.js'
 import { getDefaultOutputProfile, isOutputProfileLocked } from '../audio/presets.js'
 import { createAudioContext, onContextStopped, resumeIfStopped } from '../platform/audioSession.js'
 import { memoryBudget } from '../platform/memoryBudget.js'
-import { createBufferStore } from '../platform/bufferStore.js'
+import { createSourceStore } from '../platform/sourceStore.js'
 import { hotBufferIds as hotIdsOf, documentBufferIds } from '../audio/hotBuffers.js'
 import { setSourceStore, sourceInfo, isEvictedSegment } from '../audio/sources.js'
 import { createResidency } from '../platform/residency.js'
@@ -143,12 +143,19 @@ const appState = reactive({
   toasts: [],
 })
 
-// Buffer store — every decoded AudioBuffer the editor holds, by buffer id
-// (platform/bufferStore.js; design in docs/disk-backed-audio.md). App-level and
+// Source store — all the decoded audio the editor holds, by buffer (source) id,
+// each source cut into chunks (platform/sourceStore.js over bufferStore.js;
+// design in docs/disk-backed-audio.md and -stage-2.md). App-level and
 // shared across documents; ownership is tracked separately so closing a
 // document can free the buffers no other document still references. It starts
 // in memory only; `residency` (below) gives it a disk once memory runs short.
-const bufferStore = createBufferStore({ hotOnPut: true })
+// DEV BUILDS ONLY: `localStorage['wavely:chunk-frames']` sets the chunk length,
+// so `npm run smoke` and the autosave check run the whole editor on sources cut
+// into many small chunks (a real chunk is 11 s, longer than their clips).
+const devChunkFrames = import.meta.env?.DEV && typeof localStorage !== 'undefined'
+  ? Math.floor(Number(localStorage.getItem('wavely:chunk-frames'))) || undefined
+  : undefined
+const bufferStore = createSourceStore({ hotOnPut: true, ...(devChunkFrames > 0 ? { chunkFrames: devChunkFrames } : {}) })
 // Segments name their audio by id; every reader resolves it here (audio/sources.js).
 setSourceStore(bufferStore)
 
@@ -156,8 +163,10 @@ setSourceStore(bufferStore)
 // changes then, so a computed that depends on residency reads this.
 const residentVersion = ref(0)
 
-// Read-only view of the store for code that only looks buffers up. `get`
-// throws an EvictedBufferError for audio that is out of memory.
+// Read-only view of the store for code that only looks buffers up. `get` is
+// the whole AudioBuffer of a source stored as one chunk: it throws an
+// EvictedBufferError for audio that is out of memory, and for a source in
+// several chunks (read those through audio/sources.js).
 const bufferPool = {
   get: id => bufferStore.buffer(id),
   has: id => bufferStore.has(id),

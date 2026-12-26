@@ -83,7 +83,7 @@ function makeSegments(duration = 10) {
     outputStart: 0,
     sourceStart: 0,
     sourceEnd: duration,
-    sourceBufferId: namedSource('buf-1', { duration, numberOfChannels: 1, sampleRate: 48000 }),
+    sourceBufferId: namedSource('buf-1', { duration, length: duration * 48000, numberOfChannels: 1, sampleRate: 48000 }),
   }]
 }
 

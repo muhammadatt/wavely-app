@@ -8,8 +8,7 @@
  */
 import { v4 as uuidv4 } from 'uuid'
 import { segmentBufferIds } from './historyBudget.js'
-import { sourceChannelData } from './operations.js'
-import { sourceBuffer, sourceInfo } from './sources.js'
+import { sourceInfo, sourceSamples } from './sources.js'
 import { peaksOf, PEAK_SAMPLES } from './monoClip.js'
 
 export const MAX_CLIPS = 5
@@ -110,8 +109,8 @@ export function compactClips(clips, { heldIds, makeBuffer }) {
       const key = keyOf(seg, r)
       let made = pieces.get(key)
       if (!made) {
-        const src = sourceBuffer(seg.sourceBufferId)
-        const data = Array.from({ length: src.numberOfChannels }, (_, ch) => sourceChannelData(src, ch).subarray(r[0], r[1]))
+        const src = sourceInfo(seg.sourceBufferId)
+        const data = Array.from({ length: src.channels }, (_, ch) => sourceSamples(seg.sourceBufferId, ch, r[0], r[1]))
         const buffer = makeBuffer(data.length, r[1] - r[0], src.sampleRate)
         data.forEach((d, ch) => buffer.copyToChannel(d, ch))
         made = { id: uuidv4(), buffer, peaks: { samplesPerPx: PEAK_SAMPLES, channels: data.map(peaksOf) } }

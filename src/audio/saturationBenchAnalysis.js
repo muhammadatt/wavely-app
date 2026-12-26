@@ -27,8 +27,8 @@
  * Node-importable (no Vite specifiers), like analysisWindow.js.
  */
 
-import { getSegmentDuration, sourceChannelData } from './operations.js'
-import { isSilence, sourceBuffer } from './sources.js'
+import { getSegmentDuration } from './operations.js'
+import { copySamples, isSilence } from './sources.js'
 import { ALIGN_GATE_RANGE_DB } from './dsp/inputAlign.js'
 import { getFFT } from './dsp/fft.js'
 import { magnitudeResponseDb } from './dsp/biquad.js'
@@ -68,12 +68,10 @@ function readChannel(index, ch, t0, n, sampleRate, out) {
     const srcStart = Math.floor((seg.sourceStart + (overlapStart - start)) * sampleRate)
     const count = Math.floor((overlapEnd - overlapStart) * sampleRate)
     const outBase = Math.floor((overlapStart - t0) * sampleRate)
-    const src = sourceChannelData(sourceBuffer(seg.sourceBufferId), ch)
-    const m = Math.min(count, src.length - srcStart)
-    for (let i = 0; i < m; i++) {
-      const at = outBase + i
-      if (at >= 0 && at < n) out[at] = src[srcStart + i]
-    }
+    // Clipped to `out` first (the copy itself clamps to the source).
+    const skip = Math.max(0, -outBase)
+    const m = Math.min(count, n - outBase) - skip
+    if (m > 0) copySamples(seg.sourceBufferId, ch, srcStart + skip, m, out, outBase + skip)
   }
 }
 

@@ -15,8 +15,8 @@
  * the whole of its buffer) the audio fades to or from silence instead.
  */
 import { v4 as uuidv4 } from 'uuid'
-import { recalcOutputStarts, getSegmentDuration, getSegmentOutputEnd, sourceChannelData } from './operations.js'
-import { segmentBuffer } from './sources.js'
+import { recalcOutputStarts, getSegmentDuration, getSegmentOutputEnd } from './operations.js'
+import { isSilence, sourceInfo, sourceSamples } from './sources.js'
 import { peaksOf, PEAK_SAMPLES } from './monoClip.js'
 
 /** Length of the crossfade. Reasoned: Cool Edit's default, long enough not to click and too short to hear as a fade. */
@@ -40,11 +40,12 @@ const rise = x => 0.5 - 0.5 * Math.cos(Math.PI * x)
  *   the patch's length). Null when there is nothing to smooth.
  */
 export function joinPatch(a, b, sampleRate, fileChannels) {
-  const A = segmentBuffer(a)
-  const B = segmentBuffer(b)
+  const A = isSilence(a) ? null : sourceInfo(a.sourceBufferId)
+  const B = isSilence(b) ? null : sourceInfo(b.sourceBufferId)
   if (!A && !B) return null
   for (const buf of [A, B]) {
-    if (buf && (buf.sampleRate !== sampleRate || typeof buf.getChannelData !== 'function')) return null
+    // A source with no samples has nothing to overlap or fade.
+    if (buf && (buf.sampleRate !== sampleRate || !(buf.length > 0))) return null
   }
   const n = Math.round((JOIN_MS / 1000) * sampleRate)
   const half = Math.floor(n / 2)
@@ -53,12 +54,20 @@ export function joinPatch(a, b, sampleRate, fileChannels) {
   const endA = A ? Math.min(A.length, Math.round(a.sourceEnd * sampleRate)) : 0
   const startB = B ? Math.round(b.sourceStart * sampleRate) : 0
   // The same audio carrying on (a split): nothing to join.
-  if (A && A === B && endA === startB) return null
+  if (A && B && a.sourceBufferId === b.sourceBufferId && endA === startB) return null
 
-  const count = Math.min(fileChannels, Math.max(A?.numberOfChannels ?? 1, B?.numberOfChannels ?? 1))
+  const count = Math.min(fileChannels, Math.max(A?.channels ?? 1, B?.channels ?? 1))
+  // A patch reads at most n samples either side of each edge, so only that
+  // window of each source is taken (a source is stored in chunks). `da[i]` is
+  // A's sample endA + i, `db[i]` B's sample startB + i; i may be negative.
+  const around = (seg, edge, ch) => {
+    const base = Math.max(0, edge - n)
+    const data = sourceSamples(seg.sourceBufferId, ch, base, edge + n)
+    return i => data[edge + i - base]
+  }
   const make = (length, fill) => Array.from({ length: count }, (_, ch) => {
     const out = new Float32Array(length)
-    fill(out, A && sourceChannelData(A, ch), B && sourceChannelData(B, ch))
+    fill(out, A && around(a, endA, ch), B && around(b, startB, ch))
     return out
   })
   const done = (left, right, channels) =>
@@ -76,7 +85,7 @@ export function joinPatch(a, b, sampleRate, fileChannels) {
       return done(left, right, make(total, (out, da, db) => {
         for (let i = 0; i < total; i++) {
           const w = rise((i + 0.5) / total)
-          out[i] = da[endA - left + i] * (1 - w) + db[startB - left + i] * w
+          out[i] = da(i - left) * (1 - w) + db(i - left) * w
         }
       }))
     }
@@ -86,8 +95,8 @@ export function joinPatch(a, b, sampleRate, fileChannels) {
   const left = A ? Math.min(half, lenA) : 0
   const right = B ? Math.min(half, lenB) : 0
   return done(left, right, make(left + right, (out, da, db) => {
-    for (let i = 0; i < left; i++) out[i] = da[endA - left + i] * rise((left - i - 0.5) / left)
-    for (let i = 0; i < right; i++) out[left + i] = db[startB + i] * rise((i + 0.5) / right)
+    for (let i = 0; i < left; i++) out[i] = da(i - left) * rise((left - i - 0.5) / left)
+    for (let i = 0; i < right; i++) out[left + i] = db(i) * rise((i + 0.5) / right)
   }))
 }
 

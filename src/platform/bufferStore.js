@@ -6,7 +6,7 @@
  *   read(id, channel, start, length)     samples of any buffer, resident or not
  *   buffer(id)                           the AudioBuffer; throws while it is out of memory
  *   ensureResident / pin / persist / evict / setHot / trim     residency
- *   stats, on('stats' | 'evicted' | 'loaded' | 'lost')         reporting
+ *   stats, on('stats' | 'evicted' | 'loaded' | 'lost' | 'persisted')   reporting
  *
  * A buffer is RESIDENT while its samples are in memory. With a disk attached
  * (platform/spillStore.js) a buffer can be persisted (a disk copy written,
@@ -33,6 +33,11 @@
  * ON DISK: float32, one channel after another, no header — channel c, sample
  * n at byte (c * length + n) * 4.
  *
+ * SINCE STAGE 2 STEP 2 the editor does not use this store directly: a source
+ * (what a segment names) is cut into CHUNKS by platform/sourceStore.js, and
+ * each chunk is one buffer here, under the id `<sourceId>.c<n>`. Everything
+ * above holds per chunk.
+ *
  * A buffer is anything shaped like an AudioBuffer (`length`, `sampleRate`,
  * `numberOfChannels`, `getChannelData`), so the store runs in tests without a
  * browser. No framework imports: the editor mirrors `stats` into its own refs.
@@ -40,7 +45,7 @@
 
 import { bufferBytes } from './memoryBudget.js'
 
-/** Samples per disk read or write: 8 MB, so a long buffer is never copied whole. */
+/** Samples per disk read or write: 8 MB, so a long buffer is never copied whole. (An I/O block, not a source's chunk: see sourceStore.js.) */
 export const CHUNK_SAMPLES = 2 * 1024 * 1024
 
 export class UnknownBufferError extends Error {
@@ -96,7 +101,7 @@ export function createBufferStore({
   let touchSeq = 0
   let budget = budgetBytes
   let lastDiskError = null
-  const listeners = { stats: new Set(), evicted: new Set(), loaded: new Set(), lost: new Set() }
+  const listeners = { stats: new Set(), evicted: new Set(), loaded: new Set(), lost: new Set(), persisted: new Set() }
   const stats = { count: 0, residentBytes: 0, diskBytes: 0, diskState: disk ? 'ok' : 'unavailable' }
 
   function emit(event, payload) {
@@ -194,6 +199,7 @@ export function createBufferStore({
     if (entry.deleted) return false
     entry.onDisk = true
     account({ disk: entry.meta.bytes })
+    emit('persisted', { id: entry.id })
     return true
   }
 
@@ -482,7 +488,7 @@ export function createBufferStore({
       return lastDiskError
     },
 
-    /** Subscribe to 'stats', 'evicted', 'loaded' or 'lost'. Returns the unsubscribe. */
+    /** Subscribe to 'stats', 'evicted', 'loaded', 'lost' or 'persisted'. Returns the unsubscribe. */
     on(event, fn) {
       const set = listeners[event]
       if (!set) throw new Error(`bufferStore.on: unknown event "${event}"`)

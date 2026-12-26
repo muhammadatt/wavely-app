@@ -18,7 +18,8 @@ import {
   audioSegment, silenceSegment, isSilence, cloneSegments, getTimelineDuration, splitSegmentsAtTime,
   replaceRegionWithBuffer,
 } from '../../src/audio/operations.js'
-import { createBufferStore, EvictedBufferError, UnknownBufferError } from '../../src/platform/bufferStore.js'
+import { EvictedBufferError, UnknownBufferError } from '../../src/platform/bufferStore.js'
+import { chunkIdOf, createSourceStore } from '../../src/platform/sourceStore.js'
 import { openSpillStore } from '../../src/platform/spillStore.js'
 import {
   useEditorState, setResidentBudgetBytes, setHistoryBudgetBytes, setDiskHistoryBudgetBytes,
@@ -58,7 +59,7 @@ test('audioSegment names its source and holds no audio', () => {
 
 test('readers resolve a segment through the store; evicting changes no segment and refuses the samples', async () => {
   const disk = new Map()
-  const store = createBufferStore({
+  const store = createSourceStore({
     createBuffer: createFakeBuffer,
     disk: {
       async write(id, chunks) { const parts = []; for await (const c of chunks) parts.push(new Uint8Array(c)); disk.set(id, Buffer.concat(parts)) },
@@ -232,7 +233,7 @@ test('the editor: older undo steps, other clipboards and other files load from d
   const idA4 = editor.replaceRegion(0, 1, make(4), 'third apply')
   await editor.residency.evictCold()
   assert.equal(inMemory(a.bufferId), false)
-  await disk.remove(a.bufferId)
+  await disk.remove(chunkIdOf(a.bufferId, 0))
   let toasts = appState.toasts.length
   assert.equal(editor.undo(), true) // the newest step; loading the one under it fails
   await until(() => docA.undoCount === 0, 'the lost step to be dropped')
@@ -245,7 +246,7 @@ test('the editor: older undo steps, other clipboards and other files load from d
   const idA6 = editor.replaceRegion(0, 1, make(6), 'fifth apply')
   await editor.residency.evictCold()
   assert.equal(inMemory(idA2), false)
-  await disk.remove(idA2)
+  await disk.remove(chunkIdOf(idA2, 0))
   assert.equal(editor.undo(), true)
   assert.equal(await editor.undo(), false)
   assert.equal(docA.undoCount, 0)
@@ -285,7 +286,7 @@ test('the editor: older undo steps, other clipboards and other files load from d
   assert.equal(editor.selectClip(clipB), true)
 
   // A clipboard whose audio has gone from disk is removed, and we say so.
-  await disk.remove(c.bufferId)
+  await disk.remove(chunkIdOf(c.bufferId, 0))
   toasts = appState.toasts.length
   assert.equal(await editor.selectClip(clipC), false)
   assert.equal(appState.clips.some(clip => clip.id === clipC), false)
