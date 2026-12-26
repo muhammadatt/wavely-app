@@ -1,6 +1,7 @@
 import { reactive, computed, ref, readonly } from 'vue'
 import { v4 as uuidv4 } from 'uuid'
 import {
+  audioSegment,
   cloneSegments,
   getTimelineDuration,
   deleteRegion,
@@ -39,7 +40,10 @@ import { zeroCrossingNear } from '../audio/zeroCross.js'
 import { stopPlayback } from '../audio/playback.js'
 import { getDefaultOutputProfile, isOutputProfileLocked } from '../audio/presets.js'
 import { createAudioContext, onContextStopped, resumeIfStopped } from '../platform/audioSession.js'
-import { bufferBytes, memoryBudget } from '../platform/memoryBudget.js'
+import { memoryBudget } from '../platform/memoryBudget.js'
+import { createBufferStore } from '../platform/bufferStore.js'
+import { swapSegmentBuffers, isEvictedSegment, hotBufferIds as hotIdsOf, documentBufferIds } from '../audio/segmentBuffers.js'
+import { createResidency } from '../platform/residency.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
 import { clipToMono } from '../audio/monoClip.js'
@@ -103,6 +107,12 @@ const DOC_FIELD_FALLBACKS = {
 const appState = reactive({
   documents: [],
   activeDocumentId: null,
+  // The file a switch is waiting on while its audio loads from disk, else null
+  // (setActiveDocument). The active file stays active, and usable, meanwhile.
+  loadingDocumentId: null,
+  // 'undo' | 'redo' while the active file waits for that step's audio to load
+  // from disk (the step applies when it arrives).
+  historyLoading: null,
 
   // The clipboards (audio/clips.js), newest first, and the id of the one Paste
   // inserts. Deliberately app-level: copying a region in one document and
@@ -132,31 +142,47 @@ const appState = reactive({
   toasts: [],
 })
 
-// Buffer pool — Map<bufferId, AudioBuffer>. App-level and shared across
-// documents; ownership is tracked separately so closing a document can free
-// the buffers no other document still references.
-const bufferPool = new Map()
+// Buffer store — every decoded AudioBuffer the editor holds, by buffer id
+// (platform/bufferStore.js; design in docs/disk-backed-audio.md). App-level and
+// shared across documents; ownership is tracked separately so closing a
+// document can free the buffers no other document still references. It starts
+// in memory only; `residency` (below) gives it a disk once memory runs short.
+const bufferStore = createBufferStore({ hotOnPut: true })
 
-// Bytes of decoded audio in the pool, kept in step by poolSet / poolDelete —
-// the ONLY ways the pool changes. Read by the import check (memoryBudget.js)
-// before a file is decoded; a phone's tab is killed, not warned, when it runs
-// out. A buffer leaves the pool when its document closes, or when nothing
-// reaches it any more (releaseUnreferencedBuffers, after each undo step).
+// Read-only view of the store for code that only looks buffers up.
+const bufferPool = {
+  get: id => bufferStore.resident(id),
+  has: id => bufferStore.has(id),
+  keys: () => bufferStore.ids(),
+}
+
+// Bytes of decoded audio in memory, mirrored from the store's counters. Read
+// by the import check (memoryBudget.js) before a file is decoded; a phone's tab
+// is killed, not warned, when it runs out. poolSet / poolDelete are the ONLY
+// ways buffers enter and leave the store. A buffer leaves when its document
+// closes, or when nothing reaches it any more (releaseUnreferencedBuffers,
+// after each undo step).
 const poolBytes = ref(0)
+// Bytes of audio with a copy on disk (in memory as well, or not).
+const diskBytes = ref(0)
+bufferStore.on('stats', (stats) => {
+  poolBytes.value = stats.residentBytes
+  diskBytes.value = stats.diskBytes
+})
 
 function poolSet(id, buffer) {
-  const prev = bufferPool.get(id)
-  if (prev === buffer) return
-  poolBytes.value += bufferBytes(buffer) - bufferBytes(prev)
-  bufferPool.set(id, buffer)
+  bufferStore.put(id, buffer)
+  residency.refresh()
 }
 
 function poolDelete(id) {
-  const prev = bufferPool.get(id)
-  if (!prev) return
-  poolBytes.value -= bufferBytes(prev)
-  bufferPool.delete(id)
+  if (!bufferStore.delete(id)) return
   bufferSourceFiles.delete(id)
+}
+
+/** Decoded size of a pooled buffer, in memory or not; 0 when unknown. */
+function poolBytesOf(id) {
+  return bufferStore.meta(id)?.bytes ?? 0
 }
 
 // Map<bufferId, File> — the file an opened document's original buffer was
@@ -212,6 +238,11 @@ let activationSeq = 0
 // from history directly. The reactive `undoCount`/`redoCount` on the document
 // are what drive canUndo/canRedo.
 const docHistory = new Map()
+
+// The switch to a file whose audio is loading, and the undo or redo step
+// waiting for its audio. Module state: every useEditorState() caller shares it.
+let pendingSwitch = null
+let pendingStep = null
 
 // Files already told that their undo history was trimmed (see noteHistoryTrim).
 const historyTrimNoticed = new Set()
@@ -306,6 +337,33 @@ export function setHistoryBudgetBytes(bytes) {
 }
 
 /**
+ * With a working disk, older undo steps live there, so the allowance is the
+ * disk's: 8 GiB, or a quarter of the storage this browser offers the site
+ * when that is less (openAudioDisk reads it). Never under the memory
+ * allowance. Reasoned, not measured.
+ */
+export const DISK_HISTORY_BUDGET_MAX = 8 * 1024 ** 3
+export const DISK_HISTORY_QUOTA_SHARE = 0.25
+let diskHistoryBudgetBytes = DISK_HISTORY_BUDGET_MAX
+
+/** Tests set a small budget; returns the previous one so they can put it back. */
+export function setDiskHistoryBudgetBytes(bytes) {
+  const prev = diskHistoryBudgetBytes
+  diskHistoryBudgetBytes = bytes
+  return prev
+}
+
+/**
+ * What one file's undo history may hold right now. While the disk takes
+ * writes it is the disk's allowance; with no disk, or once it is full or has
+ * failed, the memory one, exactly as before audio could leave memory.
+ */
+function historyBudgetNow() {
+  if (bufferStore.stats.diskState !== 'ok') return historyBudgetBytes
+  return Math.max(historyBudgetBytes, diskHistoryBudgetBytes)
+}
+
+/**
  * Buffers that cost history nothing: every open file's timeline, the current
  * clipboard and the kept ones. Older clipboards share history's allowance
  * (enforceClipBudget), or the two could fill the device's budget between them.
@@ -319,6 +377,150 @@ function liveBufferIds() {
   return ids
 }
 
+/** Every segment list the editor holds: clipboards, timelines, undo and redo steps. */
+function allSegmentLists() {
+  const lists = appState.clips.map(c => c.segments)
+  for (const d of appState.documents) lists.push(d.segments)
+  for (const h of docHistory.values()) {
+    for (const e of h.undo) lists.push(e.segments)
+    for (const e of h.redo) lists.push(e.segments)
+  }
+  return lists
+}
+
+/**
+ * The buffers that must stay in memory right now (docs/disk-backed-audio.md,
+ * section 5.1): the active file's timeline with its NEWEST undo and redo
+ * step, the CURRENT clipboard, files processing and the file a switch is
+ * loading. Older steps, other clipboards and other files may be on disk:
+ * undo, redo and choosing a clipboard load what they need first.
+ */
+function hotBufferIds() {
+  return hotIdsOf({
+    documents: appState.documents,
+    activeDocumentId: appState.activeDocumentId,
+    loadingDocumentId: appState.loadingDocumentId,
+    history: docHistory,
+    clips: appState.clips,
+    clipId: appState.clipId,
+    historyReach: 'newest',
+    clipReach: 'current',
+  })
+}
+
+/**
+ * How much decoded audio stays in memory before other files' audio is moved
+ * to disk: half the device's memory budget (512 MiB on a phone that reports no
+ * memory, 2 GiB on a desktop). Reasoned, not measured.
+ */
+export const RESIDENT_BUDGET_SHARE = 0.5
+
+/** This tab's audio on disk (platform/spillStore.js), opened the first time memory runs short. */
+async function openAudioDisk() {
+  if (typeof window === 'undefined') return null
+  const { openSpillStore } = await import('../platform/spillStore.js')
+  const disk = await openSpillStore({ sessionId: uuidv4() })
+  if (disk) {
+    try {
+      const { quota } = await navigator.storage.estimate()
+      if (quota > 0) diskHistoryBudgetBytes = Math.min(DISK_HISTORY_BUDGET_MAX, Math.floor(quota * DISK_HISTORY_QUOTA_SHARE))
+    } catch { /* keep the default */ }
+  }
+  return disk
+}
+
+// Decides when other files' audio leaves memory (platform/residency.js). Under
+// half the resident budget it does nothing at all, and opens no disk.
+const residency = createResidency({
+  store: bufferStore,
+  hotIds: hotBufferIds,
+  budgetBytes: Math.floor(memoryBudget() * RESIDENT_BUDGET_SHARE),
+  openDisk: openAudioDisk,
+  onDiskTrouble: (state) => {
+    // Nothing is lost: what could not be written is still in memory. Undo goes
+    // back to its memory allowance, which may let older steps go.
+    console.warn(`Audio disk cache stopped (${state}):`, bufferStore.lastDiskError)
+    diskTroubleHandler?.(state)
+  },
+})
+
+// Set by the composable: trims every file's history to the memory allowance.
+let diskTroubleHandler = null
+
+/** Tests set a small budget; returns the previous one so they can put it back. */
+export function setResidentBudgetBytes(bytes) {
+  const prev = residency.budgetBytes
+  residency.setBudget(bytes)
+  return prev
+}
+
+/**
+ * Bring buffers into memory, whatever it takes. A buffer whose disk copy is
+ * gone is decoded again from the file it was opened from when we still hold
+ * that file; otherwise this rejects with the store's BufferLostError.
+ */
+async function loadBuffers(ids, { signal } = {}) {
+  const wanted = [...ids].filter(id => bufferStore.has(id))
+  for (let attempt = 0; ; attempt++) {
+    residency.syncHot()
+    try {
+      await bufferStore.ensureResident(wanted.filter(id => bufferStore.has(id)), { signal })
+      return
+    } catch (err) {
+      if (err?.name !== 'BufferLostError' || attempt >= wanted.length) throw err
+      if (!(await redecodeLostBuffer(err.bufferId ?? err.id))) throw err
+    }
+  }
+}
+
+async function redecodeLostBuffer(id) {
+  const file = bufferSourceFiles.get(id)
+  const meta = bufferStore.meta(id)
+  if (!file || !meta || !audioContext) return false
+  try {
+    const buffer = await audioContext.decodeAudioData(await file.arrayBuffer())
+    if (buffer.length !== meta.length || buffer.numberOfChannels !== meta.channels || buffer.sampleRate !== meta.sampleRate) return false
+    if (!bufferStore.has(id)) return false
+    poolSet(id, buffer)
+    swapSegmentBuffers(allSegmentLists(), id, buffer)
+    return true
+  } catch (err) {
+    console.warn(`Couldn't decode the original of buffer ${id} again:`, err)
+    return false
+  }
+}
+
+/**
+ * Hold buffers in memory for a job that reads their samples across awaits
+ * (save, export, a server result landing): pins them, loads what is on disk,
+ * and resolves the function that lets them go. Call it in a `finally`.
+ */
+async function holdBuffers(ids, reason, options) {
+  const list = [...ids]
+  const release = bufferStore.pin(list, reason)
+  try {
+    await loadBuffers(list, options)
+  } catch (err) {
+    release()
+    throw err
+  }
+  return release
+}
+
+// ⚠ A SEGMENT HOLDS ITS AudioBuffer, so a buffer the store moves out of memory
+// is freed only when every segment playing it lets go: each gets the store's
+// placeholder (metadata only; reading samples throws EvictedBufferError), and
+// the real buffer back when it is loaded. Segments made in between copy the
+// reference of the one they came from, so they are swapped with the rest.
+// A list an operation still holds across an await is NOT walked: it keeps the
+// real buffer and works; holdBuffers pins what such a job reads.
+bufferStore.on('evicted', ({ id, placeholder }) => { swapSegmentBuffers(allSegmentLists(), id, placeholder) })
+bufferStore.on('loaded', ({ id, buffer }) => { swapSegmentBuffers(allSegmentLists(), id, buffer) })
+
+if (import.meta.env?.DEV && typeof window !== 'undefined') {
+  import('../platform/bufferDebug.js').then(m => m.installBufferDebug({ store: bufferStore, residency, allSegmentLists }))
+}
+
 /**
  * Drop pool buffers nothing reaches any more — no timeline, no history step of
  * any file, not a clipboard — so the browser can reclaim them. Until this
@@ -326,13 +528,7 @@ function liveBufferIds() {
  * output stayed in memory after undo had long forgotten it.
  */
 function releaseUnreferencedBuffers() {
-  const lists = appState.clips.map(c => c.segments)
-  for (const d of appState.documents) lists.push(d.segments)
-  for (const h of docHistory.values()) {
-    for (const e of h.undo) lists.push(e.segments)
-    for (const e of h.redo) lists.push(e.segments)
-  }
-  for (const id of unreferencedBufferIds([...bufferPool.keys()], lists)) {
+  for (const id of unreferencedBufferIds([...bufferPool.keys()], allSegmentLists())) {
     poolDelete(id)
     peakCaches.delete(id)
     for (const owned of docBuffers.values()) owned.delete(id)
@@ -369,8 +565,8 @@ function enforceHistoryBudget(doc) {
     undo: h.undo,
     redo: h.redo,
     liveIds: liveBufferIds(),
-    bytesOf: id => bufferBytes(bufferPool.get(id)),
-    budgetBytes: historyBudgetBytes,
+    bytesOf: id => poolBytesOf(id),
+    budgetBytes: historyBudgetNow(),
   })
   if (drop > 0) h.undo.splice(0, drop)
   enforceClipBudget()
@@ -391,14 +587,31 @@ function fileBufferIds() {
   return { playing, held }
 }
 
-/** Bytes of audio that only the clipboards hold: what clearing them frees. */
+/**
+ * Bytes of MEMORY that only the clipboards hold: what clearing them frees.
+ * A clipboard whose audio is on disk holds none.
+ */
 function clipOnlyBytes() {
   const { held } = fileBufferIds()
   const ids = new Set()
   for (const c of appState.clips) segmentBufferIds(c.segments, ids)
   let bytes = 0
-  for (const id of ids) if (!held.has(id)) bytes += bufferBytes(bufferPool.get(id))
+  for (const id of ids) {
+    if (!held.has(id) && bufferStore.meta(id)?.resident !== false) bytes += poolBytesOf(id)
+  }
   return bytes
+}
+
+/**
+ * Move everything nothing is using to disk NOW, whatever the budget, to make
+ * room for a file about to be opened. What stays is what cannot leave: the
+ * active file's timeline and newest steps, the current clipboard, files
+ * processing, pins. With no disk it changes nothing.
+ * @returns {Promise<number>} bytes of audio still in memory
+ */
+async function freeMemory() {
+  await residency.evictCold()
+  return poolBytes.value
 }
 
 /**
@@ -420,12 +633,12 @@ function enforceClipBudget() {
     if (added.length) peakCacheVersion.value++
   }
   let history = 0
-  for (const id of held) if (!playing.has(id)) history += bufferBytes(bufferPool.get(id))
+  for (const id of held) if (!playing.has(id)) history += poolBytesOf(id)
   const fitted = clipsWithinBudget(appState.clips, {
     currentId: appState.clipId,
     liveIds: held,
-    bytesOf: id => bufferBytes(bufferPool.get(id)),
-    budgetBytes: Math.max(0, historyBudgetBytes - history),
+    bytesOf: id => poolBytesOf(id),
+    budgetBytes: Math.max(0, historyBudgetNow() - history),
   })
   if (fitted.length < appState.clips.length) appState.clips = fitted
 }
@@ -481,10 +694,17 @@ export function useEditorState() {
   const totalDuration = computed(() => getTimelineDuration(state.segments))
   const hasSelection = computed(() => state.selection !== null)
   const currentClip = computed(() => appState.clips.find(c => c.id === appState.clipId) ?? null)
-  const hasClipboard = computed(() => !!currentClip.value?.segments.length)
+  /** True while the chosen clipboard's audio is loading from disk. */
+  const clipLoading = computed(() => !!currentClip.value?.segments.some(isEvictedSegment))
+  const hasClipboard = computed(() => !!currentClip.value?.segments.length && !clipLoading.value)
   const canUndo = computed(() => state.undoCount > 0)
   const canRedo = computed(() => state.redoCount > 0)
   const hasFile = computed(() => state.currentFile !== null)
+  /** 'undo' or 'redo' while that step's audio loads from disk, else null. */
+  const historyLoading = computed(() => appState.historyLoading)
+  /** The file a switch is waiting on while its audio loads from disk, or null. */
+  const loadingDocument = computed(
+    () => appState.documents.find(d => d.id === appState.loadingDocumentId) ?? null)
 
   const documents = computed(() => appState.documents)
   const documentCount = computed(() => appState.documents.length)
@@ -567,24 +787,123 @@ export function useEditorState() {
     return entry
   }
 
-  function undo() {
+  const isResident = id => bufferStore.meta(id)?.resident !== false
+
+  function cancelPendingStep() {
+    pendingStep = null
+    appState.historyLoading = null
+  }
+
+  /**
+   * Load the newest undo and redo step of the active file in the background,
+   * so the next Undo or Redo is immediate. They are hot from here on (the
+   * store will not move them out), but being hot does not bring them back.
+   */
+  function warmHistory() {
+    residency.syncHot()
+    residency.refresh()
     const doc = activeDocument.value
-    if (!doc || editBlockedByProcessing()) return false
+    if (!doc) return
     const h = historyFor(doc.id)
-    const entry = stepHistory(h.undo, h.redo)
+    const ids = new Set()
+    segmentBufferIds(h.undo[h.undo.length - 1]?.segments, ids)
+    segmentBufferIds(h.redo[h.redo.length - 1]?.segments, ids)
+    const cold = [...ids].filter(id => !isResident(id))
+    if (!cold.length) return
+    loadBuffers(cold).catch((err) => {
+      if (err?.name === 'BufferLostError') dropLostSteps(doc, err.bufferId ?? err.id)
+      else console.warn('Could not load the next undo step ahead of time:', err)
+    })
+  }
+
+  /**
+   * A step's audio is gone from disk. That step can never be applied, and
+   * neither can anything behind it on its stack, so both go, and we say so.
+   */
+  function dropLostSteps(doc, lostId) {
+    const h = docHistory.get(doc.id)
+    if (!h || !lostId) return 0
+    let dropped = 0
+    for (const stack of [h.undo, h.redo]) {
+      let last = -1
+      stack.forEach((e, i) => { if (e.segments.some(seg => seg.sourceBufferId === lostId)) last = i })
+      if (last < 0) continue
+      stack.splice(0, last + 1)
+      dropped += last + 1
+    }
+    if (!dropped) return 0
+    doc.undoCount = h.undo.length
+    doc.redoCount = h.redo.length
+    releaseUnreferencedBuffers()
+    showToast('Some undo steps could not be loaded and were removed. Your file is not affected.', 8000, { tone: 'warn' })
+    return dropped
+  }
+
+  function finishStep(kind) {
+    const doc = activeDocument.value
+    const h = historyFor(doc.id)
+    const entry = kind === 'undo' ? stepHistory(h.undo, h.redo) : stepHistory(h.redo, h.undo)
     if (!entry) return false
-    showToast(entry.label ? `Undid ${entry.label}` : 'Undone')
+    if (kind === 'undo') showToast(entry.label ? `Undid ${entry.label}` : 'Undone')
+    else showToast(entry.label ? `Redid ${entry.label}` : 'Redone')
+    warmHistory()
     return true
   }
 
-  function redo() {
+  /**
+   * Undo or redo one step. Immediate (and synchronous) when the step's audio
+   * is in memory, which is the usual case: the newest step always is, and
+   * each step loads the next one in the background. A step whose audio is
+   * still on disk is applied when it has loaded (`appState.historyLoading`
+   * says which way meanwhile); an edit or a file switch in between drops it.
+   *
+   * @returns {boolean|Promise<boolean>} whether the step was applied
+   */
+  function historyStep(kind) {
     const doc = activeDocument.value
     if (!doc || editBlockedByProcessing()) return false
+    if (pendingStep) return pendingStep.docId === doc.id && pendingStep.kind === kind ? pendingStep.done : false
     const h = historyFor(doc.id)
-    const entry = stepHistory(h.redo, h.undo)
+    const stack = kind === 'undo' ? h.undo : h.redo
+    const entry = stack[stack.length - 1]
     if (!entry) return false
-    showToast(entry.label ? `Redid ${entry.label}` : 'Redone')
-    return true
+    const ids = [...segmentBufferIds(entry.segments)]
+    if (ids.every(isResident)) return finishStep(kind)
+
+    const pending = { docId: doc.id, kind, done: null }
+    pendingStep = pending
+    appState.historyLoading = kind
+    pending.done = (async () => {
+      let release
+      try {
+        release = await holdBuffers(ids, kind)
+      } catch (err) {
+        if (pendingStep === pending) cancelPendingStep()
+        if (err?.name === 'BufferLostError') dropLostSteps(doc, err.bufferId ?? err.id)
+        else {
+          console.error(`Couldn't load the audio for ${kind}:`, err)
+          showToast(`Couldn't load that step. Try ${kind === 'undo' ? 'Undo' : 'Redo'} again.`, 6000, { tone: 'warn' })
+        }
+        return false
+      }
+      try {
+        if (pendingStep !== pending) return false
+        cancelPendingStep()
+        // The file, or the step on top of its stack, changed while we waited.
+        if (appState.activeDocumentId !== doc.id || stack[stack.length - 1] !== entry || editBlockedByProcessing()) return false
+        return finishStep(kind)
+      } finally {
+        release()
+      }
+    })()
+    return pending.done
+  }
+
+  const undo = () => historyStep('undo')
+  const redo = () => historyStep('redo')
+
+  diskTroubleHandler = () => {
+    for (const doc of appState.documents) noteHistoryTrim(doc, enforceHistoryBudget(doc))
   }
 
   // ── Buffer pool ────────────────────────────────────────────────────────────
@@ -616,14 +935,7 @@ export function useEditorState() {
     const bufferId = uuidv4()
     const openedAt = ++revisionSeq
 
-    const segment = {
-      id: uuidv4(),
-      sourceBuffer: audioBuffer,
-      sourceBufferId: bufferId,
-      sourceStart: 0,
-      sourceEnd: audioBuffer.duration,
-      outputStart: 0,
-    }
+    const segment = audioSegment({ buffer: audioBuffer, bufferId })
 
     return {
       id: docId,
@@ -747,8 +1059,8 @@ export function useEditorState() {
     bufferSourceFiles.delete(bufferId)
   }
 
-  function setActiveDocument(docId) {
-    if (appState.activeDocumentId === docId) return
+  /** Make `docId` the active file now. Its audio must be in memory. */
+  function activateDocument(docId) {
     // Playback is a module singleton keyed to whatever segments were scheduled;
     // leaving it running would play the old document over the new one.
     stopPlayback()
@@ -756,6 +1068,78 @@ export function useEditorState() {
     if (prev) prev.isPlaying = false
     appState.activeDocumentId = docId
     activationSeq++
+    cancelPendingStep()
+    warmHistory()
+  }
+
+  function cancelPendingSwitch() {
+    if (!pendingSwitch) return
+    pendingSwitch.abort.abort()
+    pendingSwitch = null
+    appState.loadingDocumentId = null
+    residency.syncHot()
+  }
+
+  /**
+   * Switch to another file. Immediate (and synchronous) when its audio is in
+   * memory, which is the usual case. When some of it was moved to disk, the
+   * current file stays active while it loads (`appState.loadingDocumentId`
+   * names the one on its way) and the switch happens when the audio is back;
+   * switching anywhere else meanwhile abandons the load.
+   *
+   * @returns {boolean|Promise<boolean>} whether the file became active
+   */
+  function setActiveDocument(docId) {
+    if (appState.activeDocumentId === docId) {
+      cancelPendingSwitch()
+      return true
+    }
+    if (pendingSwitch?.docId === docId) return pendingSwitch.done
+    cancelPendingSwitch()
+    const doc = appState.documents.find(d => d.id === docId)
+    if (!doc) return false
+
+    // Its timeline only: its newest undo and redo step follow in the background.
+    const needed = [...documentBufferIds(doc)]
+    if (needed.every(id => bufferStore.meta(id)?.resident !== false)) {
+      activateDocument(docId)
+      return true
+    }
+
+    const abort = new AbortController()
+    const entry = { docId, abort, done: null }
+    pendingSwitch = entry
+    appState.loadingDocumentId = docId
+    entry.done = (async () => {
+      try {
+        await loadBuffers(needed, { signal: abort.signal })
+      } catch (err) {
+        if (pendingSwitch !== entry) return false
+        pendingSwitch = null
+        appState.loadingDocumentId = null
+        residency.syncHot()
+        console.error(`Couldn't load the audio of ${doc.name}:`, err)
+        showToast(`Couldn't open ${doc.name}. Its audio is no longer in this browser's storage.`, 8000, { tone: 'warn' })
+        return false
+      }
+      if (pendingSwitch !== entry) return false
+      pendingSwitch = null
+      appState.loadingDocumentId = null
+      if (!appState.documents.some(d => d.id === docId)) return false
+      activateDocument(docId)
+      return true
+    })()
+    return entry.done
+  }
+
+  /**
+   * Hold a file's current timeline in memory while a job reads it across
+   * awaits (save, export, a server result landing on it). Resolves the
+   * function that lets it go; call that in a `finally`.
+   */
+  function holdDocumentAudio(docId, reason = '') {
+    const doc = appState.documents.find(d => d.id === docId)
+    return holdBuffers(doc ? documentBufferIds(doc) : [], reason)
   }
 
   /**
@@ -846,13 +1230,24 @@ export function useEditorState() {
     enforceClipBudget()
     releaseUnreferencedBuffers()
 
+    // The file a switch was waiting on. With no file active (the active tab was
+    // closed and this one was on its way in), another must take its place, or
+    // the editor is left on the empty state with files still open.
+    const wasAwaited = appState.loadingDocumentId === docId && appState.activeDocumentId === null
+    if (appState.loadingDocumentId === docId) cancelPendingSwitch()
     if (wasActive) {
       stopPlayback()
-      // Prefer the tab that slid into this slot, else the one before it.
-      const next = appState.documents[idx] ?? appState.documents[idx - 1] ?? null
-      appState.activeDocumentId = next?.id ?? null
+      appState.activeDocumentId = null
       activationSeq++
+      cancelPendingStep()
     }
+    if (wasActive || wasAwaited) {
+      // Prefer the tab that slid into this slot, else the one before it. Its
+      // audio may be on disk: no file is active until it has loaded.
+      const next = appState.documents[idx] ?? appState.documents[idx - 1] ?? null
+      if (next && appState.loadingDocumentId !== next.id) setActiveDocument(next.id)
+    }
+    residency.refresh()
     peakCacheVersion.value++
   }
 
@@ -1011,11 +1406,41 @@ export function useEditorState() {
     appState.clipId = clip.id
     enforceClipBudget()
     releaseUnreferencedBuffers()
+    residency.syncHot()
+    residency.refresh()
   }
 
-  /** Make a clipboard the one Paste inserts. */
+  /**
+   * Bring the chosen clipboard's audio into memory. Only the current
+   * clipboard is kept there; the others may be on disk, and Paste is
+   * unavailable (`clipLoading`) until the chosen one has arrived.
+   *
+   * @returns {boolean|Promise<boolean>} whether its audio is in memory
+   */
+  function warmClip() {
+    residency.syncHot()
+    const clip = appState.clips.find(c => c.id === appState.clipId)
+    if (!clip) return false
+    const cold = [...segmentBufferIds(clip.segments)].filter(id => !isResident(id))
+    if (!cold.length) return true
+    return loadBuffers(cold).then(() => true, (err) => {
+      console.error(`Couldn't load the clipboard ${clip.name}:`, err)
+      if (err?.name === 'BufferLostError') {
+        removeClip(clip.id)
+        showToast('That clipboard could not be loaded and was removed.', 8000, { tone: 'warn' })
+      }
+      return false
+    })
+  }
+
+  /**
+   * Make a clipboard the one Paste inserts.
+   * @returns {boolean|Promise<boolean>} whether it is ready to paste
+   */
   function selectClip(id) {
-    if (appState.clips.some(c => c.id === id)) appState.clipId = id
+    if (!appState.clips.some(c => c.id === id)) return false
+    appState.clipId = id
+    return warmClip()
   }
 
   /** Keep a clipboard when newer ones come in, or stop keeping it. False when too many are kept. */
@@ -1030,8 +1455,10 @@ export function useEditorState() {
   /** Drop one clipboard. Paste then uses the newest one left. */
   function removeClip(id) {
     appState.clips = appState.clips.filter(c => c.id !== id)
-    if (appState.clipId === id) appState.clipId = appState.clips[0]?.id ?? null
+    const wasCurrent = appState.clipId === id
+    if (wasCurrent) appState.clipId = appState.clips[0]?.id ?? null
     releaseUnreferencedBuffers()
+    if (wasCurrent) warmClip()
   }
 
   /** Drop every clipboard, kept ones too. */
@@ -1068,7 +1495,7 @@ export function useEditorState() {
   }
 
   function performPasteToNew() {
-    return openClip(currentClip.value)
+    return hasClipboard.value ? openClip(currentClip.value) : null
   }
 
   function performCut() {
@@ -1168,7 +1595,7 @@ export function useEditorState() {
     for (const seg of clip) {
       if (!seg.sourceBufferId) continue
       owned.add(seg.sourceBufferId)
-      if (!bufferPool.has(seg.sourceBufferId) && seg.sourceBuffer) {
+      if (!bufferPool.has(seg.sourceBufferId) && seg.sourceBuffer && !seg.sourceBuffer.evicted) {
         poolSet(seg.sourceBufferId, seg.sourceBuffer)
       }
     }
@@ -1585,6 +2012,7 @@ export function useEditorState() {
     const doc = getDocument(docId)
     if (!doc) return
     doc.isProcessing = true
+    residency.syncHot()
     doc.status = 'processing'
     doc.processingMessage = message
     doc.processingStage = ''
@@ -1605,6 +2033,7 @@ export function useEditorState() {
     const doc = getDocument(docId)
     if (!doc) return
     doc.isProcessing = false
+    residency.refresh()
     doc.status = 'ready'
     doc.processingMessage = ''
     doc.processingStage = ''
@@ -1656,9 +2085,15 @@ export function useEditorState() {
     state,
     appState,
     bufferPool,
+    bufferStore,
+    hotBufferIds,
+    allSegmentLists,
     peakCaches,
     /** Bytes of decoded audio held by every open document (read-only). */
     poolBytes: readonly(poolBytes),
+    /** Bytes of audio with a copy on disk (read-only). */
+    diskBytes: readonly(diskBytes),
+    freeMemory,
 
     // Computed
     totalDuration,
@@ -1668,6 +2103,7 @@ export function useEditorState() {
     canUndo,
     canRedo,
     hasFile,
+    loadingDocument,
     documents,
     documentCount,
     activeDoc,
@@ -1696,6 +2132,11 @@ export function useEditorState() {
     getDocument,
     pinActiveDocument,
     setActiveDocument,
+    holdDocumentAudio,
+    clipLoading,
+    historyLoading,
+    holdBuffers,
+    residency,
     closeDocument,
     closeDocuments,
     renameDocument,

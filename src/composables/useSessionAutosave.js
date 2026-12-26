@@ -188,6 +188,12 @@ export function useSessionAutosave() {
       }
     }
     try {
+      // Moved to disk by the buffer store (another tab's file): copied from
+      // there a chunk at a time, never loaded back whole.
+      if (buffer.evicted) {
+        const meta = editor.bufferStore.meta(id)
+        return await store.writePcmFrom(id, meta, (c, start, n) => editor.bufferStore.read(id, c, start, n))
+      }
       return await store.writePcm(id, buffer)
     } catch (err) {
       if (err?.name === 'QuotaExceededError') throw err
@@ -275,6 +281,8 @@ export function useSessionAutosave() {
       for (const [sessionId, manifest] of pendingManifests) {
         const left = []
         for (const snapshot of manifest.docs) {
+          // Files restored so far are in the background and can wait on disk.
+          if (!stoppedForMemory && mobile && editor.poolBytes.value > budget * 0.9) await editor.freeMemory()
           if (stoppedForMemory || (mobile && editor.poolBytes.value > budget * 0.9)) {
             stoppedForMemory = true
             left.push(snapshot)

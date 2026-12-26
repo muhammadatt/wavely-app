@@ -57,7 +57,7 @@ import BaseButton from './ui/BaseButton.vue'
 
 const {
   appState, documents, setActiveDocument, closeDocument, closeDocuments,
-  documentHasUnsavedWork, renameDocument, poolBytes,
+  documentHasUnsavedWork, renameDocument, poolBytes, diskBytes,
 } = useEditorState()
 
 // Dev builds only: decoded audio held in memory against this device's budget
@@ -67,7 +67,8 @@ const {
 const showMemory = DEV_TUNING_PANELS
 const memoryBudgetBytes = memoryBudget()
 const memoryReadout = computed(() =>
-  `${formatBytes(poolBytes.value)} of ${formatBytes(memoryBudgetBytes)}`)
+  `${formatBytes(poolBytes.value)} in memory of ${formatBytes(memoryBudgetBytes)}`
+  + (diskBytes.value > 0 ? ` · ${formatBytes(diskBytes.value)} on disk` : ''))
 const { promptForFiles } = useFileImport()
 const { saveDocument, saveDocumentAs, isSaving } = useFileSave()
 const {

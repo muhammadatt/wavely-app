@@ -662,6 +662,102 @@ try {
   }
 
   /**
+   * COLD BUFFERS (docs/disk-backed-audio.md, steps 3 to 5). The editor moves
+   * another file's audio out of memory only when memory runs short, which a
+   * smoke file never causes, so the dev hook forces it: everything the
+   * residency policy calls cold goes to disk — here the first file, now in the
+   * background, with its undo steps — and every segment playing it holds a
+   * placeholder. Then the editor is driven on the second file. ANY read of a
+   * placeholder's samples throws EvictedBufferError, which lands in `errors`:
+   * that is code touching background audio without loading or pinning it.
+   * Then the first file's tab is clicked: its audio must load and the switch
+   * follow, and it must play as if nothing had happened. Its older undo steps
+   * and the clipboard that is not the current one stay on disk until asked
+   * for (step 5): undoing to the first step and pasting that clipboard must
+   * load them.
+   */
+  {
+    const before = errors.length
+    const why = []
+    const hook = fn => page.evaluate(fn)
+    const key = async (k, wait = 500) => { await page.keyboard.press(k); await page.waitForTimeout(wait) }
+    // Take the focus out of whatever the last step left it in.
+    await page.evaluate(() => document.activeElement?.blur?.()); await page.waitForTimeout(300)
+    // A clipboard from the first file: its buffer must stay in memory.
+    await key('Control+a'); await key('Control+c')
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Add audio files' }).click()
+    await (await chooser).setFiles(wav2)
+    await page.waitForTimeout(3500)
+
+    let out = null
+    try { out = await hook(() => window.__wavelyBuffers.evictCold()) } catch (err) { why.push(`evicting failed: ${err.message.slice(0, 160)}; `) }
+    if (out) {
+      if (out.evicted.length < 2) why.push(`only ${out.evicted.length} buffer(s) left memory (expected the first file's undo steps); `)
+      if (out.placeholders !== out.evicted.length) why.push(`${out.evicted.length} evicted but ${out.placeholders} held as placeholders; `)
+
+      // The second file, with the first one cold behind it.
+      await key('Space', 700); await key('Space')
+      await key('Control+a'); await key('Control+c')
+      await key('End'); await key('Control+v', 900)
+      await key('Control+z', 700); await key('Control+Shift+z', 700)
+      await key('Control+p', 1000); await key('Escape')
+      await page.locator('[role="tab"][title^="wavely-panel-smoke"]').first().hover(); await page.waitForTimeout(400)
+      // Autosave writes 1.5 s after an edit.
+      await page.waitForTimeout(2500)
+      const still = await hook(() => window.__wavelyBuffers.placeholders().length)
+      if (still !== out.evicted.length) why.push(`${out.evicted.length - still} buffer(s) came back unasked; `)
+
+      // The first file itself: clicking its tab loads its audio from disk and
+      // then switches, with nothing loaded by hand.
+      const firstTab = page.locator('[role="tab"][title*="wavely-panel-smoke"]').first()
+      await firstTab.click(); await page.waitForTimeout(1500)
+      if ((await firstTab.getAttribute('aria-selected')) !== 'true') why.push('clicking the cold file\'s tab did not switch to it; ')
+      await key('Space', 700); await key('Space')
+
+      // Undo all the way down: only the newest step came back with the file,
+      // so the older ones load from disk as they are asked for (step 5). Each
+      // must be applied, and playing the result must read real audio.
+      const enabled = name => page.locator(`button[aria-label="${name}"]`).first().isEnabled()
+      let undone = 0
+      for (; undone < 40 && await enabled('Undo'); undone++) await key('Control+z', 450)
+      if (await enabled('Undo')) why.push('Undo never reached the first step; ')
+      if (undone < 2) why.push(`only ${undone} undo step(s) on the first file; `)
+      await key('Space', 700); await key('Space')
+      for (let i = 0; i < 40 && await enabled('Redo'); i++) await key('Control+Shift+z', 450)
+      if (await enabled('Redo')) why.push('Redo never reached the last step; ')
+      await key('Space', 700); await key('Space')
+
+      // A clipboard that is not the current one may be on disk too: choose the
+      // older one, force the other out, then paste the one that left.
+      await page.keyboard.press('Control+k'); await page.waitForTimeout(250)
+      await page.keyboard.type('Clipboards'); await page.waitForTimeout(450)
+      await page.keyboard.press('Enter'); await page.waitForTimeout(800)
+      const cards = page.locator('.cb-card')
+      if ((await cards.count()) < 2) why.push('the Clipboards panel did not list two clipboards; ')
+      else {
+        await cards.nth(1).locator('.cb-pick').click(); await page.waitForTimeout(600)
+        const again = await hook(() => window.__wavelyBuffers.evictCold())
+        if (!again.evicted.length) why.push('no audio left memory with another clipboard chosen; ')
+        await cards.nth(0).getByRole('button', { name: 'Paste', exact: true }).click()
+        let pasted = false
+        for (let i = 0; i < 30 && !pasted; i++) {
+          await page.waitForTimeout(100)
+          pasted = /Pasted at playhead/.test(await page.evaluate(() => document.body.innerText))
+        }
+        if (!pasted) why.push('pasting a clipboard whose audio was on disk did not paste; ')
+        await key('Space', 700); await key('Space')
+        await key('Control+z', 700)
+      }
+      await page.keyboard.press('Escape'); await page.waitForTimeout(300)
+    }
+    const fresh = errors.slice(before)
+    const ok = why.length === 0 && fresh.length === 0
+    if (!ok) failures++
+    console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Cold buffers'.padEnd(16)} ${why.join('')}${fresh.join(' | ')}`)
+  }
+
+  /**
    * A PHONE, held sideways, driven by touch. The desktop pass above never
    * touches the screen, and every touch path in the editor is wiring a unit
    * test cannot see: pointer capture on the waveform, the long-press timer,

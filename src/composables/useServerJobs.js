@@ -211,7 +211,10 @@ export function useServerJobs() {
       return
     }
     entry.busy = true
+    // The file may be in another tab with its audio on disk: landing reads it.
+    let release = () => {}
     try {
+      if (doc) release = await editor.holdDocumentAudio(doc.id, 'server job')
       // Kept once downloaded: the server deletes a result on its first
       // download, so a retry (the file changed meanwhile) must not ask again.
       let blob = downloaded.get(r.jobId)
@@ -227,6 +230,7 @@ export function useServerJobs() {
       console.error('Resumed job could not be applied:', err)
       settleFailed(entry, err)
     } finally {
+      release()
       entry.busy = false
     }
   }
@@ -239,7 +243,7 @@ export function useServerJobs() {
       await commitMasteringResult({
         docId: doc.id, audioBuffer, report: entry.report, preset: r.extra?.preset, selection: doc.selection,
       })
-      editor.setActiveDocument(doc.id)
+      await editor.setActiveDocument(doc.id)
       return
     }
     const docId = await openAsNewFile(editor, r, audioBuffer)
@@ -261,7 +265,7 @@ export function useServerJobs() {
       if (editor.getDocument(docId)?.revision !== revision) throw changedMeanwhile(doc.name)
       const bufferId = editor.replaceRegion(r.start, r.end, buffer, 'noise reduction', docId, doc.selection)
       editor.setPeakCache(bufferId, cache)
-      editor.setActiveDocument(docId)
+      await editor.setActiveDocument(docId)
       editor.showToast(`Noise reduced — ${doc.name}. Undo to compare`)
       return
     }
