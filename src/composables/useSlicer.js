@@ -6,7 +6,9 @@ import {
   TRANSIENT_DEFAULTS, TRANSIENT_LIMITS, normalizeTransientSettings, sliceSpans,
 } from '../audio/dsp/transientDetect.js'
 import { resetSlicerSettings, slicerSettings } from './slicerSettings.js'
-import { clearSlicerPreview, isNavSelection, slicerPreview } from './slicerPreview.js'
+import {
+  clearSlicerPreview, isNavSelection, matchesSliceBaseline, noteSliceBaseline, slicerPreview,
+} from './slicerPreview.js'
 import { estimateTempo } from '../audio/tempoEstimate.js'
 import { isSlice, MARKER_EPSILON } from '../audio/markers.js'
 
@@ -30,7 +32,7 @@ const PREVIEW_DEBOUNCE_MS = 200
  */
 export function useSlicer() {
   const {
-    state, hasFile, totalDuration,
+    state, appState, hasFile, totalDuration,
     replaceSliceRanges, sliceRangesWouldChange, showToast, pinActiveDocument, editBlockedByProcessing,
   } = useEditorState()
 
@@ -195,6 +197,22 @@ export function useSlicer() {
       { immediate: true },
     )
 
+    // Remember what the hits gave whenever the marked slices are exactly
+    // that, so a later hand edit can be told from hits that moved.
+    watch(
+      () => (sliceState.value === 'current' && slicerPreview.ready && slicedHere.value.length
+        ? expectedSpans.value : null),
+      (spans) => {
+        if (spans) {
+          noteSliceBaseline(appState.activeDocumentId, scanSpan.value, spans,
+            slicedHere.value.map(m => m.id))
+        }
+      },
+      { immediate: true },
+    )
+    // Play reads this: out-of-date slices are not what it should audition.
+    watch(sliceState, (s) => { slicerPreview.stale = s === 'stale' }, { immediate: true })
+
     onScopeDispose(() => {
       clearTimeout(timer)
       seq++
@@ -227,10 +245,18 @@ export function useSlicer() {
     )
   })
 
+  /** What a slice would mark now, in timeline seconds; [] until a scan lands. */
+  const expectedSpans = computed(() => {
+    const span = scanSpan.value
+    if (!span) return []
+    return expectedSlices.value.map(e => ({ start: span.start + e.start, end: span.start + e.end }))
+  })
+
   /**
    * Where the panel stands: nothing sliced yet (`none`), slices that are
-   * what a slice would make now (`current`), or slices the hits have moved
-   * away from (`stale`) — after a Sensitivity change or an edit.
+   * what a slice would make now (`current`), slices the user has since
+   * changed by hand (`edited`), or slices the hits have moved away from
+   * (`stale`) — after a Sensitivity change or an edit to the audio.
    *
    * It decides which button is the next step: Slice, then Export, then
    * Re-slice when the two disagree. While a scan is running the answer is
@@ -242,6 +268,13 @@ export function useSlicer() {
    * whenever an edge had snapped further to a zero crossing, and counting
    * slices never agreed once one matched a hand-made or imported range,
    * which the commit skips.
+   *
+   * ⚠ `edited` IS NOT `stale`: dragging one slice's edge made Re-slice a
+   * change, and the panel said the hits had changed. They have changed only
+   * when the scan gives other slices than it did when these were marked
+   * (`sliceBaselines`); the same scan over different ranges is the user's
+   * own work, and Re-slice is offered quietly, to put it back. Slices that
+   * scan never marked — an undone Re-slice — are `stale`, not `edited`.
    */
   const sliceState = computed(() => {
     const made = slicedHere.value
@@ -252,9 +285,11 @@ export function useSlicer() {
     if (!slicerPreview.ready || !span) return made.length ? 'current' : 'none'
     const expected = expectedSlices.value
     if (expected.length <= 1 && !made.length) return 'none'
-    const spans = expected.map(e => ({ start: span.start + e.start, end: span.start + e.end }))
-    if (sliceRangesWouldChange(spans, span)) return made.length ? 'stale' : 'none'
-    return 'current'
+    const spans = expectedSpans.value
+    if (!sliceRangesWouldChange(spans, span)) return 'current'
+    if (!made.length) return 'none'
+    return matchesSliceBaseline(appState.activeDocumentId, span, spans, made.map(m => m.id))
+      ? 'edited' : 'stale'
   })
 
   /** Every range a slice would leave standing here — imported ones included. */
