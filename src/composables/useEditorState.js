@@ -162,7 +162,12 @@ const bufferPool = {
 // closes, or when nothing reaches it any more (releaseUnreferencedBuffers,
 // after each undo step).
 const poolBytes = ref(0)
-bufferStore.on('stats', (stats) => { poolBytes.value = stats.residentBytes })
+// Bytes of audio with a copy on disk (in memory as well, or not).
+const diskBytes = ref(0)
+bufferStore.on('stats', (stats) => {
+  poolBytes.value = stats.residentBytes
+  diskBytes.value = stats.diskBytes
+})
 
 function poolSet(id, buffer) {
   bufferStore.put(id, buffer)
@@ -581,14 +586,31 @@ function fileBufferIds() {
   return { playing, held }
 }
 
-/** Bytes of audio that only the clipboards hold: what clearing them frees. */
+/**
+ * Bytes of MEMORY that only the clipboards hold: what clearing them frees.
+ * A clipboard whose audio is on disk holds none.
+ */
 function clipOnlyBytes() {
   const { held } = fileBufferIds()
   const ids = new Set()
   for (const c of appState.clips) segmentBufferIds(c.segments, ids)
   let bytes = 0
-  for (const id of ids) if (!held.has(id)) bytes += poolBytesOf(id)
+  for (const id of ids) {
+    if (!held.has(id) && bufferStore.meta(id)?.resident !== false) bytes += poolBytesOf(id)
+  }
   return bytes
+}
+
+/**
+ * Move everything nothing is using to disk NOW, whatever the budget, to make
+ * room for a file about to be opened. What stays is what cannot leave: the
+ * active file's timeline and newest steps, the current clipboard, files
+ * processing, pins. With no disk it changes nothing.
+ * @returns {Promise<number>} bytes of audio still in memory
+ */
+async function freeMemory() {
+  await residency.evictCold()
+  return poolBytes.value
 }
 
 /**
@@ -2021,6 +2043,9 @@ export function useEditorState() {
     peakCaches,
     /** Bytes of decoded audio held by every open document (read-only). */
     poolBytes: readonly(poolBytes),
+    /** Bytes of audio with a copy on disk (read-only). */
+    diskBytes: readonly(diskBytes),
+    freeMemory,
 
     // Computed
     totalDuration,

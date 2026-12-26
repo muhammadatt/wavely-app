@@ -1,10 +1,11 @@
 # Disk-backed audio — stage 1 design and the buffer store interface
 
-> Status: steps 1 to 5 of section 8 BUILT (December 2026). When memory runs
+> Status: ALL SIX steps of section 8 BUILT (December 2026). When memory runs
 > short the editor moves to disk everything nothing is playing: other files'
 > audio, the active file's older undo and redo steps, and clipboards other
-> than the current one. Each is loaded back when asked for. The import check
-> still counts memory as before (step 6).
+> than the current one. Each is loaded back when asked for. Opening a file
+> that would not fit first moves that audio to disk, then judges the file
+> against what has to stay in memory.
 
 ---
 
@@ -447,8 +448,28 @@ anything depends on it.
      the autosave recovery offer for a lost file (section 6, row 4).
    - Not covered by a test: the quota read (Node has no storage estimate),
      and a real wait on a slow disk (the fake disk answers in a tick).
-6. **Import check on hot bytes**, and the dev-build pool readout in the Files
-   panel extended to show resident and disk bytes.
+6. **DONE. Import check on what cannot leave memory**, and the readout.
+   - `checkFits` (`useFileImport.js`) checks the file against the audio in
+     memory, as before. Only when that says warn or refuse it calls
+     `freeMemory()` (`useEditorState`: `residency.evictCold()`, which opens
+     the disk if need be and moves everything cold there whatever the
+     budget) and checks again. What is left is what cannot leave: the active
+     file's timeline and newest steps, the current clipboard, files
+     processing, pins. So a phone with four chapters open can open a fifth,
+     and the usual import costs nothing extra. With no disk the check is
+     exactly the old one.
+   - ⚠ The active file still counts, although opening a file makes it cold:
+     it is on screen while the new one decodes. A file that fits only once
+     the active one is on disk is still refused; "Closing other files frees
+     memory" stays true advice for that case.
+   - Restoring an autosaved session on a phone does the same before it stops
+     for memory: files restored so far are in the background.
+   - `clipOnlyBytes` (the refusal's "Clear clipboards" offer) counts memory
+     only; a clipboard on disk frees nothing.
+   - The dev-build readout in the Files panel footer reads "Memory X in
+     memory of Y · Z on disk" (`diskBytes`).
+   - Not covered by a test: `checkFits` itself (it needs a decoder); its
+     parts (`checkImport`, `freeMemory`) are.
 
 Steps 1 to 3 shipped nothing visible. Step 4 is the first that changes what
 the editor does; step 5 extends it to undo history and clipboards.

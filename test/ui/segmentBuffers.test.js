@@ -259,6 +259,22 @@ test('the editor: older undo steps, other clipboards and other files load from d
   assert.equal(getTimelineDuration(docB.segments), 2)
   assert.equal(docB.segments[0].sourceBufferId, idA6)
 
+  // ── Making room for an import ──
+  // Everything cold goes to disk on request; a clipboard on disk holds no memory.
+  assert.equal(editor.selectClip(clipB), true)
+  const d = editor.createDocument('d.wav', make(8))
+  assert.equal(editor.setActiveDocument(b.docId), true)
+  assert.equal(inMemory(d.bufferId), true)
+  const held = editor.poolBytes.value
+  assert.equal(editor.clipOnlyBytes(), 0)
+  assert.equal(await editor.freeMemory(), held - bytes)
+  assert.equal(editor.poolBytes.value, held - bytes)
+  assert.equal(inMemory(d.bufferId), false)
+  assert.equal(inMemory(idA6), true, 'the active file plays it since the paste')
+  editor.closeDocument(d.docId)
+  assert.ok(editor.diskBytes.value > 0)
+  assert.equal(editor.diskBytes.value, store.stats.diskBytes)
+
   // ── How much undo is kept ──
   // With a working disk the allowance is the disk's, not memory's.
   const prevRam = setHistoryBudgetBytes(bytes)

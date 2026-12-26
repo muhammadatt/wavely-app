@@ -30,7 +30,9 @@ const isImporting = ref(false)
 const importProgress = ref({ done: 0, total: 0 })
 
 export function useFileImport() {
-  const { createDocument, getAudioContext, setPeakCache, showToast, poolBytes, clipOnlyBytes, clearClips } = useEditorState()
+  const {
+    createDocument, getAudioContext, setPeakCache, showToast, poolBytes, clipOnlyBytes, clearClips, freeMemory,
+  } = useEditorState()
 
   /**
    * Whether a file's decoded audio fits in this device's memory budget
@@ -47,9 +49,16 @@ export function useFileImport() {
     }
     const mobile = isMobileDevice()
     const budgetBytes = memoryBudget()
-    const { action, peakBytes } = checkImport({
+    const check = () => checkImport({
       newBytes, fileBytes: file.size, poolBytes: poolBytes.value, budgetBytes, mobile,
     })
+    let { action, peakBytes } = check()
+    if (action !== 'ok') {
+      // Other files, older undo steps and spare clipboards can wait on disk:
+      // move them there and judge the file against what has to stay.
+      await freeMemory()
+      ;({ action, peakBytes } = check())
+    }
     const clipBytes = action === 'refuse' ? clipOnlyBytes() : 0
     const message = importMessage(action, {
       fileName: file.name, newBytes, peakBytes, poolBytes: poolBytes.value, clipBytes, budgetBytes, mobile,

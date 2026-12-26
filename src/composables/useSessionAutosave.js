@@ -281,6 +281,8 @@ export function useSessionAutosave() {
       for (const [sessionId, manifest] of pendingManifests) {
         const left = []
         for (const snapshot of manifest.docs) {
+          // Files restored so far are in the background and can wait on disk.
+          if (!stoppedForMemory && mobile && editor.poolBytes.value > budget * 0.9) await editor.freeMemory()
           if (stoppedForMemory || (mobile && editor.poolBytes.value > budget * 0.9)) {
             stoppedForMemory = true
             left.push(snapshot)
