@@ -244,3 +244,33 @@ test('a stand-in with no samples is a source of no frames', () => {
   assert.equal(store.shape('a').length, 0)
   assert.equal(store.buffer('a'), fake)
 })
+
+test('by chunk: which are in memory, pinning a few, and loading a few (rolling playback)', async () => {
+  const { store, tab } = await diskStore({ chunkFrames: 1000 })
+  const a = fakeAudioBuffer(4500, 1, 48000, noise(4))
+  store.put('a', a)
+  assert.deepEqual([0, 4, 5, -1].map(n => store.chunkResident('a', n)), [true, true, false, false])
+  assert.equal(store.chunkResident('nope', 0), false)
+
+  // Chunks 1 and 2 are held; the rest leave.
+  const release = store.pinChunks('a', 1, 2, 'playback')
+  await store.evict('a')
+  assert.deepEqual([0, 1, 2, 3, 4].map(n => store.chunkResident('a', n)), [false, true, true, false, false])
+  assert.equal(store.meta('a').pins, 1)
+
+  // Loading two of them loads only those.
+  await store.ensureChunks('a', 3, 4)
+  assert.deepEqual([0, 1, 2, 3, 4].map(n => store.chunkResident('a', n)), [false, true, true, true, true])
+  const back = new Float32Array(3500)
+  store.copySamples('a', 0, 1000, 3500, back)
+  assert.deepEqual(back, a.getChannelData(0).subarray(1000))
+
+  release()
+  await store.evict('a')
+  assert.equal(store.meta('a').residentChunks, 0)
+  // Past the end, or an unknown source: nothing to pin; loading names the source.
+  store.pinChunks('a', 4, 9)()
+  store.pinChunks('nope', 0, 1)()
+  await assert.rejects(store.ensureChunks('nope', 0), UnknownBufferError)
+  tab.close()
+})

@@ -619,7 +619,10 @@ test('the scopes read the transport: across a seam, at the start, and where it s
   advance(ctx, 0.1)
   assert.equal(times.at(-1), 2, 'the playhead waits while the latency fills')
   assert.ok(Math.abs(transportPositionFor(times.at(-1)) - 2.1) < 1e-9, 'the transport does not')
-  advance(ctx, 0.95) // 1.05 s: 50 ms past the seam
+  // In two frames: a single one from 0.1 s to past the seam would leave the
+  // repeat unbooked, and the engine then starts it afresh (see the scheduler's tests).
+  advance(ctx, 0.85)
+  advance(ctx, 0.1) // 1.05 s: 50 ms past the seam
   assert.ok(Math.abs(transportPositionFor(times.at(-1)) - 2.05) < 1e-9, 'not playhead + latency (3.05)')
 
   advance(ctx, 0.2)

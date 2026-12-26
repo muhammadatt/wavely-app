@@ -22,6 +22,25 @@ export const SKIP_SECONDS = 5
 // asking playback to jump into it.
 const playingRegion = ref(false)
 
+/**
+ * Playback is holding for audio that is still loading from disk (a Play from
+ * cold audio, or an underrun) and has been for WAITING_SHOW_MS: the Play
+ * buttons show it. Shorter waits are not shown; most are a few milliseconds.
+ */
+export const playbackLoading = ref(false)
+export const WAITING_SHOW_MS = 150
+let waitingTimer = null
+
+function setWaiting(waiting) {
+  clearTimeout(waitingTimer)
+  waitingTimer = null
+  if (!waiting) {
+    playbackLoading.value = false
+    return
+  }
+  waitingTimer = setTimeout(() => { playbackLoading.value = true }, WAITING_SHOW_MS)
+}
+
 /** A playhead this close to the selection's end has played it: start over, seconds. */
 const END_MARGIN_S = 0.05
 
@@ -41,7 +60,7 @@ export function playRange(selection, playhead, total) {
 }
 
 export function useTransport() {
-  const { state, setPlayhead, getAudioContext, totalDuration } = useEditorState()
+  const { state, setPlayhead, getAudioContext, totalDuration, showToast } = useEditorState()
 
   function play() {
     const ctx = getAudioContext()
@@ -60,6 +79,7 @@ export function useTransport() {
       () => {
         state.isPlaying = false
         playingRegion.value = false
+        setWaiting(false)
       },
       endAt,
       // Looping is handled inside the engine, on the audio clock. Restarting
@@ -68,7 +88,15 @@ export function useTransport() {
       // repeat starts where the selection does, or at zero when the whole
       // file is playing: looping a file from the middle should come back to
       // the top, not to wherever playback happened to begin.
-      { loop: state.isLooping, loopStart },
+      {
+        loop: state.isLooping,
+        loopStart,
+        onWaiting: setWaiting,
+        onError: (err) => {
+          console.error('playback: audio could not be loaded', err)
+          showToast('Playback stopped: part of this file’s audio could not be loaded.', 8000, { tone: 'warn' })
+        },
+      },
     )
   }
 
@@ -76,6 +104,7 @@ export function useTransport() {
     stopPlayback()
     state.isPlaying = false
     playingRegion.value = false
+    setWaiting(false)
   }
 
   function togglePlay() {

@@ -13,7 +13,14 @@
  *   copySamples(id, ch, start, length, out, outAt)   copy a range out
  *   sourceSamples(id, ch, start, end)                a range as one array (a view when it lies in one chunk)
  *   forEachRun(id, ch, start, end, fn)               visit a range chunk by chunk, no copy
- *   sourcePieces(id, start, end)                     the chunk AudioBuffers of a range, for playback
+ *   sourcePieces(id, start, end)                     the chunk AudioBuffers of a range
+ *
+ * Playback asks by CHUNK, without touching samples, because a chunk it will
+ * need may not be in memory yet (step 3):
+ *
+ *   chunkRuns(id, start, end)        which chunks a range lies in: { chunk, from, to, at }
+ *   chunkBuffer(id, n)               that chunk's AudioBuffer, or null while it is out of memory
+ *   holdChunks(id, first, last)      keep them in memory once there, and load them: { release, ready }
  *
  * All four clamp the range to the source, and take channel `ch` or the
  * source's LAST channel when it has fewer (a mono clip in a stereo file: it
@@ -175,6 +182,66 @@ export function sourcePieces(id, start, end) {
     out.push({ buffer: store.chunk(id, n), from: a - base, to: Math.min(to, base + size) - base, at: a })
   }
   return out
+}
+
+/**
+ * The chunks frames [start, end) of a source lie in, clamped to the source,
+ * WITHOUT touching its audio: `{ chunk, from, to, at }` per chunk, `from` /
+ * `to` frames inside that chunk and `at` the source frame `from` is. A scratch
+ * source is one chunk.
+ */
+export function chunkRuns(id, start, end) {
+  const local = scratch.get(id)?.buffer
+  const out = []
+  if (local) {
+    const length = local.length ?? local.getChannelData(0).length
+    const a = Math.max(0, start)
+    const b = Math.min(length, end)
+    if (b > a) out.push({ chunk: 0, from: a, to: b, at: a })
+    return out
+  }
+  const shape = store?.shape(id)
+  if (!shape) throw new UnknownBufferError(id)
+  const a = Math.max(0, start)
+  const b = Math.min(shape.length, end)
+  for (let n = Math.floor(a / shape.chunkFrames); n * shape.chunkFrames < b; n++) {
+    const base = n * shape.chunkFrames
+    out.push({ chunk: n, from: Math.max(a, base) - base, to: Math.min(b, base + shape.chunkFrames) - base, at: Math.max(a, base) })
+  }
+  return out
+}
+
+/** How many chunks a source is stored in (a scratch source: one). */
+export function chunkCount(id) {
+  if (scratch.has(id)) return 1
+  const shape = store?.shape(id)
+  if (!shape) throw new UnknownBufferError(id)
+  return shape.chunks
+}
+
+/** The AudioBuffer of a source's nth chunk, or NULL while it is out of memory. Throws when the source is unknown. */
+export function chunkBuffer(id, n) {
+  const local = scratch.get(id)
+  if (local) return local.buffer
+  if (!store?.has(id)) throw new UnknownBufferError(id)
+  return store.chunkResident(id, n) ? store.chunk(id, n) : null
+}
+
+const settled = Promise.resolve()
+
+/**
+ * Hold chunks `first`..`last` of a source for a reader that will need them
+ * soon: they are pinned (not evicted once in memory) and loaded. `ready`
+ * resolves when all are in memory, and rejects when one cannot be loaded (its
+ * disk copy is lost); `release()` lets them go. Loads nothing that is there.
+ */
+export function holdChunks(id, first, last = first, why = '') {
+  if (scratch.has(id)) return { release() {}, ready: settled }
+  if (!store?.has(id)) throw new UnknownBufferError(id)
+  const release = store.pinChunks(id, first, last, why)
+  let resident = true
+  for (let n = first; n <= last && resident; n++) resident = store.chunkResident(id, n)
+  return { release, ready: resident ? settled : store.ensureChunks(id, first, last) }
 }
 
 /** The AudioBuffer a segment plays, or null for silence. Throws as `sourceBuffer` does. */

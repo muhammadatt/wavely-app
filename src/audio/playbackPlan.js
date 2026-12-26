@@ -3,9 +3,11 @@
  * piece is the part of one segment that lies in one chunk of its source
  * (design: docs/disk-backed-audio-stage-2.md, section 4.4; step 2).
  *
- * Pure: no AudioContext, no effect chain. playback.js starts the nodes;
- * `npm run chunks:check` runs this plan through an OfflineAudioContext and
- * compares the result with the source sample for sample.
+ * Pure: no AudioContext, no effect chain, and `planPieces` touches no audio,
+ * so a pass can be planned while some of its chunks are still on disk. The
+ * scheduler (playbackScheduler.js) starts the nodes a few seconds ahead of the
+ * clock; `npm run chunks:check` and `playback:check` run the result through
+ * an OfflineAudioContext and compare it with the source sample for sample.
  *
  * ⚠ EVERYTHING IS IN WHOLE FRAMES. A source node started between two context
  * frames, or from an offset between two samples, is INTERPOLATED for its whole
@@ -39,7 +41,8 @@
  * chunks), in seconds.
  */
 import { getSegmentDuration } from './operations.js'
-import { isSilence, sourceInfo, sourcePieces } from './sources.js'
+import { EvictedBufferError } from '../platform/bufferStore.js'
+import { chunkBuffer, chunkCount, chunkRuns, isSilence, sourceInfo } from './sources.js'
 
 // ⚠ A piece is scheduled this fraction of a sample SHORT. Pieces that meet
 // exactly on a sample made Chrome drop or double one there about every other
@@ -48,21 +51,26 @@ import { isSilence, sourceInfo, sourcePieces } from './sources.js'
 export const SEAM_GUARD_SAMPLES = 1e-4
 
 /**
- * The nodes that play timeline [from, to) starting at context time `at`.
+ * The pieces that play timeline [from, to) starting at context time `at`, in
+ * timeline order, WITHOUT their audio: each names the chunk it plays.
  *
  * @param {object[]} segments
  * @param {number} from   timeline seconds
  * @param {number} to     timeline seconds
  * @param {number} at     context seconds at which `from` sounds
  * @param {number} rate   the context's sample rate
- * @returns {{ buffer?: AudioBuffer, sourceId: string, whole?: boolean, when: number, offset: number, duration: number, endsAt: number }[]}
+ * @param {number} [shift] the context frame timeline frame 0 plays at. Pass the
+ *   `shift` of the pass a re-plan continues, so both land on the same frames.
+ * @returns {{ sourceId: string, chunk: number, lastChunk: number, whole?: boolean,
+ *   when: number, offset: number, duration: number, endsAt: number, tl: number, tlEnd: number }[]}
  *   `when` / `offset` / `duration`: the arguments of `node.start`; `endsAt`:
- *   the context time the piece's audio ends. A `whole` entry has no buffer.
+ *   the context time the piece's audio ends; `tl` / `tlEnd`: the timeline
+ *   seconds it covers. `chunk`..`lastChunk` are the chunks it needs in memory:
+ *   one, or every chunk of the source for a `whole` piece.
  */
-export function planPlayback(segments, from, to, at, rate) {
+export function planPieces(segments, from, to, at, rate, shift = Math.round((at - from) * rate)) {
   const out = []
-  // The context frame timeline frame 0 plays at; first and last frame of the pass.
-  const shift = Math.round((at - from) * rate)
+  // First and last timeline frame of the pass.
   const first = Math.round(from * rate)
   const last = Math.round(to * rate)
 
@@ -77,15 +85,18 @@ export function planPlayback(segments, from, to, at, rate) {
     const id = seg.sourceBufferId
     const info = sourceInfo(id)
     if (info.sampleRate !== rate) {
+      const tl = Math.max(seg.outputStart, from)
       const when = at + Math.max(0, seg.outputStart - from)
       // Starting in the middle of a segment reads into it by the same amount.
       const offset = seg.sourceStart + Math.max(0, from - seg.outputStart)
       // Clamp so this node plays neither before `from` nor past `to`.
-      const playLen = Math.min(segEnd, to) - Math.max(seg.outputStart, from)
+      const playLen = Math.min(segEnd, to) - tl
       // A sliver shorter than the seam guard (a float's worth of audio left
       // before `to`) has nothing to play, and a negative duration throws.
       const duration = playLen - SEAM_GUARD_SAMPLES / info.sampleRate
-      if (duration > 0) out.push({ sourceId: id, whole: true, when, offset, duration, endsAt: when + playLen })
+      if (duration > 0) {
+        out.push({ sourceId: id, chunk: 0, lastChunk: chunkCount(id) - 1, whole: true, when, offset, duration, endsAt: when + playLen, tl, tlEnd: tl + playLen })
+      }
       continue
     }
 
@@ -94,18 +105,39 @@ export function planPlayback(segments, from, to, at, rate) {
     const t1 = Math.min(Math.round(segEnd * rate), last)
     if (t1 <= t0) continue
     const src0 = Math.round(seg.sourceStart * rate) + (t0 - segFirst)
-    for (const piece of sourcePieces(id, src0, src0 + (t1 - t0))) {
-      const frames = piece.to - piece.from
-      const startFrame = shift + t0 + (piece.at - src0)
+    for (const run of chunkRuns(id, src0, src0 + (t1 - t0))) {
+      const frames = run.to - run.from
+      const tlFrame = t0 + (run.at - src0)
+      const startFrame = shift + tlFrame
       out.push({
-        buffer: piece.buffer,
         sourceId: id,
+        chunk: run.chunk,
+        lastChunk: run.chunk,
         when: Math.max(0, startFrame) / rate,
-        offset: piece.from / rate,
+        offset: run.from / rate,
         duration: (frames - SEAM_GUARD_SAMPLES) / rate,
         endsAt: (startFrame + frames) / rate,
+        tl: tlFrame / rate,
+        tlEnd: (tlFrame + frames) / rate,
       })
     }
   }
   return out
+}
+
+/**
+ * The same pass with each piece's AudioBuffer attached: what one node per
+ * piece is started with. Throws an EvictedBufferError when a chunk is out of
+ * memory. A `whole` entry has no buffer (playback.js builds it).
+ *
+ * @returns {{ buffer?: AudioBuffer, sourceId: string, whole?: boolean, when: number, offset: number, duration: number, endsAt: number }[]}
+ */
+export function planPlayback(segments, from, to, at, rate) {
+  return planPieces(segments, from, to, at, rate).map((piece) => {
+    const { sourceId, when, offset, duration, endsAt } = piece
+    if (piece.whole) return { sourceId, whole: true, when, offset, duration, endsAt }
+    const buffer = chunkBuffer(sourceId, piece.chunk)
+    if (!buffer) throw new EvictedBufferError(sourceId)
+    return { buffer, sourceId, when, offset, duration, endsAt }
+  })
 }

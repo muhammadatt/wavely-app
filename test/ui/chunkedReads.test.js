@@ -284,3 +284,47 @@ test('a read that meets a chunk out of memory throws; it never reads silence', a
     },
   })
 })
+
+test('by chunk, without touching audio: where a range lies, a chunk or null, and a hold that loads', async () => {
+  const { chunkBuffer, chunkCount, chunkRuns, holdChunks, holdScratchSource } = await import('../../src/audio/sources.js')
+  const disk = new Map()
+  await withChunkedStore(10, async (store) => {
+    store.put('a', fakeAudioBuffer(35, 1, SR, (c, i) => i))
+    assert.deepEqual(chunkRuns('a', 8, 23), [
+      { chunk: 0, from: 8, to: 10, at: 8 }, { chunk: 1, from: 0, to: 10, at: 10 }, { chunk: 2, from: 0, to: 3, at: 20 },
+    ])
+    assert.deepEqual(chunkRuns('a', 30, 99), [{ chunk: 3, from: 0, to: 5, at: 30 }])
+    assert.equal(chunkCount('a'), 4)
+    assert.equal(chunkBuffer('a', 1), store.chunk('a', 1))
+
+    store.setHot([])
+    await store.evict('a')
+    // The plan needs no audio in memory; the buffer is simply not there.
+    assert.equal(chunkRuns('a', 8, 23).length, 3)
+    assert.equal(chunkBuffer('a', 1), null)
+    const held = holdChunks('a', 1, 2, 'a test')
+    await held.ready
+    assert.deepEqual([0, 1, 2, 3].map(n => chunkBuffer('a', n) !== null), [false, true, true, false])
+    await store.evict('a')
+    assert.ok(chunkBuffer('a', 1), 'held: it cannot leave')
+    held.release()
+    await store.evict('a')
+    assert.equal(chunkBuffer('a', 1), null)
+
+    // A scratch source is one chunk, always there.
+    const scratch = fakeAudioBuffer(12, 1, SR)
+    const drop = holdScratchSource('scratch-1', scratch)
+    assert.deepEqual(chunkRuns('scratch-1', 3, 40), [{ chunk: 0, from: 3, to: 12, at: 3 }])
+    assert.equal(chunkBuffer('scratch-1', 0), scratch)
+    await holdChunks('scratch-1', 0).ready
+    drop()
+    assert.throws(() => chunkRuns('nope', 0, 1))
+  }, {
+    disk: {
+      async write(id, chunks) { const parts = []; for await (const c of chunks) parts.push(Buffer.from(c)); disk.set(id, Buffer.concat(parts)) },
+      async read(id, at, n) { const b = disk.get(id).subarray(at, at + n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) },
+      async size(id) { return disk.get(id)?.length ?? null },
+      async remove(id) { disk.delete(id) },
+    },
+  })
+})

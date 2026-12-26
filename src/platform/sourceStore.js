@@ -350,6 +350,33 @@ export function createSourceStore({
       return chunks.pin(chunkIdsOf(ids, { skipUnknown: true }), reason)
     },
 
+    // ── Residency by chunk (rolling playback; step 4's position windows) ────
+    /** Whether a source's nth chunk is in memory. False for an unknown source or chunk. No allocation. */
+    chunkResident(id, index) {
+      const chunkId = sources.get(id)?.chunkIds[index]
+      return chunkId ? chunks.meta(chunkId)?.resident === true : false
+    },
+
+    /**
+     * Keep chunks `first`..`last` of a source from being evicted until the
+     * returned function is called. Loads nothing; an unknown source or a
+     * chunk past its end is skipped.
+     */
+    pinChunks(id, first, last = first, reason = '') {
+      const rec = sources.get(id)
+      return chunks.pin(rec ? rec.chunkIds.slice(Math.max(0, first), last + 1) : [], reason)
+    },
+
+    /** Resolve once chunks `first`..`last` of a source are in memory. Rejects as `ensureResident` does. */
+    async ensureChunks(id, first, last = first, options) {
+      const rec = recOf(id)
+      try {
+        await chunks.ensureResident(rec.chunkIds.slice(Math.max(0, first), last + 1), options)
+      } catch (err) {
+        throw forSource(err)
+      }
+    },
+
     /** Make sure every chunk has a disk copy, keeping memory. Resolves whether all of them do. */
     persist(ids) {
       return chunks.persist(chunkIdsOf(ids))

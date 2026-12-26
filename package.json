@@ -40,6 +40,7 @@
     "autosave:check": "node scripts/autosave-check.mjs",
     "spill:check": "node scripts/spill-check.mjs",
     "chunks:check": "node scripts/chunks-check.mjs",
+    "playback:check": "node scripts/playback-check.mjs",
     "help:shots": "node scripts/help-shots.mjs",
     "marketing:render": "node scripts/marketing-render.mjs",
     "marketing:peaks": "node scripts/marketing-peaks.mjs",

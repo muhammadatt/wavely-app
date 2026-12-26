@@ -1,6 +1,6 @@
 # Disk-backed audio — stage 2 design
 
-> Status: steps 1 and 2 of section 5 are BUILT (December 2026); steps 3 to 7
+> Status: steps 1 to 3 of section 5 are BUILT (December 2026); steps 4 to 7
 > are design. Stage 1 (`docs/disk-backed-audio.md`) is merged.
 >
 > Owner's direction (December 2026): the purpose of stage 2 is to prepare for
@@ -181,7 +181,7 @@ pass. It becomes a rolling scheduler over (segment, chunk) pieces:
   measured in stage 1). The transport shows loading past about 150 ms.
 - **Underrun** (a chunk not loaded when its start time arrives): the transport
   pauses, shows loading and resumes when it lands. It never plays a gap as
-  silence.
+  silence. (Built in step 3 as one mechanism with cold start: see section 5.)
 - The scheduler takes a timeline, a clock and an output node. One instance
   plays today's file into the effect chain; multi-track runs one per track on
   the same clock.
@@ -371,9 +371,86 @@ do not block it.
        audio. 2^19 stands (decision 2).
      - Three hours at the real length (`-- --long`, about 1,000 files, 4 GB)
        was NOT run here.
-3. **Rolling playback.** The look-ahead scheduler, pinning, cold start and
-   underrun handling, taking a timeline, a clock and an output. The whole file
-   is still hot, so any regression is a scheduling bug and not a loading one.
+3. **DONE. Rolling playback.** The look-ahead scheduler, pinning, cold start
+   and underrun handling, taking a timeline, a clock and an output. The whole
+   file is still hot, so any regression is a scheduling bug and not a loading
+   one.
+   - **`audio/playbackScheduler.js`** (new) is the scheduler:
+     `createPlaybackScheduler({ context, output, audio, onTransport, onWaiting,
+     onError })` with `start / setLoop / setRegion / stop / pump / positionAt /
+     ended`. It knows nothing of Vue, the effect chain or the store.
+     `audio/playback.js` keeps its exports and is now the editor's glue round
+     one instance: the chain as output, the chain's latency and the playhead,
+     the silence feed, the audio session.
+   - A pass is planned as pieces WITHOUT their audio (`planPieces`; a piece
+     names its chunk), so it can be planned while chunks are on disk. Each
+     `pump` (the animation frame, a 200 ms timer for a hidden tab, a chunk
+     arriving) gives nodes to the pieces that start within `SCHEDULE_HORIZON_
+     SEC` (10 s), in order, stopping at the first whose chunk is not in memory.
+   - **Holds.** Chunks of every sounding node and of every piece that starts
+     within horizon + `LOAD_AHEAD_SEC` (20 s in all, about two chunks) are
+     held: pinned and loaded (`holdChunks` in `audio/sources.js`, over the
+     store's new `pinChunks` / `ensureChunks` / `chunkResident`). A hold is
+     dropped when its node has ended. So a chunk is asked for at least 10 s
+     before its piece is scheduled and 20 s before it sounds.
+   - **Loops** keep their rule: the repeat is booked 150 ms ahead of the seam,
+     on the frame after the pass's last (the next pass's `shift` is derived
+     from the last one's, not from seconds). The repeat's first chunks are
+     held like any others, so a wrap onto audio that has left memory does not
+     wait. A hidden tab books 2.5 s ahead (its timers run about once a second;
+     before, a hidden tab's loop went silent after one repeat), and a loop
+     shorter than the lookahead books as many repeats as fit.
+   - **A stall, for both cold start and underrun.** When the next piece cannot
+     start on time (its chunk is not in memory 30 ms before it is due) the pass
+     stalls at that piece: scheduled nodes play out, the position holds,
+     `onWaiting(true)` fires. When the chunk lands a new pass starts from that
+     exact frame, 30 ms ahead of the clock. Nothing is skipped or repeated.
+     Play from cold audio is the same thing at the first piece. The Play
+     buttons pulse once a wait has lasted 150 ms (`playbackLoading` in
+     `useTransport.js`).
+   - ⚠ **It never starts a node late.** A node started after its time plays
+     from its beginning anyway, late against the playhead and over the next
+     piece. The old engine did this whenever a frame arrived after a seam
+     (the repeat was booked at a time already past). Now a missed piece is a
+     stall resumed in the same pump, and a missed seam starts the repeat
+     afresh 30 ms ahead. One test that jumped the clock over a seam in a
+     single frame was changed to take two.
+   - A chunk that cannot be loaded (its disk copy is lost) stops playback with
+     a toast. Re-decoding it from the opened file, as stage 1 does for a whole
+     buffer, is left to step 4, where a cold chunk under the playhead first
+     becomes possible in the editor.
+   - Region changes re-plan what has no node yet, on the frames the pass
+     already plays on; scheduled nodes are stopped at a new, earlier end as
+     before.
+   - Tests: `test/ui/playbackScheduler.test.js` rebuilds what is HEARD from
+     the nodes started (each buffer at its start frame, cut where stopped) and
+     compares it with the timeline: rolling top-up, holds, an arrival in time,
+     an underrun, cold start, a frozen page, loops (cold wrap, stalled wrap,
+     hidden tab, missed seam), region changes, a lost chunk, and the real
+     store evicting everything not held. `test/ui/playbackLoop.test.js` is
+     unchanged but for that one test.
+   - **Measured** (`npm run playback:check`, Chromium in this sandbox):
+     - *Rendered offline with the audio on real OPFS*, pumped every 100 ms,
+       everything not held evicted at each pump, at 4,096-frame and real
+       chunks: a 50 s pass, a 45 s loop twice round (its start re-loaded for
+       each wrap) and an underrun (a chunk held back 6 s) are the timeline's
+       samples with 0 wrong; the underrun is 6.0 to 6.1 s of silence and
+       resumes on the very sample. At most 3 of 6 real chunks were in memory.
+     - *One chunk from OPFS* (4.2 MB stereo): 13 ms median, 17 to 37 ms at the
+       95th percentile, 40 to 71 ms worst of 60.
+     - *Underruns against a slow disk:* ten minutes, every chunk cold, on a
+       clock running 40x, the disk reading ONE chunk at a time in a set time
+       (in playback seconds; a chunk plays for 10.9 s). 0 underruns at 4 and
+       8 s a chunk; 7 at 10 s (42 an hour, 2.5 s stalled in all); at 12 s and
+       beyond every chunk underruns (354 an hour), as it must: the disk is
+       slower than playback. Play from cold waits for one chunk's load. The
+       real disk is about 800 times faster than the 10 s where it starts.
+     - *A real AudioContext from cold:* 45 to 73 ms from Play to first sound,
+       no stall across the chunk boundary in 14 s.
+     - ⚠ Not listened to. Not run in Firefox or Safari. Once behind, the
+       scheduler resumes as soon as one chunk is in and stalls again at the
+       next; waiting for more before resuming would be kinder to a disk that
+       slow, and is not built.
 4. **Windowed residency.** The windows of 4.3, `withRegionAudio` and its guard
    test, the promise path for edits; the stage 1 loading states for file
    switch, undo and clipboards are removed. *A long open file now costs a few
@@ -396,7 +473,8 @@ do not block it.
   rendering the scheduled graph offline and comparing with the source sample
   for sample, and it needs a listen in Chrome, Firefox and Safari.
 - **Playback regressions.** The scheduler is the most delicate code in the
-  editor. Step 3 changes it while everything is still in memory.
+  editor. Step 3 changed it while everything is still in memory; its tests
+  compare what is heard with the timeline, but nobody has listened yet.
 - **Many small files in OPFS.** Three hours of stereo is about 1,000 chunk
   files. Clean-up, quota accounting and the dead-session sweep were written
   for tens. Step 2 measured them at that count: fine (section 5). The cost
