@@ -8,9 +8,9 @@
 > against what has to stay in memory.
 >
 > Stage 2 (the active file itself no longer whole in memory) is designed in
-> `docs/disk-backed-audio-stage-2.md`. It proposes chunked buffers on this
-> stage's machinery rather than section 7's byte-range pages; section 7 is
-> kept as the alternative.
+> `docs/disk-backed-audio-stage-2.md`. It keeps section 7's data model (segments
+> carry only an id) but stores each source in chunks and keeps reads
+> synchronous over pinned audio, rather than section 7's async byte-range pages.
 
 ---
 

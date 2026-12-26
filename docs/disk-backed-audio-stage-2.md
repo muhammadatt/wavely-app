@@ -1,9 +1,12 @@
 # Disk-backed audio — stage 2 design
 
 > Status: DESIGN (December 2026). Nothing in this document is built. Stage 1
-> (`docs/disk-backed-audio.md`) is merged. Section 9 lists the decisions the
-> owner has to make before step 1; the first one chooses between two
-> architectures and changes what every later step is.
+> (`docs/disk-backed-audio.md`) is merged.
+>
+> Owner's direction (December 2026): the purpose of stage 2 is to prepare for
+> multi-track. No interim release is needed before it is complete. The
+> architecture in section 3 was chosen on that basis. Section 9 lists what is
+> still open.
 
 ---
 
@@ -17,193 +20,170 @@ there at once:
 | What | Why it needs the whole buffer today |
 |---|---|
 | Playback (`playback.js`) | One `AudioBufferSourceNode` per segment, and the node holds the segment's whole AudioBuffer. Every segment of the pass is scheduled up front |
-| Region reads (`renderRegionToBuffer`, about 50 call sites in 20 files) | Synchronous. It reads `seg.sourceBuffer.getChannelData()` directly: every apply, measurement, preview window, spectrogram tile, loupe, join smoothing |
+| Sample reads (`renderRegionToBuffer`, about 50 call sites; 18 files touch `seg.sourceBuffer`) | Synchronous, straight from `seg.sourceBuffer.getChannelData()`: every apply, measurement, preview window, spectrogram tile, loupe, join smoothing |
 | Import (`decodeAudioData`) | Decodes the whole file in one call, and needs about twice the decoded size while it does |
 | Whole-file outputs (apply, save, export, mastering upload) | Render the whole region into one array, then process or encode it, then (for apply) hold the result as one new AudioBuffer |
 
 So today the floor is: **one hour of stereo is about 1.3 GB in memory while you
 work on it, about 2.6 GB while it opens, and about 2.6 GB more while a
-whole-file effect is applied.** A phone refuses the file. No budget setting
-changes this.
+whole-file effect is applied.** With several tracks it would be that per track.
 
 ## 2. Goals and non-goals
 
 Goals:
 
-1. Working on a file costs memory in proportion to what is being played and
+1. **The data model and playback engine multi-track will be built on:** a
+   segment is one source and a range (so it can be a clip), any number of
+   timelines read and play from one store, and memory per timeline is a few
+   seconds of audio round the playhead.
+2. Working on a file costs memory in proportion to what is being played and
    processed, not to the file's length. Target: a three-hour file open and
-   playing in well under 500 MB.
-2. Opening a file no longer needs twice its decoded size.
-3. Applying an effect to a whole long file, saving it and exporting it no
+   playing in well under 500 MB; 24 stereo tracks playing in about 300 MB.
+3. Opening a file no longer needs twice its decoded size.
+4. Applying an effect to a whole long file, saving it and exporting it no
    longer need the whole file in memory.
-4. Short files behave exactly as today, with no added waits. Most sessions are
-   a few minutes of audio and must not pay for this.
-5. With no disk (OPFS missing, private window, full), the editor behaves as it
+5. Short files show no added waits.
+6. With no disk (OPFS missing, private window, full), the editor works as it
    does today, limits included.
-6. The result is what multi-track needs: N timelines reading and playing at
-   once from one store.
 
 Non-goals:
 
-- Multi-track itself: tracks, mixing, per-track chains, its UI. It gets its
-  own design. Section 8 says what this stage leaves ready for it.
+- Multi-track itself: tracks, clips as objects, mixing, per-track chains, its
+  UI. It gets its own design. Section 8 says what this stage leaves ready.
 - Changing any DSP. Renders must stay bit-identical to today's.
-- Server jobs. They upload a rendered file; only how that file is produced
-  changes (step 6).
+- Interim releases. Steps are ordered to keep the editor working and the test
+  suite green at each one, not to deliver a user-visible gain each time.
 
-## 3. The choice: two ways to page audio
+## 3. Architecture: segments by id, sources stored in chunks
 
-Both keep the buffer store, its disk format, its clean-up and its failure
-handling from stage 1. They differ in what a "page" is.
+Three designs were compared.
 
-### Option A — byte-range pages and a new player (what the stage 1 doc sketched)
+**A. Byte-range pages and a new player** (what the stage 1 document
+sketched). Segments carry only a buffer id; every reader calls an async
+`store.read`; playback is rebuilt as a feeder pushing pages to the audio
+thread.
 
-Segments carry only a buffer id. Every reader calls an async
-`store.read(id, channel, start, length)`, backed by an LRU cache of fixed-size
-pages. Playback is rebuilt as a feeder that reads pages and pushes them to the
-audio thread. Placeholders and whole-buffer residency are deleted.
+**B. Chunks in the timeline.** A long file becomes about 180 ordinary 20 s
+buffers and its timeline one segment per chunk. Everything stage 1 built works
+unchanged, and each step ships a gain.
 
-- For: the clean end state. One read path. No AudioBuffer objects for file
-  audio at all.
-- Against: every one of the roughly 50 synchronous region reads becomes asynchronous,
-  including edits (join smoothing reads samples at the cut). Playback is
-  rewritten from scratch: its loop seams, region changes on the audio clock and
-  seam guard were each hard-won, and all would be redone. Nothing gets better
-  for the user until nearly all of it is finished, because one remaining
-  whole-buffer reader keeps the file hot.
+**C. Segments by id, chunks inside the store (chosen).** A's data model with
+B's storage and playback.
 
-### Option B — chunked buffers on the stage 1 machinery (recommended)
+Why C:
 
-A long file is stored as a run of ordinary buffers of about 20 seconds each,
-and its timeline starts as one segment per chunk. The timeline already is a
-list of segments pointing at buffers, so **nothing downstream changes shape**:
-the store, eviction, placeholders, undo, clipboards, autosave and peak caches
-all work per buffer today and simply see more, smaller buffers. A chunk is the
-page.
+- **A and B end up alike where it was assumed they differ.** The site has no
+  cross-origin isolation, so A's player would also schedule short buffers
+  ahead on the audio clock: B's scheduler with smaller pieces. Memory per
+  timeline is set by chunk length in both. Streaming import, apply and save
+  are the same work in both.
+- **They differ in the data model, and multi-track cares.** In B an hour-long
+  file is 180 segments, so a clip the user drags, trims and fades is a run of
+  segments that every edit must keep together; and buffer objects are swapped
+  in and out of every timeline, undo step and clipboard on each eviction,
+  which grows with the track count. In A a clip is one segment and nothing is
+  swapped.
+- **B's advantage was shipping in small steps**, which the owner does not
+  need.
+- **A's cost was making every read asynchronous and rewriting playback.** C
+  avoids both: reads stay synchronous over audio that has been loaded and
+  pinned first, and playback keeps its scheduling rules.
 
-What changes is small and local:
-
-- "Hot" stops meaning "the active file" and starts meaning "the chunks near
-  the playhead, the selection's edges and anything being read".
-- Playback schedules a few seconds ahead and loads the chunks it is about to
-  reach, instead of scheduling the whole pass at once.
-- A region read first makes sure its chunks are in memory, then runs today's
-  synchronous code unchanged.
-
-- For: each step ships a real improvement by itself. The playback engine
-  keeps its scheduling rules; it gains a look-ahead loop. Synchronous code
-  stays synchronous over audio that is in memory. Short files are one chunk
-  and take today's path exactly. Multi-track gets Web Audio's own mixing: each
-  track is a timeline of chunk segments feeding its own gain and effect chain.
-- Against: more segments per file (an hour is about 180). Whole-file
-  operations still need their own streaming versions (steps 5 and 6), as they
-  do under A. Placeholders stay for good. A chunk is loaded whole, so reading
-  one sample costs a 20-second read (about 8 MB stereo, a few milliseconds on
-  the disk measured in stage 1).
-
-**Recommendation: B.** It reaches the same goals with far less rewritten code,
-and its risk is spread over small steps that can each be tested and shipped.
-A's one real advantage, a single read path, matters less than not rebuilding
-playback. If B's chunk granularity ever proves too coarse, `store.read`
-(already built and tested) remains available for byte-range reads inside a
-chunk.
-
-The rest of this document designs B.
+What C costs over B: every place that reads `seg.sourceBuffer` changes in one
+step (18 source files, about 60 references, plus the tests that build segments
+by hand).
 
 ## 4. Design
 
-### 4.1 Chunks
+### 4.1 Sources and chunks
 
-- **Size:** a fixed number of frames, about 20 s (proposed: 2^20 frames, 21.8 s
-  at 48 kHz, 8 MB stereo). Reasoned, to be measured: smaller chunks mean finer
-  memory control and faster seeks but more segments and more files.
-- **Threshold:** a buffer shorter than two chunks is not split. Files under
-  about 40 s are untouched by all of this.
-- **Identity:** chunk ids derive from the parent (`<bufferId>#<n>`), so
-  autosave, server-job records and `timelineKey` stay deterministic. A
-  `chunkSet` record in the store lists a parent's chunks, for the cases that
-  want the original back as one thing (re-decode after a lost disk copy,
-  autosave's `.bin`).
-- **Where chunking happens:** in exactly two places, both already choke
-  points: a buffer entering the pool (`poolSet`: import, restore, server
-  results) and an apply's output (`replaceRegionWithBuffer`). Both gain a
-  streaming form in steps 4 and 5 that writes chunks straight to disk without
-  ever holding the whole buffer.
-- **Segments:** adjacent chunk segments are sample-contiguous by construction.
-  Edits split and reorder them as they do any segment. A cut leaves whole
-  chunks untouched and referenced by both the timeline and the undo step, as
-  whole buffers are today.
-- **Joins between chunks:** playback already plays adjacent segments
-  sample-exactly (`SEAM_GUARD_SAMPLES`), and `renderRegionToBuffer` already
-  concatenates them exactly. Chunk boundaries are never smoothed: they are not
-  edits. Step 1 adds a test that a chunked file renders and plays bit-identical
-  to the same file unchunked.
+- A **source** is what a buffer id names today: one decoded file, one apply's
+  output, one recorded take. The store holds a record per source (channels,
+  sample rate, length in frames) and its audio as **chunks** of a fixed number
+  of frames. Proposed: 2^19 frames (10.9 s at 48 kHz, 4.2 MB stereo); see
+  section 9.
+- A source shorter than one chunk has one chunk. There is no "small file"
+  path: one code path for every length.
+- A chunk is what stage 1 calls a buffer: in memory as an AudioBuffer, on disk
+  as planar float32, or both. Write-behind, verified eviction, the per-tab
+  lock, the dead-session sweep and the full-disk rule all carry over, per
+  chunk.
+- **Segments carry only `sourceBufferId` and their range.** `seg.sourceBuffer`
+  is removed. With it go placeholders, `segmentBuffers.js` and the
+  evicted / loaded swap.
+- Peak caches stay per source and are never evicted, so the waveform of any
+  file or track draws with no audio loaded.
 
-### 4.2 What is hot
+### 4.2 Reading samples
 
-`hotBufferIds` changes from whole-timeline to windows. For the active file:
+Two layers:
+
+```js
+// Synchronous. Copies frames from the source's resident chunks.
+// Throws EvictedBufferError if a chunk it needs is not in memory.
+store.copySamples(sourceId, channel, start, length, out)
+
+// Loads and pins every chunk the region touches, runs fn, releases.
+await withRegionAudio(segments, start, end, () => renderRegionToBuffer(...))
+```
+
+- `renderRegionToBuffer`, `readTimeline` and the other readers keep their
+  shape and stay synchronous; inside, `getChannelData` on a whole buffer
+  becomes `copySamples`. The pure audio modules take the reader as an
+  argument, so their tests run without a store.
+- Every caller that reads more than the hot windows of 4.3 wraps its read in
+  `withRegionAudio`. They are all inside async flows already (applies, worker
+  measurements, tiles, the loupe). A guard test lists the call sites not yet
+  wrapped, and the list only shrinks.
+- A read that meets a cold chunk throws; it never returns zeros.
+
+### 4.3 What stays in memory
+
+Residency is decided per chunk, by position. For each timeline that is open
+for work (today: the active file; later: every track of the open session):
 
 | Window | Span | Why |
 |---|---|---|
 | Playhead | 1 chunk behind, 2 ahead (more while playing) | Play starts at once; scrubbing and ±5 s do not wait |
-| Selection edges | The chunk at each edge and its neighbour | Cut, paste, silence and join smoothing stay synchronous |
+| Selection edges | The chunk at each edge | Cut, paste, silence and join smoothing stay synchronous |
 | Loop | The whole loop when it is under about 2 min; else its start and end | A loop wrap must never wait |
 | Pinned | Whatever a running read, render or encode holds | Correctness |
 
-Everything else in the active file is cold and follows stage 1's rules
-(write-behind, then eviction, least recently used first). The newest undo step
-and the current clipboard are hot only up to a byte cap (proposed 256 MB);
-past that they load on demand like older ones.
+Everything else is cold and follows stage 1's rules. The windows are a floor:
+never evicted, whatever the budget.
 
-The resident budget keeps its meaning. Stage 2 adds a **floor**: the windows
-above are never evicted, whatever the budget.
+What this removes from stage 1: because a segment no longer holds audio,
+**switching files, undo, redo and choosing a clipboard are pointer changes
+again and go back to being synchronous.** The loading states added for them
+(`loadingDocumentId`, `historyLoading`, `clipLoading`, `holdDocumentAudio`)
+are deleted in step 4. What can still wait is the thing that reads samples:
+Play, a zoomed-in redraw, an edit whose edge chunk is cold.
 
-### 4.3 Playback
+- **Edits** read a few milliseconds at the selection's edges, which are hot.
+  If an edge chunk is cold anyway (times typed in, then an immediate cut; a
+  paste from a clipboard not yet loaded), the edit returns a promise and lands
+  when the chunk has loaded.
 
-`scheduleSegments` today schedules every segment from `from` to `to` in one
-go. It becomes a rolling scheduler:
+### 4.4 Playback
 
-- Schedule nodes only up to a horizon (proposed 10 s ahead of the audio clock).
-  A timer (and each chunk's `loaded` event) tops it up.
-- Ahead of the horizon, `ensureResident` the next chunks and pin what is
-  scheduled. Unpin a chunk when its node has finished.
-- Loop and region changes keep their existing rules; they act on the scheduled
-  horizon instead of the whole pass.
-- **Seek to cold audio:** Play waits for the first chunk (milliseconds on the
-  measured disk). The transport shows it is loading if that passes about
-  150 ms.
-- **Underrun** (the next chunk is not loaded when its start time arrives):
-  the transport pauses, shows loading, and resumes on the clock when the chunk
-  lands. It never plays a gap as if it were silence. Stage 1's measurement of
-  3 ms to read one second from disk says this should be rare; step 2 measures
-  it on a throttled disk.
-- The effect chain, meters and scopes are downstream of the source nodes and
-  do not change.
+`scheduleSegments` today makes one node per segment and schedules the whole
+pass. It becomes a rolling scheduler over (segment, chunk) pieces:
 
-### 4.4 Region reads
-
-One helper, in front of today's functions:
-
-```js
-// Loads and pins the chunks [start, end) touches, runs fn, releases.
-await withRegionAudio(segments, start, end, (segs) => renderRegionToBuffer(segs, ...))
-```
-
-- `renderRegionToBuffer` and everything under it stay synchronous and
-  unchanged. Callers that already run inside an async flow (every apply,
-  every worker measurement, tiles, the loupe's frame) wrap their read.
-- A guard test lists the call sites not yet wrapped, and the list only
-  shrinks, as `panelLogicGuard.test.js` does for panels. Until a call site is
-  wrapped, a read that meets a cold chunk throws `EvictedBufferError` as it
-  does today, so nothing fails silently.
-- **Edits** (cut, paste, silence, insert) read a few milliseconds at the
-  selection's edges, which section 4.2 keeps hot, so they stay synchronous. If
-  an edge chunk is cold anyway (a selection made by typing times, then an
-  immediate cut), the edit returns a promise and lands when it has loaded: the
-  contract `undo()` already has.
-- **Display** draws from peak caches, which are per buffer and never evicted.
-  Sample-level drawing when zoomed far in, the loupe and spectrogram tiles
-  read through the helper and already tolerate a tile arriving late.
+- A piece is the part of one segment that lies in one chunk; its node plays
+  that chunk's AudioBuffer from an offset. Pieces of one segment meet
+  sample-exactly, with the existing `SEAM_GUARD_SAMPLES` rule.
+- Schedule pieces only up to a horizon (proposed 10 s ahead of the audio
+  clock). A timer and each chunk's arrival top it up. Chunks ahead of the
+  horizon are loaded; scheduled ones are pinned until their node ends.
+- Loop and region changes keep their rules and act on the scheduled horizon.
+- **Play from cold audio** waits for the first chunk (milliseconds on the disk
+  measured in stage 1). The transport shows loading past about 150 ms.
+- **Underrun** (a chunk not loaded when its start time arrives): the transport
+  pauses, shows loading and resumes when it lands. It never plays a gap as
+  silence.
+- The scheduler takes a timeline, a clock and an output node. One instance
+  plays today's file into the effect chain; multi-track runs one per track on
+  the same clock.
 
 ### 4.5 Whole-region work
 
@@ -215,8 +195,8 @@ region. Three families:
   whole-file gated RMS alignment, noise-profile learning): accumulate over
   windows read in turn. Most are sums and histograms already; each gets a
   windowed form and a test that it matches the one-shot result exactly.
-- **Applies:** the renderer runs chunk by chunk and writes output chunks
-  straight to the store. `chunkedApply.js` already does this in parallel for
+- **Applies:** the renderer runs window by window and writes the output as a
+  new source, chunk by chunk, straight to the store. `chunkedApply.js` already does this in parallel for
   seven plugins, with run-in and grid rules proven to stitch exactly; it
   assembles the result in memory, and step 5 changes that last part to write
   to disk. Plugins whose state forbids parallel chunks (Tube Saturation,
@@ -233,8 +213,8 @@ region. Three families:
 ### 4.6 Import
 
 `decodeAudioData` cannot stream. For a file that would not fit (the existing
-`checkImport` arithmetic), decode another way and write chunks to disk as they
-come, building peak caches on the way:
+`checkImport` arithmetic), decode another way and write the source's chunks to
+disk as they come, building its peak cache on the way:
 
 - **WAV / AIFF:** parse the header and convert in a worker. `wavDecode.js`
   exists for server results.
@@ -248,8 +228,8 @@ come, building peak caches on the way:
   enough that nobody can tell which path opened a file; step 4 measures the
   difference.
 
-Files that fit keep using `decodeAudioData`, then are chunked on the way into
-the pool. So the common case does not change path.
+Files that fit keep using `decodeAudioData`, and the result is cut into chunks
+as it enters the store. So the common case does not change decoder.
 
 ### 4.7 Failure handling
 
@@ -257,107 +237,113 @@ Stage 1's rules carry over per chunk: nothing leaves memory before its disk
 copy is verified; a full or failed disk stops writes for the visit and the
 editor stays in memory. Stage 2 adds:
 
-- **No disk:** files are not chunked past what fits in memory, and today's
-  import limits apply. Long-file support needs a disk; the refusal message
+- **No disk:** every chunk stays in memory, and today's import limits apply. Long-file support needs a disk; the refusal message
   says so.
 - **Disk fills mid-import or mid-apply:** the operation stops, its partial
   chunks are deleted, the file (or the timeline) is as it was, and a toast
   says storage is full.
-- **A chunk's disk copy is lost:** as stage 1, it is re-decoded from the
-  opened file when we hold it (now: only that chunk's span), else the steps
+- **A chunk's disk copy is lost:** as stage 1, its source is re-decoded from the
+  opened file when we hold it, else the steps
   that need it are dropped with a toast.
 
 ## 5. Build order
 
-Each step ships by itself and leaves the editor working. Steps 1 to 3 remove
-the floor for playing and editing; 4 to 6 remove it for opening, applying and
-saving.
+Each step leaves the editor working and the suite green. Steps 1 to 4 are the
+base multi-track needs; 5 to 7 remove the remaining whole-file allocations and
+do not block it.
 
-1. **Chunked buffers.** Chunking in `poolSet` and `replaceRegionWithBuffer`,
-   `chunkSet` records, autosave and server-job records on chunk ids. The whole
-   active file is still hot, so behaviour is unchanged; the test is that
-   renders, playback, undo, autosave restore and `timelineKey` are
-   bit-identical with chunking on and off. *User-visible gain: none yet.
-   Background files and undo now evict in 20 s pieces rather than whole
-   files, so memory tracks the budget more closely.*
-2. **Rolling playback.** The look-ahead scheduler, pinning, cold seek and
-   underrun handling, still with the whole file hot (so it can never
-   underrun). Then a dev switch that makes only the windows of 4.2 hot, to
-   exercise it. `npm run smoke` gains a pass that plays through cold chunks.
-3. **Windowed hot set and `withRegionAudio`.** The guard test and the wrap of
-   every region reader; edits' promise path. When the guard list is empty the
-   dev switch becomes the default. *Gain: a long file that is already open
-   costs a few chunks of memory while you play and edit it.*
-4. **Streaming import** for WAV, AIFF and FLAC, then MP3 / M4A through
-   WebCodecs. `checkImport` stops refusing what a disk can hold. *Gain: a
-   phone opens an hour-long file.*
-5. **Streaming applies and measurements.** Chunk renderers write to the
-   store; sequential worker renders for the stateful plugins; windowed
-   whole-file measurements. *Gain: whole-file effects on long files.*
-6. **Streaming save, export, share and server upload.** *Gain: the last
-   whole-file allocation is gone.*
+1. **Segments by id.** Remove `seg.sourceBuffer`; every reader goes through
+   the store's accessor; placeholders and the swap are deleted. Still one
+   chunk per source and the whole active file hot, so behaviour is unchanged.
+   The test is the existing suite plus `npm run smoke`.
+2. **Chunked sources.** Source records, sources cut into chunks on entry,
+   `copySamples` across chunk boundaries, playback scheduling one node per
+   piece (still the whole pass at once). Autosave and the spill directory
+   move to chunk files. Test: renders, playback, undo, autosave restore and
+   `timelineKey` are bit-identical to step 1.
+3. **Rolling playback.** The look-ahead scheduler, pinning, cold start and
+   underrun handling, taking a timeline, a clock and an output. The whole file
+   is still hot, so any regression is a scheduling bug and not a loading one.
+4. **Windowed residency.** The windows of 4.3, `withRegionAudio` and its guard
+   test, the promise path for edits; the stage 1 loading states for file
+   switch, undo and clipboards are removed. *A long open file now costs a few
+   chunks while you play and edit it. The multi-track design can start here.*
+5. **Streaming import** for WAV, AIFF and FLAC, then MP3 / M4A through
+   WebCodecs.
+6. **Streaming applies and measurements.**
+7. **Streaming save, export, share and server upload.** A mixdown is this
+   step's render over several timelines.
 
 ## 6. Costs and risks
 
-- **Segment count.** An hour is about 180 segments before any edit.
-  `outputStart` is recalculated from scratch after every edit (a project
-  rule), and several paths scan the segment list per frame. Step 1 measures
-  edit and draw time on a three-hour file (about 500 segments) and adds an
-  index if needed.
+- **Step 1 is wide.** About 60 references in 18 files and the tests that build
+  segments by hand change together. It is mechanical and changes no
+  behaviour, but it cannot be done piecemeal: a segment either holds its
+  buffer or it does not.
+- **Seams inside a segment.** Today a click-free join between two scheduled
+  nodes depends on `SEAM_GUARD_SAMPLES`, found by ear in Chrome. Chunking
+  puts such a join every 11 seconds of every file. Step 2 tests it by
+  rendering the scheduled graph offline and comparing with the source sample
+  for sample, and it needs a listen in Chrome, Firefox and Safari.
 - **Playback regressions.** The scheduler is the most delicate code in the
-  editor. Step 2 changes it while the whole file is still in memory, so any
-  regression is a scheduling bug and not a loading one, and ships it before
-  anything depends on it.
-- **Many small files in OPFS.** Three hours of stereo is about 500 chunk files.
-  Clean-up, quota accounting and the dead-session sweep were written for tens.
-  Step 1 measures them at that count.
+  editor. Step 3 changes it while everything is still in memory.
+- **Many small files in OPFS.** Three hours of stereo is about 1,000 chunk
+  files. Clean-up, quota accounting and the dead-session sweep were written
+  for tens. Step 2 measures them at that count.
 - **Decode parity.** A file opened by the streaming path must sound the same
   as one opened by `decodeAudioData`. MP3 decoder delay and resampler
-  differences are the known traps (the Save dialog hit the first).
+  differences are the known traps.
 - **Browser reach.** OPFS sync access and WebCodecs audio are both recent in
-  Safari and Firefox. Every step keeps a fallback to today's behaviour, and
-  says which limits remain there.
+  Safari and Firefox. Each step keeps a fallback to today's behaviour.
 - **Not measurable in this sandbox:** whether browsers return an evicted
   chunk's memory promptly, and real phone disks. Stage 1's manual protocol
-  has the same gap; it should be run before step 3 becomes the default.
+  has the same gap and should be run before step 4 lands.
 
 ## 7. What gets measured, and when
 
 | Step | Measurement |
 |---|---|
-| 1 | Edit, undo and draw time at 180 and 500 segments; OPFS with 500 files |
-| 2 | Chunk load time on a throttled disk; underruns per hour of playback; loop wrap across a cold boundary |
-| 3 | Memory while playing a three-hour file; time to first sound after a cold seek |
-| 4 | Import time and peak memory per format, against `decodeAudioData`; decoded-sample difference between the two paths |
-| 5 | Whole-file apply time and peak memory, streamed against today's, per plugin; bit-identity of the result |
-| 6 | Save and export time and peak memory per format |
+| 2 | OPFS with 1,000 chunk files; chunk boundaries bit-exact in an offline render of the playback graph; chunk length against load time and file count |
+| 3 | Chunk load time on a throttled disk; underruns per hour of playback; loop wrap across a cold boundary |
+| 4 | Memory while playing a three-hour file; time to first sound from cold; 24 timelines playing from one store (a test harness, no UI) |
+| 5 | Import time and peak memory per format, against `decodeAudioData`; decoded-sample difference between the two paths |
+| 6 | Whole-file apply time and peak memory, streamed against today's, per plugin; bit-identity of the result |
+| 7 | Save and export time and peak memory per format |
 
 ## 8. What this leaves for multi-track
 
-- A store that serves any number of timelines, with residency decided by
-  position windows. A second track adds its own windows.
-- A scheduler that plays a timeline from chunks on a look-ahead. N tracks are
-  N schedulers on one clock, each into its own gain and effect chain, mixed by
-  the audio graph.
-- Region reads and streamed renders that take a segment list, so a mixdown is
-  the same streamed render over a sum of tracks.
+- **A clip can be a segment.** One source and a range, with nothing else
+  attached to it today; the multi-track design adds what a clip needs (name,
+  gain, fades, position on a track).
+- **A store that serves any number of timelines**, with residency by position
+  windows. Each track adds its own; at the proposed chunk length that is
+  about 13 MB per stereo track.
+- **A scheduler per timeline on a shared clock**, each into its own output
+  node, mixed by the audio graph.
+- **Region reads and streamed renders that take a segment list**, so a
+  mixdown is the same streamed render summed over tracks.
+- **Waveforms without audio.** Peak caches are per source, so every track
+  draws while its audio is on disk.
 
-Not provided, and for the multi-track design: the track model in editor
-state, per-track undo, the mixer, latency compensation across tracks' chains,
-and the cost of N live effect chains.
+Not provided, and for the multi-track design: the track and session model in
+editor state, undo across tracks, the mixer, a session file format, recording,
+latency compensation across tracks' effect chains, and the cost of N live
+chains.
 
-## 9. Decisions for the owner
+## 9. Decisions
 
-1. **Option A or Option B** (section 3). Recommended: B, chunked buffers.
-2. **Is the first target the phone or the long desktop file?** It sets the
-   order of steps 4 to 6. As written, import comes first (a phone opening an
-   hour-long file). If whole-file effects on a desktop matter more, step 5
-   moves ahead of step 4.
-3. **Compressed formats on browsers without WebCodecs audio:** keep today's
-   size limit there (recommended), or ship a WASM decoder (more download, more
-   to maintain).
-4. **Plugins with no worker kernel on files past the cap:** refuse with a
-   message until each is converted (recommended), or block long-file support
-   on converting all of them first.
-5. **Chunk length** (about 20 s proposed). Confirmed after step 1's
-   measurements, not by reasoning.
+Settled:
+
+1. **Architecture C** (section 3): segments by id, sources stored in chunks.
+   Owner, December 2026.
+
+Open:
+
+2. **Chunk length.** Proposed 2^19 frames (about 11 s). Shorter means less
+   memory per track and more files; settled by step 2's measurements.
+3. **When the multi-track design starts.** Recommended: after step 4, with
+   steps 5 to 7 following or running alongside.
+4. **Compressed formats on browsers without WebCodecs audio:** keep today's
+   size limit there (recommended), or ship a WASM decoder.
+5. **Plugins with no worker kernel on files past the cap:** refuse with a
+   message until each is converted (recommended), or convert all first.
