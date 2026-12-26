@@ -185,8 +185,10 @@ test('converting a marker is said in words, not a bare glyph', () => {
 test('the slicer names its step buttons and can play one slice', () => {
   const panel = read('../../src/components/panels/SlicerPanel.vue')
   assert.match(panel, /@click="playSlice"/)
-  assert.match(panel, /‹ Extend/)
-  assert.doesNotMatch(panel, /‹ Select/)
+  // The Extend buttons are gone (owner: unclear what they were for); the
+  // { } keys they advertised still work and the panel says so.
+  assert.doesNotMatch(panel, /extendToNextHit|extendToPrevHit/)
+  assert.match(panel, /grow the selection one hit at a time/)
   assert.match(panel, /About \{\{ shown\.tempo \}\} BPM/)
 })
 

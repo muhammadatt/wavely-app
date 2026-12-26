@@ -96,6 +96,8 @@ hits until there are slices; then Export is primary and the button reads
 Re-slice, disabled while the slices match the hits; Re-slice is primary again
 once a setting or an edit moves the hits (matched within 25 ms, since a
 committed edge snaps to a zero crossing).
+The ‹ Extend / Extend › buttons were REMOVED from the panel (owner); the
+`{` `}` keys still extend the selection hit by hit.
 Find silences MOVED OUT of Markers into its own rail tool, **Remove Silences**
 (Edit → Arrange, `remove-silences`, dev; `RemoveSilencesPanel.vue`; owner,
 December 2026): it deletes pauses, an edit, and only shared the phrase

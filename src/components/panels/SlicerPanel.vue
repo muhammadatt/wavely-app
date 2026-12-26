@@ -47,7 +47,7 @@ watch(hasFile, (has) => { if (!has) shown.value = null })
 // Stepping is NOT slicing — it marks nothing. The buttons exist so the keys
 // are findable; the gesture is meant to be done from the keyboard.
 const {
-  finding, nextHit, prevHit, extendToNextHit, extendToPrevHit, playSlice,
+  finding, nextHit, prevHit, playSlice,
 } = useTransientNav()
 
 // Collapsed by default. The detector is calibrated to its own material and the
@@ -144,7 +144,7 @@ const showSettings = ref(false)
         <span class="sl-caption">Step through the hits</span>
         <div class="sl-step">
           <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
-            title="Move the playhead to the previous hit ( [ )" @click="prevHit">
+            title="Move the playhead to the previous hit ( [ ). { extends the selection back to it." @click="prevHit">
             ‹ Prev
           </BaseButton>
           <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
@@ -152,24 +152,14 @@ const showSettings = ref(false)
             ▶ Play
           </BaseButton>
           <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
-            title="Move the playhead to the next hit ( ] )" @click="nextHit">
+            title="Move the playhead to the next hit ( ] ). } extends the selection to it." @click="nextHit">
             Next ›
           </BaseButton>
         </div>
 
-        <span class="sl-caption sl-caption--gap">Grow the selection</span>
-        <div class="sl-pair">
-          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
-            title="Extend the selection back to the previous hit" @click="extendToPrevHit">
-            ‹ Extend <span class="sl-key">{</span>
-          </BaseButton>
-          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || finding"
-            title="Extend the selection to the next hit" @click="extendToNextHit">
-            Extend › <span class="sl-key">}</span>
-          </BaseButton>
-        </div>
         <p class="sl-note">
           Step and play to check the hits before slicing. Marks nothing.
+          <span class="sl-key">{</span> and <span class="sl-key">}</span> grow the selection one hit at a time.
         </p>
       </div>
 
@@ -202,8 +192,7 @@ const showSettings = ref(false)
   font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
   color: rgba(255, 255, 255, .42);
 }
-.sl-caption--gap { margin-top: 6px; }
-.sl-pair, .sl-step { display: flex; gap: 6px; }
+.sl-step { display: flex; gap: 6px; }
 .sl-step > * { flex: 1; min-width: 0; }
 
 .sl-key {
@@ -261,6 +250,4 @@ const showSettings = ref(false)
   font-family: 'JetBrains Mono', monospace; font-size: 11px;
   color: rgba(255, 255, 255, .6);
 }
-/* BaseButton does the look (see MarkersPanel). Only layout here. */
-.sl-pair > * { flex: 1; min-width: 0; }
 </style>
