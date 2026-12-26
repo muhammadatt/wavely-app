@@ -1,0 +1,133 @@
+/**
+ * When cold audio leaves memory (design: docs/disk-backed-audio.md, section 5).
+ *
+ * The buffer store can write a buffer to disk and drop it from memory; this
+ * decides WHEN, from two facts the editor supplies: which buffers are hot
+ * (must stay in memory) and how many resident bytes the device should hold.
+ *
+ *   under half the budget   nothing happens: no disk, no worker, no files.
+ *                           A session of a few short files never touches it.
+ *   past half the budget    WRITE-BEHIND: cold buffers are copied to disk one
+ *                           at a time, oldest first, and stay in memory.
+ *   past the budget         cold buffers are evicted, least recently hot
+ *                           first, until it fits. One already on disk is
+ *                           dropped at once.
+ *
+ * Lazy on purpose (owner, December 2026): switching between two chapters on a
+ * desktop with memory to spare stays instant, since nothing was evicted.
+ *
+ * The disk is opened on first need, never before. No framework import.
+ */
+
+/** Write-behind starts at this share of the resident budget. Reasoned, not measured. */
+export const WRITE_BEHIND_SHARE = 0.5
+
+/**
+ * @param {object} options
+ * @param {object} options.store            a buffer store (bufferStore.js)
+ * @param {() => Iterable<string>} options.hotIds   the buffers that must stay in memory now
+ * @param {number} options.budgetBytes      resident bytes to stay under
+ * @param {() => Promise<object|null>} [options.openDisk]  opens the store's disk; null when there is none
+ * @param {(fn: () => void) => void} [options.defer]  runs `fn` soon, off the caller's stack
+ * @param {(state: 'full'|'failed') => void} [options.onDiskTrouble]  called once when writes stop
+ */
+export function createResidency({
+  store, hotIds, budgetBytes, openDisk = async () => null,
+  defer = fn => setTimeout(fn, 0), onDiskTrouble = () => {},
+}) {
+  let budget = budgetBytes
+  let diskAsked = false
+  let scheduled = false
+  let running = null
+  let again = false
+  let troubleTold = false
+  store.setBudget(budget)
+
+  /** Tell the store what is hot. Synchronous: call it the moment the answer changes. */
+  function syncHot() {
+    const hot = new Set(hotIds())
+    store.setHot(hot)
+    return hot
+  }
+
+  async function ensureDisk() {
+    if (store.stats.diskState !== 'unavailable') return true
+    if (diskAsked) return false
+    diskAsked = true
+    let disk = null
+    try { disk = await openDisk() } catch (err) { console.warn('Audio disk cache unavailable:', err) }
+    // Attached meanwhile by someone else (a test, the dev hook).
+    if (store.stats.diskState !== 'unavailable') return true
+    if (!disk) return false
+    store.attachDisk(disk)
+    return true
+  }
+
+  function noteTrouble() {
+    const state = store.stats.diskState
+    if (troubleTold || (state !== 'full' && state !== 'failed')) return
+    troubleTold = true
+    onDiskTrouble(state)
+  }
+
+  async function pass({ force = false } = {}) {
+    syncHot()
+    if (!Number.isFinite(budget) && !force) return
+    if (!force && store.stats.residentBytes <= budget * WRITE_BEHIND_SHARE) return
+    if (!(await ensureDisk())) return
+
+    // Write-behind, one buffer at a time. What is cold is asked again before
+    // each write: the user may have switched to that file meanwhile.
+    for (;;) {
+      if (store.stats.diskState !== 'ok') break
+      const next = store.ids()
+        .map(id => store.meta(id))
+        .find(m => m && m.resident && !m.onDisk && !m.hot && m.pins === 0 && !m.lost)
+      if (!next) break
+      if (!(await store.persist([next.id]))) break
+    }
+    noteTrouble()
+
+    if (force) await store.evict(store.ids().filter(id => !store.isHot(id)))
+    else await store.trim()
+    noteTrouble()
+  }
+
+  /** Run a pass now (after any pass already running). Resolves when it is done. */
+  function run(options) {
+    if (running) {
+      again = true
+      return running
+    }
+    running = (async () => {
+      do {
+        again = false
+        try { await pass(options) } catch (err) { console.warn('Audio disk cache pass failed:', err) }
+      } while (again)
+    })().finally(() => { running = null })
+    return running
+  }
+
+  return {
+    syncHot,
+    run,
+    /** Something changed (a file opened, an edit, a switch): run a pass soon. */
+    refresh() {
+      if (scheduled) return
+      scheduled = true
+      defer(() => {
+        scheduled = false
+        run()
+      })
+    },
+    /** Evict everything cold whatever the budget. For tests and the dev hook. */
+    evictCold: () => run({ force: true }),
+    /** Resolves when no pass is running or scheduled to follow one. */
+    settled: async () => { while (running) await running },
+    setBudget(bytes) {
+      budget = bytes
+      store.setBudget(bytes)
+    },
+    get budgetBytes() { return budget },
+  }
+}

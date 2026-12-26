@@ -253,7 +253,8 @@ function commitRename() {
         class="tab group relative flex items-center gap-[6px] pl-[11px] pr-[4px] rounded-t-[8px] cursor-pointer select-none transition-colors shrink-0 overflow-hidden outline-none"
         :class="doc.id === appState.activeDocumentId ? 'tab-active' : 'tab-idle'"
         :style="{ width: `${tabWidth}px` }"
-        :title="doc.name"
+        :title="doc.id === appState.loadingDocumentId ? `Loading ${doc.name}…` : doc.name"
+        :aria-busy="doc.id === appState.loadingDocumentId ? 'true' : undefined"
         @mousedown="onTabMouseDown"
         @click="setActiveDocument(doc.id)"
         @dblclick.stop="startRename(doc)"
@@ -305,6 +306,9 @@ function commitRename() {
           style="background:linear-gradient(90deg,#35d3e6,#e0b84a)"
           :style="{ width: `${(doc.processingProgress || 0) * 100}%` }"
         ></div>
+        <!-- Its audio is coming back from disk; the switch follows (a moving
+             hairline: the load reports no fraction). -->
+        <div v-else-if="doc.id === appState.loadingDocumentId" class="tab-loading"></div>
       </div>
 
       <!-- Overflow chip -->
@@ -415,6 +419,23 @@ function commitRename() {
 </template>
 
 <style scoped>
+.tab-loading {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  width: 40%;
+  background: #35d3e6;
+  animation: tab-loading 1s ease-in-out infinite alternate;
+}
+@keyframes tab-loading {
+  from { transform: translateX(0); }
+  to { transform: translateX(150%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-loading { animation: none; width: 100%; opacity: .6; }
+}
+
 /* The last row of the chrome: the one hairline between the chrome and the
    workspace is drawn here, as an inset shadow — the active tab's opaque fill
    paints over it, so that tab opens into the waveform area below the way a

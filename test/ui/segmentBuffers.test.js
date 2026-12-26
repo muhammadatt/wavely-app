@@ -15,7 +15,7 @@ import {
 import { audioSegment, cloneSegments, getTimelineDuration, splitSegmentsAtTime } from '../../src/audio/operations.js'
 import { EvictedBufferError } from '../../src/platform/bufferStore.js'
 import { openSpillStore } from '../../src/platform/spillStore.js'
-import { useEditorState } from '../../src/composables/useEditorState.js'
+import { useEditorState, setResidentBudgetBytes } from '../../src/composables/useEditorState.js'
 import { createFakeOrigin, createFakeBuffer, fakeAudioBuffer } from '../helpers/fakeOpfs.js'
 
 // The store makes an AudioBuffer when it loads one back; Node has none.
@@ -98,16 +98,16 @@ test('hot buffers: the active timeline, files processing, its newest undo and re
 
 // ── In the editor ───────────────────────────────────────────────────────────
 
-test('the editor: evicted audio becomes placeholders in timelines, undo steps and clipboards, and comes back', async () => {
+test('the editor: another file\'s audio goes to disk, and switching to it waits for the load', async () => {
   const editor = useEditorState()
   const store = editor.bufferStore
   const tab = createFakeOrigin().openTab()
-  store.attachDisk(await openSpillStore({ sessionId: 'editor', nav: tab.nav, createWorker: tab.createWorker }))
+  const disk = await openSpillStore({ sessionId: 'editor', nav: tab.nav, createWorker: tab.createWorker })
+  store.attachDisk(disk)
 
   const rate = 48000
   const make = seed => fakeAudioBuffer(rate, 1, rate, (c, i) => seed + i / rate)
-  const bufA = make(1)
-  const a = editor.createDocument('a.wav', bufA)
+  const a = editor.createDocument('a.wav', make(1))
   const idA2 = editor.replaceRegion(0, 1, make(2), 'first apply')
   const idA3 = editor.replaceRegion(0, 1, make(3), 'second apply')
   editor.setSelection(0.25, 0.75)
@@ -115,64 +115,98 @@ test('the editor: evicted audio becomes placeholders in timelines, undo steps an
   const b = editor.createDocument('b.wav', make(9))
   const docA = editor.getDocument(a.docId)
   const docB = editor.getDocument(b.docId)
+  const { appState } = editor
 
   // File A is in the background: only its audio on the clipboard must stay.
-  const hot = editor.hotBufferIds()
-  assert.deepEqual([...hot].sort(), [idA3, b.bufferId].sort())
-  store.setHot(hot)
-  const cold = store.ids().filter(id => !hot.has(id))
-  assert.deepEqual(cold.sort(), [a.bufferId, idA2].sort())
-  assert.equal(await store.persist(cold), true)
+  assert.deepEqual([...editor.hotBufferIds()].sort(), [idA3, b.bufferId].sort())
+  const cold = [a.bufferId, idA2].sort()
+
+  // Under the budget nothing leaves memory, and nothing is written.
+  await editor.residency.run()
+  assert.equal(evictedBufferIds(editor.allSegmentLists()).size, 0)
+  assert.equal(store.stats.diskBytes, 0)
+
+  // Forced: A's undo steps go; its timeline plays the clipboard's buffer.
   const before = editor.poolBytes.value
-  assert.deepEqual((await store.evict(cold)).sort(), cold.sort())
+  await editor.residency.evictCold()
   assert.equal(before - editor.poolBytes.value, 2 * rate * 4)
-
-  // The timelines play buffers still in memory; the undo steps do not.
   assert.equal(evictedBufferIds([docA.segments, docB.segments]).size, 0)
-  assert.deepEqual([...evictedBufferIds(editor.allSegmentLists())].sort(), cold.sort())
+  assert.deepEqual([...evictedBufferIds(editor.allSegmentLists())].sort(), cold)
   assert.equal(editor.bufferPool.get(a.bufferId).evicted, true)
+  assert.throws(() => editor.bufferPool.get(a.bufferId).getChannelData(0), EvictedBufferError)
 
-  // Undo on the background file once it is active: the step it lands on is cold.
-  editor.setActiveDocument(a.docId)
-  editor.undo()
-  const [seg] = docA.segments
-  assert.equal(seg.sourceBufferId, idA2)
-  assert.equal(seg.sourceBuffer.evicted, true)
-  assert.equal(getTimelineDuration(docA.segments), 1)
-  assert.equal(seg.sourceBuffer.sampleRate, rate)
-  assert.throws(() => seg.sourceBuffer.getChannelData(0), EvictedBufferError)
-  // What undo put on the redo stack plays the buffer that stayed in memory.
-  assert.equal(evictedBufferIds(editor.allSegmentLists()).has(idA3), false)
-
-  // Loaded: the timeline (a reactive list) and the undo step get real audio.
-  await store.ensureResident([idA2])
-  const live = docA.segments[0].sourceBuffer
-  assert.equal(live.evicted, undefined)
-  // (Vue wraps this stand-in buffer, a plain object; a real AudioBuffer is left as it is.)
-  assert.equal(live.getChannelData(0), store.resident(idA2).getChannelData(0))
-  assert.ok(Math.abs(live.getChannelData(0)[100] - (2 + 100 / rate)) < 1e-6)
-  assert.deepEqual([...evictedBufferIds(editor.allSegmentLists())], [a.bufferId])
-
-  // The oldest step, still cold, loads when asked and plays the original.
-  await store.ensureResident([a.bufferId])
-  editor.undo()
-  assert.equal(docA.segments[0].sourceBufferId, a.bufferId)
-  assert.ok(Math.abs(docA.segments[0].sourceBuffer.getChannelData(0)[100] - (1 + 100 / rate)) < 1e-6)
+  // Switching to A waits for its history: B stays active meanwhile.
+  const switching = editor.setActiveDocument(a.docId)
+  assert.equal(typeof switching.then, 'function')
+  assert.equal(appState.activeDocumentId, b.docId)
+  assert.equal(appState.loadingDocumentId, a.docId)
+  assert.equal(editor.loadingDocument.value.name, 'a.wav')
+  assert.equal(await switching, true)
+  assert.equal(appState.activeDocumentId, a.docId)
+  assert.equal(appState.loadingDocumentId, null)
   assert.equal(evictedBufferIds(editor.allSegmentLists()).size, 0)
 
-  // A clipboard evicted while another is current is a placeholder too, and a
-  // paste of the current one is unaffected.
-  editor.redo(); editor.redo()
-  editor.setSelection(0, 0.5)
-  editor.performCopy() // a second clip of A3: both clips play it
-  store.setHot(new Set())
-  assert.equal(await store.persist([idA2]), true)
-  assert.deepEqual(await store.evict([idA2]), [idA2])
-  assert.equal(editor.performPaste(1), true)
-  assert.equal(evictedBufferIds([docA.segments]).size, 0)
+  // Undo is synchronous again, onto real audio.
+  editor.undo()
+  assert.equal(docA.segments[0].sourceBufferId, idA2)
+  // (Vue wraps this stand-in buffer, a plain object; a real AudioBuffer is left as it is.)
+  assert.equal(docA.segments[0].sourceBuffer.getChannelData(0), store.resident(idA2).getChannelData(0))
+  assert.ok(Math.abs(docA.segments[0].sourceBuffer.getChannelData(0)[100] - (2 + 100 / rate)) < 1e-6)
+  assert.equal(getTimelineDuration(docA.segments), 1)
+  editor.redo()
+
+  // With everything in memory a switch is immediate.
+  assert.equal(editor.setActiveDocument(b.docId), true)
+  assert.equal(appState.activeDocumentId, b.docId)
+
+  // Over the resident budget, the same audio leaves by itself.
+  const prevBudget = setResidentBudgetBytes(2 * rate * 4)
+  await editor.residency.run()
+  assert.deepEqual([...evictedBufferIds(editor.allSegmentLists())].sort(), cold)
+  setResidentBudgetBytes(prevBudget)
+
+  // A switch abandoned for another file never lands.
+  const abandoned = editor.setActiveDocument(a.docId)
+  assert.equal(appState.loadingDocumentId, a.docId)
+  assert.equal(editor.setActiveDocument(b.docId), true)
+  assert.equal(appState.loadingDocumentId, null)
+  assert.equal(await abandoned, false)
+  assert.equal(appState.activeDocumentId, b.docId)
+
+  // A job on the background file holds its timeline in memory until it lets go.
+  editor.clearClips?.()
+  appState.clips.splice(0)
+  appState.clipId = null
+  await editor.residency.evictCold()
+  assert.equal(docA.segments[0].sourceBuffer.evicted, true)
+  const release = await editor.holdDocumentAudio(a.docId, 'test')
+  assert.equal(docA.segments[0].sourceBuffer.evicted, undefined)
+  await editor.residency.evictCold()
+  assert.equal(docA.segments[0].sourceBuffer.evicted, undefined)
+  release()
+  await editor.residency.evictCold()
+  assert.equal(docA.segments[0].sourceBuffer.evicted, true)
+
+  // Closing the active file: no file is active until the next one has loaded.
+  editor.closeDocument(b.docId)
+  assert.equal(appState.activeDocumentId, null)
+  assert.equal(appState.loadingDocumentId, a.docId)
+  assert.equal(await editor.setActiveDocument(a.docId), true)
+  assert.equal(appState.activeDocumentId, a.docId)
+  assert.equal(evictedBufferIds(editor.allSegmentLists()).size, 0)
+
+  // A disk copy that has gone missing: the switch fails and says so.
+  const c = editor.createDocument('c.wav', make(5))
+  await editor.residency.evictCold()
+  assert.equal(docA.segments[0].sourceBuffer.evicted, true)
+  await disk.remove(idA3)
+  const toasts = appState.toasts.length
+  assert.equal(await editor.setActiveDocument(a.docId), false)
+  assert.equal(appState.activeDocumentId, c.docId)
+  assert.equal(appState.loadingDocumentId, null)
+  assert.match(appState.toasts[toasts].message, /Couldn't open a\.wav/)
 
   editor.closeDocument(a.docId)
-  editor.closeDocument(b.docId)
-  editor.clearClips?.()
+  editor.closeDocument(c.docId)
   tab.close()
 })

@@ -21,6 +21,7 @@ import { useBackDismiss } from '../../ui/backDismiss.js'
 const {
   state, documents, activeDoc, undo, redo, canUndo, canRedo, hasFile,
   documentHasUnsavedWork, totalDuration,
+  loadingDocument,
 } = useEditorState()
 const { promptForFiles } = useFileImport()
 const { saveDocument, saveDocumentAs, isSaving } = useFileSave()
@@ -89,7 +90,7 @@ useBackDismiss(() => {
         <svg viewBox="0 0 24 24" class="m-chev" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
         <span v-if="fileCount > 1" class="m-count">{{ position }}/{{ fileCount }}</span>
       </span>
-      <span class="m-file-meta">{{ meta }}</span>
+      <span class="m-file-meta" :aria-busy="loadingDocument ? 'true' : undefined">{{ loadingDocument ? `Loading ${loadingDocument.name}…` : meta }}</span>
     </button>
     <div v-else class="m-brand">
       <img src="/crisp-fm-logo.png" alt="crisp.fm" class="h-[20px] w-auto" draggable="false" />

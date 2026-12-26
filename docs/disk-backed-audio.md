@@ -1,9 +1,10 @@
 # Disk-backed audio — stage 1 design and the buffer store interface
 
-> Status: steps 1 to 3 of section 8 BUILT (December 2026): the buffer store
-> (`src/platform/bufferStore.js`) and its disk (`src/platform/spillStore.js`),
-> tested in Node and in Chromium. The editor still runs it with NO disk
-> attached, so nothing a user does has changed. Steps 4 to 6 are design only.
+> Status: steps 1 to 4 of section 8 BUILT (December 2026). The editor now
+> moves OTHER files' audio (their timelines and their undo history) to disk
+> when memory runs short, and loads it back when you switch to them. Undo
+> steps of the active file and clipboards still stay in memory (step 5), and
+> the import check still counts memory as before (step 6).
 
 ---
 
@@ -340,14 +341,69 @@ anything depends on it.
      loads everything back BEFORE switching to the cold file or undoing into
      a cold step: doing those without the load is exactly what steps 4 and 5
      build.
-4. **Background files cold**: asynchronous file switch with its loading state,
-   `pin` around save, export, autosave and server-job landing.
+4. **DONE. Background files cold.** `src/platform/residency.js` (the policy:
+   lazy disk, write-behind, eviction under the budget), wired in
+   `useEditorState` (`residency`, `loadBuffers`, `holdBuffers`,
+   `holdDocumentAudio`, the asynchronous `setActiveDocument`). Tests:
+   `test/ui/residency.test.js`, `test/ui/segmentBuffers.test.js`; the smoke
+   "Cold buffers" pass now clicks the cold file's tab with nothing loaded by
+   hand. As built:
+   - **What is cold is other files only.** `hotBufferIds` is called with
+     `historyReach: 'all'` and `clipReach: 'all'`: every undo and redo step of
+     the active file and every clipboard stay in memory, because undo and
+     choosing a clipboard are still synchronous. Another file's timeline AND
+     history can leave. Step 5 narrows both to the design's rule.
+   - **Nothing happens under half the resident budget** (the budget is half of
+     `memoryBudget()`: 512 MiB on a phone that reports no memory, 2 GiB on a
+     desktop). No spill directory, lock or worker is created until then. Past
+     half, cold buffers are written behind, one at a time; past the budget
+     they are evicted, least recently hot first. A pass runs after a buffer
+     is added, a file is activated or closed, and processing ends.
+   - **Switching files.** `setActiveDocument` is synchronous, as before, when
+     the file's timeline and history are in memory. Otherwise the current
+     file stays active and usable, `appState.loadingDocumentId` names the one
+     on its way (a moving hairline on its tab; the phone header says
+     "Loading name…"), and the switch happens when the audio is back. It
+     returns `true`, or a promise of whether the file became active.
+     Switching anywhere else abandons the load. Closing the active file when
+     the next one is cold leaves NO file active while it loads
+     (`FileLoading.vue` stands in for the empty state).
+   - **A buffer is hot from `put` until the next `setHot`** (the store's
+     `hotOnPut` option, which the editor sets): an apply puts its output a
+     moment before the timeline plays it, and an eviction already under way
+     must not take it in between. `startProcessing` and activation tell the
+     store what is hot synchronously.
+   - **Pins.** Save and export hold the file's timeline (`holdDocumentAudio`)
+     for the render, so a bulk export has one background file in memory at a
+     time. A resumed server job holds the file it lands on. Autosave does
+     not pin: a cold buffer it has not stored yet is copied from the store's
+     `read`, a chunk at a time (`sessionStore.writePcmFrom`).
+   - **A missing disk copy.** The buffer is decoded again from the file it
+     was opened from when we still hold that file and the decode has the same
+     shape. Otherwise the switch (or save, or export) fails and says so; the
+     file stays in its tab. NOT built: the error state offering autosave's
+     recovery copy, and dropping lost undo steps (section 6, row 4).
+   - **A full or failing disk** is logged, with no toast: nothing the user
+     can act on changes, the audio stays in memory, and undo already trims by
+     memory. Section 6 planned a toast; revisit with step 5, where the disk
+     starts to decide how much undo is kept.
+   - Dead tabs' spill directories are deleted 4 s after the editor mounts
+     (`removeDeadSpillSessions`), without opening a store.
+   - Not covered by a test: autosave's disk-to-disk copy, the re-decode of a
+     lost buffer (Node has no decoder), and a real eviction under memory
+     pressure in a browser (the smoke pass forces one through the dev hook).
+   - Known gap: a measurement or spectrogram tile still running for the file
+     you just left reads that file's segments. If the store evicts them
+     before it finishes, it throws `EvictedBufferError` (logged, nothing
+     committed). It needs memory pressure at that moment; pin there if it
+     shows up.
 5. **Undo and clipboards cold**: asynchronous undo for non-resident steps,
    background load of the next step, disk-based history budget.
 6. **Import check on hot bytes**, and the dev-build pool readout in the Files
    panel extended to show resident and disk bytes.
 
-Steps 1 to 3 ship nothing visible. Step 4 and step 5 can ship separately.
+Steps 1 to 3 shipped nothing visible. Step 4 is the first that changes what
+the editor does. Step 5 can ship separately.
 
 ## 9. Measurements
 

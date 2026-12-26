@@ -114,24 +114,45 @@ export async function openSpillStore({ sessionId, nav = globalThis.navigator, cr
     },
 
     /** Delete the directories of tabs that are gone. Resolves the session ids removed. */
-    async removeDeadSessions() {
-      const held = new Set(((await nav.locks.query()).held ?? []).map(l => l.name))
-      const dead = []
-      for await (const [name, handle] of root.entries()) {
-        if (name === sessionId || held.has(LOCK_PREFIX + name)) continue
-        dead.push([name, handle.kind])
-      }
-      const removed = []
-      for (const [name] of dead) {
-        try {
-          await root.removeEntry(name, { recursive: true })
-          removed.push(name)
-        } catch { /* in use or already gone: the next start tries again */ }
-      }
-      return removed
+    removeDeadSessions() {
+      return removeDead(root, nav, sessionId)
     },
   }
 
   await store.removeDeadSessions().catch(() => {})
   return store
+}
+
+async function removeDead(root, nav, ownSessionId = null) {
+  const held = new Set(((await nav.locks.query()).held ?? []).map(l => l.name))
+  const dead = []
+  for await (const [name] of root.entries()) {
+    if (name === ownSessionId || held.has(LOCK_PREFIX + name)) continue
+    dead.push(name)
+  }
+  const removed = []
+  for (const name of dead) {
+    try {
+      await root.removeEntry(name, { recursive: true })
+      removed.push(name)
+    } catch { /* in use or already gone: the next start tries again */ }
+  }
+  return removed
+}
+
+/**
+ * Delete what closed tabs left behind, WITHOUT opening a store of this tab's
+ * own: the editor opens its disk only once memory runs short, and a crashed
+ * tab's audio must not wait for that. Creates nothing. Resolves the session
+ * ids removed (none when there is no spill directory or no support).
+ */
+export async function removeDeadSpillSessions({ nav = globalThis.navigator } = {}) {
+  if (!spillStoreSupported(nav, true)) return []
+  try {
+    const top = await nav.storage.getDirectory()
+    const root = await top.getDirectoryHandle(SPILL_ROOT)
+    return await removeDead(root, nav)
+  } catch {
+    return [] // no spill directory yet, or storage refused
+  }
 }

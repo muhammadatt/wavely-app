@@ -34,7 +34,7 @@ const isExporting = ref(false)
 const exportProgress = ref({ done: 0, total: 0 })
 
 export function useExport() {
-  const { showToast } = useEditorState()
+  const { showToast, holdDocumentAudio } = useEditorState()
 
   /**
    * Render `docs` and deliver them.
@@ -61,7 +61,11 @@ export function useExport() {
         // paints — the timeline render is synchronous and would otherwise
         // freeze the UI solid until every file was done.
         await new Promise(r => setTimeout(r, 0))
+        // One file's audio in memory at a time: a file in another tab is
+        // loaded from disk for its render and let go again after it.
+        let release = () => {}
         try {
+          release = await holdDocumentAudio(doc.id, 'export')
           const file = await renderTimelineForSave(
             doc.segments, doc.currentFile.sampleRate, doc.currentFile.channels,
             exportSettingsFor(doc),
@@ -71,6 +75,8 @@ export function useExport() {
         } catch (err) {
           console.error(`Failed to render ${doc.name}:`, err)
           failed.push(doc.name)
+        } finally {
+          release()
         }
         exportProgress.value = { done: i + 1, total: docs.length }
       }

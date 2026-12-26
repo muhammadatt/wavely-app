@@ -98,8 +98,13 @@ const defaultCreateBuffer = ({ length, numberOfChannels, sampleRate }) =>
  * @param {object|null} [options.disk]  a spill store (write / read / size / remove), or null for RAM only
  * @param {number} [options.budgetBytes]  resident bytes `trim` and loads try to stay under
  * @param {Function} [options.createBuffer]  ({ length, numberOfChannels, sampleRate }) → an empty buffer
+ * @param {boolean} [options.hotOnPut]  a buffer counts as hot from `put` until the next `setHot`.
+ *   The editor sets it: a buffer is put a moment before the timeline that plays
+ *   it is, and an eviction already under way must not take it in between.
  */
-export function createBufferStore({ disk = null, budgetBytes = Infinity, createBuffer = defaultCreateBuffer } = {}) {
+export function createBufferStore({
+  disk = null, budgetBytes = Infinity, createBuffer = defaultCreateBuffer, hotOnPut = false,
+} = {}) {
   /** id → entry */
   const entries = new Map()
   let hot = new Set()
@@ -296,6 +301,7 @@ export function createBufferStore({ disk = null, budgetBytes = Infinity, createB
       const after = prev ? retire(prev) : undefined
       const entry = newEntry(id, buffer, after)
       entries.set(id, entry)
+      if (hotOnPut) hot.add(id)
       account({ resident: entry.meta.bytes, count: 1 })
     },
 

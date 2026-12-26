@@ -654,14 +654,16 @@ try {
   }
 
   /**
-   * COLD BUFFERS (docs/disk-backed-audio.md, step 3). The editor never moves
-   * audio out of memory by itself yet, so the dev hook does it: everything the
+   * COLD BUFFERS (docs/disk-backed-audio.md, steps 3 and 4). The editor moves
+   * another file's audio out of memory only when memory runs short, which a
+   * smoke file never causes, so the dev hook forces it: everything the
    * residency policy calls cold goes to disk — here the first file, now in the
    * background, with its undo steps — and every segment playing it holds a
    * placeholder. Then the editor is driven on the second file. ANY read of a
    * placeholder's samples throws EvictedBufferError, which lands in `errors`:
    * that is code touching background audio without loading or pinning it.
-   * Loaded back, the first file must play and undo as if nothing had happened.
+   * Then the first file's tab is clicked: its audio must load and the switch
+   * follow, and it must play and undo as if nothing had happened.
    */
   {
     const before = errors.length
@@ -695,11 +697,13 @@ try {
       const still = await hook(() => window.__wavelyBuffers.placeholders().length)
       if (still !== out.evicted.length) why.push(`${out.evicted.length - still} buffer(s) came back unasked; `)
 
-      // Back in memory, then the first file itself.
-      try { await hook(() => window.__wavelyBuffers.load()) } catch (err) { why.push(`loading back failed: ${err.message.slice(0, 160)}; `) }
+      // The first file itself: clicking its tab loads its audio from disk and
+      // then switches, with nothing loaded by hand.
+      const firstTab = page.locator('[role="tab"][title*="wavely-panel-smoke"]').first()
+      await firstTab.click(); await page.waitForTimeout(1500)
+      if ((await firstTab.getAttribute('aria-selected')) !== 'true') why.push('clicking the cold file\'s tab did not switch to it; ')
       const left = await hook(() => window.__wavelyBuffers.placeholders().length)
-      if (left) why.push(`${left} buffer(s) still placeholders after loading; `)
-      await page.locator('[role="tab"][title^="wavely-panel-smoke"]').first().click(); await page.waitForTimeout(1200)
+      if (left) why.push(`${left} buffer(s) still placeholders after switching to their file; `)
       await key('Space', 700); await key('Space')
       await key('Control+z', 700); await key('Control+z', 700)
       await key('Space', 700); await key('Space')

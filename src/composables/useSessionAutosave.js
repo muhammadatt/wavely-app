@@ -188,6 +188,12 @@ export function useSessionAutosave() {
       }
     }
     try {
+      // Moved to disk by the buffer store (another tab's file): copied from
+      // there a chunk at a time, never loaded back whole.
+      if (buffer.evicted) {
+        const meta = editor.bufferStore.meta(id)
+        return await store.writePcmFrom(id, meta, (c, start, n) => editor.bufferStore.read(id, c, start, n))
+      }
       return await store.writePcm(id, buffer)
     } catch (err) {
       if (err?.name === 'QuotaExceededError') throw err

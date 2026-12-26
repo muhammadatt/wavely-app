@@ -41,6 +41,14 @@ export function installEditorShell() {
     dropMarker, editBlockedByProcessing,
   } = useEditorState()
 
+  // Audio that tabs closed earlier (or crashed) had moved to disk is worth
+  // nothing without them: clear it out, without opening a disk of our own.
+  onMounted(() => {
+    setTimeout(() => {
+      import('../platform/spillStore.js').then(m => m.removeDeadSpillSessions()).catch(() => {})
+    }, 4000)
+  })
+
   // `]` / `[` step by hit; `}` / `{` extend the selection to one.
   const { nextHit, prevHit, extendToNextHit, extendToPrevHit } = useTransientNav()
   installPerFilePluginSettings()

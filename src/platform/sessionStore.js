@@ -84,6 +84,26 @@ export async function openSessionStore({ sessionId, nav = globalThis.navigator }
       return { kind: 'pcm', sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels, length: buffer.length }
     },
 
+    /**
+     * The same file as writePcm, for a buffer whose samples are not in memory:
+     * `read(channel, start, length)` resolves that stretch of one channel
+     * (the buffer store's `read`), so the audio goes disk to disk a chunk at a
+     * time and is never loaded whole.
+     */
+    async writePcmFrom(id, { sampleRate, channels, length }, read) {
+      const per = CHUNK_BYTES / 4
+      async function* chunks() {
+        for (let c = 0; c < channels; c++) {
+          for (let i = 0; i < length; i += per) {
+            const data = await read(c, i, Math.min(per, length - i))
+            yield data.buffer.byteLength === data.byteLength ? data.buffer : data.slice().buffer
+          }
+        }
+      }
+      await writeChunks(bufferPath(id, 'pcm'), chunks())
+      return { kind: 'pcm', sampleRate, channels, length }
+    },
+
     /** Write this tab's manifest to the slot the last write did not use. */
     async writeManifest(manifest) {
       const slot = manifestSlot === 0 ? 'a' : 'b'
