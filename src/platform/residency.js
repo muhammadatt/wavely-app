@@ -40,6 +40,8 @@ export function createResidency({
   let scheduled = false
   let running = null
   let again = false
+  // Whether the next pass must evict everything cold (see `run`).
+  let forceNext = false
   let troubleTold = false
   store.setBudget(budget)
 
@@ -93,16 +95,29 @@ export function createResidency({
     noteTrouble()
   }
 
-  /** Run a pass now (after any pass already running). Resolves when it is done. */
-  function run(options) {
+  /**
+   * Run a pass now (after any pass already running). Resolves when it is done.
+   *
+   * ⚠ A FORCED REQUEST THAT ARRIVES MID-PASS MUST STAY FORCED. The pass that
+   * follows is run with what was asked for WHILE the first one ran, never with
+   * the first caller's options: the import check's `evictCold` usually lands
+   * during a write-behind pass (opening a file is what starts one), and a
+   * follow-up that forgot `force` resolved with every cold buffer still in
+   * memory. Nor does a plain `refresh` behind a forced pass force a second one.
+   */
+  function run({ force = false } = {}) {
     if (running) {
       again = true
+      forceNext ||= force
       return running
     }
+    forceNext = force
     running = (async () => {
       do {
         again = false
-        try { await pass(options) } catch (err) { console.warn('Audio disk cache pass failed:', err) }
+        const forced = forceNext
+        forceNext = false
+        try { await pass({ force: forced }) } catch (err) { console.warn('Audio disk cache pass failed:', err) }
       } while (again)
     })().finally(() => { running = null })
     return running
@@ -120,7 +135,7 @@ export function createResidency({
         run()
       })
     },
-    /** Evict everything cold whatever the budget. For tests and the dev hook. */
+    /** Evict everything cold whatever the budget: the import check's `freeMemory`, tests and the dev hook. */
     evictCold: () => run({ force: true }),
     /** Resolves when no pass is running or scheduled to follow one. */
     settled: async () => { while (running) await running },

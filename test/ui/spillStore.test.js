@@ -8,7 +8,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { openSpillStore, spillStoreSupported, SPILL_ROOT } from '../../src/platform/spillStore.js'
+import {
+  openSpillStore, removeDeadSpillSessions, spillStoreSupported, SPILL_ROOT,
+} from '../../src/platform/spillStore.js'
 import { createFakeOrigin } from '../helpers/fakeOpfs.js'
 
 async function* chunks(...arrays) {
@@ -95,6 +97,39 @@ test('opening clears the directories of tabs that are gone and leaves open tabs 
   assert.equal(await live.store.size('y'), 2)
   assert.equal(origin.usedBytes, 2)
   assert.deepEqual(await store.removeDeadSessions(), [])
+})
+
+test('a tab that opens its store while dead ones are being cleared keeps its audio', async () => {
+  const origin = createFakeOrigin()
+  await open(origin, 'first-tab') // the spill directory exists
+  const cleaner = origin.openTab()
+  const query = cleaner.nav.locks.query
+  let late
+  // The lock query answers with a snapshot. A tab opens its store (lock, then
+  // directory) and spills a buffer before the cleaner acts on that answer.
+  cleaner.nav.locks.query = async () => {
+    const snapshot = await query()
+    late = await open(origin, 'late-tab')
+    await late.store.write('z', chunks([7, 7]), 2)
+    return snapshot
+  }
+  assert.deepEqual(await removeDeadSpillSessions({ nav: cleaner.nav }), [])
+  assert.equal(await late.store.size('z'), 2)
+})
+
+test('a worker that fails fails the requests waiting on it and every later one', async () => {
+  const origin = createFakeOrigin()
+  const tab = origin.openTab()
+  let worker
+  // A worker whose script never loads: it takes messages and answers none.
+  const createWorker = () => (worker = { onmessage: null, onerror: null, postMessage() {} })
+  const store = await openSpillStore({ sessionId: 'tab', nav: tab.nav, createWorker })
+  const writing = store.write('a', chunks([1, 2, 3]), 3)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  worker.onerror({ message: 'failed to fetch the worker script' })
+  await assert.rejects(writing, { name: 'OpfsWorkerError' })
+  await assert.rejects(store.read('a', 0, 3), { name: 'OpfsWorkerError' })
+  assert.equal(await store.size('a'), null)
 })
 
 test('two tabs keep the same buffer id apart', async () => {

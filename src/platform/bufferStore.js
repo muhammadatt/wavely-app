@@ -300,6 +300,9 @@ export function createBufferStore({
       // A replaced buffer's disk copy is removed before the new one can be written.
       const after = prev ? retire(prev) : undefined
       const entry = newEntry(id, buffer, after)
+      // A pin is on the id, not on the entry: a buffer replaced while a job
+      // holds it (decoded again after its disk copy was lost) is still held.
+      entry.pins = prev?.pins ?? 0
       entries.set(id, entry)
       if (hotOnPut) hot.add(id)
       account({ resident: entry.meta.bytes, count: 1 })
@@ -412,13 +415,17 @@ export function createBufferStore({
      * Unknown ids are skipped: a buffer released meanwhile needs no pin.
      */
     pin(ids, reason = '') {
-      const held = idsOf(ids).map(id => entries.get(id)).filter(Boolean)
-      for (const entry of held) entry.pins++
+      const held = idsOf(ids).filter(id => entries.has(id))
+      for (const id of held) entries.get(id).pins++
       let released = false
       const release = () => {
         if (released) return
         released = true
-        for (const entry of held) if (entry.pins > 0) entry.pins--
+        // By id: the entry may have been replaced (`put`) since the pin.
+        for (const id of held) {
+          const entry = entries.get(id)
+          if (entry && entry.pins > 0) entry.pins--
+        }
       }
       release.reason = reason
       return release

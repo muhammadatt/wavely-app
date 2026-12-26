@@ -335,3 +335,33 @@ test('the editor: older undo steps, other clipboards and other files load from d
   editor.closeDocument(a.docId)
   tab.close()
 })
+
+test('the editor: closing the file a switch was waiting on, with none active, opens the next one', async () => {
+  const editor = useEditorState()
+  const store = editor.bufferStore
+  const { appState } = editor
+  const tab = createFakeOrigin().openTab()
+  // The test above leaves its disk attached; alone, this one brings its own.
+  if (store.stats.diskState === 'unavailable') {
+    store.attachDisk(await openSpillStore({ sessionId: 'closing', nav: tab.nav, createWorker: tab.createWorker }))
+  }
+  const make = seed => fakeAudioBuffer(48000, 1, 48000, (c, i) => seed + i / 48000)
+  const a = editor.createDocument('a.wav', make(1))
+  const b = editor.createDocument('b.wav', make(2), { activate: false })
+  const c = editor.createDocument('c.wav', make(3), { activate: false })
+  await editor.residency.evictCold()
+  assert.equal(store.meta(b.bufferId).resident, false)
+  assert.equal(store.meta(c.bufferId).resident, false)
+
+  // The Files panel closing the active file and the one beside it together:
+  // closing A starts loading B, and closing B must hand over to C.
+  editor.closeDocuments([a.docId, b.docId])
+  assert.deepEqual(appState.documents.map(d => d.name), ['c.wav'])
+  assert.equal(appState.activeDocumentId, null)
+  assert.equal(appState.loadingDocumentId, c.docId)
+  await until(() => appState.activeDocumentId === c.docId, 'the file left open to become active')
+  assert.equal(appState.loadingDocumentId, null)
+
+  editor.closeDocument(c.docId)
+  tab.close()
+})

@@ -124,12 +124,15 @@ export async function openSpillStore({ sessionId, nav = globalThis.navigator, cr
 }
 
 async function removeDead(root, nav, ownSessionId = null) {
+  // ⚠ THE DIRECTORIES FIRST, THE LOCKS SECOND. A tab takes its lock before it
+  // makes its directory, so every directory in this listing whose tab is alive
+  // has its lock held by the time the locks are read. Read the other way
+  // round, a tab that opened its store between the two steps was listed
+  // without its lock, and its audio was deleted while it was open.
+  const names = []
+  for await (const [name] of root.entries()) names.push(name)
   const held = new Set(((await nav.locks.query()).held ?? []).map(l => l.name))
-  const dead = []
-  for await (const [name] of root.entries()) {
-    if (name === ownSessionId || held.has(LOCK_PREFIX + name)) continue
-    dead.push(name)
-  }
+  const dead = names.filter(name => name !== ownSessionId && !held.has(LOCK_PREFIX + name))
   const removed = []
   for (const name of dead) {
     try {

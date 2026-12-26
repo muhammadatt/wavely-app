@@ -23,7 +23,11 @@ export function useClipboards() {
   // Another clipboard's audio may be on disk: choosing it loads it, and the
   // paste follows unless the user chose a different one meanwhile.
   async function paste(id) {
+    // The file Paste was pressed on: after a switch while the clipboard
+    // loaded, `state` is another file, and the paste would land in it.
+    const docId = appState.activeDocumentId
     if (!(await selectClip(id)) || appState.clipId !== id) return
+    if (appState.activeDocumentId !== docId) return
     if (performPaste(state.playhead)) showToast('Pasted at playhead')
   }
 

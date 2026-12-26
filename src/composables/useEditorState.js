@@ -1229,12 +1229,18 @@ export function useEditorState() {
     enforceClipBudget()
     releaseUnreferencedBuffers()
 
+    // The file a switch was waiting on. With no file active (the active tab was
+    // closed and this one was on its way in), another must take its place, or
+    // the editor is left on the empty state with files still open.
+    const wasAwaited = appState.loadingDocumentId === docId && appState.activeDocumentId === null
     if (appState.loadingDocumentId === docId) cancelPendingSwitch()
     if (wasActive) {
       stopPlayback()
       appState.activeDocumentId = null
       activationSeq++
       cancelPendingStep()
+    }
+    if (wasActive || wasAwaited) {
       // Prefer the tab that slid into this slot, else the one before it. Its
       // audio may be on disk: no file is active until it has loaded.
       const next = appState.documents[idx] ?? appState.documents[idx - 1] ?? null

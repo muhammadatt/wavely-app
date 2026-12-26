@@ -91,6 +91,31 @@ test('refresh runs one pass soon, however often it is called', async () => {
   tab.close()
 })
 
+test('a forced eviction asked while a pass is running still evicts everything cold', async () => {
+  // Budget 4: three buffers start write-behind (past half) but nothing is
+  // over the budget, so an ordinary pass evicts nothing.
+  const { store, hot, residency, put, tab } = setup({ budgetBytes: 4 * BYTES })
+  put('a'); put('b'); put('c')
+  hot.add('c')
+  const ordinary = residency.run() // the write-behind pass opening a file starts
+  await residency.evictCold() // the import check, while that pass is still writing
+  await ordinary
+  assert.deepEqual(['a', 'b', 'c'].map(id => store.meta(id).resident), [false, false, true])
+  tab.close()
+})
+
+test('a refresh behind a forced eviction does not force a second one', async () => {
+  const { store, hot, residency, put, tab } = setup({ budgetBytes: 4 * BYTES })
+  put('a'); put('b')
+  hot.add('a'); hot.add('b')
+  const forced = residency.evictCold() // nothing is cold yet
+  hot.delete('a') // goes cold while the forced pass runs
+  residency.run() // an ordinary pass queued behind it: under budget, so it evicts nothing
+  await forced
+  assert.equal(store.meta('a').resident, true)
+  tab.close()
+})
+
 test('a full disk: the audio stays in memory and the editor is told once', async () => {
   const { store, residency, put, troubles, tab } = setup({ budgetBytes: BYTES, quotaBytes: BYTES + 100 })
   put('a'); put('b'); put('c')

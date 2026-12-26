@@ -155,6 +155,21 @@ test('hot and pinned buffers are never evicted', async () => {
   assert.deepEqual((await store.evict(['hot', 'pinned'])).sort(), ['hot', 'pinned'])
 })
 
+test('a pin outlives its buffer being replaced, and its release lets the new one go', async () => {
+  const { store } = await setup()
+  store.put('a', fakeAudioBuffer(10))
+  const release = store.pin('a', 'save')
+  // Decoded again from its file after the disk copy was lost, mid-job.
+  store.put('a', fakeAudioBuffer(10))
+  assert.equal(store.meta('a').pins, 1)
+  assert.deepEqual(await store.evict(['a']), [])
+  assert.equal(store.meta('a').resident, true)
+
+  release()
+  assert.equal(store.meta('a').pins, 0)
+  assert.deepEqual(await store.evict(['a']), ['a'])
+})
+
 test('a buffer pinned or made hot while it is being written stays in memory', async () => {
   const { store } = await setup()
   store.put('a', fakeAudioBuffer(10))

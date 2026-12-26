@@ -23,7 +23,27 @@ export function createOpfsClient(worker) {
       w.reject(err)
     }
   }
+  // ⚠ A WORKER THAT NEVER STARTED, OR DIED, ANSWERS NOTHING. Its script failing
+  // to load (offline, or a tab left open across a deploy) and an uncaught
+  // error in it arrive here as `error`, never as a reply, and a request left
+  // waiting would hang whatever awaits it: the buffer store's write queue, and
+  // behind that the import check and every load from disk. Every request then
+  // fails instead, at once and from then on.
+  let stopped = null
+  const stop = (why) => {
+    if (stopped) return
+    stopped = new Error(`The storage worker stopped: ${why || 'it could not be started'}`)
+    stopped.name = 'OpfsWorkerError'
+    for (const w of waiting.values()) w.reject(stopped)
+    waiting.clear()
+  }
+  worker.onerror = (e) => {
+    e?.preventDefault?.()
+    stop(e?.message)
+  }
+  worker.onmessageerror = () => stop('a reply could not be read')
   const send = (msg, transfer = []) => new Promise((resolve, reject) => {
+    if (stopped) { reject(stopped); return }
     const id = ++seq
     waiting.set(id, { resolve, reject })
     worker.postMessage({ ...msg, id }, transfer)
