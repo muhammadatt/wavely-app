@@ -31,6 +31,10 @@ const MARKER_COLOR = '#ffb454'
 const MARKER_HAIRLINE_COLOR = 'rgba(255, 180, 84, 0.38)'
 const MARKER_LABEL_COLOR = 'rgba(255, 214, 160, 0.95)'
 /** The Beat Slicer's preview lines: white, so they are not mistaken for markers. */
+const SHADE_FILL = 'rgba(255, 132, 102, 0.16)'
+const SHADE_EDGE = 'rgba(255, 132, 102, 0.55)'
+const SHADE_ACTIVE_FILL = 'rgba(255, 132, 102, 0.34)'
+const SHADE_ACTIVE_EDGE = 'rgba(255, 160, 136, 0.95)'
 const HIT_LINE_COLOR = 'rgba(255, 255, 255, 0.55)'
 // A range's two handles are told apart by colour, as Cool Edit's are: "one
 // yellow and one blue" (manual p. 89). Here the end takes the cooler amber so
@@ -351,6 +355,8 @@ export function renderOverlay(canvas, options) {
     activeMarkerId = null,
     hoverMarkerId = null,
     hitLines = [],
+    shadeSpans = [],
+    shadeActive = -1,
   } = options
 
   const dpr = window.devicePixelRatio || 1
@@ -394,6 +400,32 @@ export function renderOverlay(canvas, options) {
       ctx.lineTo(selEndPx, logicalHeight)
       ctx.stroke()
     }
+  }
+
+  // Remove Silences' preview: what Delete WOULD take. A coral wash with a
+  // dashed edge — provisional, as the slicer's lines are — in the body only.
+  // The one Hear is playing is stronger.
+  if (shadeSpans?.length) {
+    ctx.save()
+    ctx.setLineDash([3, 3])
+    ctx.lineWidth = 1
+    shadeSpans.forEach((span, i) => {
+      const x0 = Math.round(timeX(span.start, scrollLeft, pixelsPerSecond))
+      const x1 = Math.round(timeX(span.end, scrollLeft, pixelsPerSecond))
+      if (x1 < 0 || x0 > logicalWidth) return
+      const on = i === shadeActive
+      ctx.fillStyle = on ? SHADE_ACTIVE_FILL : SHADE_FILL
+      // At least 2 px, so a short silence in a long file is still a mark.
+      ctx.fillRect(x0, RULER_GUTTER_HEIGHT, Math.max(2, x1 - x0), logicalHeight - RULER_GUTTER_HEIGHT)
+      ctx.strokeStyle = on ? SHADE_ACTIVE_EDGE : SHADE_EDGE
+      ctx.beginPath()
+      for (const x of [x0 + 0.5, x1 - 0.5]) {
+        ctx.moveTo(x, RULER_GUTTER_HEIGHT)
+        ctx.lineTo(x, logicalHeight)
+      }
+      if (x1 - x0 > 2) ctx.stroke()
+    })
+    ctx.restore()
   }
 
   // The Beat Slicer's preview: where a slice WOULD cut. Dashed and in the

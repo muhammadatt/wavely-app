@@ -1,8 +1,9 @@
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { requestPlayback } from '../ui/transportBus.js'
 
 import { useEditorState } from './useEditorState.js'
+import { silencePreview, silenceIndex, silences } from './silencePreview.js'
 import { phraseSettings, resetPhraseSettings } from './phraseSettings.js'
 import { findRegionPhrases } from '../audio/processing.js'
 import {
@@ -49,8 +50,6 @@ import {
  * (see the watch at the foot of the composable, and the check on entry that
  * covers edits made while no panel was open to watch).
  */
-const silences = ref([])
-const silenceIndex = ref(-1)
 const lastScan = ref(null)
 let scannedSegments = null
 
@@ -314,6 +313,15 @@ export function useAutoCue() {
   // every caller now, and a deferred flush could clear a scan made after it.
   watch(() => state.segments, forgetScan, { flush: 'sync' })
 
+  /**
+   * Shade the found silences on the waveform for as long as the calling
+   * component lives. Call once from the Remove Silences panel's setup.
+   */
+  function showOnWaveform() {
+    silencePreview.active = true
+    onScopeDispose(() => { silencePreview.active = false })
+  }
+
   function resetSettings() {
     resetPhraseSettings()
     forgetScan()
@@ -325,6 +333,6 @@ export function useAutoCue() {
     scanning, lastScan, scanSpan,
     silences, silenceIndex,
     findPhrasesAndMark, trimSelectionToPhrase, findLevels,
-    findSilences, stepSilence, deleteSilences,
+    findSilences, stepSilence, deleteSilences, showOnWaveform,
   }
 }

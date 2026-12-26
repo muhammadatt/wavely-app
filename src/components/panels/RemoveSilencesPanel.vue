@@ -23,8 +23,12 @@ import { formatSpan } from '../../utils/format.js'
 const {
   hasFile, settings, limits, isDefaultSettings, resetSettings,
   scanning, lastScan, findLevels,
-  silences, silenceIndex, findSilences, stepSilence, deleteSilences,
+  silences, silenceIndex, findSilences, stepSilence, deleteSilences, showOnWaveform,
 } = useAutoCue()
+
+// While this panel is open the waveform shades each found silence, so what
+// Delete would take can be seen before it is taken.
+showOnWaveform()
 
 // Collapsed by default, as the Beat Slicer's: the levels are a calibration,
 // and "Set levels from audio" fills them from the recording.
@@ -46,7 +50,8 @@ const showSettings = ref(false)
         </BaseButton>
         <p class="rs-note">
           Finds every pause in the selection, or in the whole file when
-          nothing is selected. Nothing is deleted until you say so.
+          nothing is selected, and shades each one on the waveform. Nothing
+          is deleted until you say so.
         </p>
         <!-- Keeps its height with or without a result, so the panel never jumps. -->
         <p v-if="hasFile" class="rs-found" aria-live="polite">

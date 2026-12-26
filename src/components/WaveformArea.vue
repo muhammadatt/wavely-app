@@ -8,6 +8,7 @@ import WaveformLoupe from './WaveformLoupe.vue'
 import { snapTime, snapMarkerTime } from '../audio/snapping.js'
 import { rangeAtTime } from '../audio/markers.js'
 import { slicerPreview } from '../composables/slicerPreview.js'
+import { silencePreview, silenceIndex, silences } from '../composables/silencePreview.js'
 import { edgeSettings } from '../composables/edgeSettings.js'
 import { hitSelectionEdge, selectionDragAnchor, playheadAfterEdgeAdjust } from '../audio/selectionDrag.js'
 import {
@@ -261,6 +262,8 @@ function drawOverlay() {
     activeMarkerId: draggingMarker.value?.id ?? null,
     hoverMarkerId: hoverMarker.value?.id ?? null,
     hitLines: slicerPreview.active ? slicerPreview.hits : [],
+    shadeSpans: silencePreview.active ? silences.value : [],
+    shadeActive: silenceIndex.value,
   })
 }
 
@@ -1116,6 +1119,7 @@ watch(() => state.markers, () => drawOverlay(), { deep: true })
 
 // The Beat Slicer's preview lines, which come and go with its panel.
 watch(() => [slicerPreview.active, slicerPreview.hits], () => drawOverlay())
+watch(() => [silencePreview.active, silences.value, silenceIndex.value], () => drawOverlay())
 
 // Peak cache updated → full redraw. Not drawMain alone: it re-establishes the
 // zoom and scroll bounds, and a processed file that changed duration moves the

@@ -100,6 +100,10 @@ Find silences MOVED OUT of Markers into its own rail tool, **Remove Silences**
 (Edit → Arrange, `remove-silences`, dev; `RemoveSilencesPanel.vue`; owner,
 December 2026): it deletes pauses, an edit, and only shared the phrase
 detector. The detector and its settings stay shared with Mark phrases.
+While that panel is open each found silence is SHADED coral on the waveform
+(`silencePreview.js`, `shadeSpans` in the renderer), the one Hear is playing
+stronger — shading rather than marker ranges, which would be listed, exported
+and left behind after the delete.
 Still not built: Merge (needs multi-select), and Shrink selection to audio
 still lives under Find phrases.
 

@@ -189,3 +189,15 @@ test('the slicer names its step buttons and can play one slice', () => {
   assert.doesNotMatch(panel, /‹ Select/)
   assert.match(panel, /About \{\{ shown\.tempo \}\} BPM/)
 })
+
+test('found silences are shaded on the waveform while their panel is open', () => {
+  // They were a count and nothing else. Shading, not markers: marker ranges
+  // would be exported, listed and left behind after the delete.
+  const panel = read('../../src/components/panels/RemoveSilencesPanel.vue')
+  assert.match(panel, /showOnWaveform\(\)/)
+  const area = read('../../src/components/WaveformArea.vue')
+  assert.match(area, /shadeSpans: silencePreview\.active \? silences\.value : \[\]/)
+  assert.match(read('../../src/audio/renderer.js'), /shadeSpans\.forEach/)
+  const cue = read('../../src/composables/useAutoCue.js')
+  assert.match(cue, /onScopeDispose\(\(\) => \{ silencePreview\.active = false \}\)/)
+})
