@@ -199,5 +199,5 @@ test('found silences are shaded on the waveform while their panel is open', () =
   assert.match(area, /shadeSpans: silencePreview\.active \? silences\.value : \[\]/)
   assert.match(read('../../src/audio/renderer.js'), /shadeSpans\.forEach/)
   const cue = read('../../src/composables/useAutoCue.js')
-  assert.match(cue, /onScopeDispose\(\(\) => \{ silencePreview\.active = false \}\)/)
+  assert.match(cue, /onScopeDispose\(\(\) => \{[^}]*silencePreview\.active = false \}\)/)
 })

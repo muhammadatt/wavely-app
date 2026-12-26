@@ -1,6 +1,10 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { requestPlayback } from '../ui/transportBus.js'
+import {
+  SILENCE_TRIM_DEFAULTS, SILENCE_TRIM_LIMITS, centerCuts, detectorSettingsFor, normalizeSilenceTrim,
+} from '../audio/silenceTrim.js'
+import { resetSilenceTrimSettings, silenceTrimSettings } from './silenceTrimSettings.js'
 
 import { useEditorState } from './useEditorState.js'
 import { silencePreview, silenceIndex, silences } from './silencePreview.js'
@@ -51,6 +55,9 @@ import {
  * covers edits made while no panel was open to watch).
  */
 const lastScan = ref(null)
+
+/** How long Remove Silences' settings must rest before it finds again, ms. */
+const RESCAN_REST_MS = 250
 let scannedSegments = null
 
 function forgetScan() {
@@ -92,7 +99,7 @@ export function useAutoCue() {
    * here. Forgetting that would put every range at the top of the file
    * whenever the user had scrolled in and selected a passage.
    */
-  async function scan({ withLevels = false, what = 'That scan' } = {}) {
+  async function scan({ withLevels = false, what = 'That scan', detector = null } = {}) {
     // Every caller passes `what`; the default only shows if one forgets.
     const span = scanSpan.value
     if (!span) return null
@@ -107,7 +114,7 @@ export function useAutoCue() {
     const pin = pinActiveDocument(what)
     const result = await findRegionPhrases(
       state.segments, span.start, span.end,
-      { ...normalizePhraseSettings(settings), withLevels },
+      { ...normalizePhraseSettings(detector ?? settings), withLevels },
       sampleRate, channels,
     )
     // Throws if the file was switched or edited meanwhile; `guarded` turns
@@ -222,17 +229,29 @@ export function useAutoCue() {
     })
   }
 
-  /** Keep what a scan found, so the panel can report and audition it. */
+  /** Keep what a phrase scan found, so the panel can report it. */
   function noteScan(found) {
+    lastScan.value = { count: found.phrases.length, span: found.span }
+    scannedSegments = state.segments
+  }
+
+  /**
+   * Keep what Remove Silences found. `silences` holds the CUTS — the middle
+   * of each long silence — because that is what is shaded, heard and deleted.
+   */
+  function noteSilences(found, trim) {
+    const cuts = centerCuts(found.silences, trim.maxSilenceS)
     lastScan.value = {
       count: found.phrases.length,
       span: found.span,
-      silences: found.silences.length,
-      silentSeconds: found.silences.reduce((a, g) => a + (g.end - g.start), 0),
+      silences: cuts.length,
+      silentSeconds: cuts.reduce((a, g) => a + (g.end - g.start), 0),
+      maxSilenceS: trim.maxSilenceS,
     }
-    silences.value = found.silences
+    silences.value = cuts
     silenceIndex.value = -1
     scannedSegments = state.segments
+    return cuts
   }
 
   /**
@@ -241,13 +260,32 @@ export function useAutoCue() {
    * This is the step TwistedWave takes on opening its detector, and the one
    * we did not have: every path here used to end in a commit.
    */
-  function findSilences() {
+  function findSilences({ quiet = false } = {}) {
     return guarded(async () => {
-      const found = await scan({ what: 'Find silences' })
+      // The settings as they are NOW; a change mid-scan re-scans (below).
+      const trim = normalizeSilenceTrim(silenceTrimSettings)
+      const found = await scan({ what: 'Find silences', detector: detectorSettingsFor(trim) })
       if (!found) return null
-      noteScan(found)
-      if (!found.silences.length) showToast('No silences found at these levels')
+      const cuts = noteSilences(found, trim)
+      if (!cuts.length && !quiet) showToast('No silence that long — lower Maximum silence or raise Threshold')
       return found
+    })
+  }
+
+  /** Measure the recording and set Threshold just above its noise floor. */
+  function findThreshold() {
+    return guarded(async () => {
+      const found = await scan({ withLevels: true, what: 'Set threshold from audio' })
+      if (!found) return null
+      if (!found.levels) {
+        showToast('That selection is silent — nothing to measure')
+        return null
+      }
+      silenceTrimSettings.thresholdDb = found.levels.silenceDb
+      showToast(found.levels.unclear
+        ? 'No clear pause found — check the threshold by ear'
+        : `Threshold set to ${found.levels.silenceDb} dB`)
+      return found.levels
     })
   }
 
@@ -291,8 +329,7 @@ export function useAutoCue() {
       silences.value, mark ? 'delete silences and mark' : 'delete silences', { mark })
     if (!result) return null
     forgetScan()
-    showToast(`Removed ${result.removed} silence${result.removed === 1 ? '' : 's'}`
-      + ` — ${result.seconds.toFixed(1)} s`)
+    showToast(`Cut ${result.seconds.toFixed(1)} s from ${result.removed} silence${result.removed === 1 ? '' : 's'}`)
     return result
   }
 
@@ -319,8 +356,30 @@ export function useAutoCue() {
    */
   function showOnWaveform() {
     silencePreview.active = true
-    onScopeDispose(() => { silencePreview.active = false })
+    // Once there is a result on screen, the shading follows the two controls:
+    // a change re-finds after a short rest, so Threshold and Maximum silence
+    // are set by looking. Before the first Find nothing scans by itself.
+    let timer = null
+    const stop = watch(
+      () => [silenceTrimSettings.thresholdDb, silenceTrimSettings.maxSilenceS],
+      () => {
+        if (!lastScan.value || lastScan.value.maxSilenceS === undefined) return
+        clearTimeout(timer)
+        const again = () => {
+          // A scan already running would refuse this one; wait it out.
+          if (scanning.value) { timer = setTimeout(again, RESCAN_REST_MS); return }
+          findSilences({ quiet: true })
+        }
+        timer = setTimeout(again, RESCAN_REST_MS)
+      },
+    )
+    onScopeDispose(() => { stop(); clearTimeout(timer); silencePreview.active = false })
   }
+
+  const trim = silenceTrimSettings
+  const isDefaultTrim = computed(() =>
+    Object.keys(SILENCE_TRIM_DEFAULTS).every(k => trim[k] === SILENCE_TRIM_DEFAULTS[k]))
+  function resetTrim() { resetSilenceTrimSettings() }
 
   function resetSettings() {
     resetPhraseSettings()
@@ -334,5 +393,6 @@ export function useAutoCue() {
     silences, silenceIndex,
     findPhrasesAndMark, trimSelectionToPhrase, findLevels,
     findSilences, stepSilence, deleteSilences, showOnWaveform,
+    trim, trimLimits: SILENCE_TRIM_LIMITS, isDefaultTrim, resetTrim, findThreshold,
   }
 }

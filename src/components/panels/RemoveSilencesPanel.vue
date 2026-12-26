@@ -1,6 +1,4 @@
 <script setup>
-import { ref } from 'vue'
-
 import BaseButton from '../ui/BaseButton.vue'
 import Icon from '../ui/Icon.vue'
 import { useAutoCue } from '../../composables/useAutoCue.js'
@@ -16,13 +14,14 @@ import { formatSpan } from '../../utils/format.js'
  * "annotate this file", and it leaves no marker behind unless asked. The Beat
  * Slicer moved out of Markers for the same reason.
  *
- * What stays shared is the DETECTOR and its settings (`phraseSettings`), so
- * the phrases Markers marks and the silences this removes are one calibration.
+ * It shares the DETECTOR with Mark phrases but not its four settings: this
+ * tool asks for a Threshold and a Maximum silence, and cuts the MIDDLE of
+ * every longer silence down to that maximum (`audio/silenceTrim.js`).
  * The composable scans, steps and deletes; this only draws.
  */
 const {
-  hasFile, settings, limits, isDefaultSettings, resetSettings,
-  scanning, lastScan, findLevels,
+  hasFile, scanning, lastScan,
+  trim, trimLimits, isDefaultTrim, resetTrim, findThreshold,
   silences, silenceIndex, findSilences, stepSilence, deleteSilences, showOnWaveform,
 } = useAutoCue()
 
@@ -30,104 +29,84 @@ const {
 // Delete would take can be seen before it is taken.
 showOnWaveform()
 
-// Collapsed by default, as the Beat Slicer's: the levels are a calibration,
-// and "Set levels from audio" fills them from the recording.
-const showSettings = ref(false)
+// "0.5 s", "3 s" — the maximum as the panel says it.
+const seconds = v => `${Number(v.toFixed(2))} s`
 </script>
 
 <template>
   <div class="font-['Inter'] pb-4">
     <!-- Header lives in ContextPanel, which renders it from the registry entry -->
     <div class="p-4 flex flex-col gap-4">
+      <!-- Two questions a user can answer: how quiet is silence, and how
+           long may a pause be. See audio/silenceTrim.js. -->
       <div class="rs-card">
-        <!-- The primary button is the next step: Find, then Delete. -->
-        <BaseButton :color="silences.length ? 'ghost' : 'primary'" :pill="false" block size="md"
-          :disabled="!hasFile || scanning" @click="findSilences">
-          <Icon name="search" :size="13" :stroke-width="2" />
-          <span v-if="scanning">Scanning…</span>
-          <span v-else-if="silences.length">Find again</span>
-          <span v-else>Find silences</span>
-        </BaseButton>
+        <div class="rs-rule">
+          <label class="rs-sub" for="rs-thr" title="Anything quieter than this counts as silence">Threshold</label>
+          <input
+            id="rs-thr" v-model.number="trim.thresholdDb" type="number"
+            :min="trimLimits.thresholdDb.min" :max="trimLimits.thresholdDb.max" step="1"
+          >
+          <span class="rs-unit">dB</span>
+        </div>
+        <div class="rs-rule">
+          <label class="rs-sub" for="rs-max" title="Longer silences are cut down to this">Maximum silence</label>
+          <input
+            id="rs-max" v-model.number="trim.maxSilenceS" type="number"
+            :min="trimLimits.maxSilenceS.min" :max="trimLimits.maxSilenceS.max" step="0.1"
+          >
+          <span class="rs-unit">s</span>
+        </div>
+        <div class="rs-links">
+          <button type="button" class="rs-link" :disabled="!hasFile || scanning"
+            title="Measure this recording and set Threshold just above its noise" @click="findThreshold">
+            Set threshold from audio
+          </button>
+          <button v-if="!isDefaultTrim" type="button" class="rs-link" @click="resetTrim">Reset</button>
+        </div>
         <p class="rs-note">
-          Finds every pause in the selection, or in the whole file when
-          nothing is selected, and shades each one on the waveform. Nothing
-          is deleted until you say so.
-        </p>
-        <!-- Keeps its height with or without a result, so the panel never jumps. -->
-        <p v-if="hasFile" class="rs-found" aria-live="polite">
-          <template v-if="silences.length">
-            {{ silences.length }} silence{{ silences.length === 1 ? '' : 's' }},
-            {{ formatSpan(lastScan?.silentSeconds ?? 0) }} in all.
-            <span v-if="silenceIndex >= 0">Playing {{ silenceIndex + 1 }} of {{ silences.length }}.</span>
-          </template>
+          Silences longer than {{ seconds(trim.maxSilenceS) }} are cut down to
+          it. The cut comes out of the middle, so each side keeps its own
+          room tone.
         </p>
       </div>
 
       <div class="rs-card">
-        <button
-          type="button" class="rs-disclose" :aria-expanded="showSettings"
-          @click="showSettings = !showSettings"
-        >
-          <span class="rs-chev" :class="{ 'is-open': showSettings }">›</span>
-          Settings
-          <span v-if="!isDefaultSettings" class="rs-dot" title="Changed from the defaults"></span>
-        </button>
-
-        <template v-if="showSettings">
-          <div class="rs-rule">
-            <label class="rs-sub" for="rs-sil-db">Silence is below</label>
-            <input
-              id="rs-sil-db" v-model.number="settings.silenceDb" type="number"
-              :min="limits.silenceDb.min" :max="limits.silenceDb.max" step="1"
-            >
-            <span class="rs-unit">dB for</span>
-            <input
-              id="rs-sil-ms" v-model.number="settings.silenceMs" type="number"
-              :min="limits.silenceMs.min" :max="limits.silenceMs.max" step="10"
-              aria-label="Silence lasts at least, milliseconds"
-            >
-            <span class="rs-unit">ms</span>
-          </div>
-          <div class="rs-rule">
-            <label class="rs-sub" for="rs-val-db">Audio is above</label>
-            <input
-              id="rs-val-db" v-model.number="settings.validDb" type="number"
-              :min="limits.validDb.min" :max="limits.validDb.max" step="1"
-            >
-            <span class="rs-unit">dB for</span>
-            <input
-              id="rs-val-ms" v-model.number="settings.validMs" type="number"
-              :min="limits.validMs.min" :max="limits.validMs.max" step="5"
-              aria-label="Audio lasts at least, milliseconds"
-            >
-            <span class="rs-unit">ms</span>
-          </div>
-          <BaseButton color="ghost" :pill="false" block size="md" :disabled="!hasFile || scanning"
-            title="Measure this recording and fill both levels in" @click="findLevels">
-            <Icon name="statistics" :size="13" :stroke-width="2" />
-            Set levels from audio
-          </BaseButton>
-          <button
-            v-if="!isDefaultSettings" type="button" class="rs-link" @click="resetSettings"
-          >Reset to defaults</button>
-          <p class="rs-note">
-            Shared with Mark phrases in Markers. Change a level, then Find
-            again.
-          </p>
-        </template>
+        <!-- The primary button is the next step: Find, then Delete. -->
+        <BaseButton :color="silences.length ? 'ghost' : 'primary'" :pill="false" block size="md"
+          :disabled="!hasFile || scanning" @click="findSilences()">
+          <Icon name="search" :size="13" :stroke-width="2" />
+          <span v-if="scanning">Scanning…</span>
+          <span v-else-if="lastScan?.maxSilenceS !== undefined">Find again</span>
+          <span v-else>Find silences</span>
+        </BaseButton>
+        <!-- Keeps its height with or without a result, so the panel never jumps. -->
+        <p v-if="hasFile" class="rs-found" aria-live="polite">
+          <template v-if="silences.length">
+            {{ silences.length }} long silence{{ silences.length === 1 ? '' : 's' }}.
+            The shaded parts, {{ formatSpan(lastScan?.silentSeconds ?? 0) }} in all, would be cut.
+            <span v-if="silenceIndex >= 0">Playing {{ silenceIndex + 1 }} of {{ silences.length }}.</span>
+          </template>
+          <template v-else-if="lastScan?.maxSilenceS !== undefined">
+            No silence longer than {{ seconds(lastScan.maxSilenceS) }}.
+          </template>
+          <template v-else>
+            Scans the selection, or the whole file when nothing is selected.
+            Nothing is cut until you say so.
+          </template>
+        </p>
       </div>
 
       <div class="rs-card">
         <span class="rs-caption">Check them</span>
         <div class="rs-pair">
           <BaseButton color="ghost" :pill="false" block size="md" :disabled="!silences.length"
-            title="Select the previous silence and play it" @click="stepSilence(-1)">‹ Hear</BaseButton>
+            title="Select the previous cut and play it" @click="stepSilence(-1)">‹ Hear</BaseButton>
           <BaseButton color="ghost" :pill="false" block size="md" :disabled="!silences.length"
-            title="Select the next silence and play it" @click="stepSilence(1)">Hear ›</BaseButton>
+            title="Select the next cut and play it" @click="stepSilence(1)">Hear ›</BaseButton>
         </div>
         <p class="rs-note">
-          Listen to a few before deleting. A level set too high eats the ends
-          of words.
+          Plays the part that would be cut. If you hear a word, lower
+          Threshold.
         </p>
       </div>
 
@@ -138,16 +117,16 @@ const showSettings = ref(false)
         <BaseButton color="ghost" :pill="false" block size="md" class="rs-warn"
           :disabled="!silences.length" @click="deleteSilences()">
           <Icon name="close" :size="12" :stroke-width="2.5" />
-          <span v-if="silences.length">Delete {{ silences.length }} silence{{ silences.length === 1 ? '' : 's' }}</span>
-          <span v-else>Delete silences</span>
+          <span v-if="silences.length">Shorten {{ silences.length }} silence{{ silences.length === 1 ? '' : 's' }}</span>
+          <span v-else>Shorten silences</span>
         </BaseButton>
         <BaseButton color="ghost" :pill="false" block size="md" class="rs-warn" :disabled="!silences.length"
-          title="Delete them and leave a marker at each cut" @click="deleteSilences({ mark: true })">
+          title="Shorten them and leave a marker at each cut" @click="deleteSilences({ mark: true })">
           <Icon name="markers" :size="13" :stroke-width="2" />
-          Delete and mark the cuts
+          Shorten and mark the cuts
         </BaseButton>
         <p class="rs-note">
-          <template v-if="silences.length">One Undo puts them all back.</template>
+          <template v-if="silences.length">Cuts the shaded parts. One Undo puts them all back.</template>
           <template v-else>Find the silences first.</template>
         </p>
       </div>
@@ -164,7 +143,7 @@ const showSettings = ref(false)
 .rs-sub { font-size: 11px; color: rgba(255, 255, 255, .5); }
 .rs-note { font-size: 10.5px; line-height: 1.45; color: rgba(255, 255, 255, .38); }
 .rs-found {
-  min-height: 2.9em; line-height: 1.45;
+  min-height: 4.35em; line-height: 1.45;
   font-family: 'JetBrains Mono', monospace; font-size: 10px;
   color: rgba(255, 180, 84, .75);
 }
@@ -172,26 +151,18 @@ const showSettings = ref(false)
 .rs-pair { display: flex; gap: 6px; }
 .rs-pair > * { flex: 1; min-width: 0; }
 
-.rs-disclose {
-  display: flex; align-items: center; gap: 6px; width: 100%;
-  padding: 0; background: none; border: none; cursor: pointer;
-  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
-  color: rgba(255, 255, 255, .42);
-}
-.rs-disclose:hover { color: rgba(255, 255, 255, .62); }
-.rs-chev { display: inline-block; transition: transform .14s ease; font-size: 13px; line-height: 1; }
-.rs-chev.is-open { transform: rotate(90deg); }
-.rs-dot { width: 5px; height: 5px; border-radius: 50%; background: #ffb454; }
 .rs-link {
-  align-self: flex-start; padding: 0; background: none; border: none; cursor: pointer;
+  padding: 0; background: none; border: none; cursor: pointer;
   font-size: 10.5px; font-weight: 600; color: rgba(255, 255, 255, .42);
 }
-.rs-link:hover { color: #ff8a80; }
+.rs-link:hover { color: rgba(255, 255, 255, .75); }
+.rs-link:disabled { opacity: .4; cursor: default; }
+.rs-links { display: flex; justify-content: space-between; gap: 8px; }
 
 .rs-rule { display: flex; align-items: center; gap: 5px; }
 .rs-rule .rs-sub { flex: 1; min-width: 0; }
 .rs-rule input {
-  width: 46px; flex: none; padding: 5px 6px; border-radius: 7px;
+  width: 58px; flex: none; padding: 5px 6px; border-radius: 7px;
   background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .09);
   color: #eaf6f8; font-family: 'JetBrains Mono', monospace; font-size: 11px;
   text-align: right;

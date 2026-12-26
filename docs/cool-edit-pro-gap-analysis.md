@@ -104,6 +104,12 @@ While that panel is open each found silence is SHADED coral on the waveform
 (`silencePreview.js`, `shadeSpans` in the renderer), the one Hear is playing
 stronger — shading rather than marker ranges, which would be listed, exported
 and left behind after the delete.
+Its settings are its own (owner, December 2026): **Threshold** and **Maximum
+silence** (`audio/silenceTrim.js`, kept as `wavely:silence-trim`), not the
+phrase detector's four fields. Every silence longer than the maximum is cut
+DOWN TO it from its middle (7 s at a 3 s maximum loses the centre 4 s); the
+shading, Hear and the delete all act on that middle. Once a result is showing,
+a settings change finds again after 250 ms.
 Still not built: Merge (needs multi-select), and Shrink selection to audio
 still lives under Find phrases.
 
