@@ -4,8 +4,13 @@ import { useEditorState } from './useEditorState.js'
 import { findRegionTransients } from '../audio/processing.js'
 import { normalizeTransientSettings } from '../audio/dsp/transientDetect.js'
 import { slicerSettings } from './slicerSettings.js'
-import { noteNavSelection, notePlayedSlice, playedSliceFor } from './slicerPreview.js'
-import { extendTarget, markedSliceAt, sliceAround, stepTarget } from '../audio/transientNav.js'
+import {
+  noteNavSelection, notePlayedSlice, playedSliceFor, slicerPreview,
+} from './slicerPreview.js'
+import {
+  extendTarget, markedSliceAt, neighbourSliceStart, sliceAround, sliceToPlay, stepTarget,
+} from '../audio/transientNav.js'
+import { isSlice } from '../audio/markers.js'
 import { requestPlayback } from '../ui/transportBus.js'
 
 /**
@@ -54,12 +59,13 @@ export function useTransientNav() {
   const finding = ref(false)
   const hits = ref([])
 
-  // The revision alone is enough: it is monotonic ACROSS DOCUMENTS, so a
-  // number identifies one timeline state for the life of the session and a
-  // cache entry can never be read against another file.
-  const key = () => JSON.stringify([
-    state.revision, normalizeTransientSettings(slicerSettings),
-  ])
+  // ⚠ KEYED ON THE AUDIO, NOT THE REVISION. Every marker edit bumps the
+  // revision, so dragging a slice's edge threw the hits away and the next
+  // Play or step scanned the whole file again — for audio that had not
+  // changed. The segments array is replaced by every edit to the audio and by
+  // nothing else, and no two documents share one.
+  const settingsKey = () => JSON.stringify(normalizeTransientSettings(slicerSettings))
+  const sameKey = (a, b) => !!a && a.segments === b.segments && a.settings === b.settings
 
   /**
    * The whole file's hits, scanned once per document version and setting.
@@ -69,9 +75,9 @@ export function useTransientNav() {
    * could never take you out of it.
    */
   async function ensureHits() {
-    const k = key()
-    if (cache?.key === k) { hits.value = cache.hits; return cache.hits }
-    if (pending?.key === k) return pending.promise
+    const k = { segments: state.segments, settings: settingsKey() }
+    if (sameKey(cache?.key, k)) { hits.value = cache.hits; return cache.hits }
+    if (sameKey(pending?.key, k)) return pending.promise
 
     const promise = (async () => {
       finding.value = true
@@ -106,13 +112,19 @@ export function useTransientNav() {
     // ⚠ Pinned: the scan is an await and the file can be switched or edited
     // while it runs, which would apply one timeline's hits to another.
     const pin = pinActiveDocument('Go to hit')
-    const list = await ensureHits()
-    if (!list || !documentStillPinned(pin)) return null
     // After Play, the playhead rests at the played slice's END — which is the
     // next slice's start — so stepping from it skipped a slice. Step from the
     // played slice's start instead: Next is then the slice after it.
-    const from = playedSliceFor(state.selection)?.start ?? state.playhead
-    const at = stepTarget(list, from, dir, totalDuration.value)
+    const played = playedSliceFor(state.selection)
+    // From a MARKED slice the step is to the neighbouring marked slice: its
+    // own detected hit may lie inside it (see neighbourSliceStart).
+    let at = played && playedMarkerId && !slicerPreview.stale
+      ? neighbourSliceStart(state.markers, playedMarkerId, dir) : null
+    if (at === null) {
+      const list = await ensureHits()
+      if (!list || !documentStillPinned(pin)) return null
+      at = stepTarget(list, played?.start ?? state.playhead, dir, totalDuration.value)
+    }
     if (at === null) return null
     notePlayedSlice(null)
     setPlayhead(at)
@@ -152,18 +164,29 @@ export function useTransientNav() {
   async function playSlice() {
     if (!hasFile.value || totalDuration.value <= 0) return null
     const pin = pinActiveDocument('Play slice')
-    const list = await ensureHits()
-    if (!list || !documentStillPinned(pin)) return null
     // Pressed again on the slice it last played: play that one again.
     const replay = playedSliceFor(state.selection)
+    // ⚠ NOT WHILE THE SLICES ARE OUT OF DATE. After a Sensitivity change the
+    // step buttons are how the NEW hits are checked before a Re-slice, and
+    // the old slices would answer for them.
+    const useMarked = !slicerPreview.stale
     // A marked slice is played at the length it has NOW — on a replay, the
     // same marker wherever its edges have been dragged since.
-    const marked = (replay && state.markers?.find(m => m.id === playedMarkerId && m.end != null))
-      || markedSliceAt(state.markers, replay?.start ?? state.playhead)
-    const found = marked ?? replay ?? sliceAround(list, state.playhead, totalDuration.value)
+    let found = !useMarked ? null
+      : (replay && state.markers?.find(m => m.id === playedMarkerId && isSlice(m)))
+        || markedSliceAt(state.markers, replay?.start ?? state.playhead)
+    // The hits are scanned only when no marked slice answers: an edit to a
+    // slice must not cost a scan of the file before it can be heard.
+    if (!found) {
+      const list = await ensureHits()
+      if (!list || !documentStillPinned(pin)) return null
+      found = replay ?? (useMarked
+        ? sliceToPlay(state.markers, list, state.playhead, totalDuration.value)
+        : sliceAround(list, state.playhead, totalDuration.value))
+    }
     if (!found) return null
     const slice = { start: found.start, end: found.end }
-    playedMarkerId = marked?.id ?? null
+    playedMarkerId = found.id ?? null
     noteNavSelection(slice)
     notePlayedSlice(slice)
     setSelection(slice.start, slice.end)

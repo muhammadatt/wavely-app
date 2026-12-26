@@ -202,9 +202,16 @@ export function useSlicer() {
     watch(
       () => (sliceState.value === 'current' && slicerPreview.ready && slicedHere.value.length
         ? expectedSpans.value : null),
-      (spans) => { if (spans) noteSliceBaseline(appState.activeDocumentId, scanSpan.value, spans) },
+      (spans) => {
+        if (spans) {
+          noteSliceBaseline(appState.activeDocumentId, scanSpan.value, spans,
+            slicedHere.value.map(m => m.id))
+        }
+      },
       { immediate: true },
     )
+    // Play reads this: out-of-date slices are not what it should audition.
+    watch(sliceState, (s) => { slicerPreview.stale = s === 'stale' }, { immediate: true })
 
     onScopeDispose(() => {
       clearTimeout(timer)
@@ -266,7 +273,8 @@ export function useSlicer() {
    * change, and the panel said the hits had changed. They have changed only
    * when the scan gives other slices than it did when these were marked
    * (`sliceBaselines`); the same scan over different ranges is the user's
-   * own work, and Re-slice is offered quietly, to put it back.
+   * own work, and Re-slice is offered quietly, to put it back. Slices that
+   * scan never marked — an undone Re-slice — are `stale`, not `edited`.
    */
   const sliceState = computed(() => {
     const made = slicedHere.value
@@ -280,7 +288,8 @@ export function useSlicer() {
     const spans = expectedSpans.value
     if (!sliceRangesWouldChange(spans, span)) return 'current'
     if (!made.length) return 'none'
-    return matchesSliceBaseline(appState.activeDocumentId, span, spans) ? 'edited' : 'stale'
+    return matchesSliceBaseline(appState.activeDocumentId, span, spans, made.map(m => m.id))
+      ? 'edited' : 'stale'
   })
 
   /** Every range a slice would leave standing here — imported ones included. */

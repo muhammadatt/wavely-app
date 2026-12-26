@@ -18,6 +18,11 @@ export const slicerPreview = reactive({
   ready: false,
   /** True when the last preview scan failed, so `hits` says nothing. */
   failed: false,
+  /**
+   * True while marked slices stand that the hits have moved away from. Play
+   * then auditions the HITS — what a Re-slice would make — not the slices.
+   */
+  stale: false,
   hits: [],
   /** Where a slice would cut: the hits less any absorbed into a neighbour. */
   cuts: [],
@@ -28,6 +33,7 @@ export function clearSlicerPreview() {
   slicerPreview.scanning = false
   slicerPreview.ready = false
   slicerPreview.failed = false
+  slicerPreview.stale = false
   slicerPreview.hits = []
   slicerPreview.cuts = []
 }
@@ -82,7 +88,8 @@ export function playedSliceFor(selection) {
 
 /**
  * What the hits made of each file the last time its slices matched them:
- * `{ span, spans }` by document id, timeline seconds, BEFORE any snapping.
+ * `{ span, spans, ids }` by document id — the scan in timeline seconds,
+ * BEFORE any snapping, and the ids of the slices it marked.
  *
  * ⚠ A SLICE EDITED BY HAND IS NOT A HIT THAT MOVED. The panel asked only
  * whether Re-slice would change anything, so shortening one slice printed
@@ -90,25 +97,35 @@ export function playedSliceFor(selection) {
  * this the two are told apart: the hits have changed when a scan now gives
  * other slices than it did when they were marked, and not otherwise.
  *
+ * ⚠ THE IDS ARE WHAT TELL AN EDIT FROM AN UNDO. A dragged edge keeps its
+ * marker's id; undoing a Re-slice brings back slices this scan never marked.
+ * Without them that undo read as "with your changes" — the scan still
+ * matched, and the markers merely differed.
+ *
  * Kept for the visit only. Without an entry (a reload, slices imported from
  * labels) the panel falls back to the old question.
  */
 export const sliceBaselines = reactive(new Map())
 
-export function noteSliceBaseline(docId, span, spans) {
+export function noteSliceBaseline(docId, span, spans, ids = []) {
   if (!docId || !span) return
   sliceBaselines.set(docId, {
     span: { start: span.start, end: span.end },
     spans: spans.map(s => ({ start: s.start, end: s.end })),
+    ids: new Set(ids),
   })
 }
 
-/** Whether a scan of `span` giving `spans` is the one last marked on `docId`. */
-export function matchesSliceBaseline(docId, span, spans) {
+/**
+ * Whether a scan of `span` giving `spans` is the one last marked on `docId`,
+ * and every slice standing (`ids`) is one that scan marked.
+ */
+export function matchesSliceBaseline(docId, span, spans, ids = []) {
   const base = sliceBaselines.get(docId)
   if (!base || !span) return false
   const same = (a, b) => Math.abs(a - b) < NAV_TOLERANCE_S
   return same(base.span.start, span.start) && same(base.span.end, span.end)
     && base.spans.length === spans.length
     && base.spans.every((b, i) => same(b.start, spans[i].start) && same(b.end, spans[i].end))
+    && ids.every(id => base.ids.has(id))
 }
