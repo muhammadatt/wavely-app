@@ -98,7 +98,9 @@ export function useFileImport() {
       const message = messageFor(noStream)
       if (message) showToast(message, action === 'refuse' ? 12000 : 9000, { tone: 'warn', action: clear })
     }
-    return { action, newBytes, budgetBytes, tell }
+    // Known to need resampling: its header names a rate that is not the editor's.
+    const resampled = sourceFormat?.sampleRate > 0 && sourceFormat.sampleRate !== sampleRate
+    return { action, newBytes, budgetBytes, mobile, resampled, tell }
   }
 
   /**

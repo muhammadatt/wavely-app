@@ -77,6 +77,14 @@ test('shouldStreamImport: a file that would be warned about or refused, or is a 
   assert.equal(shouldStreamImport({ action: 'refuse', newBytes: 1, budgetBytes }), true)
   // A length that could not be read: the old way finds out.
   assert.equal(shouldStreamImport({ action: 'ok', newBytes: null, budgetBytes }), false)
+  // A desktop keeps a file that needs resampling in memory up to 40 % of the budget.
+  const desk = (share, more) => shouldStreamImport({ ...at(share), mobile: false, ...more })
+  assert.equal(desk(0.39, { resampled: true }), false)
+  assert.equal(desk(0.41, { resampled: true }), true)
+  assert.equal(desk(0.26, { resampled: false }), true)
+  assert.equal(desk(0.26, {}), true)
+  assert.equal(shouldStreamImport({ ...at(0.26), mobile: true, resampled: true }), true)
+  assert.equal(shouldStreamImport({ action: 'warn', newBytes: 1, budgetBytes, mobile: false, resampled: true }), true)
   // With the real arithmetic: an hour of stereo on a phone is refused, so it streams.
   const hour = 3600 * 48000 * 2 * 4
   assert.equal(shouldStreamImport({ ...checkImport({ newBytes: hour, poolBytes: 0, budgetBytes, mobile: true }), newBytes: hour, budgetBytes }), true)

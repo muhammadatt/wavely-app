@@ -549,6 +549,14 @@ do not block it.
      it or refuse it, or when it decodes to more than a quarter of the device
      budget (`shouldStreamImport` in `platform/memoryBudget.js`;
      `decodeAudioData` holds about twice the decoded size while it works).
+     **On a desktop a file that needs resampling stays in memory up to 40 %
+     of the budget** (`STREAM_IMPORT_SHARE_RESAMPLED`, December 2026, owner:
+     import is one file at a time and its memory is transient, and resampled
+     is where streaming is slow): about 70 minutes of stereo at 48 kHz on a
+     4 GiB budget, a decode peak of 4 to 5 GB. Only when the file's header
+     names a rate that is not the editor's (WAV, AIFF, FLAC, MP3; an M4A's
+     rate is not read, so it keeps the quarter). Never on a phone or tablet.
+     Reasoned, not measured on an 8 GB machine.
      Shorter files keep using `decodeAudioData`. It needs a working disk, a
      format the decoders read, and room in the browser's storage
      (`storageRoomFor`, from `navigator.storage.estimate`); with no disk or

@@ -123,14 +123,31 @@ export function shouldStreamRegion({ bytes, budgetBytes }) {
 }
 
 /**
+ * The same, on a desktop, for a file whose sample rate is not the editor's.
+ * Streaming such a file is three to four times slower than decodeAudioData
+ * (our resampler against the browser's), while one already at the editor's
+ * rate streams as fast, so only these are worth keeping in memory longer.
+ * REASONED, not measured on an 8 GB machine: at 4 GiB of budget this is
+ * 1.6 GiB decoded (about 70 minutes of stereo at 48 kHz) and a decode peak
+ * of 4 to 5 GB. Never on a phone or tablet, where the budget is what keeps
+ * the tab alive.
+ */
+export const STREAM_IMPORT_SHARE_RESAMPLED = 0.4
+
+/**
  * Whether to open a file a chunk at a time, straight to disk, instead of with
  * decodeAudioData: when it would be warned about or refused, or is simply
  * long. A file whose length could not be read is not (the old way finds out).
- * @param {{ action: 'ok'|'warn'|'refuse', newBytes: number|null, budgetBytes: number }} p
+ *
+ * `resampled` is true only when the file's own rate is KNOWN (from its
+ * header) and differs from the editor's; an unknown rate takes the lower
+ * share.
+ * @param {{ action: 'ok'|'warn'|'refuse', newBytes: number|null, budgetBytes: number, mobile?: boolean, resampled?: boolean }} p
  */
-export function shouldStreamImport({ action, newBytes, budgetBytes }) {
+export function shouldStreamImport({ action, newBytes, budgetBytes, mobile = true, resampled = false }) {
   if (action !== 'ok') return true
-  return newBytes > 0 && newBytes > budgetBytes * STREAM_IMPORT_SHARE
+  const share = !mobile && resampled ? STREAM_IMPORT_SHARE_RESAMPLED : STREAM_IMPORT_SHARE
+  return newBytes > 0 && newBytes > budgetBytes * share
 }
 
 /**
