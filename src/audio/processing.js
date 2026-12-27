@@ -1,6 +1,6 @@
 import { getSegmentDuration } from './operations.js'
 import { isSilence } from './sources.js'
-import { renderRegionToBuffer } from './regionRender.js'
+import { renderRegionToBuffer, regionFrameCount } from './regionRender.js'
 import { afterAudio, readRegion, withRegionSteps, withSpansAudio } from './regionAudio.js'
 import { applyGainSegments } from './dsp/autoLevel.js'
 import { playedSampleCount } from './dsp/fade.js'
@@ -128,6 +128,9 @@ export { noiseFrameColumns }
 import { regionStreams, streamBudgetBytes } from './regionStream.js'
 import { streamWorkletRegion, streamChunkedRegion, streamChunkPlan, worthChunking } from './streamedApply.js'
 import { isRenderedSource, discardRendered } from './renderedSource.js'
+import { runStreamOp, cancelledError } from './streamSession.js'
+import { streamLoudnessNormalize, streamTransients } from './streamedLoudness.js'
+import { streamVoxPressorExact } from './voxPressorExactStream.js'
 import { audioSegment } from './operations.js'
 import {
   streamVolume, streamPeakNormalize, streamFade, streamInvert, streamMono, streamChannelMix, streamReverse, streamGain,
@@ -569,6 +572,13 @@ async function measureInWorker(workerType, segments, start, end, kernelParams, s
   })
 }
 
+/** A worker for a measurement or render that takes a long region a window at a time (audio/streamOps.js). */
+const streamOpWorker = () => new Worker(new URL('../workers/streamOpWorker.js', import.meta.url), { type: 'module' })
+
+/** Whether work on this region reads it a window at a time rather than whole (regionStream.js). */
+const regionIsStreamed = (start, end, sampleRate, channels) =>
+  regionStreams(regionFrameCount(start, end, sampleRate), channels)
+
 /**
  * The same round trip over the WHOLE region, with no analysis cap.
  *
@@ -598,7 +608,12 @@ async function measureWholeRegionInWorker(workerType, segments, start, end, para
  * sample peak and true peak. Resolves the shape `measureLoudness` in
  * dsp/loudness.js returns.
  */
-export function measureRegionLoudness(segments, start, end, sampleRate, channels) {
+export async function measureRegionLoudness(segments, start, end, sampleRate, channels) {
+  if (await regionIsStreamed(start, end, sampleRate, channels)) {
+    return (await runStreamOp(segments, start, end, sampleRate, channels, {
+      op: 'loudness', createWorker: streamOpWorker, why: 'loudness measurement',
+    })).result
+  }
   return measureWholeRegionInWorker(
     'measureLoudness', segments, start, end, {}, sampleRate, channels,
   ).then(d => d.loudness)
@@ -616,9 +631,14 @@ export function measureRegionLoudness(segments, start, end, sampleRate, channels
  * @param {{targetDb:number, unit:'LUFS'|'RMS', ceilingDb:number}} target
  * @param {'limit'|'safe'} peakMode
  */
-export function loudnessNormalizeRegion(
+export async function loudnessNormalizeRegion(
   segments, start, end, target, peakMode, audioContext, sampleRate, channels,
 ) {
+  // A region too long to hold: read once per pass of the solve, the result
+  // written to the store as it is rendered (streamedLoudness.js).
+  if (await regionIsStreamed(start, end, sampleRate, channels)) {
+    return streamLoudnessNormalize(segments, start, end, sampleRate, channels, target, peakMode, { createWorker: streamOpWorker })
+  }
   return measureWholeRegionInWorker(
     'loudnessNormalize', segments, start, end, { target, peakMode }, sampleRate, channels,
   ).then((d) => {
@@ -804,6 +824,9 @@ export function computeVoxPressorGuides(segments, start, end, kernelParams, samp
  */
 export async function computeVoxPressorExact(segments, start, end, solved, sampleRate, channels) {
   const sourcePeakDb = await regionPeak(segments, start, end, sampleRate, channels)
+  if (await regionIsStreamed(start, end, sampleRate, channels)) {
+    return streamVoxPressorExact(segments, start, end, sampleRate, channels, solved, sourcePeakDb, { createWorker: streamOpWorker })
+  }
   return measureWholeRegionInWorker(
     'voxPressorExact', segments, start, end, { solved, sourcePeakDb }, sampleRate, channels,
   ).then(d => d.solved)
@@ -1298,7 +1321,7 @@ export async function measurePhatassWarmthBands(segments, start, end, params, sa
  * solo one and one in the chain, or two in the chain — cancelled each other's
  * measurements on every knob turn and neither makeup ever settled.
  */
-function ownedWorkerJob(type, resultKeys, failMessage) {
+function ownedWorkerJob(type, resultKeys, failMessage, stream = null) {
   const jobs = new Map() // owner → { worker, reject }
 
   function cancel(owner = 'default') {
@@ -1317,6 +1340,20 @@ function ownedWorkerJob(type, resultKeys, failMessage) {
     cancel(owner)
     const token = {}
     asked.set(owner, token)
+    // A region too long to hold is read a window at a time (`stream`), under
+    // the same rule: a newer call from this owner ends it.
+    if (stream && await regionIsStreamed(start, end, sampleRate, channels)) {
+      if (asked.get(owner) !== token) throw cancelledError()
+      const job = { cancelled: false, stop: null }
+      const entry = { worker: { terminate: () => { job.cancelled = true; job.stop?.() } }, reject: () => {} }
+      jobs.set(owner, entry)
+      try {
+        const result = await stream(segments, start, end, params, sampleRate, channels, { job, createWorker: streamOpWorker })
+        return Object.fromEntries(resultKeys.map(k => [k, result[k]]))
+      } finally {
+        if (jobs.get(owner) === entry) jobs.delete(owner)
+      }
+    }
     // Rendered before the worker exists: if it throws, nothing is left
     // running or registered for this owner. The audio may have to load first;
     // a newer request for this owner made meanwhile supersedes this one.
@@ -1360,7 +1397,13 @@ function ownedWorkerJob(type, resultKeys, failMessage) {
  * ownedWorkerJob). `exact: false` is the fast bounded search for live preview;
  * apply leaves it exact. Resolves `{ makeupDb, peakDb, inputPeakDb }`.
  */
-const tapeMakeupJob = ownedWorkerJob('phatassTapeMakeup', ['makeupDb', 'peakDb', 'inputPeakDb'], 'tape makeup failed')
+const tapeMakeupJob = ownedWorkerJob('phatassTapeMakeup', ['makeupDb', 'peakDb', 'inputPeakDb'], 'tape makeup failed',
+  // A region too long to hold is read exactly, preview included: the fast
+  // bounded search needs the whole region in hand.
+  (segments, start, end, params, sampleRate, channels, o) =>
+    runStreamOp(segments, start, end, sampleRate, channels, {
+      op: 'tapeMakeup', params: JSON.parse(JSON.stringify(params)), why: 'tape makeup', ...o,
+    }).then(r => r.result))
 export const measurePhatassTapeMakeup = tapeMakeupJob.run
 /** Terminate `owner`'s in-flight TAPE makeup pass, if any; it rejects with `err.cancelled`. */
 export const cancelPhatassTapeMakeup = tapeMakeupJob.cancel
@@ -1381,7 +1424,8 @@ export const cancelPhatassOutputMakeup = outputMakeupJob.cancel
  * a plugin, and its uncapped pass (~1 s a minute of stereo) would hold up every
  * makeup measurement queued behind it in the shared one.
  */
-const statisticsJob = ownedWorkerJob('measureStatistics', ['statistics'], 'statistics failed')
+const statisticsJob = ownedWorkerJob('measureStatistics', ['statistics'], 'statistics failed', (segments, start, end, params, sampleRate, channels, o) =>
+  runStreamOp(segments, start, end, sampleRate, channels, { op: 'statistics', params, why: 'statistics', ...o }).then(r => ({ statistics: r.result })))
 export function measureRegionStatistics(segments, start, end, sampleRate, channels) {
   return statisticsJob.run(segments, start, end, {}, sampleRate, channels).then(d => d.statistics)
 }
@@ -1391,7 +1435,8 @@ export function measureRegionStatistics(segments, start, end, sampleRate, channe
  * Analyzer's SELECTION source: `{ db, peakDb, binWidthHz, frames }`. On a
  * worker of its own, as Statistics is and for the same reason.
  */
-const spectrumJob = ownedWorkerJob('measureSpectrum', ['spectrum'], 'spectrum failed')
+const spectrumJob = ownedWorkerJob('measureSpectrum', ['spectrum'], 'spectrum failed', (segments, start, end, params, sampleRate, channels, o) =>
+  runStreamOp(segments, start, end, sampleRate, channels, { op: 'spectrum', params, why: 'spectrum', ...o }).then(r => ({ spectrum: r.result })))
 export function measureRegionSpectrum(segments, start, end, fftSize, sampleRate, channels) {
   return spectrumJob.run(segments, start, end, { fftSize }, sampleRate, channels).then(d => d.spectrum)
 }
@@ -1405,7 +1450,8 @@ export function measureRegionSpectrum(segments, start, end, fftSize, sampleRate,
  * open beside a plugin — it is one scan on a click, and the user is waiting for
  * it.
  */
-const phrasesJob = ownedWorkerJob('findPhrases', ['phrases', 'levels'], 'phrase scan failed')
+const phrasesJob = ownedWorkerJob('findPhrases', ['phrases', 'levels'], 'phrase scan failed', (segments, start, end, params, sampleRate, channels, o) =>
+  runStreamOp(segments, start, end, sampleRate, channels, { op: 'phrases', params, why: 'phrase scan', ...o }).then(r => r.result))
 export function findRegionPhrases(segments, start, end, settings, sampleRate, channels) {
   return phrasesJob.run(segments, start, end, settings, sampleRate, channels)
     .then(d => ({ phrases: d.phrases, levels: d.levels }))
@@ -1417,7 +1463,8 @@ export const cancelRegionPhrases = phrasesJob.cancel
  * The beat slicer's scan over a region: `{ transients, slices }`, both in
  * REGION-LOCAL seconds.
  */
-const transientsJob = ownedWorkerJob('findTransients', ['transients', 'slices'], 'the slice scan failed')
+const transientsJob = ownedWorkerJob('findTransients', ['transients', 'slices'], 'the slice scan failed',
+  (segments, start, end, params, sampleRate, channels, o) => streamTransients(segments, start, end, sampleRate, channels, params, o))
 export function findRegionTransients(segments, start, end, settings, sampleRate, channels, { owner } = {}) {
   // `owner` keeps the slicer's live preview, its commit and hit navigation
   // from cancelling one another: a job is single-flight per owner.

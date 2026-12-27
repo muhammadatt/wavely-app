@@ -42,6 +42,7 @@
 import { processSaturationBenchBuffer, SaturationBenchKernel } from './dsp/saturationLayers.js'
 import { toKernelParams, PHATASS_DEFAULTS, headBumpSections } from './phatassParams.js'
 import { BiquadCascade } from './dsp/biquad.js'
+import { blockStage } from './streamStages.js'
 
 /** Block size for the fast search, samples. */
 const BLOCK = 1024
@@ -201,4 +202,103 @@ export function measureTapeMakeup(channelData, sampleRate, params, { exact = tru
   // Signed: the bump can leave the peak above the source, and then the makeup is a cut.
   const makeupDb = outPk > 0 ? toDb(inPk) - toDb(outPk) : 0
   return { makeupDb, peakDb: toDb(outPk), inputPeakDb: toDb(inPk) }
+}
+
+/**
+ * `measureTapeMakeup`'s exact reading as a stream op (audio/streamOps.js),
+ * for a region too long to hold in memory: the region a window at a time
+ * through TAPE's layer (and the head bump, when there is one), the same
+ * blocks and the same 64 samples of ringing past the end. A streamed region
+ * is always read exactly; the fast bounded search needs the region in hand.
+ */
+export function tapeMakeupOp(params, sampleRate, channels) {
+  const p = { ...PHATASS_DEFAULTS, ...params }
+  const kp = toKernelParams(p)
+  const g = Math.pow(10, kp.inputGainDb / 20)
+  const tapeOn = Number(p.tape) > 0
+  const pad = 4096
+  let kernel = null
+  let stage = null
+  let bumps = null
+  if (tapeOn) {
+    kernel = new SaturationBenchKernel(sampleRate, { slots: 1 })
+    kernel.setParams({ layers: [kp.tapeLayer] }, true)
+    stage = blockStage(kernel, channels)
+    if (kp.headBump) {
+      const secs = headBumpSections(sampleRate, kp.headBump)
+      bumps = Array.from({ length: channels }, () => {
+        const bq = new BiquadCascade(secs.length, 1)
+        secs.forEach((c, i) => bq.setSection(i, c))
+        return bq
+      })
+    }
+  }
+  let n = 0
+  let outAt = 0
+  let inPk = 0
+  let outPk = 0
+
+  /** The layer's output, bumped, counted where it falls in [L, L + n + 64) once n is known. */
+  const pending = []
+  function take(out) {
+    if (!out[0].length) return
+    if (bumps) {
+      out = out.map((x, c) => {
+        const y = new Float32Array(x.length)
+        bumps[c].process(x, y, x.length, 0)
+        return y
+      })
+    }
+    const L = kernel.latencySamples
+    // Frames before L + n are inside the reading whatever n turns out to be
+    // only once they are behind the input; the tail is settled at the end.
+    const sure = Math.min(out[0].length, Math.max(0, n + L - outAt))
+    for (const ch of out) {
+      for (let i = Math.max(0, L - outAt); i < sure; i++) {
+        const a = Math.abs(ch[i])
+        if (a > outPk) outPk = a
+      }
+    }
+    if (sure < out[0].length) pending.push({ at: outAt + sure, data: out.map(ch => ch.slice(sure)) })
+    outAt += out[0].length
+  }
+
+  return {
+    push(channelData) {
+      const len = channelData[0].length
+      const data = g === 1 ? channelData : channelData.map((c) => {
+        const x = new Float32Array(c.length)
+        for (let i = 0; i < c.length; i++) x[i] = c[i] * g
+        return x
+      })
+      for (const ch of data) {
+        for (let i = 0; i < len; i++) {
+          const a = Math.abs(ch[i])
+          if (a > inPk) inPk = a
+        }
+      }
+      n += len
+      if (stage) take(stage.push(data))
+      return null
+    },
+    finish() {
+      if (!tapeOn || !(inPk > 0)) {
+        return { result: { makeupDb: 0, peakDb: toDb(inPk), inputPeakDb: toDb(inPk) } }
+      }
+      take(stage.push(Array.from({ length: channels }, () => new Float32Array(pad))))
+      take(stage.flush())
+      const L = kernel.latencySamples
+      const to = Math.min(L + n + 64, n + pad)
+      for (const { at, data } of pending) {
+        for (const ch of data) {
+          for (let i = Math.max(0, L - at); i < ch.length && at + i < to; i++) {
+            const a = Math.abs(ch[i])
+            if (a > outPk) outPk = a
+          }
+        }
+      }
+      const makeupDb = outPk > 0 ? toDb(inPk) - toDb(outPk) : 0
+      return { result: { makeupDb, peakDb: toDb(outPk), inputPeakDb: toDb(inPk) } }
+    },
+  }
 }

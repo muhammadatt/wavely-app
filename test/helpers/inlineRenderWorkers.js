@@ -8,6 +8,7 @@
  */
 import { serveWorkletHost } from '../../src/audio/workletHostServer.js'
 import { renderChunk } from '../../src/audio/chunkRender.js'
+import { serveStreamOps } from '../../src/audio/streamOps.js'
 
 function pair(serve) {
   let alive = true
@@ -47,5 +48,13 @@ export function inlineChunkWorker(stats = { live: 0, most: 0, made: 0 }) {
         }
       }
     })
+  }
+}
+
+/** workers/streamOpWorker.js: one stream op (src/audio/streamOps.js). `stats.made` counts the workers. */
+export function inlineStreamOpWorker(stats = { made: 0 }) {
+  return () => {
+    stats.made++
+    return pair(inside => serveStreamOps(inside))
   }
 }

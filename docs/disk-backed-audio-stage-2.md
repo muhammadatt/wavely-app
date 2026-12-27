@@ -737,16 +737,55 @@ do not block it.
        apply has the same exposure at its own seams; on material with
        sustained high-frequency content (cymbals, hiss) the Natural mode's
        parallel render is not exact. Not changed here.
+   - **Measurements and Loudness Normalize (second pass).** The paths that
+     are whole-file by nature read a streamed region a window at a time too,
+     on a worker (`workers/streamOpWorker.js`), one window in flight at a
+     time: `runStreamOp` (`audio/streamSession.js`) feeds the region to one
+     STREAM OP (`audio/streamOps.js`), each the window-at-a-time twin of an
+     in-memory function that stays as it is for a region that fits:
+     - *Loudness* (`createLoudnessMeter`), *Statistics*
+       (`createStatisticsMeter`) and the Spectrum Analyzer's SELECTION average
+       (`createAverageSpectrum`). LUFS, sample peak, per-channel figures and
+       the spectrum are the in-memory ones exactly; RMS and the noise floor
+       add the channels' sums (the last bit of a double may differ). True peak
+       screens against the loudest sample SO FAR, which interpolates round
+       more samples than the in-memory pass, never fewer.
+     - *Loudness Normalize.* The solve is ONE generator, `normalizeSteps`
+       (`dsp/loudnessNormalize.js`), driven by the in-memory render and by
+       `streamLoudnessNormalize` (`audio/streamedLoudness.js`): the region is
+       read once to measure, once per pass of the solve (`createGainLimiter`,
+       the gain and limiter in windows, sample for sample) and, when the
+       limiter's solve ran, once more to write the result. The report is the
+       in-memory report; the result is a rendered source.
+     - *Remove Silences* (`createPhraseEnvelope` + `findPhrasesInEnvelope`,
+       with Statistics in the same pass for Find Levels) and *Beat Slicer*
+       (two passes: `createOnsetFlux` + `pickOnsetFrames`, then
+       `createOnsetRefiner`). The same phrases and hits.
+     - *VoxPressor's exact restores* (`audio/voxPressorExactStream.js`,
+       `voxExactSteps`): one pass per stage, the kernels in 128-sample blocks
+       from their first sample (`audio/streamStages.js`). Equal to the
+       in-memory figures to 1e-6 dB (the limiter snaps an idle gain to 1 at
+       the end of each call, so its windows are not bit-identical).
+     - *PHATaSS's TAPE makeup* (`tapeMakeupOp`): always the exact reading on
+       a streamed region, preview included; the fast bounded search needs the
+       region in hand.
+
+     A newer request from the same owner ends a streamed one, as it ends an
+     in-memory one. Tests: `test/dsp/windowedMeters.test.js` (each twin
+     against its in-memory function at awkward window sizes) and
+     `test/ui/streamedMeasure.test.js` (each op over a chunked store on a fake
+     disk). `npm run smoke`'s "Streamed apply" step applies Loudness Normalize
+     and opens Statistics, Remove Silences and Beat Slicer on a streamed file.
    - **Not done:**
-     - *Still rendered whole:* Loudness Normalize (its solve re-measures the
-       whole render), Mix Paste, Auto Leveler, Noise Reduction and the other
-       server paths (step 7's upload), the Sibilance Editor, Remove Silences,
-       Beat Slicer. Past the budget these behave as before step 6.
-     - *Still read whole:* Loudness and Statistics measurements, the
-       Spectrum Analyzer's SELECTION average, VoxPressor's and PHATaSS's
-       exact pre-apply measurements over a region longer than their window,
-       a chain slot's `renderUpstream` (a synchronous read of a scratch
-       result).
+     - *Still rendered whole:* Mix Paste (its region is the clipboard clip),
+       Auto Leveler, Noise Reduction and the other server paths (step 7's
+       upload), the deprecated Sibilance Editor. Past the budget these behave
+       as before step 6.
+     - *Still read whole:* PHATaSS's bench-only output trim, a chain slot's
+       `renderUpstream` (a synchronous read of a scratch result, used for
+       short samples).
+     - The streamed measurements cost a read of the region per pass and were
+       timed only on the smoke test's short file, not on a long one.
      - No path refuses past the cap (the design's "refused meanwhile"): an
        unconverted one tries as it always did, so nothing a desktop does
        today was taken away.

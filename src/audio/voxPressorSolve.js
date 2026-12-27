@@ -1084,7 +1084,7 @@ export function peaksRippleDb(channels, sampleRate, base) {
 }
 
 /** The Body stage's detector offset when rendered with the Peaks stage bypassed. */
-function bodyAlignFor(p, peaksMakeupDb) {
+export function bodyAlignFor(p, peaksMakeupDb) {
   const a = Number.isFinite(p.bodyAlignDb) ? p.bodyAlignDb : 0
   return p.peaksOn ? a - peaksMakeupDb : a
 }
@@ -1154,6 +1154,42 @@ export function measureVoxPressorExact(channels, sampleRate, solved, sourcePeakD
       bodyMakeupDb: solved.bodyMakeupDb, bodyCeilingDb: null,
     }).channelData
     makeupDb = restoreToCeilingDb(bodyCeilingDb, db(peakOfChannels(limitChannels(out, bodyCeilingDb, sampleRate))))
+  }
+  return {
+    ...solved,
+    peaksMakeupDb, peaksCeilingDb, peaksRestoreDb,
+    bodyCeilingDb,
+    makeupDb,
+    sourcePeakDb,
+  }
+}
+
+/**
+ * `measureVoxPressorExact`'s decisions apart from the audio, for a region too
+ * long to hold (audio/voxPressorExactStream.js reads it once per pass): a
+ * generator that asks for a pass — `{ upTo: 'peaks' | 'body', peaksGainDb,
+ * bodyAlignDb }` — is sent the peak that pass ends on, dBFS, and returns the
+ * params `measureVoxPressorExact` returns. Pinned to it by a test.
+ */
+export function* voxExactSteps(solved, sourcePeakDb) {
+  let peaksMakeupDb = 0
+  let peaksCeilingDb = null
+  let peaksRestoreDb = 0
+  let peaksGainDb = 0
+  if (solved.peaksOn) {
+    const gainDb = solved.peaksMakeupDb - solved.peaksRestoreDb
+    peaksRestoreDb = restoreToCeilingDb(sourcePeakDb, yield { upTo: 'peaks', peaksGainDb: gainDb })
+    peaksMakeupDb = gainDb + peaksRestoreDb
+    peaksGainDb = peaksMakeupDb
+    peaksCeilingDb = sourcePeakDb
+  }
+  let bodyCeilingDb = null
+  let makeupDb = 0
+  if (solved.bodyOn) {
+    bodyCeilingDb = sourcePeakDb
+    makeupDb = restoreToCeilingDb(bodyCeilingDb, yield {
+      upTo: 'body', peaksGainDb, bodyAlignDb: bodyAlignFor(solved, peaksMakeupDb),
+    })
   }
   return {
     ...solved,

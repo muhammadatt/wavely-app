@@ -157,14 +157,23 @@ function blocksFor(ms, blockS) {
  * @returns {{start: number, end: number}[]} non-overlapping, in order
  */
 export function findPhrases(channelData, sampleRate, settings = {}) {
+  const env = phraseEnvelopeDb(channelData, sampleRate, PHRASE_BLOCK_MS)
+  return findPhrasesInEnvelope(env, channelData[0]?.length ?? 0, sampleRate, settings)
+}
+
+/**
+ * `findPhrases` from the envelope alone (`phraseEnvelopeDb`, or the one
+ * `createPhraseEnvelope` builds a window at a time) and the region's length
+ * in frames.
+ */
+export function findPhrasesInEnvelope(env, length, sampleRate, settings = {}) {
   const s = normalizePhraseSettings(settings)
   const blockMs = PHRASE_BLOCK_MS
-  const env = phraseEnvelopeDb(channelData, sampleRate, blockMs)
   // The block's REAL length, not its nominal one — see blockSamples.
   const blockS = blockSamples(sampleRate, blockMs) / sampleRate
   const needValid = blocksFor(s.validMs, blockS)
   const needSilence = blocksFor(s.silenceMs, blockS)
-  const totalS = (channelData[0]?.length ?? 0) / sampleRate
+  const totalS = length / sampleRate
 
   const phrases = []
   let inPhrase = false
@@ -292,4 +301,55 @@ export function suggestLevels(stats) {
     // so it is probably the voice and these levels are a guess on a guess.
     unclear: !!stats.noiseFloorUnclear,
   }
+}
+
+/**
+ * `phraseEnvelopeDb` for audio that arrives a window at a time (a region too
+ * long to hold): `push` each window's channels in order, `finish()` for
+ * `{ env, length }`, the same readings exactly. One float per 5 ms block is
+ * kept, 2.9 MB an hour.
+ */
+export function createPhraseEnvelope(sampleRate, channelCount, blockMs = PHRASE_BLOCK_MS) {
+  const chans = Math.max(1, channelCount | 0)
+  const blockN = blockSamples(sampleRate, blockMs)
+  const sums = new Float64Array(chans)
+  const out = []
+  let length = 0
+  let inBlock = 0
+
+  function close() {
+    let loudest = 0
+    for (let c = 0; c < chans; c++) {
+      const power = sums[c] / inBlock
+      if (power > loudest) loudest = power
+      sums[c] = 0
+    }
+    out.push(loudest > 0 ? 10 * Math.log10(loudest) : SILENT_DB)
+    inBlock = 0
+  }
+
+  function push(channelData) {
+    const len = channelData?.[0]?.length ?? 0
+    let at = 0
+    while (at < len) {
+      const take = Math.min(len - at, blockN - inBlock)
+      for (let c = 0; c < chans; c++) {
+        const ch = channelData[c] ?? channelData[channelData.length - 1]
+        let sum = sums[c]
+        for (let i = at; i < at + take; i++) sum += ch[i] * ch[i]
+        sums[c] = sum
+      }
+      at += take
+      inBlock += take
+      if (inBlock === blockN) close()
+    }
+    length += len
+  }
+
+  function finish() {
+    if (inBlock > 0) close()
+    return { env: Float32Array.from(out), length }
+  }
+
+  return { push, finish }
 }

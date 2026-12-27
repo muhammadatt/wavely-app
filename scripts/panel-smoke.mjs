@@ -1358,6 +1358,35 @@ try {
       await aKey('Space', 900); await aKey('Space')
       await aKey('Control+z', 700); await aKey('Control+Shift+z', 700)
       await aKey('Space', 700); await aKey('Space')
+
+      // Loudness Normalize: measured, solved and written a window at a time
+      // (one read of the file per pass), and re-measured the same way after.
+      const palette = async (name, ms = 1500) => {
+        await sa.keyboard.press('Control+k'); await sa.waitForTimeout(250)
+        await sa.keyboard.type(name); await sa.waitForTimeout(450)
+        await sa.keyboard.press('Enter'); await sa.waitForTimeout(ms)
+      }
+      await aKey('Control+a')
+      await palette('Loudness Normalize', 2500)
+      const normalize = sa.locator('.win-frame .win-apply').first()
+      if (!(await normalize.count())) why.push('no Apply button in Loudness Normalize; ')
+      else {
+        await normalize.click()
+        known = await landed('Loudness Normalize', known)
+      }
+      await sa.keyboard.press('Escape'); await sa.waitForTimeout(500)
+      await aKey('Space', 700); await aKey('Space')
+
+      // The measurements and scans that read the whole region: Statistics, and
+      // the silence and hit detectors, each a window at a time on a worker.
+      await palette('Statistics', 2500)
+      const figures = await sa.evaluate(() => document.querySelector('.win-frame')?.innerText ?? '')
+      if (!/-\d+(\.\d+)?/.test(figures)) why.push('Statistics shows no figure for a streamed file; ')
+      await sa.keyboard.press('Escape'); await sa.waitForTimeout(400)
+      await palette('Remove Silences', 2500)
+      await sa.keyboard.press('Escape'); await sa.waitForTimeout(400)
+      await palette('Beat Slicer', 2500)
+      await sa.keyboard.press('Escape'); await sa.waitForTimeout(400)
     } catch (err) {
       why.push(`threw: ${err.message.split('\n')[0]}; `)
     } finally {

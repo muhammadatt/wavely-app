@@ -162,18 +162,11 @@ function medianOf(values, from, to) {
 }
 
 /**
- * Where the hits are, in seconds from the start of `channelData`.
- *
- * ⚠ EACH PEAK IS BACK-TRACKED to where the attack began. The flux peaks a
- * frame or two INTO the hit — it is measuring a change, so it reads highest
- * once the hit is underway — and a slice cut there starts after the attack,
- * which is the one audible way to get a slicer wrong: every slice begins with
- * its transient clipped off. Walking back to the last frame where the flux was
- * still rising out of the noise puts the cut just before the hit instead.
+ * The frames of the onset envelope that are hits: `findTransients`' picking,
+ * apart from the audio, so a region read a window at a time can use it.
  */
-export function findTransients(channelData, sampleRate, settings = {}) {
+export function pickOnsetFrames(flux, hopS, settings = {}) {
   const s = normalizeTransientSettings(settings)
-  const { flux, hopS, mono } = onsetEnvelope(channelData, sampleRate)
   if (!flux.length) return []
 
   let mean = 0
@@ -204,7 +197,23 @@ export function findTransients(channelData, sampleRate, settings = {}) {
     }
     peaks.push(f)
   }
+  return peaks
+}
 
+/**
+ * Where the hits are, in seconds from the start of `channelData`.
+ *
+ * ⚠ EACH PEAK IS BACK-TRACKED to where the attack began. The flux peaks a
+ * frame or two INTO the hit — it is measuring a change, so it reads highest
+ * once the hit is underway — and a slice cut there starts after the attack,
+ * which is the one audible way to get a slicer wrong: every slice begins with
+ * its transient clipped off. Walking back to the last frame where the flux was
+ * still rising out of the noise puts the cut just before the hit instead.
+ */
+export function findTransients(channelData, sampleRate, settings = {}) {
+  const { flux, hopS, mono } = onsetEnvelope(channelData, sampleRate)
+  const peaks = pickOnsetFrames(flux, hopS, settings)
+  if (!peaks.length) return []
   const located = highPassed(mono, REFINE_HIGHPASS_HZ, sampleRate)
   return peaks.map(f => refineOnset(located, sampleRate, f * HOP_SIZE))
 }
@@ -263,18 +272,24 @@ const REFINE_FLOOR = 0.1
 function refineOnset(signal, sampleRate, frameStart) {
   const from = Math.max(0, frameStart)
   const to = Math.min(signal.length, frameStart + FRAME_SIZE)
-  if (to - from < REFINE_RMS_SAMPLES * 2) return from / sampleRate
+  return refineSegment(signal.subarray(from, to), from, sampleRate)
+}
+
+/** `refineOnset` on the frame's own samples: `segment` starts at region frame `from`. */
+function refineSegment(segment, from, sampleRate) {
+  const count = segment.length
+  if (count < REFINE_RMS_SAMPLES * 2) return from / sampleRate
 
   // Short-window RMS across the search span, one reading a sample.
-  const rms = new Float64Array(to - from)
+  const rms = new Float64Array(count)
   let sum = 0
-  for (let i = from; i < to; i++) {
-    sum += signal[i] * signal[i]
-    if (i - from >= REFINE_RMS_SAMPLES) {
-      const drop = signal[i - REFINE_RMS_SAMPLES]
+  for (let i = 0; i < count; i++) {
+    sum += segment[i] * segment[i]
+    if (i >= REFINE_RMS_SAMPLES) {
+      const drop = segment[i - REFINE_RMS_SAMPLES]
       sum -= drop * drop
     }
-    rms[i - from] = sum
+    rms[i] = sum
   }
 
   let peakAt = 0
@@ -310,4 +325,122 @@ export function sliceSpans(transients, totalS, { minSliceMs = TRANSIENT_DEFAULTS
     else if (end > start) out.push({ start, end })
   }
   return out
+}
+
+/**
+ * `onsetEnvelope` for audio that arrives a window at a time (a region too
+ * long to hold): `push` each window's channels in order, `finish()` for
+ * `{ flux, hopS, length }`, the same flux exactly. The first of the slicer's
+ * two passes over such a region; `createOnsetRefiner` is the second.
+ */
+export function createOnsetFlux(sampleRate, channelCount) {
+  const chans = Math.max(1, channelCount | 0)
+  const fft = getFFT(FRAME_SIZE)
+  const bins = (FRAME_SIZE >>> 1) + 1
+  const re = new Float64Array(bins)
+  const im = new Float64Array(bins)
+  const w = hann(FRAME_SIZE)
+  const windowed = new Float64Array(FRAME_SIZE)
+  const prev = new Float64Array(bins)
+  const cur = new Float64Array(bins)
+  const flux = []
+  let carry = new Float64Array(0)   // the mono mix from the next frame's start
+  let length = 0
+
+  function push(channelData) {
+    const len = channelData?.[0]?.length ?? 0
+    if (!len) return
+    const mono = new Float64Array(carry.length + len)
+    mono.set(carry, 0)
+    for (let c = 0; c < chans; c++) {
+      const ch = channelData[c] ?? channelData[channelData.length - 1]
+      for (let i = 0; i < len; i++) mono[carry.length + i] += ch[i]
+    }
+    if (chans > 1) for (let i = carry.length; i < mono.length; i++) mono[i] /= chans
+    let at = 0
+    for (; at + FRAME_SIZE <= mono.length; at += HOP_SIZE) {
+      for (let i = 0; i < FRAME_SIZE; i++) windowed[i] = mono[at + i] * w[i]
+      fft.rfft(windowed, re, im)
+      let sum = 0
+      for (let k = 0; k < bins; k++) {
+        const mag = Math.hypot(re[k], im[k])
+        cur[k] = Math.log(1 + COMPRESS_LAMBDA * mag)
+        const rise = cur[k] - prev[k]
+        if (rise > 0) sum += rise
+      }
+      flux.push(sum)
+      prev.set(cur)
+    }
+    carry = mono.slice(at)
+    length += len
+  }
+
+  function finish() {
+    const out = Float64Array.from(flux)
+    if (out.length) out[0] = 0
+    return { flux: out, hopS: HOP_SIZE / sampleRate, length }
+  }
+
+  return { push, finish }
+}
+
+/**
+ * The second pass: each hit's frame (`pickOnsetFrames`, ascending) placed on
+ * its attack, as `findTransients` places it. `push` the same region again,
+ * `finish()` for the times, seconds from the region's start.
+ */
+export function createOnsetRefiner(sampleRate, channelCount, frames) {
+  const chans = Math.max(1, channelCount | 0)
+  const dt = 1 / sampleRate
+  const rc = 1 / (2 * Math.PI * REFINE_HIGHPASS_HZ)
+  const a = rc / (rc + dt)
+  const starts = frames.map(f => f * HOP_SIZE)
+  const times = []
+  let prevX = 0
+  let prevY = 0
+  let held = new Float64Array(0)   // the high-passed mix from the next hit's frame on
+  let heldAt = 0
+  let length = 0
+  let next = 0
+
+  function settle(final) {
+    while (next < starts.length) {
+      const from = starts[next]
+      const to = Math.min(length, from + FRAME_SIZE)
+      if (!final && length < from + FRAME_SIZE) break
+      times.push(refineSegment(held.subarray(Math.max(0, from - heldAt), Math.max(0, to - heldAt)), from, sampleRate))
+      next++
+    }
+  }
+
+  function push(channelData) {
+    const len = channelData?.[0]?.length ?? 0
+    if (!len) return
+    const joined = new Float64Array(held.length + len)
+    joined.set(held, 0)
+    for (let i = 0; i < len; i++) {
+      let x = 0
+      for (let c = 0; c < chans; c++) x += (channelData[c] ?? channelData[channelData.length - 1])[i]
+      if (chans > 1) x /= chans
+      prevY = a * (prevY + x - prevX)
+      prevX = x
+      joined[held.length + i] = prevY
+    }
+    held = joined
+    length += len
+    settle(false)
+    // Nothing before the next hit's frame is read again.
+    const keepFrom = Math.min(length, next < starts.length ? Math.max(heldAt, starts[next]) : length)
+    if (keepFrom > heldAt) {
+      held = held.slice(keepFrom - heldAt)
+      heldAt = keepFrom
+    }
+  }
+
+  function finish() {
+    settle(true)
+    return times
+  }
+
+  return { push, finish }
 }

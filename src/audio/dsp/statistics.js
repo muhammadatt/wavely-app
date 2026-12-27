@@ -23,6 +23,7 @@
  * Pure functions on Float32Array channels — no Web Audio, so they test in Node.
  */
 import {
+  createLoudnessMeter,
   measureIntegratedLufs, measureRmsDb, measureSamplePeakDb, measureTruePeakDb,
 } from './loudness.js'
 
@@ -204,4 +205,186 @@ export function measureStatistics(channelData, sampleRate) {
     clipped: channels.reduce((s, c) => s + c.clipped, 0),
     clipAtS: clipAt < 0 ? null : clipAt / sampleRate,
   }
+}
+
+/**
+ * `measureStatistics` for audio that arrives a window at a time (a region too
+ * long to hold; docs/disk-backed-audio-stage-2.md, step 6): `push` each
+ * window's channels in order, `finish()` for the same object.
+ *
+ * It keeps one power per 50 ms block and channel, the digital-silence flags,
+ * and the region's last block of samples; everything else is a running
+ * figure. Per-channel figures and the positions are the in-memory ones
+ * exactly. The noise floor and the overall RMS add the channels' sums where
+ * the in-memory pass runs one sum through them (the last bit of a double may
+ * differ), and true peak screens as `createLoudnessMeter` does.
+ */
+export function createStatisticsMeter(sampleRate, channelCount) {
+  const chans = Math.max(1, channelCount | 0)
+  const blockN = Math.max(1, Math.round(BLOCK_S * sampleRate))
+  const keep = blockN + ZERO_RUN_SAMPLES
+  const per = Array.from({ length: chans }, () => ({
+    sum: 0, sq: 0, clipped: 0, peak: 0, blockSq: 0, blocks: [],
+    truePeak: createLoudnessMeter(sampleRate, 1, { lufs: false, rms: false }),
+  }))
+  const lufs = createLoudnessMeter(sampleRate, chans, { rms: false, truePeak: false })
+  const silent = []     // per block, 1 = holds a run of exact zeros in every channel
+  let tail = Array.from({ length: chans }, () => new Float32Array(0))
+  let n = 0
+  let run = 0
+  let peak = 0
+  let peakAt = -1
+  let clipAt = -1
+
+  function push(channelData) {
+    const len = channelData?.[0]?.length ?? 0
+    if (!len || !(sampleRate > 0)) return
+    const data = Array.from({ length: chans }, (_, c) => channelData[c] ?? channelData[channelData.length - 1])
+
+    for (let c = 0; c < chans; c++) {
+      const ch = data[c]
+      const p = per[c]
+      let { sum, sq, clipped, blockSq } = p
+      let pk = p.peak
+      for (let i = 0; i < len; i++) {
+        const x = ch[i]
+        sum += x
+        sq += x * x
+        blockSq += x * x
+        if (x >= CLIP_LEVEL || x <= -CLIP_LEVEL) clipped++
+        const a = x < 0 ? -x : x
+        if (a > pk) pk = a
+        if ((n + i + 1) % blockN === 0) {
+          p.blocks.push(blockSq)
+          blockSq = 0
+        }
+      }
+      p.sum = sum
+      p.sq = sq
+      p.clipped = clipped
+      p.blockSq = blockSq
+      p.peak = pk
+      p.truePeak.push([ch])
+    }
+
+    // What needs every channel at once: the zero runs and the positions.
+    for (let i = 0; i < len; i++) {
+      const at = n + i
+      let zero = true
+      for (let c = 0; c < chans; c++) {
+        const v = data[c][i]
+        if (v !== 0) zero = false
+        const a = v < 0 ? -v : v
+        if (a > peak) { peak = a; peakAt = at }
+        if (clipAt < 0 && a >= CLIP_LEVEL) clipAt = at
+      }
+      run = zero ? run + 1 : 0
+      if (run >= ZERO_RUN_SAMPLES) {
+        silent[(at / blockN) | 0] = 1
+        if (run === ZERO_RUN_SAMPLES) silent[((at - run + 1) / blockN) | 0] = 1
+      }
+    }
+
+    lufs.push(data)
+    tail = tail.map((t, c) => {
+      const joined = new Float32Array(Math.min(keep, t.length + len))
+      const fromOld = joined.length - Math.min(len, joined.length)
+      joined.set(t.subarray(t.length - fromOld), 0)
+      joined.set(data[c].subarray(len - (joined.length - fromOld)), fromOld)
+      return joined
+    })
+    n += len
+  }
+
+  function finish() {
+    if (!n || !(sampleRate > 0)) return null
+    const blocks = Math.ceil(n / blockN)
+    const whole = Math.floor(n / blockN)
+    const flags = new Uint8Array(blocks)
+    for (let b = 0; b < blocks; b++) flags[b] = silent[b] ? 1 : 0
+    const lastN = Math.min(blockN, n)
+    const lastBlock = tail.map(t => t.subarray(t.length - lastN))
+    const tailSilent = silentTail(tail, tail[0].length, blockN)
+
+    const channels = per.map((p, c) => {
+      let loudest = 0
+      let quietest = Infinity
+      for (let b = 0; b < whole; b++) {
+        const power = p.blocks[b] / blockN
+        if (power > loudest) loudest = power
+        if (!flags[b] && power < quietest) quietest = power
+      }
+      // A file shorter than one block is read as one, as it is in memory.
+      if (blocks === 1 && whole === 0) {
+        const power = p.blockSq / n
+        if (power > loudest) loudest = power
+        if (!flags[0] && power < quietest) quietest = power
+      }
+      if (blocks > 1 && n % blockN) {
+        let sq = 0
+        const last = lastBlock[c]
+        for (let i = 0; i < last.length; i++) sq += last[i] * last[i]
+        const power = sq / blockN
+        if (power > loudest) loudest = power
+        if (!tailSilent && power < quietest) quietest = power
+      }
+      return {
+        peakDb: p.peak > 0 ? 20 * Math.log10(p.peak) : -Infinity,
+        truePeakDb: p.truePeak.finish().truePeakDb,
+        rmsDb: p.sq > 0 ? 10 * Math.log10(p.sq / n) : -Infinity,
+        loudestDb: powerDb(loudest),
+        quietestDb: quietest === Infinity ? -Infinity : powerDb(quietest),
+        dcOffset: p.sum / n,
+        clipped: p.clipped,
+      }
+    })
+
+    let total = 0
+    for (const p of per) total += p.sq
+    const rmsDb = total > 0 ? 10 * Math.log10(total / (n * chans)) : -Infinity
+
+    // The quietest NOISE_WINDOW_S clear of digital silence (quietestWindow).
+    const span = Math.round(NOISE_WINDOW_S / BLOCK_S)
+    let quiet = null
+    if (whole >= span) {
+      const power = new Float64Array(whole)
+      for (let b = 0; b < whole; b++) {
+        let s = 0
+        for (const p of per) s += p.blocks[b]
+        power[b] = s / (blockN * chans)
+      }
+      for (let b = 0; b + span <= whole; b++) {
+        let s = 0
+        let clean = true
+        for (let k = b; k < b + span; k++) {
+          if (flags[k]) { clean = false; break }
+          s += power[k]
+        }
+        if (clean && (!quiet || s / span < quiet.power)) quiet = { power: s / span, block: b }
+      }
+    }
+    const noiseFloorDb = quiet ? powerDb(quiet.power) : null
+    let silentSamples = 0
+    for (let b = 0; b < blocks; b++) {
+      if (flags[b]) silentSamples += Math.min(blockN, n - b * blockN)
+    }
+
+    return {
+      durationS: n / sampleRate,
+      channels,
+      peakDb: Math.max(...channels.map(c => c.peakDb)),
+      peakAtS: peakAt < 0 ? null : peakAt / sampleRate,
+      truePeakDb: Math.max(...channels.map(c => c.truePeakDb)),
+      rmsDb,
+      lufs: lufs.finish().lufs,
+      noiseFloorDb,
+      noiseFloorAtS: quiet ? (quiet.block * blockN) / sampleRate : null,
+      noiseFloorUnclear: noiseFloorDb !== null && noiseFloorDb > rmsDb - NOISE_CLEAR_GAP_DB,
+      digitalSilenceS: silentSamples / sampleRate,
+      clipped: channels.reduce((s, c) => s + c.clipped, 0),
+      clipAtS: clipAt < 0 ? null : clipAt / sampleRate,
+    }
+  }
+
+  return { push, finish }
 }
