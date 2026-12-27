@@ -833,7 +833,9 @@ do not block it.
        timeline's frames. The in-memory samples and peak exactly, for a clip
        at another rate and one that runs past the end. ⚠ The conversion runs
        on the page's thread, a window at a time (the in-memory path uses a
-       worker).
+       worker). To do if it feels sluggish on a long clip at another rate:
+       move it to a worker, as the streamed import does
+       (`import/resampleHelper.js`); noted at the top of the file.
      - ⚠ *A bug this found:* `applyToRegion`'s `smoothEdges` held the audio
        round the region's edges but not the two ends of a STREAMED result,
        which are on disk, so the crossfade was skipped (logged, the edit
