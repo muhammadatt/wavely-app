@@ -2,12 +2,12 @@
  * The decoding end of a streamed import, as a message protocol. In the app it
  * runs in workers/importWorker.js; tests run it in-process.
  *
- *   → { type: 'start', file, kind, targetRate, chunkFrames }
+ *   → { type: 'start', file, kind, targetRate, chunkFrames, resampleThreads? }   1 = no second resampling thread
  *   ← { type: 'info', sampleRate, channels, frames }       the file's own, once opened
  *   ← { type: 'chunk', index, channels }  (transferred)    one store chunk; then waits for
  *   → { type: 'ack' }                                      before decoding on
  *   ← { type: 'progress', fraction }
- *   ← { type: 'done', length, sampleRate, channels, sourceRate, peaks }
+ *   ← { type: 'done', length, sampleRate, channels, sourceRate, resampleThreads, peaks }
  *   ← { type: 'unsupported', message }                     decode it the old way
  *   ← { type: 'error', message }
  *   → { type: 'cancel' }                                   ← { type: 'cancelled' }
@@ -17,7 +17,8 @@
  * filling memory.
  *
  * @param {{ postMessage(msg: object, transfer?: Transferable[]): void, onmessage: Function|null }} scope
- * @param {object} [env]  passed to the decoders (tests: a stand-in AudioDecoder)
+ * @param {object} [env]  passed to the decoders (tests: a stand-in AudioDecoder);
+ *   `env.createResampleWorker` starts the second resampling thread (resampleHelper.js)
  */
 import { fileReader } from './byteReader.js'
 import { importChunks, openStream } from './streamImport.js'
@@ -39,6 +40,7 @@ export function serveImport(scope, env = undefined) {
         targetRate: msg.targetRate,
         chunkFrames: msg.chunkFrames,
         signal,
+        createResampleWorker: msg.resampleThreads === 1 ? null : env?.createResampleWorker ?? null,
         onProgress: fraction => scope.postMessage({ type: 'progress', fraction }),
         onChunk: ({ index, channels }) => new Promise((resolve) => {
           acked = resolve

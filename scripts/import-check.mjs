@@ -266,7 +266,7 @@ try {
       off()
       const first = result.ok ? await store.read('streamed', 0, 48000, 100) : new Float32Array(100)
       const out = {
-        ms, ok: result.ok, reason: result.reason ?? null, length: result.length, channels: result.channels,
+        ms, ok: result.ok, reason: result.reason ?? null, threads: result.resampleThreads ?? 0, length: result.length, channels: result.channels,
         peakResident, onDisk: store.stats.diskBytes, residentAfter: store.stats.residentBytes, first: [...first],
         peaks: result.peaks ? result.peaks.channels[0].length / 2 : 0,
       }
@@ -286,6 +286,20 @@ try {
       await new Promise(r => setTimeout(r, 500))
       return result.ok ? ms : null
     }, input)
+    // And with the resampling on one thread, as it was: the time only.
+    const oneThreadMs = await page.evaluate(async (el) => {
+      const { createSourceStore, openSpillStore, importStreamed } = window.__i
+      const disk = await openSpillStore({ sessionId: `import-check-${Math.random().toString(36).slice(2)}` })
+      const store = createSourceStore({ disk })
+      const t0 = performance.now()
+      const result = await importStreamed(el.files[0], { store, id: 'one', targetRate: 48000, resampleThreads: 1 })
+      const ms = performance.now() - t0
+      if (result.ok) store.delete('one')
+      await new Promise(r => setTimeout(r, 500))
+      return result.ok && result.resampleThreads === 1 ? ms : null
+    }, input)
+    check(streamed.result.threads === 2 && oneThreadMs !== null,
+      `${file.label}: resampled on two threads (${(streamed.result.ms / 1000).toFixed(1)} s; ${oneThreadMs === null ? '?' : (oneThreadMs / 1000).toFixed(1)} s on one)`)
     const o = old.result
     const s = streamed.result
     const mb = b => `${(b / 2 ** 20).toFixed(0)} MB`

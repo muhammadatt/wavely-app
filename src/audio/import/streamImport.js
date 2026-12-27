@@ -7,7 +7,7 @@
  *   const kind = streamKind(file.name, firstBytes)       // 'pcm' | 'flac' | 'mp3' | 'mp4' | null
  *   const decoder = await openStream(reader, kind)       // throws UnsupportedStreamError
  *   const result = await importChunks(decoder, { targetRate, chunkFrames, onChunk })
- *   // result: { length, sampleRate, channels, peaks: { samplesPerPx, channels } }
+ *   // result: { length, sampleRate, channels, resampleThreads, peaks: { samplesPerPx, channels } }
  *
  * `onChunk({ index, channels })` is awaited: the caller stores the chunk
  * (and may wait for the disk) before the next one is decoded.
@@ -16,6 +16,7 @@
  * runs in tests without a browser. The worker around it is importWorker.js.
  */
 import { createResampler } from '../dsp/resample.js'
+import { openResampleHelper } from './resampleHelper.js'
 import { fourCC, UnsupportedStreamError } from './byteReader.js'
 import { openPcm } from './pcmStream.js'
 import { openFlac } from './flacStream.js'
@@ -64,15 +65,38 @@ export function openStream(reader, kind, env) {
  * @param {(fraction: number) => void} [options.onProgress]
  * @param {number} [options.samplesPerPx]
  * @param {{ aborted: boolean }} [options.signal]
+ * @param {() => Worker} [options.createResampleWorker]  a second thread for half the
+ *   channels' resampling (resampleHelper.js); without one, or when it cannot
+ *   start, every channel is resampled here. The samples are the same.
  */
 export async function importChunks(decoder, {
   targetRate, chunkFrames, onChunk, onProgress = null, samplesPerPx = PEAK_SAMPLES_PER_PX, signal = null,
+  createResampleWorker = null,
 }) {
   const { sampleRate: fromRate, channels } = decoder
   if (!(channels >= 1) || !(fromRate > 0)) throw new UnsupportedStreamError('the file names no channels or no sample rate')
   const ratio = targetRate / fromRate
   const expected = Math.round((decoder.frames ?? decoder.estimatedFrames ?? 0) * ratio)
-  const resamplers = Array.from({ length: channels }, () => createResampler(fromRate, targetRate))
+  // Channels [0, here) are resampled on this thread, the rest on the helper.
+  const helper = createResampleWorker && channels >= 2 && fromRate !== targetRate
+    ? await openResampleHelper(createResampleWorker, { fromRate, toRate: targetRate, channels: channels >> 1 })
+    : null
+  const here = helper ? channels - (channels >> 1) : channels
+  const resamplers = Array.from({ length: here }, () => createResampler(fromRate, targetRate))
+  /** One block of every channel, resampled: the helper's share is under way while this thread does its own. */
+  const resampleBlock = async (block) => {
+    if (!helper) return block.map((d, c) => resamplers[c].process(d))
+    const theirs = helper.process(block.slice(here))
+    // Should this thread throw, the helper's failure must not go unhandled.
+    theirs.catch(() => {})
+    return [...resamplers.map((r, c) => r.process(block[c])), ...await theirs]
+  }
+  const resampleEnd = async () => {
+    if (!helper) return resamplers.map(r => r.flush())
+    const theirs = helper.flush()
+    theirs.catch(() => {})
+    return [...resamplers.map(r => r.flush()), ...await theirs]
+  }
   const peaks = peakBuilder(channels, samplesPerPx, expected)
 
   let chunk = Array.from({ length: channels }, () => new Float32Array(chunkFrames))
@@ -105,19 +129,23 @@ export async function importChunks(decoder, {
     }
   }
 
-  for await (const block of decoder.blocks()) {
-    if (signal?.aborted) throw new DOMException('Import cancelled', 'AbortError')
-    if (block.length !== channels) throw new Error('the channel count changes part way through the file')
-    decoded += block[0].length
-    await push(block.map((d, c) => resamplers[c].process(d)))
-    if (onProgress) {
-      const total = decoder.frames ?? decoder.estimatedFrames
-      const fraction = total ? Math.min(1, decoded / total) : 0
-      if (fraction - lastProgress >= 0.01) { lastProgress = fraction; onProgress(fraction) }
+  try {
+    for await (const block of decoder.blocks()) {
+      if (signal?.aborted) throw new DOMException('Import cancelled', 'AbortError')
+      if (block.length !== channels) throw new Error('the channel count changes part way through the file')
+      decoded += block[0].length
+      await push(await resampleBlock(block))
+      if (onProgress) {
+        const total = decoder.frames ?? decoder.estimatedFrames
+        const fraction = total ? Math.min(1, decoded / total) : 0
+        if (fraction - lastProgress >= 0.01) { lastProgress = fraction; onProgress(fraction) }
+      }
     }
+    await push(await resampleEnd())
+    await emit(true)
+  } finally {
+    helper?.close()
   }
-  await push(resamplers.map(r => r.flush()))
-  await emit(true)
   if (length === 0) throw new Error('the file holds no audio')
-  return { length, sampleRate: targetRate, channels, sourceRate: fromRate, peaks: { samplesPerPx, channels: peaks.finish() } }
+  return { length, sampleRate: targetRate, channels, sourceRate: fromRate, resampleThreads: helper ? 2 : 1, peaks: { samplesPerPx, channels: peaks.finish() } }
 }

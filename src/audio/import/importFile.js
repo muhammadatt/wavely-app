@@ -6,7 +6,7 @@
  * decodes the next. The file is never in memory whole, decoded or not.
  *
  *   const r = await importStreamed(file, { store, id, targetRate, onProgress, signal })
- *   // { ok: true, length, sampleRate, channels, sourceRate, peaks }
+ *   // { ok: true, length, sampleRate, channels, sourceRate, resampleThreads, peaks }
  *   // { ok: false, reason: 'unsupported' | 'disk' | 'cancelled' | 'failed', message }
  *
  * On any failure nothing of the source is left in the store. 'unsupported'
@@ -39,7 +39,7 @@ export async function streamKindOf(file) {
  * @returns {Promise<{ ok: boolean, reason?: string, message?: string, length?: number, peaks?: object }>}
  */
 async function decodeToChunks(file, {
-  kind, targetRate, chunkFrames, onChunk, onInfo = null, onProgress = null, signal = null,
+  kind, targetRate, chunkFrames, onChunk, onInfo = null, onProgress = null, signal = null, resampleThreads = 2,
   createBuffer = defaultCreateBuffer, createWorker = defaultCreateWorker,
 }) {
   const worker = createWorker()
@@ -72,7 +72,7 @@ async function decodeToChunks(file, {
           settle({ ok: false, reason: 'failed', message: String(err?.message ?? err) })
         }
       }
-      worker.postMessage({ type: 'start', file, kind, targetRate, chunkFrames })
+      worker.postMessage({ type: 'start', file, kind, targetRate, chunkFrames, resampleThreads })
     })
   } finally {
     if (onAbort) signal?.removeEventListener('abort', onAbort)
@@ -88,6 +88,7 @@ async function decodeToChunks(file, {
  * @param {number} options.targetRate   the editor's sample rate
  * @param {(fraction: number) => void} [options.onProgress]
  * @param {AbortSignal} [options.signal]
+ * @param {1|2} [options.resampleThreads]  1 keeps the resampling on the one worker (resampleHelper.js)
  */
 export async function importStreamed(file, { store, id, targetRate, kind = null, ...rest }) {
   kind ??= await streamKindOf(file)

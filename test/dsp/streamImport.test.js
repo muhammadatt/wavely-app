@@ -22,11 +22,12 @@ import { openFlac } from '../../src/audio/import/flacStream.js'
 import { openMp3, parseXing, MP3_DECODER_DELAY } from '../../src/audio/import/mp3Demux.js'
 import { openMp4 } from '../../src/audio/import/mp4Demux.js'
 import { openCoded } from '../../src/audio/import/codecStream.js'
+import { openResampleHelper } from '../../src/audio/import/resampleHelper.js'
 import { importChunks, openStream, streamKind, PEAK_SAMPLES_PER_PX } from '../../src/audio/import/streamImport.js'
 import { createResampler, resample, resampledLength } from '../../src/audio/dsp/resample.js'
 import { encodeFlac } from '../../src/audio/flacEncode.js'
 import { decodeWav } from '../../src/audio/wavDecode.js'
-import { aiffBytes, asDecoded, collect, testSignal, wavBytes } from '../helpers/inlineImportWorker.js'
+import { aiffBytes, asDecoded, collect, inlineResampleWorker, testSignal, wavBytes } from '../helpers/inlineImportWorker.js'
 import { toIntSamples } from '../../src/audio/wavEncode.js'
 import { int16ToFloat } from '../../src/audio/import/pcmStream.js'
 
@@ -362,6 +363,63 @@ test('importChunks: at another rate the chunks are resample() of the whole file'
     chunks.forEach((ch, n) => joined.set(ch.channels[c], n * 5000))
     assert.deepEqual(joined, resample(signal[c], 44100, 48000))
   }
+})
+
+test('importChunks: with a resampling helper the chunks are the same samples, half the channels made there', async () => {
+  for (const channels of [2, 3]) {
+    const signal = testSignal(60000, channels)
+    const run = async (createResampleWorker) => {
+      const chunks = []
+      const decoder = await openStream(bytesReader(wavBytes(signal, 44100, { bits: 24 })), 'pcm')
+      const result = await importChunks(decoder, { targetRate: 48000, chunkFrames: 5000, onChunk: c => chunks.push(c), createResampleWorker })
+      return { result, chunks }
+    }
+    const alone = await run(null)
+    const stats = {}
+    const helped = await run(inlineResampleWorker(stats))
+    assert.equal(stats.created, 1)
+    assert.equal(stats.terminated, 1)
+    assert.ok(stats.blocks >= 1)
+    assert.equal(stats.channels, channels >> 1)
+    assert.equal(helped.result.length, alone.result.length)
+    assert.equal(helped.chunks.length, alone.chunks.length)
+    helped.chunks.forEach((ch, n) => same(ch.channels, alone.chunks[n].channels, `chunk ${n}`))
+    same(helped.result.peaks.channels, alone.result.peaks.channels, 'peaks')
+    for (let c = 0; c < channels; c++) {
+      const joined = new Float32Array(helped.result.length)
+      helped.chunks.forEach((ch, n) => joined.set(ch.channels[c], n * 5000))
+      assert.deepEqual(joined, resample(signal[c], 44100, 48000))
+    }
+  }
+})
+
+test('importChunks: no helper is started for one channel or at the file\'s own rate', async () => {
+  const stats = {}
+  const mono = await openStream(bytesReader(wavBytes(testSignal(9000, 1), 44100)), 'pcm')
+  await importChunks(mono, { targetRate: 48000, chunkFrames: 5000, onChunk() {}, createResampleWorker: inlineResampleWorker(stats) })
+  const sameRate = await openStream(bytesReader(wavBytes(testSignal(9000, 2), 44100)), 'pcm')
+  await importChunks(sameRate, { targetRate: 44100, chunkFrames: 5000, onChunk() {}, createResampleWorker: inlineResampleWorker(stats) })
+  assert.equal(stats.created ?? 0, 0)
+})
+
+test('importChunks: a helper that cannot start is done without; one that fails part way fails the import, and is closed', async () => {
+  const signal = testSignal(200000, 2)
+  const open = () => openStream(bytesReader(wavBytes(signal, 44100)), 'pcm')
+  const expected = signal.map(d => resample(asDecoded([d], 16)[0], 44100, 48000))
+  for (const fault of ['create', 'silent']) {
+    const chunks = []
+    assert.equal(await openResampleHelper(inlineResampleWorker({}, fault), { fromRate: 44100, toRate: 48000, channels: 1, timeoutMs: 30 }), null)
+    const stats = {}
+    const create = inlineResampleWorker(stats, 'create')
+    const result = await importChunks(await open(), { targetRate: 48000, chunkFrames: 1 << 20, onChunk: c => chunks.push(c), createResampleWorker: create })
+    assert.equal(result.length, expected[0].length)
+    same(chunks[0].channels, expected, fault)
+  }
+  const stats = {}
+  await assert.rejects(importChunks(await open(), {
+    targetRate: 48000, chunkFrames: 5000, onChunk() {}, createResampleWorker: inlineResampleWorker(stats, 'process'),
+  }), /resampling helper failed: boom/)
+  assert.equal(stats.terminated, 1)
 })
 
 test('importChunks: cancelled part way it stops; an empty file is an error', async () => {

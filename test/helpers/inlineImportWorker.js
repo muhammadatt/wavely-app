@@ -6,6 +6,7 @@
  *   importStreamed(file, { store, id, targetRate, createWorker: inlineImportWorker() })
  */
 import { serveImport } from '../../src/audio/import/importServer.js'
+import { serveResample } from '../../src/audio/import/resampleHelper.js'
 
 /** @param {object} [env]  stand-ins for the WebCodecs decoder: { Decoder, Chunk } */
 export function inlineImportWorker(env = undefined) {
@@ -23,6 +24,40 @@ export function inlineImportWorker(env = undefined) {
       postMessage: msg => later(() => worker.onmessage?.({ data: msg })),
     }
     serveImport(inside, env)
+    return worker
+  }
+}
+
+/**
+ * The resampling helper (src/audio/import/resampleHelper.js) in-process.
+ * `stats` counts what it was given; `fault` makes it misbehave:
+ * 'create' (cannot be made), 'silent' (never answers), 'process' (fails on its first block).
+ */
+export function inlineResampleWorker(stats = {}, fault = null) {
+  return () => {
+    if (fault === 'create') throw new Error('no nested workers')
+    stats.created = (stats.created ?? 0) + 1
+    let alive = true
+    const later = fn => setTimeout(() => { if (alive) fn() }, 0)
+    const worker = {
+      onmessage: null,
+      onerror: null,
+      postMessage: (msg) => {
+        if (fault === 'silent') return
+        if (msg.type === 'process') {
+          stats.blocks = (stats.blocks ?? 0) + 1
+          stats.channels = msg.blocks.length
+          if (fault === 'process') return later(() => worker.onmessage?.({ data: { type: 'error', message: 'boom' } }))
+        }
+        later(() => inside.onmessage?.({ data: msg }))
+      },
+      terminate: () => { alive = false; stats.terminated = (stats.terminated ?? 0) + 1 },
+    }
+    const inside = {
+      onmessage: null,
+      postMessage: msg => later(() => worker.onmessage?.({ data: msg })),
+    }
+    serveResample(inside)
     return worker
   }
 }

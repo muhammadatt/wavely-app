@@ -618,9 +618,30 @@ do not block it.
 
        The store never held more than one chunk (4 MB) and nothing afterwards.
        ⚠ **Resampling is the cost:** about a second per minute of stereo, five
-       times the browser's, in one worker. Splitting the channels across
-       workers would halve it for stereo; a shorter kernel would change what
-       Save shares. Neither is done.
+       times the browser's. **It is split across two threads** (December 2026,
+       `audio/import/resampleHelper.js`, `workers/resampleWorker.js`): the
+       import worker keeps half the channels and a worker of its own takes
+       the rest, block by block, so both run at once; the samples are the
+       ones one thread makes (tested). No helper for a mono file or at the
+       file's own rate; one that cannot start (no nested workers, no answer
+       in 4 s) is done without; one that fails part way fails the import.
+       Measured in the same sandbox, the resampled import above, two threads
+       against one (`resampleThreads: 1`):
+
+       | File | 20 min, two threads | 5 min, two threads | 5 min, one |
+       |---|---|---|---|
+       | WAV 16-bit | 18.9 s | 4.5 s | 6.4 s |
+       | WAV 24-bit | 19.9 s | 4.2 s | 6.7 s |
+       | AIFF 24-bit | 19.2 s | 5.0 s | 6.9 s |
+       | FLAC 16-bit | 25.1 s | 6.4 s | 8.3 s |
+       | MP3 | 22.0 s | 6.0 s | 7.2 s |
+       | M4A | 23.3 s | 6.0 s | 8.1 s |
+
+       So a fifth to a third off, not half: the helper halves the
+       resampling, and the decode, the peaks and the disk still take their
+       turn on the import worker between blocks. Still three to four times
+       `decodeAudioData`. A shorter kernel would change what Save shares and
+       is not done.
    - **AIFF is accepted** (`.aiff`, `.aif`; added after step 5). Chrome's
      `decodeAudioData` does not decode it, so `decodeAudioFile`
      (`audio/loader.js`) sends any file whose first bytes say AIFF to our
