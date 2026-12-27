@@ -271,3 +271,51 @@ test('the editor: a streamed file opens as a document, plays from disk, edits, a
     tab.close()
   }
 })
+
+// ── AIFF: decoded by us, whatever its length ────────────────────────────────
+
+test('AIFF: a short file is decoded whole by our decoder, never by decodeAudioData', async () => {
+  const { decodeAudioFile, isAiffFile, isSupportedFormat } = await import('../../src/audio/loader.js')
+  const { aiffBytes } = await import('../helpers/inlineImportWorker.js')
+  const { readSourceFormat } = await import('../../src/audio/sourceFormat.js')
+  const { estimateDecodedBytes } = await import('../../src/platform/memoryBudget.js')
+  const signal = testSignal(2500, 2)
+  const ctx = { sampleRate: RATE, decodeAudioData: () => { throw new Error('the browser was asked to decode an AIFF') } }
+  for (const [name, options] of [['take.aiff', { bits: 16 }], ['take.aif', { bits: 24 }], ['take.aiff', { compression: 'sowt', bits: 16 }], ['take.aiff', { compression: 'fl32' }]]) {
+    const file = new File([aiffBytes(signal, RATE, options)], name)
+    assert.equal(isSupportedFormat(file), true)
+    assert.equal(await isAiffFile(file), true)
+    // Several chunks, joined into one buffer.
+    const buffer = await decodeAudioFile(file, ctx, { ...env, chunkFrames: 1000 })
+    assert.deepEqual([buffer.length, buffer.numberOfChannels, buffer.sampleRate], [2500, 2, RATE])
+    const want = options.compression === 'fl32' ? signal : asDecoded(signal, options.bits)
+    for (let c = 0; c < 2; c++) assert.deepEqual(buffer.getChannelData(c), want[c], `${name} ${JSON.stringify(options)} ch ${c}`)
+  }
+
+  // At another rate it is converted, as a streamed file is.
+  const file = new File([aiffBytes(signal, RATE / 2, { bits: 16 })], 'half.aiff')
+  const buffer = await decodeAudioFile(file, ctx, env)
+  assert.deepEqual(buffer.getChannelData(0), resample(asDecoded(signal, 16)[0], RATE / 2, RATE))
+
+  // Its length comes from the header: no audio element is asked.
+  const format = await readSourceFormat(file)
+  assert.equal(format.durationSec, 2500 / (RATE / 2))
+  const bytes = await estimateDecodedBytes(file, { sourceFormat: format, sampleRate: RATE, probe: () => { throw new Error('probed') } })
+  assert.equal(bytes, 2 * 5000 * 4)
+})
+
+test('AIFF: a compression or a file we cannot read is left to the browser; other formats are untouched', async () => {
+  const { decodeAudioFile } = await import('../../src/audio/loader.js')
+  const { aiffBytes } = await import('../helpers/inlineImportWorker.js')
+  const signal = testSignal(500, 1)
+  const asked = []
+  const ctx = { sampleRate: RATE, decodeAudioData: async (bytes) => { asked.push(bytes.byteLength); return 'browser' } }
+  const ulaw = new File([aiffBytes(signal, RATE, { compression: 'ulaw', bits: 16 })], 'phone.aiff')
+  assert.equal(await decodeAudioFile(ulaw, ctx, env), 'browser')
+  assert.equal(await decodeAudioFile(wavFile(signal, RATE), ctx, env), 'browser')
+  assert.equal(asked.length, 2)
+  const bytes = aiffBytes(signal, RATE, { bits: 16 })
+  // Cut off inside its header: the browser gets it, and its refusal is the import's.
+  const cut = new File([bytes.slice(0, 30)], 'cut.aiff')
+  await assert.rejects(decodeAudioFile(cut, { sampleRate: RATE, decodeAudioData: async () => { throw new Error('EncodingError') } }, env), /EncodingError/)
+})

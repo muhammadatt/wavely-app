@@ -126,6 +126,40 @@ export async function importStreamed(file, { store, id, targetRate, kind = null,
 }
 
 /**
+ * Decode a whole file into ONE AudioBuffer at `targetRate`, with the streaming
+ * decoders, in the worker: for a short file in a format the browser's own
+ * `decodeAudioData` does not read (AIFF in Chrome and Firefox). The file is in
+ * memory whole, as with `decodeAudioData`, so the caller's size check applies.
+ * @returns {Promise<{ ok: true, buffer: AudioBuffer, peaks: object } | { ok: false, reason: string, message: string }>}
+ */
+export async function decodeWhole(file, { targetRate, kind = null, chunkFrames = 1 << 19, createBuffer = defaultCreateBuffer, ...rest }) {
+  kind ??= await streamKindOf(file)
+  if (!kind) return { ok: false, reason: 'unsupported', message: 'not a format the streaming decoders read' }
+  const parts = []
+  let result
+  try {
+    result = await decodeToChunks(file, {
+      ...rest, kind, targetRate, chunkFrames, createBuffer,
+      onChunk: async (index, buffer) => { parts.push(buffer); return null },
+    })
+  } catch (err) {
+    result = { ok: false, reason: 'failed', message: String(err?.message ?? err) }
+  }
+  if (!result.ok) return result
+  const length = parts.reduce((n, b) => n + b.length, 0)
+  if (length === 0 || length !== result.length) return { ok: false, reason: 'failed', message: `decoded ${result.length} frames but received ${length}` }
+  if (parts.length === 1) return { ok: true, buffer: parts[0], peaks: result.peaks }
+  const buffer = createBuffer({ length, numberOfChannels: result.channels, sampleRate: targetRate })
+  let at = 0
+  while (parts.length) {
+    const part = parts.shift()
+    for (let c = 0; c < result.channels; c++) buffer.getChannelData(c).set(part.getChannelData(c), at)
+    at += part.length
+  }
+  return { ok: true, buffer, peaks: result.peaks }
+}
+
+/**
  * Decode `file` again and put back the chunks of source `id` whose disk copy
  * is lost. Resolves true when none is lost any more.
  */

@@ -621,11 +621,16 @@ do not block it.
        times the browser's, in one worker. Splitting the channels across
        workers would halve it for stereo; a shorter kernel would change what
        Save shares. Neither is done.
+   - **AIFF is accepted** (`.aiff`, `.aif`; added after step 5). Chrome's
+     `decodeAudioData` does not decode it, so `decodeAudioFile`
+     (`audio/loader.js`) sends any file whose first bytes say AIFF to our
+     PCM decoder in every browser: a short one whole, in the import worker
+     (`decodeWhole`), a long one streamed. Session restore and a lost
+     buffer's re-decode use the same function. Its length for the size
+     check comes from the header (`sourceFormat.durationSec`), since the
+     audio element cannot read it. An AIFF-C in µ-law or ADPCM is left to
+     the browser (Safari only). Saving one defaults to WAV, as before.
    - **Not done:**
-     - ⚠ **AIFF is not accepted by the editor yet.** The decoder is built and
-       tested, but `SUPPORTED_FORMATS` has no AIFF, and this Chromium's
-       `decodeAudioData` does not decode it at all, so a short AIFF would have
-       no path. It needs the streaming decoders run in memory for short files.
      - OGG / Opus and fragmented MP4 fall back to `decodeAudioData`.
      - A streamed import is one file at a time and shows no time remaining.
      - `probeDuration` decides the path from metadata; a file whose length

@@ -47,6 +47,7 @@ import { holdRegionAudio } from '../audio/regionAudio.js'
 import { setSourceStore, sourceInfo, holdChunks, setLostAudioHandler } from '../audio/sources.js'
 import { createResidency } from '../platform/residency.js'
 import { importStreamed, rewriteLostChunks } from '../audio/import/importFile.js'
+import { decodeAudioFile } from '../audio/loader.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
 import { clipToMono } from '../audio/monoClip.js'
@@ -500,7 +501,7 @@ async function redecodeLostBuffer(id) {
     }
   }
   try {
-    const buffer = await audioContext.decodeAudioData(await file.arrayBuffer())
+    const buffer = await decodeAudioFile(file, audioContext, importEnv)
     if (buffer.length !== meta.length || buffer.numberOfChannels !== meta.channels || buffer.sampleRate !== meta.sampleRate) return false
     if (!bufferStore.has(id)) return false
     poolSet(id, buffer)

@@ -69,6 +69,18 @@ function writeProbeWav(path) {
   writeFileSync(path, b)
 }
 
+/** A 3 s mono 16-bit AIFF at 22.05 kHz (so it is also converted to the editor's rate). */
+function writeProbeAiff(path) {
+  const sr = 22050, n = sr * 3, b = Buffer.alloc(54 + n * 2)
+  b.write('FORM', 0); b.writeUInt32BE(46 + n * 2, 4); b.write('AIFF', 8)
+  b.write('COMM', 12); b.writeUInt32BE(18, 16); b.writeUInt16BE(1, 20); b.writeUInt32BE(n, 22); b.writeUInt16BE(16, 26)
+  // The rate as an 80-bit extended float: exponent, then the mantissa's top 32 bits.
+  b.writeUInt16BE(16383 + 14, 28); b.writeUInt32BE(sr * 2 ** 17, 30); b.writeUInt32BE(0, 34)
+  b.write('SSND', 38); b.writeUInt32BE(8 + n * 2, 42); b.writeUInt32BE(0, 46); b.writeUInt32BE(0, 50)
+  for (let i = 0; i < n; i++) b.writeInt16BE(Math.round(0.5 * 32767 * Math.sin(2 * Math.PI * 440 * i / sr)), 54 + i * 2)
+  writeFileSync(path, b)
+}
+
 async function waitForServer(ms = 40000) {
   const until = Date.now() + ms
   while (Date.now() < until) {
@@ -83,6 +95,8 @@ writeProbeWav(wav)
 // A second file, for the per-file chain step.
 const wav2 = join(tmpdir(), 'second-take.wav')
 writeProbeWav(wav2)
+const aiff = join(tmpdir(), 'wavely-panel-smoke.aiff')
+writeProbeAiff(aiff)
 
 let server = null
 if (!(await waitForServer(1000))) {
@@ -1271,6 +1285,53 @@ try {
     const ok = why.length === 0 && fresh.length === 0
     if (!ok) failures++
     console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Streamed import'.padEnd(16)} ${why.join('')}${fresh.join(' | ')}`)
+  }
+  /**
+   * AIFF. Chrome's decodeAudioData does not read it, so the editor decodes it
+   * with its own PCM decoder (audio/loader.js): a short one whole, in the
+   * import worker, into memory. Opened here, checked for its length and
+   * channel count, and played.
+   */
+  {
+    const before = errors.length
+    const ctx3 = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const ap = await ctx3.newPage()
+    await ap.addInitScript(() => { window.showOpenFilePicker = undefined })
+    ap.on('pageerror', e => errors.push(`PAGEERROR (aiff) ${e.message}`))
+    ap.on('console', (m) => { if (m.type() === 'error') errors.push(`CONSOLE (aiff) ${m.text()}`) })
+    const why = []
+    try {
+      await ap.goto(URL_, { waitUntil: 'networkidle' })
+      const chooserA = ap.waitForEvent('filechooser')
+      await ap.getByText('Choose audio files').click()
+      await (await chooserA).setFiles(aiff)
+      let source = null
+      for (let i = 0; i < 80 && !source; i++) {
+        await ap.waitForTimeout(100)
+        source = await ap.evaluate(() => {
+          const b = window.__wavelyBuffers
+          const id = b?.activeIds()[0]
+          return id ? b.source(id) : null
+        })
+      }
+      if (!source) why.push(`no file opened (${(await ap.evaluate(() => document.body.innerText)).match(/Couldn.t load[^\n]*|Unsupported[^\n]*/)?.[0] ?? 'no message'}); `)
+      else {
+        if (source.streamed) why.push('a 3 s file was streamed; ')
+        const seconds = source.length / source.sampleRate
+        if (Math.abs(seconds - 3) > 0.01) why.push(`${seconds.toFixed(3)} s long, not 3; `)
+        if (source.channels !== 1) why.push(`${source.channels} channels; `)
+      }
+      const aKey = async (k, ms = 500) => { await ap.keyboard.press(k); await ap.waitForTimeout(ms) }
+      await aKey('Space', 900); await aKey('Space')
+    } catch (err) {
+      why.push(`threw: ${err.message.split('\n')[0]}; `)
+    } finally {
+      await ctx3.close()
+    }
+    const fresh = errors.slice(before)
+    const ok = why.length === 0 && fresh.length === 0
+    if (!ok) failures++
+    console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'AIFF'.padEnd(16)} ${why.join('')}${fresh.join(' | ')}`)
   }
 } finally {
   await browser.close()

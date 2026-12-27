@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
-import { decodeAudioFile, isSupportedFormat, SUPPORTED_FORMATS } from '../audio/loader.js'
+import { decodeAudioFile, isSupportedFormat, SUPPORTED_FORMATS, FORMAT_NAMES } from '../audio/loader.js'
 import { computePeakCache } from '../audio/processing.js'
 import { readSourceFormat } from '../audio/sourceFormat.js'
 import { isCancellation } from '../audio/fileSave.js'
@@ -157,7 +157,7 @@ export function useFileImport() {
     if (rejected > 0) {
       showToast(
         supported.length === 0
-          ? `Unsupported format — expected ${SUPPORTED_FORMATS.join(', ').toUpperCase()}`
+          ? `Unsupported format — expected ${FORMAT_NAMES.join(', ')}`
           : `Skipped ${rejected} unsupported file${rejected === 1 ? '' : 's'}`
       )
     }

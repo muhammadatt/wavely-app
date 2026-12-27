@@ -190,7 +190,8 @@ export function importMessage(action, { fileName, newBytes, peakBytes = newBytes
  * when the duration cannot be read, and the caller lets such a file through.
  */
 export async function estimateDecodedBytes(file, { sourceFormat = null, sampleRate, probe = probeDuration } = {}) {
-  const durationSec = await probe(file)
+  // A length the header states outright (AIFF) needs no probe.
+  const durationSec = sourceFormat?.durationSec > 0 ? sourceFormat.durationSec : await probe(file)
   return decodedBytes({ durationSec, channels: sourceFormat?.channels || 2, sampleRate })
 }
 

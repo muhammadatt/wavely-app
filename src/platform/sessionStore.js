@@ -25,6 +25,7 @@
  */
 
 import { resample } from '../audio/dsp/resample.js'
+import { decodeAudioFile } from '../audio/loader.js'
 import { createOpfsClient, newOpfsWorker } from './opfsClient.js'
 
 export const ROOT_DIR = 'wavely-autosave'
@@ -180,9 +181,10 @@ export async function openSessionStore({ sessionId, nav = globalThis.navigator }
     async readBuffer(id, meta, ctx) {
       if (meta.kind === 'file') {
         const file = await (await buffersDir.getFileHandle(`${id}.bin`)).getFile()
-        const decoded = await ctx.decodeAudioData(await file.arrayBuffer())
+        const named = new File([file], meta.name, { type: meta.type })
+        const decoded = await decodeAudioFile(named, ctx)
         // The stored bytes stand in for the original file from now on.
-        return { buffer: decoded, sourceFile: new File([file], meta.name, { type: meta.type }) }
+        return { buffer: decoded, sourceFile: named }
       }
       // Every buffer on a timeline is at the AudioContext's rate (a file's
       // bytes decode to it, above). Samples stored at another rate — the
