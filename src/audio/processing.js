@@ -123,7 +123,7 @@ import { DENOISER_DEFAULTS, toKernelParams as toDenoiserKernelParams } from './e
 import { ensureDereverbWorklet } from './dereverbWorkletLoader.js'
 import { DEREVERB_LATENCY_SAMPLES, DEREVERB_PREROLL_S } from './dereverbProcessor.js'
 import { DEREVERB_DEFAULTS, toKernelParams as toDereverbKernelParams } from './effects/dereverb.js'
-import { noiseFrameColumns } from './dsp/spectralDenoise.js'
+import { noiseFrameColumns, quietWindows, AUTO_NOISE_SECONDS, DENOISE_HOP_SIZE } from './dsp/spectralDenoise.js'
 export { noiseFrameColumns }
 import { regionStreams, streamBudgetBytes } from './regionStream.js'
 import { streamWorkletRegion, streamChunkedRegion, streamChunkPlan, worthChunking } from './streamedApply.js'
@@ -1836,28 +1836,80 @@ const NOISE_PROFILE_BLOCKS = 20
 export async function learnNoiseProfileRegion(
   segments, start, end, sampleRate, channels, { mode = 'auto', renderSpan = null, columns = 0 } = {},
 ) {
-  const spans = voiceProfileSpans(start, end, NOISE_PROFILE_MAX_S, NOISE_PROFILE_BLOCKS)
+  let spans = voiceProfileSpans(start, end, NOISE_PROFILE_MAX_S, NOISE_PROFILE_BLOCKS)
+  // One at a time: on a long file each stretch may be loaded from disk.
+  const readRaw = async (list) => {
+    const out = []
+    for (const sp of list) out.push(await readRegion(segments, sp.start, sp.end, sampleRate, channels))
+    return out
+  }
+  const monoOf = (parts) => {
+    const joined = concatChannelParts(parts, channels)
+    const n = joined[0]?.length ?? 0
+    const mono = new Float32Array(n)
+    for (const ch of joined) for (let i = 0; i < n; i++) mono[i] += ch[i]
+    if (channels > 1) {
+      const scale = 1 / channels
+      for (let i = 0; i < n; i++) mono[i] *= scale
+    }
+    return mono
+  }
+  const lengthsOf = parts => parts.map(p => p[0]?.length ?? 0)
+  // Where one span's samples end and the next's begin: AUTO's steadiness
+  // windows must not bridge two stretches of the file.
+  const joinsOf = lengths => lengths.slice(0, -1).map((_, i) => lengths.slice(0, i + 1).reduce((a, b) => a + b, 0))
+  const learn = (parts, withFrames) => {
+    const lengths = lengthsOf(parts)
+    const mono = monoOf(parts)
+    return learnNoiseInWorker(mono, { mode, sampleRate, withFrames, joins: joinsOf(lengths) })
+  }
+
   // `renderSpan(start, end, index, count)` hands back a span's audio (channel
   // arrays, as renderRegionToBuffer gives) — a chain slot's upstream render
   // (usePluginChain's renderUpstream), so the profile is learned on what
   // reaches that slot.
-  const parts = []
-  for (let i = 0; i < spans.length; i++) {
-    const sp = spans[i]
-    parts.push(renderSpan
-      ? await renderSpan(sp.start, sp.end, i, spans.length)
-      : await readRegion(segments, sp.start, sp.end, sampleRate, channels))
-  }
-  const joined = concatChannelParts(parts, channels)
-  const n = joined[0]?.length ?? 0
-  const mono = new Float32Array(n)
-  for (const ch of joined) for (let i = 0; i < n; i++) mono[i] += ch[i]
-  if (channels > 1) {
-    const scale = 1 / channels
-    for (let i = 0; i < n; i++) mono[i] *= scale
+  //
+  // ⚠ AUTO THROUGH THE SLOTS AHEAD RENDERS ONLY WHERE THE PAUSES ARE. It used
+  // to render the whole file (≤ 10 min), or twenty 30 s stretches, through
+  // every slot ahead to learn two seconds of noise: 46 s behind VoxPressor on
+  // five minutes, 151 s on twelve. The pauses are found on the RAW file first
+  // (cheap), and only the windows holding them (`quietWindows`, ≤ 3 × 30 s)
+  // go through the plugins; AUTO then chooses its frames in those, as heard
+  // after the plugins. A selection is rendered as it is: the user chose it.
+  if (renderSpan && mode === 'auto') {
+    const rawParts = await readRaw(spans)
+    const raw = await learn(rawParts, true)
+    if (raw.ok && raw.chosenFrames?.length) {
+      const windows = quietWindows(raw.chosenFrames, spans, lengthsOf(rawParts), start, end, sampleRate, {
+        windowS: NOISE_PROFILE_MAX_S / NOISE_PROFILE_BLOCKS,
+        enoughFrames: Math.round(AUTO_NOISE_SECONDS * sampleRate / DENOISE_HOP_SIZE),
+      })
+      // Windows that add up to most of the region save nothing over one
+      // render of it, and cost a start-up per window in every slot ahead.
+      const total = windows.reduce((n, w) => n + (w.end - w.start), 0)
+      const whole = spans.reduce((n, sp) => n + (sp.end - sp.start), 0)
+      if (windows.length && total < 0.75 * whole) spans = windows
+    }
   }
 
-  const spanLengths = parts.map(p => p[0]?.length ?? 0)
+  const parts = []
+  if (renderSpan) {
+    for (let i = 0; i < spans.length; i++) parts.push(await renderSpan(spans[i].start, spans[i].end, i, spans.length))
+  } else {
+    parts.push(...await readRaw(spans))
+  }
+  const result = await learn(parts, columns > 0)
+  if (columns > 0 && result.chosenFrames) {
+    result.noiseColumns = noiseFrameColumns(
+      result.chosenFrames, spans, lengthsOf(parts), start, end, sampleRate, columns,
+    )
+  }
+  delete result.chosenFrames
+  return result
+}
+
+/** `learnNoiseProfile` on its worker (a second or two of arithmetic on a long file). */
+function learnNoiseInWorker(samples, options) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(
       new URL('../workers/noiseProfileWorker.js', import.meta.url),
@@ -1866,23 +1918,13 @@ export async function learnNoiseProfileRegion(
     worker.onmessage = (e) => {
       worker.terminate()
       if (e.data.type !== 'done') { reject(new Error(e.data.message)); return }
-      const result = e.data.result
-      if (columns > 0 && result.chosenFrames) {
-        result.noiseColumns = noiseFrameColumns(
-          result.chosenFrames, spans, spanLengths, start, end, sampleRate, columns,
-        )
-      }
-      delete result.chosenFrames
-      resolve(result)
+      resolve(e.data.result)
     }
     worker.onerror = (err) => {
       worker.terminate()
       reject(err)
     }
-    // Where one span's samples end and the next's begin: AUTO's steadiness
-    // windows must not bridge two stretches of the file.
-    const joins = spanLengths.slice(0, -1).map((_, i) => spanLengths.slice(0, i + 1).reduce((a, b) => a + b, 0))
-    worker.postMessage({ samples: mono, options: { mode, sampleRate, withFrames: columns > 0, joins } }, [mono.buffer])
+    worker.postMessage({ samples, options }, [samples.buffer])
   })
 }
 
