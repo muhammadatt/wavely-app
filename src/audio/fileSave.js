@@ -102,6 +102,39 @@ export async function writeFileToHandle(handle, bytes, mime) {
 }
 
 /**
+ * The user's file as the place a streamed Save encodes INTO (streamedSave.js's
+ * `openOutput`), so a long file is written once, not to our disk and then
+ * copied here. Same contract as writeFileToHandle: the browser writes to a
+ * swap copy and replaces the file only at `finish()`, so a Save that fails or
+ * is aborted part-way leaves what was there untouched.
+ *
+ * `finish()` resolves `{ written: true, size }` in place of a File: there is
+ * nothing left to deliver.
+ */
+export function handleOutput(handle) {
+  let opening = null
+  let size = 0
+  const open = () => (opening ??= handle.createWritable())
+  return {
+    async write(bytes, at) {
+      const writable = await open()
+      await writable.write({ type: 'write', position: at, data: bytes })
+      size = Math.max(size, at + bytes.length)
+    },
+    async finish() {
+      await (await open()).close()
+      return { written: true, size }
+    },
+    async abort() {
+      if (!opening) return
+      try { await (await opening).abort?.() } catch { /* already closed or failed */ }
+    },
+    // The file is the user's: nothing of ours to remove.
+    async remove() {},
+  }
+}
+
+/**
  * What a save of this document has to do.
  *
  *   'write'    — a destination is known; overwrite it silently

@@ -86,7 +86,7 @@ try {
   // A store on real OPFS, installed as the editor installs its own.
   await page.evaluate(async () => {
     const { renderTimelineForSave, fileBlob, fileSize, disposeFile } = await import('/src/audio/export.js')
-    const { writeFileToHandle } = await import('/src/audio/fileSave.js')
+    const { writeFileToHandle, handleOutput } = await import('/src/audio/fileSave.js')
     const { createSourceStore } = await import('/src/platform/sourceStore.js')
     const { openSpillStore } = await import('/src/platform/spillStore.js')
     const { setSourceStore } = await import('/src/audio/sources.js')
@@ -177,7 +177,27 @@ try {
       await root.removeEntry('save-check-delivered')
       return { writeMs, written, read, sliceMs, size: fileSize(file) }
     }
-    window.__s = { store, put, save, same, deliver, disposeFile, fileSize }
+    /** Save's render straight into a real file handle (a long Save to a file): `{ ms, written, same }` against `ref`. */
+    async function direct(file, settings, ref) {
+      const root = await navigator.storage.getDirectory()
+      // Something already there, longer than nothing: the Save must replace it whole.
+      const handle = await root.getFileHandle('save-check-direct', { create: true })
+      await writeFileToHandle(handle, new Uint8Array(1000).fill(7), 'application/octet-stream')
+      streaming = true
+      let out
+      const t0 = performance.now()
+      try {
+        out = await renderTimelineForSave(file.segments, file.sampleRate, 2, settings, { output: () => handleOutput(handle) })
+      } finally {
+        streaming = false
+      }
+      const ms = performance.now() - t0
+      const onDisk = await handle.getFile()
+      const result = ref ? await same(ref, { blob: onDisk, size: onDisk.size }) : { same: true }
+      await root.removeEntry('save-check-direct')
+      return { ms, written: out.written === true, blob: !!out.blob, size: out.size, fileSize: onDisk.size, ...result }
+    }
+    window.__s = { store, put, save, same, deliver, direct, disposeFile, fileSize }
   })
 
   // ── 1. Every format, streamed against today's Save ────────────────────────
@@ -195,9 +215,12 @@ try {
         const result = await same(ref, out)
         const streamed = !!out.blob
         await disposeFile(out)
-        return { ...result, streamed, memoryMs: t1 - t0, streamMs: t2 - t1 }
+        const direct = await window.__s.direct(window.__short, settings, ref)
+        return { ...result, streamed, memoryMs: t1 - t0, streamMs: t2 - t1, direct }
       }, settings)
       check(r.streamed && r.same, `${label}: the streamed file is today's, byte for byte${r.same ? ` (${mb(r.size)})` : `: ${r.why}`}; ${(r.memoryMs / 1000).toFixed(1)} s in memory, ${(r.streamMs / 1000).toFixed(1)} s streamed`)
+      const d = r.direct
+      check(d.written && !d.blob && d.same && d.size === d.fileSize, `${label}: encoded straight into a file handle it is the same file${d.same ? '' : `: ${d.why}`}, ${(d.ms / 1000).toFixed(1)} s`)
     } catch (err) {
       check(false, `${label}: ${String(err.message).split('\n')[0]}`)
     }
@@ -221,6 +244,8 @@ try {
       }, settings))
       const delivered = await watchingMemory(() => page.evaluate(() => window.__s.deliver(window.__out)))
       await page.evaluate(() => window.__s.store.evict(['long']))
+      const direct = await watchingMemory(() => page.evaluate(settings => window.__s.direct(window.__long, settings, window.__out), settings))
+      await page.evaluate(() => window.__s.store.evict(['long']))
       await page.evaluate(() => new Promise(r => setTimeout(r, 1500)))
       const memory = await watchingMemory(() => page.evaluate(async (settings) => {
         const t0 = performance.now()
@@ -239,6 +264,7 @@ try {
       const d = delivered.result
       check(r.same && d.written === d.size && d.read === d.size,
         `${label}: ${r.same ? mb(r.size) : r.why}; streamed in ${(streamed.result.ms / 1000).toFixed(1)} s, browser memory up ${mb(streamed.peakRise)} at most (the store held ${mb(streamed.result.most)}); in memory ${(memory.result.ms / 1000).toFixed(1)} s, up ${mb(memory.peakRise)}`)
+      check(direct.result.written && direct.result.same, `${label}: straight into a file handle in ${(direct.result.ms / 1000).toFixed(1)} s, memory up ${mb(direct.peakRise)} at most${direct.result.same ? '' : `: ${direct.result.why}`}`)
       note(`written to a file in ${(d.writeMs / 1000).toFixed(1)} s and read back in 20 MB slices in ${(d.sliceMs / 1000).toFixed(1)} s, memory up ${mb(delivered.peakRise)} at most`)
     } catch (err) {
       check(false, `${label}, long: ${String(err.message).split('\n')[0]}`)

@@ -12,7 +12,10 @@
  * uploaded in slices, none of which loads it.
  *
  * ⚠ THE FILE EXISTS TWICE FOR A MOMENT: here, and where it is delivered. The
- * caller `dispose()`s ours once it has been delivered.
+ * caller `dispose()`s ours once it has been delivered. The exception is a
+ * Save to a file handle, whose `openOutput` IS the user's file (fileSave.js
+ * `handleOutput`): it is written once, and the result is
+ * `{ written: true, mime, size, dispose }` with no blob.
  *
  * Worker construction and the output file are injected so the suite runs it
  * in-process on a fake disk.
@@ -53,7 +56,7 @@ export function meanOfChannels(data) {
  * @param {AbortSignal} [o.signal]
  * @param {boolean} [o.mono]  encode the mean of the channels as one (the
  *                            voice-detection upload, which reads nothing else)
- * @returns {Promise<{ blob: Blob, mime: string, size: number, dispose: () => Promise<void> }>}
+ * @returns {Promise<{ blob?: Blob, written?: true, mime: string, size: number, dispose: () => Promise<void> }>}
  */
 export async function encodeRegionToFile(segments, start, end, sampleRate, channels, {
   settings, createWorker, openOutput, onProgress = null, signal = null, windowFrames, why = 'save', mono = false,
@@ -91,6 +94,8 @@ export async function encodeRegionToFile(segments, start, end, sampleRate, chann
     const file = await output.finish()
     const made = output
     onProgress?.('encode', 1)
+    // Encoded straight into its destination (fileSave.js `handleOutput`).
+    if (file.written) return { written: true, mime, size: file.size, dispose: async () => {} }
     return {
       // Typed: an OPFS file has no type of its own, and a download or an upload reads it.
       blob: file.type === mime || !file.slice ? file : file.slice(0, file.size, mime),

@@ -42,12 +42,17 @@ export async function exportAsWav(segments, sampleRate, channels, fileName) {
  *                                    `dispose()` removes it once delivered
  *
  * Take either through `fileBlob` / `fileSize` / `disposeFile`.
+ *
+ * With `output` (a function returning fileSave.js's `handleOutput`), a timeline
+ * too long to hold is encoded STRAIGHT INTO THAT FILE and resolves
+ * `{ written: true, mime, size }`: there is nothing left to write. A timeline
+ * that fits ignores it and resolves `{ bytes, mime }` as ever.
  */
-export async function renderTimelineForSave(segments, docRate, channels, settings, { onProgress } = {}) {
+export async function renderTimelineForSave(segments, docRate, channels, settings, { onProgress, output } = {}) {
   const totalDuration = getTimelineDuration(segments)
   if (totalDuration === 0) return null
 
-  const streamed = await encodeRegionStreamed(segments, 0, totalDuration, docRate, channels, settings, { onProgress })
+  const streamed = await encodeRegionStreamed(segments, 0, totalDuration, docRate, channels, settings, { onProgress, output })
   if (streamed) return streamed
   const channelData = await readRegion(segments, 0, totalDuration, docRate, channels)
   return encodeInWorker(channelData, docRate, settings, { onProgress })
@@ -60,8 +65,14 @@ const newEncodeWorker = () => new Worker(new URL('../workers/encodeWorker.js', i
  * and there is a disk for it; null otherwise (the caller renders it in
  * memory). Save, Export and the server uploads all come through here.
  */
-export async function encodeRegionStreamed(segments, start, end, sampleRate, channels, settings, { onProgress, signal, why, mono } = {}) {
+export async function encodeRegionStreamed(segments, start, end, sampleRate, channels, settings, { onProgress, signal, why, mono, output } = {}) {
   if (!(await regionStreams(regionFrameCount(start, end, sampleRate), channels))) return null
+  // The caller's own destination (a Save to a file handle): no copy on our disk.
+  if (output) {
+    return encodeRegionToFile(segments, start, end, sampleRate, channels, {
+      settings, onProgress, signal, why, mono, createWorker: newEncodeWorker, openOutput: output,
+    })
+  }
   // Asked for per file, so a disk that failed since the last one is noticed.
   let probe = openStreamOutput()
   if (!probe) return null

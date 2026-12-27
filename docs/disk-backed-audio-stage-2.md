@@ -967,6 +967,24 @@ do not block it.
      64 MB more memory. The store held 8 MB of audio throughout. (The first
      row's 268 MB includes the first run's warm-up; one run each, not
      averaged.)
+   - **Save to a file handle writes once** (added after step 7). It wrote
+     the file to our disk and then copied it to the user's file. Now the
+     encoder's bytes go straight into the handle's writable stream
+     (`handleOutput` in `audio/fileSave.js`, passed as `output` to
+     `renderTimelineForSave`), and the result is `{ written: true }` with no
+     blob. The browser writes to a swap copy and replaces the file at close,
+     so a Save that fails or is cancelled leaves the old file as it was, as
+     before. A download, a zip and an upload still go through our disk: they
+     need a Blob.
+     `npm run save:check` encodes every format straight into a real file
+     handle in Chromium and compares it with today's file: identical. ⚠ It
+     saves DISK, not much time: the copy it removes took 0.0–0.3 s for a
+     ten-minute file (the browser copies a Blob on disk quickly), and the
+     direct Save measured within a second of the streamed one either way.
+     What goes is the second copy of the file on the user's disk while it
+     saves. Browser memory rose 93–135 MB against 34–73 MB into our own
+     file (the stream's writes are buffered by the browser), still a fifth
+     of the in-memory Save's.
    - **Not done:**
      - *Share* (the before / after page): capped at 10 minutes and still
        rendered and encoded in memory.
@@ -974,9 +992,6 @@ do not block it.
        keeps a large one on disk is its own business.
      - A streamed download's disk copy stays until the next one or the tab's
        end: up to one exported file's size of disk held meanwhile.
-     - Save with a file handle writes the file twice (our disk, then the
-       user's file); writing through the handle's stream directly was not
-       built.
      - Timed in Chromium only, one run per format; nothing on Safari,
        Firefox or a phone, and no file longer than ten minutes.
    - Tests: `test/dsp/streamEncode.test.js` (every format, depth and rate in

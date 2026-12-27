@@ -254,3 +254,80 @@ test('a source already in the store stands as a rendered source until it is comm
     assert.ok(!store.has('b'), 'one never committed is deleted')
   })
 })
+
+/**
+ * A file handle as the File System Access API behaves: a writable works on a
+ * swap copy, which replaces the file only at close; abort throws it away.
+ */
+function fakeFileHandle(initial = new Uint8Array(0)) {
+  const handle = {
+    bytes: initial,
+    opened: 0,
+    async createWritable() {
+      handle.opened++
+      let swap = new Uint8Array(0)
+      let open = true
+      return {
+        async write({ type, position, data }) {
+          assert.ok(open, 'written after close')
+          assert.equal(type, 'write')
+          if (handle.failAt != null && position >= handle.failAt) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' })
+          if (position + data.length > swap.length) {
+            const grown = new Uint8Array(position + data.length)
+            grown.set(swap)
+            swap = grown
+          }
+          swap.set(data, position)
+        },
+        async close() { open = false; handle.bytes = swap },
+        async abort() { open = false; handle.aborted = true },
+      }
+    },
+  }
+  return handle
+}
+
+test('a streamed Save to a file handle writes the file once, straight into it', async () => {
+  const { handleOutput } = await import('../../src/audio/fileSave.js')
+  for (const settings of SETTINGS) {
+    await withTimeline(async ({ origin, segments, duration, channels }) => {
+      const handle = fakeFileHandle(new Uint8Array([1, 2, 3]))
+      const file = await encodeRegionToFile(segments, 0, duration, SR, channels, {
+        settings, createWorker: inlineEncodeWorker(), openOutput: () => handleOutput(handle), windowFrames: WINDOW,
+      })
+      const want = await encodeAudio(await readRegion(segments, 0, duration, SR, channels), SR, settings, { wasm: MP3_WASM })
+      assertSameBytes(handle.bytes, want.bytes, settings.format)
+      assert.equal(file.written, true)
+      assert.equal(file.blob, undefined, 'nothing is left to deliver')
+      assert.equal(file.size, want.bytes.length)
+      assert.equal(file.mime, want.mime)
+      assert.equal(handle.opened, 1)
+      assert.deepEqual(outputs(origin), [], 'no copy on our disk')
+      await file.dispose()
+      assertSameBytes(handle.bytes, want.bytes, 'dispose leaves the user’s file alone')
+    })
+  }
+})
+
+test('a streamed Save to a file handle that fails or is cancelled leaves the file as it was', async () => {
+  const { handleOutput } = await import('../../src/audio/fileSave.js')
+  await withTimeline(async ({ segments, duration, channels }) => {
+    const before = new Uint8Array([9, 8, 7, 6])
+    const base = { settings: SETTINGS[0], createWorker: inlineEncodeWorker(), windowFrames: WINDOW }
+
+    const full = fakeFileHandle(before)
+    full.failAt = 20_000
+    await assert.rejects(encodeRegionToFile(segments, 0, duration, SR, channels, { ...base, openOutput: () => handleOutput(full) }), { name: 'QuotaExceededError' })
+    assert.equal(full.bytes, before)
+    assert.equal(full.aborted, true)
+
+    const cancelled = fakeFileHandle(before)
+    const abort = new AbortController()
+    await assert.rejects(encodeRegionToFile(segments, 0, duration, SR, channels, {
+      ...base, openOutput: () => handleOutput(cancelled), signal: abort.signal,
+      onProgress: (stage, fraction) => { if (fraction > 0.3) abort.abort() },
+    }), { name: 'AbortError' })
+    assert.equal(cancelled.bytes, before)
+    assert.equal(cancelled.aborted, true)
+  })
+})

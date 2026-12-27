@@ -3,7 +3,7 @@ import { useEditorState } from './useEditorState.js'
 import { renderTimelineForSave, downloadRendered, fileBlob, disposeFile } from '../audio/export.js'
 import {
   canSaveInPlace, isCancellation, pickSaveTarget, ensureWritePermission,
-  writeFileToHandle, saveTargetKind,
+  writeFileToHandle, saveTargetKind, handleOutput,
 } from '../audio/fileSave.js'
 import { savePlan, toSaveFileName, splitAudioName, formatForExtension, FORMATS } from '../audio/saveFormat.js'
 import { useWorkingFolder } from './useWorkingFolder.js'
@@ -92,7 +92,11 @@ export function useFileSave() {
       revision = doc.revision
       file = await renderTimelineForSave(
         doc.segments, doc.currentFile.sampleRate, doc.currentFile.channels, settings,
-        { onProgress: (stage, fraction) => { saveProgress.value = { stage, fraction } } },
+        {
+          onProgress: (stage, fraction) => { saveProgress.value = { stage, fraction } },
+          // A file too long to hold is encoded straight into the user's file.
+          output: handle ? () => handleOutput(handle) : undefined,
+        },
       )
     } catch (err) {
       console.error(`Failed to render ${doc.name}:`, err)
@@ -117,8 +121,8 @@ export function useFileSave() {
 
     saveProgress.value = { stage: 'write', fraction: 1 }
     try {
-      // A long file was encoded to disk; this copies it to the user's file.
-      await writeFileToHandle(handle, file.blob ?? file.bytes, file.mime)
+      // A long file was encoded straight into the user's file and is there already.
+      if (!file.written) await writeFileToHandle(handle, file.blob ?? file.bytes, file.mime)
     } catch (err) {
       console.error(`Failed to write ${doc.name}:`, err)
       showToast(`Couldn't write ${handle.name ?? doc.name}`)
