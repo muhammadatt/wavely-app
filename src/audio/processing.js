@@ -135,6 +135,8 @@ import { audioSegment } from './operations.js'
 import {
   streamVolume, streamPeakNormalize, streamFade, streamInvert, streamMono, streamChannelMix, streamReverse, streamGain,
 } from './streamedOps.js'
+import { streamAutoLevelApply } from './streamedAutoLevel.js'
+import { streamMixPaste } from './streamedMixPaste.js'
 
 // Kept in a module of its own so it can be tested outside a browser (this file
 // pulls Vite worker URLs).
@@ -424,6 +426,11 @@ export async function renderChannelMix(segments, start, end, shares, audioContex
  * @returns {Promise<{ buffer: AudioBuffer, peak: number }>}
  */
 export async function renderMixPaste(segments, start, clip, levelDb, audioContext, sampleRate, channels) {
+  // Too long to hold: the same mix a window at a time (streamedMixPaste.js).
+  if (await regionStreams(regionFrameCount(start, start + clip.duration, sampleRate), channels)) {
+    const buffer = await streamMixPaste(segments, start, clip, levelDb, sampleRate, channels)
+    return { buffer, peak: buffer.peak }
+  }
   const data = await readRegion(segments, start, start + clip.duration, sampleRate, channels)
   // The clip at its OWN channel count: rendered at a mono file's one channel,
   // a stereo clip would lose its right side.
@@ -1698,6 +1705,9 @@ export function applyHumNotchRegion(segments, start, end, params, sampleRate, ch
 export async function applyAutoLevelRegion(
   segments, start, end, gainSegments, analysisStartSec, sampleRate, channels,
 ) {
+  if (await regionStreams(regionFrameCount(start, end, sampleRate), channels)) {
+    return streamAutoLevelApply(segments, start, end, gainSegments, analysisStartSec, sampleRate, channels)
+  }
   const channelData = await readRegion(segments, start, end, sampleRate, channels)
   const numSamples = channelData[0].length
   const offsetSamples = Math.round((start - analysisStartSec) * sampleRate)

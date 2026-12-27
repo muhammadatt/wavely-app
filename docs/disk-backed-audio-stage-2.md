@@ -805,11 +805,47 @@ do not block it.
      `test/ui/streamedMeasure.test.js` (each op over a chunked store on a fake
      disk). `npm run smoke`'s "Streamed apply" step applies Loudness Normalize
      and opens Statistics, Remove Silences and Beat Slicer on a streamed file.
+   - **Auto Leveler and Mix Paste (third pass).**
+     - *Auto Leveler.* Its analysis held a mono copy of the region and a
+       K-weighted copy beside it: 8 bytes a frame, as much as the stereo
+       region. It now keeps neither (`dsp/autoLevel.js`). The K-weighted
+       energy is only ever asked about ranges that end on a lattice the hop
+       grid fixes, so `PowerCells` keeps the sum between neighbouring
+       lattice points (two or three numbers per hop) and adds cells for a
+       range. The raw audio is asked one thing, the energy of each crossfade
+       candidate window in the gaps between clips; the gaps are the mask's
+       unvoiced runs, known before the audio is read, so `GapPowerSums`
+       lists every window up front and sums it as the audio goes by, with
+       `BlockPowerSum`'s own arithmetic (a window not listed throws).
+       `createAutoLevelAnalysis` is fed the mono signal in pieces of any
+       size; `prepareAutoLevel` is the same analysis fed once, so the
+       in-memory path lost its K-weighted copy too. ⚠ That moved the
+       in-memory K-weighted sums by a last bit (cells added in order where a
+       block table was subtracted); the server-parity suite still passes.
+       `streamAutoLevelPrepare` / `streamAutoLevelApply`
+       (`audio/streamedAutoLevel.js`) read the region a window at a time:
+       one read to analyse, one to write. The prepared analysis, the solved
+       curve and the levelled samples are the in-memory ones exactly
+       (`test/ui/streamedLevelAndMix.test.js`, at 11.025, 32 and 48 kHz).
+     - *Mix Paste* (`audio/streamedMixPaste.js`): the clip read a window at
+       a time at its own rate and channel count, converted in blocks
+       (`createResampler`), mixed to mono for a mono file, added to the
+       timeline's frames. The in-memory samples and peak exactly, for a clip
+       at another rate and one that runs past the end. ⚠ The conversion runs
+       on the page's thread, a window at a time (the in-memory path uses a
+       worker).
+     - ⚠ *A bug this found:* `applyToRegion`'s `smoothEdges` held the audio
+       round the region's edges but not the two ends of a STREAMED result,
+       which are on disk, so the crossfade was skipped (logged, the edit
+       stood). Reverse, Invert and Channel Mixer had it too, on a streamed
+       selection that is not the whole file. The result's ends are now held.
+       `npm run smoke`'s "Streamed apply" step mixes a copy in mid-file.
+     - Not run: the Auto Leveler's streamed path in a browser (it needs the
+       server's voice detection); neither on a file longer than the tests'.
    - **Not done:**
-     - *Still rendered whole:* Mix Paste (its region is the clipboard clip),
-       Auto Leveler, the deprecated Sibilance Editor (Noise Reduction and the
-       mastering upload were done in step 7). Past the budget these behave as
-       before step 6.
+     - *Still rendered whole:* the deprecated Sibilance Editor (Noise
+       Reduction and the mastering upload were done in step 7; Mix Paste and
+       the Auto Leveler in a third pass, above).
      - *Still read whole:* PHATaSS's bench-only output trim, a chain slot's
        `renderUpstream` (a synchronous read of a scratch result, used for
        short samples).

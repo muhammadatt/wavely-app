@@ -5,8 +5,11 @@ import { useEntitlements } from './useEntitlements.js'
 import { analyzeVoiceActivity } from '../api/analyze.js'
 import { applyAutoLevelRegion, computePeakCache } from '../audio/processing.js'
 import { readRegion } from '../audio/regionAudio.js'
+import { regionStreams } from '../audio/regionStream.js'
+import { regionFrameCount } from '../audio/regionRender.js'
+import { streamAutoLevelPrepare } from '../audio/streamedAutoLevel.js'
 import {
-  AUTOLEVEL_DEFAULTS, expandVoicedRuns, prepareAutoLevel, solveAutoLevel,
+  AUTOLEVEL_DEFAULTS, expandVoicedRuns, monoMixdown, prepareAutoLevel, solveAutoLevel,
 } from '../audio/dsp/autoLevel.js'
 
 export const AUTOLEVEL_WINDOW_ID = 'auto-leveler'
@@ -170,14 +173,22 @@ export function useAutoLevel() {
       // measurements, and the gain that comes out is applied to every channel.
       // Rendered after the upload rather than reused, so a chapter-length
       // mixdown is not held across the round trip.
-      const mono = monoMixdown(await readRegion(state.segments, start, end, sampleRate, channels))
-      const prepared = prepareAutoLevel({
-        audio: mono,
+      const analysis = {
         sampleRate,
         frameVoiced: expandVoicedRuns(vad.voicedRuns, vad.numFrames),
         frameDurationS: vad.frameDurationS,
         noiseFloorDbfs: vad.noiseFloorDbfs,
-      })
+      }
+      // A region too long to hold is analysed a window at a time (the same
+      // analysis, fed in pieces) and written straight to disk below.
+      const prepared = await regionStreams(regionFrameCount(start, end, sampleRate), channels)
+        ? await streamAutoLevelPrepare(state.segments, start, end, sampleRate, channels, analysis)
+        : prepareAutoLevel({ ...analysis, audio: monoMixdown(await readRegion(state.segments, start, end, sampleRate, channels)) })
+      pin.check()
+      if (state.revision !== revision) {
+        showToast('Audio changed during analysis — try again')
+        return false
+      }
       const solved = prepared.applicable ? solveAutoLevel(prepared, settings) : null
       if (!solved?.applied) {
         const reason = prepared.applicable ? solved.reason : prepared.reason
@@ -219,17 +230,4 @@ export function useAutoLevel() {
     openModal: () => openWindow(AUTOLEVEL_WINDOW_ID),
     closeModal: () => closeWindow(AUTOLEVEL_WINDOW_ID),
   }
-}
-
-/** Average the channels down to one, which is what the analysis measures. */
-function monoMixdown(channelData) {
-  if (channelData.length === 1) return channelData[0]
-  const n = channelData[0].length
-  const mono = new Float32Array(n)
-  for (let i = 0; i < n; i++) {
-    let sum = 0
-    for (let c = 0; c < channelData.length; c++) sum += channelData[c][i]
-    mono[i] = sum / channelData.length
-  }
-  return mono
 }

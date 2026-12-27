@@ -1,4 +1,5 @@
 import { holdRegionAudio } from '../audio/regionAudio.js'
+import { isRenderedSource } from '../audio/renderedSource.js'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { computePeakCache } from '../audio/processing.js'
 
@@ -65,6 +66,15 @@ export async function applyToRegion(
       segments: state.segments, start, end, ctx: editor.getAudioContext(), sampleRate, channels,
     })
     const cache = await peakCache(out.buffer, 256)
+    // A streamed result is on disk, and the crossfade reads its two ends too.
+    if (smoothEdges && isRenderedSource(out.buffer)) {
+      const { id, duration } = out.buffer
+      const whole = [{ id: 'rendered', sourceBufferId: id, sourceStart: 0, sourceEnd: duration, outputStart: 0 }]
+      for (const [from, to] of [[0, EDGE_S], [duration - EDGE_S, duration]]) {
+        edges.push(holdRegionAudio(whole, Math.max(0, from), to, { why: 'apply edges' }))
+      }
+      await Promise.all(edges.map(h => h.ready))
+    }
     pin.check()
     const bufferId = editor.replaceRegion(start, end, out.buffer, label, pin.docId, pin.selection)
     if (out.fileChannels) editor.setFileChannels(out.fileChannels, pin.docId)

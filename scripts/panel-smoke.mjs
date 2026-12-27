@@ -1292,7 +1292,7 @@ try {
    * straight to disk. Regions that long cannot be made here, so the dev
    * build's `wavely:stream-apply` switch sends every apply that way: Reverse
    * (a streamed pass in the page, its edges then smoothed from audio that is
-   * on disk) and a compressor's Apply (its worklet processor in a worker).
+   * on disk), Mix Paste and a compressor's Apply (its worklet processor in a worker).
    * Each result must be a new source that is on disk and was never in memory
    * whole, must play, and must undo and redo.
    */
@@ -1376,6 +1376,21 @@ try {
       }
       await sa.keyboard.press('Escape'); await sa.waitForTimeout(500)
       await aKey('Space', 700); await aKey('Space')
+
+      // Mix Paste: the clipboard read a window at a time and added to the
+      // timeline's own windows.
+      await aKey('Control+a')
+      await aKey('Control+c')
+      await palette('Mix Paste', 1200)
+      const mixIn = sa.getByRole('button', { name: 'Mix In at Playhead' })
+      if (!(await mixIn.count())) why.push('no Mix In button; ')
+      else {
+        await mixIn.click()
+        known = await landed('Mix Paste', known)
+      }
+      await sa.keyboard.press('Escape'); await sa.waitForTimeout(400)
+      await aKey('Space', 700); await aKey('Space')
+      await aKey('Control+z', 700); await aKey('Control+Shift+z', 700)
 
       // The measurements and scans that read the whole region: Statistics, and
       // the silence and hit detectors, each a window at a time on a worker.
