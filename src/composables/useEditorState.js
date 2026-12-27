@@ -42,7 +42,7 @@ import { getDefaultOutputProfile, isOutputProfileLocked } from '../audio/presets
 import { createAudioContext, onContextStopped, resumeIfStopped } from '../platform/audioSession.js'
 import { memoryBudget, shouldStreamRegion } from '../platform/memoryBudget.js'
 import { setRegionStreamPolicy } from '../audio/regionStream.js'
-import { setRenderedSourceHost, isRenderedSource, isPendingRendered, adoptRendered, sweepRendered } from '../audio/renderedSource.js'
+import { setRenderedSourceHost, isRenderedSource, isPendingRendered, adoptRendered, sweepRendered, renderedFromStored } from '../audio/renderedSource.js'
 import { createSourceStore } from '../platform/sourceStore.js'
 import { hotWindows } from '../audio/hotWindows.js'
 import { holdRegionAudio, setAfterLongRead } from '../audio/regionAudio.js'
@@ -1023,11 +1023,14 @@ export function useEditorState() {
    * @returns {{ docId: string, bufferId: string }}
    */
   function createDocument(name, audioBuffer, { activate = true, sourceFormat = null, sourceHandle = null, sourceFile = null, unsaved = false, source = null } = {}) {
-    // `source`: audio already in the store (a streamed import), named by id.
+    // `source`: audio already in the store, named by id: a streamed import's
+    // result, or a rendered source (a server result decoded to disk).
     const shape = source
-      ? { duration: source.length / source.sampleRate, sampleRate: source.sampleRate, numberOfChannels: source.channels }
+      ? { duration: source.length / source.sampleRate, sampleRate: source.sampleRate, numberOfChannels: source.channels ?? source.numberOfChannels }
       : audioBuffer
     const doc = makeDocument(name, shape, sourceFormat, source?.id)
+    // A rendered source (a server result decoded to disk) is on a timeline now.
+    if (source) adoptRendered(source)
     // Audio that exists nowhere on disk (a server result with no file to land
     // on) opens unsaved, so autosave keeps it and closing it asks first.
     if (unsaved) doc.savedRevision = -1
@@ -1067,6 +1070,19 @@ export function useEditorState() {
     bufferSourceFiles.set(id, file)
     peakCaches.set(id, result.peaks)
     return { ok: true, id, length: result.length, sampleRate: result.sampleRate, channels: result.channels, sourceRate: result.sourceRate }
+  }
+
+  /**
+   * Decode a file straight into the store and hand it back as a RENDERED
+   * SOURCE (audio/renderedSource.js), for `replaceRegion` or `createDocument`
+   * to take: a server result too long to decode in memory
+   * (composables/serverResult.js). Pending until it is committed.
+   * @returns {Promise<{ ok: true, rendered: object } | { ok: false, reason: string, message: string }>}
+   */
+  async function importRenderedSource(file, options) {
+    const result = await importStreamedSource(file, options)
+    if (!result.ok) return result
+    return { ok: true, rendered: renderedFromStored({ ...result, peaks: peakCaches.get(result.id) ?? null }) }
   }
 
   /** Open a file as a document through the streaming decoders. See importStreamedSource. */
@@ -2226,6 +2242,7 @@ export function useEditorState() {
     getBufferSourceFile,
     canStreamImport,
     importStreamedSource,
+    importRenderedSource,
     importStreamedDocument,
     isStreamedSource,
     forgetBufferSourceFile,

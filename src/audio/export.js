@@ -60,13 +60,13 @@ const newEncodeWorker = () => new Worker(new URL('../workers/encodeWorker.js', i
  * and there is a disk for it; null otherwise (the caller renders it in
  * memory). Save, Export and the server uploads all come through here.
  */
-export async function encodeRegionStreamed(segments, start, end, sampleRate, channels, settings, { onProgress, signal, why } = {}) {
+export async function encodeRegionStreamed(segments, start, end, sampleRate, channels, settings, { onProgress, signal, why, mono } = {}) {
   if (!(await regionStreams(regionFrameCount(start, end, sampleRate), channels))) return null
   // Asked for per file, so a disk that failed since the last one is noticed.
   let probe = openStreamOutput()
   if (!probe) return null
   return encodeRegionToFile(segments, start, end, sampleRate, channels, {
-    settings, onProgress, signal, why,
+    settings, onProgress, signal, why, mono,
     createWorker: newEncodeWorker,
     openOutput: () => { const out = probe; probe = null; return out ?? openStreamOutput() },
   })
@@ -74,6 +74,12 @@ export async function encodeRegionStreamed(segments, start, end, sampleRate, cha
 
 /** What a streamed upload to the server is encoded as: float WAV at the file's own rate, nothing lost. */
 export const UPLOAD_WAV = sampleRate => ({ format: 'wav', bitDepth: '32f', sampleRate, bitrate: 0 })
+
+/**
+ * What a streamed voice-detection upload is encoded as (with `mono`): the
+ * detector's own 16 kHz, 16-bit — renderVadWavBlob's format (processing.js).
+ */
+export const UPLOAD_VAD_WAV = { format: 'wav', bitDepth: '16', sampleRate: 16000, bitrate: 0 }
 
 /** The file a render resolved, as a Blob (see renderTimelineForSave). */
 export function fileBlob(file) {

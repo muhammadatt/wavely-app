@@ -9,7 +9,12 @@
  *   4. a job the server no longer has says so; a result whose file is gone
  *      opens as a new file.
  *
+ *   5–7. the ordinary in-tab case, a tab that dies later, Stop waiting;
+ *   8. a resumed MASTERING result lands on its file, and opens as a new file
+ *      when the file is gone.
+ *
  *   npm run jobs:check
+ *   JOBS_CHECK_STREAM=1 npm run jobs:check   # every upload and result streamed to disk
  *
  * Starts `vite` on PORT unless a server already answers there.
  */
@@ -56,6 +61,10 @@ const browser = await chromium.launch(executablePath ? { executablePath } : {})
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
 const page = await context.newPage()
 await page.addInitScript(() => { window.showOpenFilePicker = undefined })
+// Streamed mode: every region counts as too long to hold, so the upload is
+// encoded to disk and every result is blended or decoded a chunk at a time.
+const STREAM = !!process.env.JOBS_CHECK_STREAM
+if (STREAM) await page.addInitScript(() => { localStorage.setItem('wavely:stream-apply', '1'); localStorage.setItem('wavely:chunk-frames', '4099') })
 const errors = []
 page.on('pageerror', e => errors.push(e.message))
 page.on('console', m => { if (process.env.DEBUG && m.type() !== 'debug') console.log('[page]', m.text()) })
@@ -116,9 +125,9 @@ const notice = page.locator('[data-testid=resumed-jobs]')
 /** Peak of the active file's audio over [a, b) seconds. */
 const peak = (a, b) => page.evaluate(async ([a, b]) => {
   const { useEditorState } = await import('/src/composables/useEditorState.js')
-  const { renderRegionToBuffer } = await import('/src/audio/processing.js')
+  const { readRegion } = await import('/src/audio/regionAudio.js')
   const { state } = useEditorState()
-  const [ch] = renderRegionToBuffer(state.segments, a, b, state.currentFile.sampleRate, 1)
+  const [ch] = await readRegion(state.segments, a, b, state.currentFile.sampleRate, 1)
   let p = 0
   for (const v of ch) p = Math.max(p, Math.abs(v))
   return p
@@ -229,6 +238,62 @@ try {
   await page.waitForTimeout(7000)
   check(server_.polls.late <= pollsAtStop + 1, `Stop waiting stops polling (${pollsAtStop} → ${server_.polls.late})`)
   check(await notice.count() === 0 && (await records()).length === 0, 'and leaves no card or record')
+
+  // 8. A resumed MASTERING result: onto its file, then with the file gone.
+  const adopt = async (r) => {
+    await page.evaluate((r) => {
+      localStorage.setItem('wavely:server-jobs', JSON.stringify([...JSON.parse(localStorage.getItem('wavely:server-jobs') ?? '[]'), r]))
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, r)
+  }
+  const fileNow = () => page.evaluate(async () => {
+    const { useEditorState } = await import('/src/composables/useEditorState.js')
+    const { timelineKey } = await import('/src/audio/serverJobRecord.js')
+    const { state, canUndo } = useEditorState()
+    return {
+      timeline: timelineKey(state.segments), name: state.currentFile.name, duration: state.currentFile.duration,
+      sampleRate: state.currentFile.sampleRate, channels: state.currentFile.channels, canUndo: canUndo.value,
+    }
+  })
+  const pendingRendered = () => page.evaluate(async () => {
+    const { isPendingRendered } = await import('/src/audio/renderedSource.js')
+    const { useEditorState } = await import('/src/composables/useEditorState.js')
+    return useEditorState().state.segments.filter(s => s.sourceBufferId && isPendingRendered(s.sourceBufferId)).length
+  })
+  /** Whether the active file's audio was decoded straight to disk by the streaming import. */
+  const decodedToDisk = () => page.evaluate(async () => {
+    const { useEditorState } = await import('/src/composables/useEditorState.js')
+    const { state, isStreamedSource } = useEditorState()
+    return state.segments.every(s => !s.sourceBufferId || isStreamedSource(s.sourceBufferId))
+  })
+  const how = STREAM ? 'decoded to disk a chunk at a time' : 'decoded in memory'
+  const file = await fileNow()
+  const mastering = {
+    kind: 'mastering', docId: 'x', name: file.name, timeline: file.timeline, start: 0, end: file.duration,
+    sampleRate: file.sampleRate, channels: file.channels, extra: { preset: 'general_clean' }, startedAt: Date.now(),
+  }
+  server_.done.add('m-1')
+  server_.done.add('m-2')
+  toasts.length = 0
+  await adopt({ ...mastering, jobId: 'm-1', owner: 'dead-m1' })
+  check(await until(async () => (await notice.getByRole('button', { name: 'Apply' }).count()) === 1), 'a resumed mastering result offers to apply to its file')
+  await notice.getByRole('button', { name: 'Apply' }).click()
+  check(await until(async () => toasts.some(t => /Processing complete/.test(t))), 'it lands on the file')
+  const mastered = await fileNow()
+  check(Math.abs(mastered.duration - 2) < 0.01 && mastered.canUndo, `the file is the result, as one undo step (${mastered.duration.toFixed(3)} s)`)
+  const landed = await peak(0.2, 1.8)
+  check(landed > 0.001 && landed < 0.01, `and plays the server's audio (peak ${landed.toFixed(4)})`)
+  check(await pendingRendered() === 0, 'nothing on the timeline is still waiting to be committed')
+  check(await decodedToDisk() === STREAM, `the result was ${how}`)
+
+  await adopt({ ...mastering, jobId: 'm-2', owner: 'dead-m2', timeline: '[]', name: 'Chapter 9.wav' })
+  check(await until(async () => (await notice.getByRole('button', { name: 'Open as new file' }).count()) === 1), 'a mastering result with no file offers a new file')
+  await notice.getByRole('button', { name: 'Open as new file' }).click()
+  check(await until(async () => (await page.locator('[role=tab]', { hasText: 'Chapter 9 (mastered)' }).count()) === 1), 'it opens as "Chapter 9 (mastered)"')
+  const opened = await peak(0.2, 1.8)
+  check(opened > 0.001 && opened < 0.01, `with the server's audio (peak ${opened.toFixed(4)})`)
+  check(await decodedToDisk() === STREAM, `the new file was ${how}`)
+  check(await until(async () => (await notice.count()) === 0) && (await records()).length === 0, 'and no card or record is left')
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
   await browser.close()

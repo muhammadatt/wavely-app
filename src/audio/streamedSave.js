@@ -31,6 +31,19 @@ function waitFor(worker, type) {
   })
 }
 
+/** One channel holding the mean of all of them (renderVadWavBlob's mixdown). */
+export function meanOfChannels(data) {
+  if (data.length === 1) return data[0]
+  const n = data[0].length
+  const out = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    let sum = 0
+    for (let c = 0; c < data.length; c++) sum += data[c][i]
+    out[i] = sum / data.length
+  }
+  return out
+}
+
 /**
  * @param {object} o
  * @param {{ format, bitDepth, sampleRate, bitrate }} o.settings  Save's settings
@@ -38,17 +51,19 @@ function waitFor(worker, type) {
  * @param {() => object} o.openOutput     → `{ write(bytes, at), finish() → File, abort(), remove() }`
  * @param {(stage: string, fraction: number) => void} [o.onProgress]
  * @param {AbortSignal} [o.signal]
+ * @param {boolean} [o.mono]  encode the mean of the channels as one (the
+ *                            voice-detection upload, which reads nothing else)
  * @returns {Promise<{ blob: Blob, mime: string, size: number, dispose: () => Promise<void> }>}
  */
 export async function encodeRegionToFile(segments, start, end, sampleRate, channels, {
-  settings, createWorker, openOutput, onProgress = null, signal = null, windowFrames, why = 'save',
+  settings, createWorker, openOutput, onProgress = null, signal = null, windowFrames, why = 'save', mono = false,
 }) {
   const total = regionFrameCount(start, end, sampleRate)
   const worker = createWorker()
   let output = null
   try {
     const ready = waitFor(worker, 'ready')
-    worker.postMessage({ type: 'open', settings, fromRate: sampleRate, channels, totalFrames: total })
+    worker.postMessage({ type: 'open', settings, fromRate: sampleRate, channels: mono ? 1 : channels, totalFrames: total })
     // Opening refuses what cannot be written (a WAV past 4 GB) before a file is made.
     const { mime } = await ready
     output = openOutput()
@@ -59,12 +74,14 @@ export async function encodeRegionToFile(segments, start, end, sampleRate, chann
       await output.write(bytes, at)
       at += length
     }
-    for await (const { from, data } of regionWindows(segments, start, end, sampleRate, channels, { frames: total, windowFrames, why })) {
+    for await (const { from, data: read } of regionWindows(segments, start, end, sampleRate, channels, { frames: total, windowFrames, why })) {
       if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+      const frames = read[0].length
+      const data = mono ? [meanOfChannels(read)] : read
       const reply = waitFor(worker, 'bytes')
       worker.postMessage({ type: 'push', channelData: data }, data.map(d => d.buffer))
       await put((await reply).bytes)
-      onProgress?.('encode', Math.min(1, (from + data[0].length) / Math.max(1, total)))
+      onProgress?.('encode', Math.min(1, (from + frames) / Math.max(1, total)))
     }
     const done = waitFor(worker, 'done')
     worker.postMessage({ type: 'finish' })

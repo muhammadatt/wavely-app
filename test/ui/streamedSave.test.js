@@ -212,3 +212,45 @@ test('Noise Reduction blended a window at a time is the in-memory blend', async 
     await assert.rejects(blendDenoisedStream(segments, start, end, SR, channels, wrongRate, 1), /8000 Hz/)
   })
 })
+
+test('the voice-detection upload streamed as mono 16 kHz is the mean of the channels, encoded the same way', async () => {
+  const { meanOfChannels } = await import('../../src/audio/streamedSave.js')
+  const settings = { format: 'wav', bitDepth: '16', sampleRate: 16000, bitrate: 0 }
+  for (const channels of [1, 2]) {
+    await withTimeline(async ({ disk, segments, duration }) => {
+      const file = await encodeRegionToFile(segments, 0, duration, SR, channels, {
+        settings, mono: true,
+        createWorker: inlineEncodeWorker(),
+        openOutput: () => disk.output('vad'),
+        windowFrames: WINDOW,
+      })
+      const mean = meanOfChannels(await readRegion(segments, 0, duration, SR, channels))
+      const want = await encodeAudio([mean], SR, settings, {})
+      assertSameBytes(new Uint8Array(await file.blob.arrayBuffer()), want.bytes, `${channels} ch`)
+      const decoded = decodeWav(await file.blob.arrayBuffer())
+      assert.equal(decoded.channels.length, 1)
+      assert.equal(decoded.sampleRate, 16000)
+      await file.dispose()
+    }, { channels })
+  }
+})
+
+test('a source already in the store stands as a rendered source until it is committed or discarded', async () => {
+  const { renderedFromStored, isPendingRendered, adoptRendered, discardRendered } = await import('../../src/audio/renderedSource.js')
+  await withTimeline(async ({ store }) => {
+    const a = renderedFromStored({ id: 'a', length: 9 * SR, sampleRate: SR, channels: 2, peaks: { samplesPerPx: 256, channels: [] } })
+    assert.ok(isRenderedSource(a))
+    assert.equal(a.numberOfChannels, 2)
+    assert.equal(a.duration, 9)
+    assert.throws(() => a.getChannelData(0), /no samples in memory/)
+    assert.ok(isPendingRendered('a'))
+    adoptRendered(a)
+    assert.ok(!isPendingRendered('a'))
+    discardRendered(a)
+    assert.ok(store.has('a'), 'a committed source is not deleted by a late discard')
+
+    const b = renderedFromStored({ id: 'b', length: 3 * SR, sampleRate: SR, channels: 2 })
+    discardRendered(b)
+    assert.ok(!store.has('b'), 'one never committed is deleted')
+  })
+})

@@ -853,6 +853,36 @@ do not block it.
      same window of the selection, written as a rendered source), the same
      samples as `denoisedFromBlob` + `blendDryWet`. Such a result is not held
      for a second Process.
+   - **Every other server path** (second pass, December 2026), so no upload
+     and no returned result is held whole:
+     - *`/api/analyze` and the synchronous `/api/spot` uploads* come through
+       the same `encodeRegionStreamed`. Auto Leveler's voice-detection upload
+       keeps its small format — mono, 16 kHz, 16-bit (`UPLOAD_VAD_WAV` with
+       `mono`: the window's channels are averaged before the encoder, as
+       `renderVadWavBlob` does) — resampled by our kernel where the in-memory
+       path uses the browser's, so the two are the same format, not the same
+       bytes. A sync spot effect's result was always handed back as a Blob.
+     - *A mastering result* too long to hold is decoded by the STREAMING
+       IMPORT of step 5 (`src/composables/serverResult.js`,
+       `decodeServerResult`: the policy is `regionStreams` on the length
+       that was sent), a chunk at a time straight to disk, and stands as a
+       rendered source (`renderedFromStored`), which `replaceRegion` and
+       `createDocument` take by id. The Blob is remembered as that source's
+       file, so a lost chunk is decoded again and session autosave keeps the
+       result as its own bytes. A format the streaming decoders do not read,
+       or no working disk, falls back to `decodeAudioData`.
+     - *A Noise Reduction job resumed after a reload* blends with
+       `blendDenoisedStream`, as the job's own tab does; with no file left to
+       blend into, the result opens as a new file through the same streaming
+       decode. Both resumed kinds discard their source if the file changed
+       while it was written.
+     - Checked in Chromium by `npm run jobs:check`, which now also lands a
+       resumed mastering result on its file and as a new file, and runs
+       whole a second time with `JOBS_CHECK_STREAM=1` (every upload and
+       result on the disk path, 4,099-frame chunks). Not timed on long
+       files; the mastering panel's own in-tab landing and Auto Leveler's
+       streamed upload are covered by the unit tests and the shared code,
+       not driven in a browser.
    - **Measured** (`npm run save:check`, Chromium, real OPFS and workers, ten
      minutes of stereo at 48 kHz = 220 MB of samples; streamed against in
      memory, time and the most the browser's memory rose):
@@ -873,13 +903,6 @@ do not block it.
    - **Not done:**
      - *Share* (the before / after page): capped at 10 minutes and still
        rendered and encoded in memory.
-     - *A mastering result* is still decoded whole (`decodeAudioData`), and
-       so is a Noise Reduction job RESUMED after a reload
-       (`useServerJobs.js`); only the uploads and the in-tab Noise Reduction
-       commit stream.
-     - *The other uploads* (`/api/analyze` — Auto Leveler's VAD, hum
-       detection — and the synchronous `/api/spot` effects) still build
-       their WAV in memory.
      - The server's result arrives as a `fetch` Blob; whether the browser
        keeps a large one on disk is its own business.
      - A streamed download's disk copy stays until the next one or the tab's
@@ -893,7 +916,8 @@ do not block it.
      windows against `encodeAudio`), `test/ui/streamedSave.test.js` (the
      whole path on a chunked store and a fake disk: bytes, clean-up after a
      cancel, a refused setting and a full disk; the zip; the Noise Reduction
-     blend). `npm run smoke`'s "Streamed apply" step exports its streamed
+     blend; the mono voice-detection upload; a stored source as a rendered
+     source). `npm run smoke`'s "Streamed apply" step exports its streamed
      file and checks the download.
 
 ## 6. Costs and risks

@@ -47,7 +47,7 @@ const ALLOWED = {
   // DEFERRED (owner, November 2026): mastering is dev-only and on hold; see
   // docs/plugin-panel-audit.md before moving it.
   'PresetsPanel.vue': [
-    'decodeAudioData', 'endProcessing', 'getAudioContext', 'processAudioOnServer',
+    'endProcessing', 'processAudioOnServer',
     'startProcessing', 'updateProcessingProgress', 'updateProcessingStage',
   ],
 }

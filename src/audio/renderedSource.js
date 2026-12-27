@@ -66,6 +66,27 @@ export function sweepRendered() {
   for (const rendered of [...pending.values()]) discardRendered(rendered)
 }
 
+/**
+ * A source ALREADY in the store (a server result decoded by the streaming
+ * import) as a rendered source, pending like any other until it is committed.
+ */
+export function renderedFromStored({ id, length, sampleRate, channels, peaks = null }) {
+  const rendered = {
+    renderedSource: true,
+    id,
+    length,
+    sampleRate,
+    numberOfChannels: channels,
+    duration: length / sampleRate,
+    peaks,
+    getChannelData: noSamples,
+    copyFromChannel: noSamples,
+    copyToChannel: noSamples,
+  }
+  pending.set(id, rendered)
+  return rendered
+}
+
 function noSamples() {
   throw new Error('A streamed render has no samples in memory: read it through its source id')
 }
