@@ -146,3 +146,56 @@ function writeString(view, offset, str) {
     view.setUint8(offset + i, str.charCodeAt(i))
   }
 }
+
+/**
+ * `encodeWav` for audio that arrives a window at a time (a file too long to
+ * hold in memory; docs/disk-backed-audio-stage-2.md, step 7). The header
+ * states the length, so `totalFrames` is given up front: `header()` is the
+ * file's first bytes, `push` each window's samples after them. Joined, the
+ * same file exactly.
+ */
+export function createWavEncoder(sampleRate, numChannels, totalFrames, { bits = 16, float = false } = {}) {
+  if (float && bits !== 32) throw new Error('float WAV is 32-bit only')
+  if (!float && bits !== 16 && bits !== 24) throw new Error(`unsupported PCM depth: ${bits}`)
+  const bytesPerSample = bits / 8
+  const blockAlign = numChannels * bytesPerSample
+  const dataSize = totalFrames * blockAlign
+  const headerSize = wavHeaderBytes({ float })
+  if (headerSize - 8 + dataSize > WAV_MAX_RIFF_BYTES) throw new WavTooLargeError(headerSize + dataSize)
+
+  return {
+    header() {
+      // The header of a file with no samples is the header, but for its two sizes.
+      const view = new DataView(encodeWav(Array.from({ length: numChannels }, () => new Float32Array(0)), sampleRate, numChannels, { bits, float }))
+      view.setUint32(4, headerSize - 8 + dataSize, true)
+      if (float) view.setUint32(46, totalFrames, true)
+      view.setUint32(headerSize - 4, dataSize, true)
+      return new Uint8Array(view.buffer)
+    },
+    push(channelData) {
+      const n = channelData[0].length
+      const view = new DataView(new ArrayBuffer(n * blockAlign))
+      let offset = 0
+      if (float) {
+        for (let i = 0; i < n; i++) {
+          for (let ch = 0; ch < numChannels; ch++) { view.setFloat32(offset, channelData[ch][i], true); offset += 4 }
+        }
+      } else if (bits === 16) {
+        for (let i = 0; i < n; i++) {
+          for (let ch = 0; ch < numChannels; ch++) { view.setInt16(offset, quantize(channelData[ch][i], 0x8000, 0x7fff), true); offset += 2 }
+        }
+      } else {
+        for (let i = 0; i < n; i++) {
+          for (let ch = 0; ch < numChannels; ch++) {
+            const v = quantize(channelData[ch][i], 0x800000, 0x7fffff)
+            view.setUint8(offset, v & 0xff)
+            view.setUint8(offset + 1, (v >> 8) & 0xff)
+            view.setUint8(offset + 2, (v >> 16) & 0xff)
+            offset += 3
+          }
+        }
+      }
+      return new Uint8Array(view.buffer)
+    },
+  }
+}

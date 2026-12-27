@@ -1,7 +1,7 @@
 # Disk-backed audio — stage 2 design
 
-> Status: steps 1 to 6 of section 5 are BUILT (December 2026; step 6 for the
-> applies and measurements it lists); step 7 is design. Stage 1 (`docs/disk-backed-audio.md`) is merged.
+> Status: all seven steps of section 5 are BUILT (December 2026; steps 6 and
+> 7 for the paths they list — each has a "Not done"). Stage 1 (`docs/disk-backed-audio.md`) is merged.
 >
 > Owner's direction (December 2026): the purpose of stage 2 is to prepare for
 > multi-track. No interim release is needed before it is complete. The
@@ -778,9 +778,9 @@ do not block it.
      and opens Statistics, Remove Silences and Beat Slicer on a streamed file.
    - **Not done:**
      - *Still rendered whole:* Mix Paste (its region is the clipboard clip),
-       Auto Leveler, Noise Reduction and the other server paths (step 7's
-       upload), the deprecated Sibilance Editor. Past the budget these behave
-       as before step 6.
+       Auto Leveler, the deprecated Sibilance Editor (Noise Reduction and the
+       mastering upload were done in step 7). Past the budget these behave as
+       before step 6.
      - *Still read whole:* PHATaSS's bench-only output trim, a chain slot's
        `renderUpstream` (a synchronous read of a scratch result, used for
        short samples).
@@ -801,8 +801,100 @@ do not block it.
      `test/helpers/inlineRenderWorkers.js`). `npm run smoke` has a "Streamed
      apply" step (Reverse and a compressor's Apply streamed in the editor,
      played, undone, redone).
-7. **Streaming save, export, share and server upload.** A mixdown is this
-   step's render over several timelines.
+7. **Streaming save, export and server upload.** *Built (December 2026), for
+   the paths listed; share and the rest keep the whole-region render — see
+   "Not done".* A mixdown is this step's render over several timelines.
+   - **When:** the same test as step 6 (`regionStreams`: the timeline's
+     samples pass a quarter of the memory budget, and the disk works).
+     Shorter files, and any file with no disk, are encoded in memory as
+     before.
+   - **The encoders take windows** (`src/audio/streamEncode.js`,
+     `createStreamEncoder`): `push(channelData)` returns the file's next
+     bytes and `finish()` the last ones plus, for FLAC and MP3, a `header`
+     to write over the file's first bytes (FLAC's frame sizes and MP3's Info
+     tag are known only at the end; the WAV header is written first, since
+     the length is known). Resampling is step 5's `createResampler`, one per
+     channel. `createWavEncoder` (wavEncode.js), `createFlacEncoder`
+     (flacEncode.js, sharing `writeFrame` with `encodeFlac`) and
+     `createMp3Encoder` (mp3Encode.js: the same 18,432-sample blocks into
+     LAME from the first sample; frame count and CRC kept as the stream goes
+     by, `infoTagFrame`). **The file is the in-memory encoder's, byte for
+     byte**, at any window size (`test/dsp/streamEncode.test.js`).
+   - **The file is written to this tab's disk** (`src/audio/streamedSave.js`,
+     `encodeRegionToFile`): region windows → the encode worker's streaming
+     side (`serveStreamEncoder`; `open` / `push` / `finish` messages beside
+     the whole-file message) → an OUTPUT FILE in the spill directory
+     (`spillStore.output(name)` → `wavely-spill/<sessionId>/out-<name>`,
+     written at any offset through the OPFS worker's `writer`). The result is
+     `{ blob, mime, size, dispose }`: `blob` is the OPFS `File`, read from
+     disk as it is used. It goes with the tab's other spilled audio when the
+     tab closes.
+   - **Why a file on our disk first, and not straight into the user's file:**
+     one result then serves every delivery — `writable.write(blob)` for a
+     Save with a file handle, an object-URL download where there is no write
+     API, a zip part for a multi-file export, and 20 MB `blob.slice`s for the
+     resumable upload — and a failed encode never leaves a half-written file
+     under the user's name. The cost is the file existing twice for a moment
+     (ours is removed once delivered).
+   - **Save and Export** (`renderTimelineForSave` in `audio/export.js`
+     resolves `{ bytes, mime }` or the on-disk form; take either through
+     `fileBlob` / `fileSize` / `disposeFile`). `writeFileToHandle` takes the
+     Blob. A zip takes an on-disk entry as `{ name, blob, crc }`
+     (`blobCrc32` reads it in 8 MB slices), so the archive is a Blob of Blobs
+     and is itself read from disk as it downloads. A page is never told when
+     a download has finished reading, so a downloaded file's disk copy is
+     kept until the next download from disk replaces it (`downloadRendered`).
+   - **Server uploads** (`encodeRegionStreamed` + `UPLOAD_WAV`: float WAV at
+     the file's rate): mastering's timeline and Noise Reduction's selection
+     are written to disk and uploaded from there (`uploadBlob` already slices
+     its Blob), then removed. **Noise Reduction's result is blended a window
+     at a time** (`src/audio/streamedDenoise.js`, `blendDenoisedStream`: the
+     server's WAV stays a Blob, read by `wavLayout` / `wavFrames` beside the
+     same window of the selection, written as a rendered source), the same
+     samples as `denoisedFromBlob` + `blendDryWet`. Such a result is not held
+     for a second Process.
+   - **Measured** (`npm run save:check`, Chromium, real OPFS and workers, ten
+     minutes of stereo at 48 kHz = 220 MB of samples; streamed against in
+     memory, time and the most the browser's memory rose):
+
+     | Format | File | Streamed | In memory |
+     |---|---|---|---|
+     | WAV 24-bit, 48 kHz | 165 MB | 5.3 s, 268 MB | 2.6 s, 465 MB |
+     | WAV 16-bit, 44.1 kHz (resampled) | 101 MB | 18.8 s, 94 MB | 12.1 s, 759 MB |
+     | FLAC 24-bit, 48 kHz | 107 MB | 13.8 s, 82 MB | 11.1 s, 763 MB |
+     | MP3 192 kbps, 48 kHz | 14 MB | 21.7 s, 84 MB | 15.9 s, 486 MB |
+
+     All seven format / depth / rate cases tried are byte-identical to
+     today's file. Writing the finished file through a writable stream took
+     0.0–0.3 s and reading it back in 20 MB slices 0.0–0.2 s, with at most
+     64 MB more memory. The store held 8 MB of audio throughout. (The first
+     row's 268 MB includes the first run's warm-up; one run each, not
+     averaged.)
+   - **Not done:**
+     - *Share* (the before / after page): capped at 10 minutes and still
+       rendered and encoded in memory.
+     - *A mastering result* is still decoded whole (`decodeAudioData`), and
+       so is a Noise Reduction job RESUMED after a reload
+       (`useServerJobs.js`); only the uploads and the in-tab Noise Reduction
+       commit stream.
+     - *The other uploads* (`/api/analyze` — Auto Leveler's VAD, hum
+       detection — and the synchronous `/api/spot` effects) still build
+       their WAV in memory.
+     - The server's result arrives as a `fetch` Blob; whether the browser
+       keeps a large one on disk is its own business.
+     - A streamed download's disk copy stays until the next one or the tab's
+       end: up to one exported file's size of disk held meanwhile.
+     - Save with a file handle writes the file twice (our disk, then the
+       user's file); writing through the handle's stream directly was not
+       built.
+     - Timed in Chromium only, one run per format; nothing on Safari,
+       Firefox or a phone, and no file longer than ten minutes.
+   - Tests: `test/dsp/streamEncode.test.js` (every format, depth and rate in
+     windows against `encodeAudio`), `test/ui/streamedSave.test.js` (the
+     whole path on a chunked store and a fake disk: bytes, clean-up after a
+     cancel, a refused setting and a full disk; the zip; the Noise Reduction
+     blend). `npm run smoke`'s "Streamed apply" step exports its streamed
+     file and checks the download.
 
 ## 6. Costs and risks
 

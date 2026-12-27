@@ -2,6 +2,9 @@ import { readRegion } from './regionAudio.js'
 import { getTimelineDuration } from './operations.js'
 import { toWavFileName, downloadBlob } from './download.js'
 import { encodeWav } from './wavEncode.js'
+import { regionFrameCount } from './regionRender.js'
+import { regionStreams, openStreamOutput } from './regionStream.js'
+import { encodeRegionToFile } from './streamedSave.js'
 
 /**
  * Render a timeline to a WAV ArrayBuffer.
@@ -29,25 +32,81 @@ export async function exportAsWav(segments, sampleRate, channels, fileName) {
 }
 
 /**
- * Render a timeline for Save, in the chosen format, depth and rate.
+ * Render a timeline and encode it as the Save dialog asked. Resolves null for
+ * an empty timeline, else the file as ONE OF TWO THINGS:
  *
- * The timeline renders here at the document's rate (the AudioContext's); the
- * resample and the encode run in a worker (`encodeWorker.js`) — MP3 and FLAC
- * encodes of a long chapter take long enough to freeze the page otherwise.
- * `resample` is a windowed sinc, not the browser's linear interpolation, and
- * equal rates skip it, so a WAV at the document's rate is the same samples
- * Export writes.
+ *   { bytes, mime }                  the file in memory (a timeline that fits)
+ *   { blob, mime, size, dispose }    the file ON DISK, when the timeline is too
+ *                                    long to hold (streamedSave.js): `blob` is
+ *                                    read from disk as it is written out, and
+ *                                    `dispose()` removes it once delivered
  *
- * @param {{ format: string, bitDepth: string, sampleRate: number, bitrate: number }} settings
- * @param {{ onProgress?: (stage: 'resample'|'encode', fraction: number) => void }} [options]
- * @returns {Promise<{ bytes: Uint8Array, mime: string }|null>} null when the timeline is empty
+ * Take either through `fileBlob` / `fileSize` / `disposeFile`.
  */
 export async function renderTimelineForSave(segments, docRate, channels, settings, { onProgress } = {}) {
   const totalDuration = getTimelineDuration(segments)
   if (totalDuration === 0) return null
 
+  const streamed = await encodeRegionStreamed(segments, 0, totalDuration, docRate, channels, settings, { onProgress })
+  if (streamed) return streamed
   const channelData = await readRegion(segments, 0, totalDuration, docRate, channels)
   return encodeInWorker(channelData, docRate, settings, { onProgress })
+}
+
+const newEncodeWorker = () => new Worker(new URL('../workers/encodeWorker.js', import.meta.url), { type: 'module' })
+
+/**
+ * The region encoded straight to a file on disk, when it is too long to hold
+ * and there is a disk for it; null otherwise (the caller renders it in
+ * memory). Save, Export and the server uploads all come through here.
+ */
+export async function encodeRegionStreamed(segments, start, end, sampleRate, channels, settings, { onProgress, signal, why } = {}) {
+  if (!(await regionStreams(regionFrameCount(start, end, sampleRate), channels))) return null
+  // Asked for per file, so a disk that failed since the last one is noticed.
+  let probe = openStreamOutput()
+  if (!probe) return null
+  return encodeRegionToFile(segments, start, end, sampleRate, channels, {
+    settings, onProgress, signal, why,
+    createWorker: newEncodeWorker,
+    openOutput: () => { const out = probe; probe = null; return out ?? openStreamOutput() },
+  })
+}
+
+/** What a streamed upload to the server is encoded as: float WAV at the file's own rate, nothing lost. */
+export const UPLOAD_WAV = sampleRate => ({ format: 'wav', bitDepth: '32f', sampleRate, bitrate: 0 })
+
+/** The file a render resolved, as a Blob (see renderTimelineForSave). */
+export function fileBlob(file) {
+  return file.blob ?? new Blob([file.bytes], { type: file.mime })
+}
+
+/** Its length in bytes. */
+export function fileSize(file) {
+  return file.blob ? file.size : file.bytes.byteLength
+}
+
+// A download reads its Blob after `downloadBlob` returns, for as long as the
+// browser takes, and a page is never told when it is done. So a downloaded
+// file's disk copy is kept until the NEXT download from disk replaces it (or
+// the tab closes, which clears this tab's disk).
+let downloading = []
+
+/**
+ * Download rendered files' Blob (one file, or a zip of several), keeping any
+ * copies on disk for as long as the download may be reading them.
+ */
+export function downloadRendered(blob, fileName, files) {
+  const kept = files.filter(f => f?.dispose)
+  if (kept.length) {
+    for (const old of downloading) disposeFile(old)
+    downloading = kept
+  }
+  downloadBlob(blob, fileName)
+}
+
+/** Remove its copy on disk, if it has one. Never rejects. */
+export function disposeFile(file) {
+  return Promise.resolve(file?.dispose?.()).catch(() => {})
 }
 
 /**
@@ -60,7 +119,7 @@ export async function renderTimelineForSave(segments, docRate, channels, setting
 export async function encodeInWorker(channelData, fromRate, settings, { onProgress } = {}) {
   const owned = channelData.map(ch => (ch.byteOffset === 0 && ch.byteLength === ch.buffer.byteLength ? ch : ch.slice()))
 
-  const worker = new Worker(new URL('../workers/encodeWorker.js', import.meta.url), { type: 'module' })
+  const worker = newEncodeWorker()
   try {
     return await new Promise((resolve, reject) => {
       worker.onmessage = ({ data }) => {

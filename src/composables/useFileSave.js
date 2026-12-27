@@ -1,9 +1,9 @@
 import { ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
-import { renderTimelineForSave } from '../audio/export.js'
+import { renderTimelineForSave, downloadRendered, fileBlob, disposeFile } from '../audio/export.js'
 import {
   canSaveInPlace, isCancellation, pickSaveTarget, ensureWritePermission,
-  writeFileToHandle, saveTargetKind, downloadFile,
+  writeFileToHandle, saveTargetKind,
 } from '../audio/fileSave.js'
 import { savePlan, toSaveFileName, splitAudioName, formatForExtension, FORMATS } from '../audio/saveFormat.js'
 import { useWorkingFolder } from './useWorkingFolder.js'
@@ -109,7 +109,7 @@ export function useFileSave() {
       // No write API in this browser. The bytes still reach the disk, just via
       // the download folder and under whatever name it picks on a collision.
       const savedAs = toSaveFileName(settings.fileName, settings.format)
-      downloadFile(file.bytes, savedAs, file.mime)
+      downloadRendered(fileBlob(file), savedAs, [file])
       markDocumentSaved(doc.id, revision)
       showToast(`Saved ${savedAs} to your downloads`)
       return true
@@ -117,11 +117,14 @@ export function useFileSave() {
 
     saveProgress.value = { stage: 'write', fraction: 1 }
     try {
-      await writeFileToHandle(handle, file.bytes, file.mime)
+      // A long file was encoded to disk; this copies it to the user's file.
+      await writeFileToHandle(handle, file.blob ?? file.bytes, file.mime)
     } catch (err) {
       console.error(`Failed to write ${doc.name}:`, err)
       showToast(`Couldn't write ${handle.name ?? doc.name}`)
       return false
+    } finally {
+      disposeFile(file)
     }
 
     markDocumentSaved(doc.id, revision)

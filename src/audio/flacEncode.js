@@ -281,6 +281,84 @@ function writeUtf8Number(w, n) {
 
 // ── Encoder ─────────────────────────────────────────────────────────────────
 
+/** Scratch arrays one encoder reuses for every frame. */
+const frameScratch = () => ({
+  scratch: new Int32Array(FLAC_BLOCK_SIZE), side: new Int32Array(FLAC_BLOCK_SIZE), mid: new Int32Array(FLAC_BLOCK_SIZE),
+})
+
+/** Append one frame — `block`, a channel's `n` integer samples each — to `w`. Returns its length in bytes. */
+function writeFrame(w, block, n, frameNo, sampleRate, bits, { scratch, side, mid }) {
+  const channels = block.length
+  // Channel assignment and the subframes that go with it.
+  let assignment = channels - 1
+  let subframes
+  if (channels === 2) {
+    const L = block[0], R = block[1]
+    const S = side.subarray(0, n), M = mid.subarray(0, n)
+    for (let i = 0; i < n; i++) { S[i] = L[i] - R[i]; M[i] = (L[i] + R[i]) >> 1 }
+    const aL = analyzeSubframe(L, bits, scratch)
+    const aR = analyzeSubframe(R, bits, scratch)
+    const aS = analyzeSubframe(S, bits + 1, scratch)
+    const aM = analyzeSubframe(M, bits, scratch)
+    const options = [
+      { code: 1, bits: aL.bits + aR.bits, subs: [[L, bits, aL], [R, bits, aR]] },
+      { code: 8, bits: aL.bits + aS.bits, subs: [[L, bits, aL], [S, bits + 1, aS]] },
+      { code: 9, bits: aS.bits + aR.bits, subs: [[S, bits + 1, aS], [R, bits, aR]] },
+      { code: 10, bits: aM.bits + aS.bits, subs: [[M, bits, aM], [S, bits + 1, aS]] },
+    ]
+    const pick = options.reduce((a, b) => (b.bits < a.bits ? b : a))
+    assignment = pick.code
+    subframes = pick.subs
+  } else {
+    subframes = block.map(x => [x, bits, analyzeSubframe(x, bits, scratch)])
+  }
+
+  const frameStart = w.pos
+  w.put(0xfff8, 16) // sync + reserved 0 + fixed blocksize
+  const sizeCode = n === FLAC_BLOCK_SIZE ? 0b1100 : 0b0111
+  w.put(sizeCode, 4)
+  w.put(RATE_CODES.get(sampleRate) ?? 0, 4) // 0 = read it from STREAMINFO
+  w.put(assignment, 4)
+  w.put(DEPTH_CODES.get(bits), 3)
+  w.put(0, 1)
+  writeUtf8Number(w, frameNo)
+  if (sizeCode === 0b0111) w.put(n - 1, 16)
+  w.put(crc8(w.buf, frameStart, w.pos), 8)
+
+  for (const [x, sbps, a] of subframes) writeSubframe(w, x, sbps, a)
+
+  w.alignByte()
+  w.put(crc16(w.buf, frameStart, w.pos), 16)
+  return w.pos - frameStart
+}
+
+/** 'fLaC' and the STREAMINFO block's header: the file's first 8 bytes, its 34-byte body after them. */
+export const FLAC_HEADER_BYTES = 42
+
+/** The STREAMINFO body (34 bytes), once the frame sizes are known. */
+function streamInfoBody({ total, frames, minFrame, maxFrame, sampleRate, channels, bits }) {
+  const si = new BitWriter(34)
+  const blockMin = total < FLAC_BLOCK_SIZE ? Math.max(16, total) : FLAC_BLOCK_SIZE
+  si.put(blockMin, 16)
+  si.put(total < FLAC_BLOCK_SIZE ? Math.max(16, total) : FLAC_BLOCK_SIZE, 16)
+  si.bits(frames ? minFrame : 0, 24)
+  si.bits(maxFrame, 24)
+  si.bits(sampleRate, 20)
+  si.put(channels - 1, 3)
+  si.put(bits - 1, 5)
+  si.bits(Math.floor(total / 2 ** 32), 4)
+  si.bits(total % 2 ** 32, 32)
+  for (let i = 0; i < 16; i++) si.put(0, 8) // MD5 not computed
+  return si.bytes()
+}
+
+/** The 8 bytes before the STREAMINFO body: 'fLaC', last block, type 0, length 34. */
+function writeStreamHead(w) {
+  w.bits(0x664c6143, 32)
+  w.put(0x80, 8)
+  w.bits(34, 24)
+}
+
 /**
  * @param {Float32Array[]} channelData one array per channel, equal lengths
  * @param {number} sampleRate
@@ -295,17 +373,12 @@ export function encodeFlac(channelData, sampleRate, { bits = 16, onProgress } = 
   const ints = channelData.map(ch => toIntSamples(ch, bits))
 
   const w = new BitWriter(Math.max(1 << 16, Math.ceil(total * channels * bits / 8 * 0.7)))
-  // 'fLaC' + STREAMINFO header (last block, type 0, length 34). The body is
-  // patched once the frame sizes are known.
-  w.bits(0x664c6143, 32)
-  w.put(0x80, 8)
-  w.bits(34, 24)
+  // The STREAMINFO body is patched once the frame sizes are known.
+  writeStreamHead(w)
   const streamInfoAt = w.pos
   for (let i = 0; i < 34; i++) w.put(0, 8)
 
-  const scratch = new Int32Array(FLAC_BLOCK_SIZE)
-  const side = new Int32Array(FLAC_BLOCK_SIZE)
-  const mid = new Int32Array(FLAC_BLOCK_SIZE)
+  const scratch = frameScratch()
   let minFrame = Infinity
   let maxFrame = 0
   let frameNo = 0
@@ -313,70 +386,89 @@ export function encodeFlac(channelData, sampleRate, { bits = 16, onProgress } = 
 
   for (let start = 0; start < total; start += FLAC_BLOCK_SIZE, frameNo++) {
     const n = Math.min(FLAC_BLOCK_SIZE, total - start)
-    const block = ints.map(ch => ch.subarray(start, start + n))
-
-    // Channel assignment and the subframes that go with it.
-    let assignment = channels - 1
-    let subframes
-    if (channels === 2) {
-      const L = block[0], R = block[1]
-      const S = side.subarray(0, n), M = mid.subarray(0, n)
-      for (let i = 0; i < n; i++) { S[i] = L[i] - R[i]; M[i] = (L[i] + R[i]) >> 1 }
-      const aL = analyzeSubframe(L, bits, scratch)
-      const aR = analyzeSubframe(R, bits, scratch)
-      const aS = analyzeSubframe(S, bits + 1, scratch)
-      const aM = analyzeSubframe(M, bits, scratch)
-      const options = [
-        { code: 1, bits: aL.bits + aR.bits, subs: [[L, bits, aL], [R, bits, aR]] },
-        { code: 8, bits: aL.bits + aS.bits, subs: [[L, bits, aL], [S, bits + 1, aS]] },
-        { code: 9, bits: aS.bits + aR.bits, subs: [[S, bits + 1, aS], [R, bits, aR]] },
-        { code: 10, bits: aM.bits + aS.bits, subs: [[M, bits, aM], [S, bits + 1, aS]] },
-      ]
-      const pick = options.reduce((a, b) => (b.bits < a.bits ? b : a))
-      assignment = pick.code
-      subframes = pick.subs
-    } else {
-      subframes = block.map(x => [x, bits, analyzeSubframe(x, bits, scratch)])
-    }
-
-    const frameStart = w.pos
-    w.put(0xfff8, 16) // sync + reserved 0 + fixed blocksize
-    const sizeCode = n === FLAC_BLOCK_SIZE ? 0b1100 : 0b0111
-    w.put(sizeCode, 4)
-    w.put(RATE_CODES.get(sampleRate) ?? 0, 4) // 0 = read it from STREAMINFO
-    w.put(assignment, 4)
-    w.put(DEPTH_CODES.get(bits), 3)
-    w.put(0, 1)
-    writeUtf8Number(w, frameNo)
-    if (sizeCode === 0b0111) w.put(n - 1, 16)
-    w.put(crc8(w.buf, frameStart, w.pos), 8)
-
-    for (const [x, sbps, a] of subframes) writeSubframe(w, x, sbps, a)
-
-    w.alignByte()
-    w.put(crc16(w.buf, frameStart, w.pos), 16)
-    const frameBytes = w.pos - frameStart
+    const frameBytes = writeFrame(w, ints.map(ch => ch.subarray(start, start + n)), n, frameNo, sampleRate, bits, scratch)
     if (frameBytes < minFrame) minFrame = frameBytes
     if (frameBytes > maxFrame) maxFrame = frameBytes
 
     if (onProgress && (frameNo & 63) === 63) onProgress((frameNo + 1) / frames)
   }
 
-  // STREAMINFO body.
   const out = w.bytes()
-  const si = new BitWriter(34)
-  const blockMin = total < FLAC_BLOCK_SIZE ? Math.max(16, total) : FLAC_BLOCK_SIZE
-  si.put(blockMin, 16)
-  si.put(total < FLAC_BLOCK_SIZE ? Math.max(16, total) : FLAC_BLOCK_SIZE, 16)
-  si.bits(frames ? minFrame : 0, 24)
-  si.bits(maxFrame, 24)
-  si.bits(sampleRate, 20)
-  si.put(channels - 1, 3)
-  si.put(bits - 1, 5)
-  si.bits(Math.floor(total / 2 ** 32), 4)
-  si.bits(total % 2 ** 32, 32)
-  for (let i = 0; i < 16; i++) si.put(0, 8) // MD5 not computed
-  out.set(si.bytes(), streamInfoAt)
+  out.set(streamInfoBody({ total, frames, minFrame, maxFrame, sampleRate, channels, bits }), streamInfoAt)
   onProgress?.(1)
   return out
+}
+
+/**
+ * `encodeFlac` for audio that arrives a window at a time (a file too long to
+ * hold in memory; docs/disk-backed-audio-stage-2.md, step 7): `push` returns
+ * the bytes of the frames it completed — the first call's begin with the
+ * 42-byte header, its STREAMINFO body zeros — and `finish()` returns
+ * `{ bytes, header }`: the last short frame, and the whole header to write
+ * over the file's first 42 bytes. Joined and patched, the same file exactly.
+ */
+export function createFlacEncoder(sampleRate, channels, { bits = 16 } = {}) {
+  if (bits !== 16 && bits !== 24) throw new Error(`unsupported FLAC depth: ${bits}`)
+  if (channels < 1 || channels > 8) throw new Error('FLAC carries 1–8 channels')
+  const scratch = frameScratch()
+  const pend = Array.from({ length: channels }, () => new Int32Array(FLAC_BLOCK_SIZE))
+  let fill = 0
+  let total = 0
+  let frameNo = 0
+  let minFrame = Infinity
+  let maxFrame = 0
+  let started = false
+
+  function frame(w, block, n) {
+    const frameBytes = writeFrame(w, block, n, frameNo++, sampleRate, bits, scratch)
+    if (frameBytes < minFrame) minFrame = frameBytes
+    if (frameBytes > maxFrame) maxFrame = frameBytes
+  }
+
+  function begin(w) {
+    if (started) return
+    started = true
+    writeStreamHead(w)
+    for (let i = 0; i < 34; i++) w.put(0, 8)
+  }
+
+  return {
+    push(channelData) {
+      const len = channelData[0].length
+      const ints = channelData.map(ch => toIntSamples(ch, bits))
+      const w = new BitWriter(Math.max(1 << 16, Math.ceil(len * channels * bits / 8 * 0.7)))
+      begin(w)
+      let at = 0
+      while (at < len) {
+        const take = Math.min(FLAC_BLOCK_SIZE - fill, len - at)
+        if (fill === 0 && take === FLAC_BLOCK_SIZE) {
+          frame(w, ints.map(ch => ch.subarray(at, at + take)), take)
+        } else {
+          for (let c = 0; c < channels; c++) pend[c].set(ints[c].subarray(at, at + take), fill)
+          fill += take
+          if (fill === FLAC_BLOCK_SIZE) {
+            frame(w, pend, fill)
+            fill = 0
+          }
+        }
+        at += take
+      }
+      total += len
+      return w.bytes()
+    },
+    finish() {
+      const w = new BitWriter(1 << 16)
+      begin(w)
+      if (fill > 0) {
+        frame(w, pend.map(p => p.subarray(0, fill)), fill)
+        fill = 0
+      }
+      const head = new BitWriter(FLAC_HEADER_BYTES)
+      writeStreamHead(head)
+      const header = new Uint8Array(FLAC_HEADER_BYTES)
+      header.set(head.bytes(), 0)
+      header.set(streamInfoBody({ total, frames: frameNo, minFrame, maxFrame, sampleRate, channels, bits }), 8)
+      return { bytes: w.bytes(), header }
+    },
+  }
 }

@@ -91,7 +91,9 @@ export async function ensureWritePermission(handle) {
 export async function writeFileToHandle(handle, bytes, mime) {
   const writable = await handle.createWritable()
   try {
-    await writable.write(new Blob([bytes], { type: mime }))
+    // A Blob is a file kept on disk (a streamed Save): the browser copies it
+    // across without loading it.
+    await writable.write(bytes instanceof Blob ? bytes : new Blob([bytes], { type: mime }))
   } catch (err) {
     await writable.abort?.()
     throw err

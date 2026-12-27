@@ -14,6 +14,8 @@
 
 import { floatChannelsToWavBlob } from '../audio/processing.js'
 import { readRegion } from '../audio/regionAudio.js'
+import { getTimelineDuration } from '../audio/operations.js'
+import { encodeRegionStreamed, disposeFile, UPLOAD_WAV } from '../audio/export.js'
 import { uploadAudio, postWithUpload } from './uploadAudio.js'
 import { pollJob } from './pollJob.js'
 import { fetchJobStatus, downloadJob } from './jobs.js'
@@ -41,17 +43,25 @@ export async function processAudioOnServer({
   onProgress, onUploadProgress, onUploaded, onSubmitted,
 }) {
   // ── 1. Render timeline to WAV blob ─────────────────────────────────────────
-  const wavBlob = await renderTimelineToWavBlob(segments, sampleRate, channels)
+  // A timeline too long to hold is written to disk as the WAV to send.
+  const duration = getTimelineDuration(segments)
+  const sent = await encodeRegionStreamed(segments, 0, duration, sampleRate, channels, UPLOAD_WAV(sampleRate), { why: 'mastering' })
+  const wavBlob = sent ? sent.blob : await renderTimelineToWavBlob(segments, sampleRate, channels)
 
   // ── 2. Upload, then submit the job ─────────────────────────────────────────
   // A chapter is hundreds of MB of float WAV: it goes up in resumable chunks
   // (uploadAudio), and the job request names the upload. The token makes both
   // count against the account rather than the IP, and lifts the signed-out
   // preview limit (a 402 otherwise — see `mastering`).
-  const uploadId = await uploadAudio(wavBlob, {
-    filename: fileName || 'audio.wav',
-    onProgress: (sent, total) => onUploadProgress?.(total ? sent / total : 1),
-  })
+  let uploadId
+  try {
+    uploadId = await uploadAudio(wavBlob, {
+      filename: fileName || 'audio.wav',
+      onProgress: (done, total) => onUploadProgress?.(total ? done / total : 1),
+    })
+  } finally {
+    disposeFile(sent)
+  }
   onUploaded?.()
 
   const submitRes = await postWithUpload('/api/process', {
@@ -78,10 +88,7 @@ export async function processAudioOnServer({
  * Render the timeline segments to a WAV Blob.
  */
 async function renderTimelineToWavBlob(segments, sampleRate, channels) {
-  const duration = segments.reduce((sum, seg) => {
-    return sum + (seg.sourceBufferId == null ? seg.duration : seg.sourceEnd - seg.sourceStart)
-  }, 0)
-
+  const duration = getTimelineDuration(segments)
   const channelData = await readRegion(segments, 0, duration, sampleRate, channels)
   return floatChannelsToWavBlob(channelData, sampleRate, channels)
 }

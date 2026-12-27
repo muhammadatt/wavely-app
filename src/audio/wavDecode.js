@@ -14,7 +14,19 @@
  * @returns {{ channels: Float32Array[], sampleRate: number }}
  */
 export function decodeWav(arrayBuffer) {
-  const view = new DataView(arrayBuffer)
+  const layout = wavLayout(arrayBuffer)
+  const { frames, dataOffset, sampleRate } = layout
+  return { channels: wavFrames(arrayBuffer, layout, dataOffset, frames), sampleRate }
+}
+
+/**
+ * Where a WAV's samples are and how they are written, from the start of the
+ * file (enough of it to reach the `data` chunk; 64 KiB is plenty for what the
+ * server writes). `totalBytes` is the whole file's length when `head` is only
+ * its start.
+ */
+export function wavLayout(head, totalBytes = head.byteLength) {
+  const view = new DataView(head)
   if (view.byteLength < 12 || tag(view, 0) !== 'RIFF' || tag(view, 8) !== 'WAVE') {
     throw new Error('Not a WAV file')
   }
@@ -36,13 +48,13 @@ export function decodeWav(arrayBuffer) {
       numChannels = view.getUint16(body + 2, true)
       sampleRate = view.getUint32(body + 4, true)
       bits = view.getUint16(body + 14, true)
-      // WAVE_FORMAT_EXTENSIBLE: the real format is the SubFormat GUID's first word.
+      // WAVE_FORMAT_EXTENSIBLE: the real format is the first two bytes of the GUID.
       if (format === 0xfffe && size >= 26) format = view.getUint16(body + 24, true)
     } else if (id === 'data') {
       dataOffset = body
-      // A streaming writer may leave the size at 0 or 0xFFFFFFFF; read to the end.
-      dataSize = size === 0 || size === 0xffffffff || body + size > view.byteLength
-        ? view.byteLength - body
+      // A streamed WAV may leave the size as 0 or 0xFFFFFFFF: take what is there.
+      dataSize = size === 0 || size === 0xffffffff || body + size > totalBytes
+        ? totalBytes - body
         : size
       break
     }
@@ -51,10 +63,21 @@ export function decodeWav(arrayBuffer) {
 
   if (format === null || dataOffset < 0) throw new Error('WAV has no fmt or data chunk')
   if (numChannels < 1) throw new Error('WAV has no channels')
+  const known = (format === 3 && (bits === 32 || bits === 64)) || (format === 1 && (bits === 16 || bits === 24 || bits === 32))
+  if (!known) throw new Error(`Unsupported WAV encoding (format ${format}, ${bits}-bit)`)
 
-  const bytes = bits / 8
-  const frames = Math.floor(dataSize / (bytes * numChannels))
-  const channels = Array.from({ length: numChannels }, () => new Float32Array(frames))
+  const stride = (bits / 8) * numChannels
+  return { format, bits, numChannels, sampleRate, dataOffset, stride, frames: Math.floor(dataSize / stride) }
+}
+
+/**
+ * `count` frames of a WAV as Float32 channels, from `bytes` — the file, or a
+ * piece of it — where the first frame wanted starts at byte `at`.
+ */
+export function wavFrames(bytes, { format, bits, numChannels, stride }, at, count) {
+  const view = new DataView(bytes)
+  const channels = Array.from({ length: numChannels }, () => new Float32Array(count))
+  const width = bits / 8
 
   let read
   if (format === 3 && bits === 32) read = p => view.getFloat32(p, true)
@@ -65,15 +88,13 @@ export function decodeWav(arrayBuffer) {
       const v = view.getUint8(p) | (view.getUint8(p + 1) << 8) | (view.getInt8(p + 2) << 16)
       return v / 8388608
     }
-  } else if (format === 1 && bits === 32) read = p => view.getInt32(p, true) / 2147483648
-  else throw new Error(`Unsupported WAV encoding (format ${format}, ${bits}-bit)`)
+  } else read = p => view.getInt32(p, true) / 2147483648
 
-  const stride = bytes * numChannels
-  for (let i = 0; i < frames; i++) {
-    const base = dataOffset + i * stride
-    for (let ch = 0; ch < numChannels; ch++) channels[ch][i] = read(base + ch * bytes)
+  for (let i = 0; i < count; i++) {
+    const base = at + i * stride
+    for (let ch = 0; ch < numChannels; ch++) channels[ch][i] = read(base + ch * width)
   }
-  return { channels, sampleRate }
+  return channels
 }
 
 function tag(view, offset) {

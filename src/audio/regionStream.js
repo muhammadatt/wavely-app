@@ -34,6 +34,7 @@ let policy = { shouldStream: async () => false, budgetBytes: () => Infinity, aft
  * @param {object} next
  * @param {(bytes: number) => Promise<boolean>} next.shouldStream
  * @param {() => number} [next.budgetBytes]
+ * @param {() => object|null} [next.openOutput]  a new output file on disk
  * @param {() => void} [next.afterRead]  a window was read and let go: the
  *   editor lets its residency pass run, so the chunks a long read loads leave
  *   memory again as it moves on
@@ -52,6 +53,15 @@ export async function regionStreams(frames, channels) {
   } catch {
     return false
   }
+}
+
+/**
+ * A new file on this tab's disk, for a streamed Save, export or upload
+ * (streamedSave.js): `{ write(bytes, at), finish() → File, abort(), remove() }`,
+ * or null when the policy has no disk to offer.
+ */
+export function openStreamOutput() {
+  return policy.openOutput?.() ?? null
 }
 
 /** The device's memory budget, as the policy states it (Infinity when none is installed). */

@@ -1,8 +1,7 @@
 import { ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
-import { renderTimelineForSave } from '../audio/export.js'
-import { downloadBlob } from '../audio/download.js'
-import { createZip } from '../audio/zip.js'
+import { renderTimelineForSave, downloadRendered, fileBlob, fileSize, disposeFile } from '../audio/export.js'
+import { createZip, blobCrc32 } from '../audio/zip.js'
 import {
   estimatedBytes, totalBytes, formatSize, exportSizeLimit, uniqueNames, exportSettingsFor, encodedZipLimit,
 } from '../audio/exportPlan.js'
@@ -68,7 +67,7 @@ export function useExport() {
             doc.segments, doc.currentFile.sampleRate, doc.currentFile.channels,
             exportSettingsFor(doc),
           )
-          if (file) rendered.push({ name: names[i], data: file.bytes, mime: file.mime })
+          if (file) rendered.push({ name: names[i], file })
           else failed.push(doc.name)
         } catch (err) {
           console.error(`Failed to render ${doc.name}:`, err)
@@ -82,20 +81,28 @@ export function useExport() {
         return false
       }
 
+      const files = rendered.map(r => r.file)
       if (rendered.length === 1) {
-        downloadBlob(new Blob([rendered[0].data], { type: rendered[0].mime }), rendered[0].name)
+        downloadRendered(fileBlob(files[0]), rendered[0].name, files)
         showToast(`Exported ${rendered[0].name}`)
       } else {
-        const over = encodedZipLimit(rendered.map(f => ({ name: f.name, size: f.data.byteLength })))
+        const over = encodedZipLimit(rendered.map(r => ({ name: r.name, size: fileSize(r.file) })))
         if (over) {
+          for (const file of files) disposeFile(file)
           showToast(over.message, 6000)
           return false
+        }
+        // A file too long to hold was encoded to disk: the archive names it
+        // there, and is read from disk as it downloads.
+        const entries = []
+        for (const { name, file } of rendered) {
+          entries.push(file.blob ? { name, blob: file.blob, crc: await blobCrc32(file.blob) } : { name, data: file.bytes })
         }
         // Slices name their archive after the file and prefix they came
         // from; a plain multi-file export has no one file to name it after,
         // so it is dated.
         const stamp = new Date().toISOString().slice(0, 10)
-        downloadBlob(createZip(rendered), zipName ?? `wavely-export-${stamp}.zip`)
+        downloadRendered(createZip(entries), zipName ?? `wavely-export-${stamp}.zip`, files)
         showToast(`Exported ${rendered.length} files as a zip`)
       }
 

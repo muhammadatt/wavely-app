@@ -113,6 +113,27 @@ export async function openSpillStore({ sessionId, nav = globalThis.navigator, cr
       await dir.removeEntry(nameOf(id)).catch(() => {})
     },
 
+    /**
+     * A file being made for the user (a streamed Save, export or upload;
+     * audio/streamedSave.js), kept beside the spilled audio so it goes when
+     * the tab does. `write(bytes, at)` in turn, then `finish()` for the File —
+     * read from disk as it is used, never loaded whole — and `remove()` once
+     * it has been delivered.
+     */
+    output(name) {
+      const fileName = `out-${name}`
+      const writer = client.writer([SPILL_ROOT, sessionId, fileName])
+      return {
+        write: (bytes, at) => writer.write(bytes, at),
+        async finish() {
+          await writer.close()
+          return (await dir.getFileHandle(fileName)).getFile()
+        },
+        abort: () => writer.abort(),
+        remove: () => dir.removeEntry(fileName).catch(() => {}),
+      }
+    },
+
     /** Delete the directories of tabs that are gone. Resolves the session ids removed. */
     removeDeadSessions() {
       return removeDead(root, nav, sessionId)

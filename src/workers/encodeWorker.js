@@ -9,9 +9,19 @@
  *      { type: 'done', bytes, mime } (bytes transferred) or { type: 'error', message }
  */
 import { encodeAudio } from '../audio/encodeAudio.js'
+import { serveStreamEncoder } from '../audio/streamEncode.js'
 import mp3WasmUrl from 'wasm-media-encoders/wasm/mp3?url'
 
-self.onmessage = async ({ data }) => {
+/**
+ * A file too long to hold (audio/streamedSave.js) is encoded a window at a
+ * time instead, its bytes handed back as they are made:
+ *
+ *   → { type: 'open', settings, fromRate, channels, totalFrames }   ← { type: 'ready', mime }
+ *   → { type: 'push', channelData }  (transferred)                  ← { type: 'bytes', bytes }
+ *   → { type: 'finish' }                                            ← { type: 'done', bytes, header }
+ *   ← { type: 'error', name, message }
+ */
+serveStreamEncoder(self, { wasm: new URL(mp3WasmUrl, self.location.href) }, async ({ data }) => {
   const { channelData, fromRate, settings } = data
   let last = 0
   try {
@@ -29,4 +39,4 @@ self.onmessage = async ({ data }) => {
   } catch (err) {
     self.postMessage({ type: 'error', name: err?.name, message: err?.message ?? String(err) })
   }
-}
+})

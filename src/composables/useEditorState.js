@@ -451,11 +451,15 @@ function hotBufferIds() {
  */
 export const RESIDENT_BUDGET_SHARE = 0.5
 
+// The disk itself, once open: a streamed Save writes its file beside the audio there.
+let audioDisk = null
+
 /** This tab's audio on disk (platform/spillStore.js), opened the first time memory runs short. */
 async function openAudioDisk() {
   if (typeof window === 'undefined') return null
   const { openSpillStore } = await import('../platform/spillStore.js')
   const disk = await openSpillStore({ sessionId: uuidv4() })
+  audioDisk = disk
   if (disk) {
     try {
       const { quota } = await navigator.storage.estimate()
@@ -547,6 +551,8 @@ setRegionStreamPolicy({
     if (!forceStreamApply() && !shouldStreamRegion({ bytes, budgetBytes: memoryBudget() })) return false
     return (await residency.ensureDisk()) && bufferStore.stats.diskState === 'ok'
   },
+  // A file being made for the user (audio/streamedSave.js); null with no disk of ours.
+  openOutput: () => (audioDisk?.output ? audioDisk.output(uuidv4()) : null),
 })
 
 // Set by the composable: what to do about a source that cannot be brought back.

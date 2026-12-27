@@ -1387,6 +1387,28 @@ try {
       await sa.keyboard.press('Escape'); await sa.waitForTimeout(400)
       await palette('Beat Slicer', 2500)
       await sa.keyboard.press('Escape'); await sa.waitForTimeout(400)
+
+      // Export (step 7): the file is encoded a window at a time to a file on
+      // disk, and the download is read from there.
+      await sa.keyboard.press('Control+e'); await sa.waitForTimeout(600)
+      const download = sa.waitForEvent('download', { timeout: 30000 }).catch(() => null)
+      await sa.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'Export' }).click()
+      const got = await download
+      if (!got) why.push('the streamed Export delivered no file; ')
+      else {
+        const { statSync, readFileSync } = await import('node:fs')
+        const path = await got.path()
+        const head = readFileSync(path).subarray(0, 4).toString('latin1')
+        if (statSync(path).size < 100_000) why.push(`the streamed Export is only ${statSync(path).size} bytes; `)
+        if (head !== 'RIFF' && head !== 'fLaC' && !head.startsWith('\xff')) why.push(`the streamed Export starts with ${JSON.stringify(head)}; `)
+        const kept = await sa.evaluate(async () => {
+          const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('wavely-spill')
+          let n = 0
+          for await (const [, dir] of root.entries()) for await (const [name] of dir.entries()) if (name.startsWith('out-')) n++
+          return n
+        })
+        if (kept !== 1) why.push(`${kept} output files on disk after one streamed Export, expected the one being downloaded; `)
+      }
     } catch (err) {
       why.push(`threw: ${err.message.split('\n')[0]}; `)
     } finally {

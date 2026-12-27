@@ -9,6 +9,7 @@
  */
 
 import { floatChannelsToWavBlob } from '../audio/processing.js'
+import { encodeRegionStreamed, disposeFile, UPLOAD_WAV } from '../audio/export.js'
 import { readRegion } from '../audio/regionAudio.js'
 import { decodeWav } from '../audio/wavDecode.js'
 import { toServerParams } from '../audio/noiseReductionParams.js'
@@ -46,7 +47,8 @@ const CANCELLED = Symbol('cancelled')
  *                                        'download'
  * @param {Function} [options.onSubmitted] called with the jobId once the
  *                                        server has accepted the job
- * @returns {Promise<{ dry: Float32Array[], wet: Float32Array[], report: object|null } | null>}
+ * @returns {Promise<{ dry: Float32Array[], wet: Float32Array[], report: object|null }
+ *   | { dry: null, wet: null, wetBlob: Blob, report: object|null } | null>}
  *   `dry` is what was sent, `wet` the server's result fitted to the same length
  *   and channel count; null when cancelled
  */
@@ -55,7 +57,11 @@ export async function denoiseRegion({
   onStage = () => {}, onSubmitted = () => {},
 }) {
   onStage('upload')
-  const dry = await readRegion(segments, start, end, sampleRate, channels)
+  // A selection too long to hold is written to disk as the WAV to send, and
+  // the result stays a Blob for the caller to blend a window at a time
+  // (audio/streamedDenoise.js): `{ dry: null, wet: null, wetBlob }`.
+  const sent = await encodeRegionStreamed(segments, start, end, sampleRate, channels, UPLOAD_WAV(sampleRate), { why: 'noise reduction' })
+  const dry = sent ? null : await readRegion(segments, start, end, sampleRate, channels)
 
   // Cancel is a poll, so watch it and abort the upload: otherwise the rest of
   // a chapter keeps going up after the user gave up on it.
@@ -68,7 +74,7 @@ export async function denoiseRegion({
     // upload in chunks under Cloudflare's 100 MB request cap, then the job
     // request names it (src/api/uploadAudio.js). A cancelled upload deletes
     // itself.
-    uploadId = await uploadAudio(floatChannelsToWavBlob(dry, sampleRate, channels), {
+    uploadId = await uploadAudio(sent ? sent.blob : floatChannelsToWavBlob(dry, sampleRate, channels), {
       filename: 'selection.wav',
       signal: abort.signal,
       onProgress: (sent, total) => onStage('upload', `${Math.round((total ? sent / total : 1) * 100)}%`),
@@ -78,6 +84,7 @@ export async function denoiseRegion({
     throw err
   } finally {
     clearInterval(watch)
+    disposeFile(sent)
   }
   if (isCancelled()) {
     // Finished, but nobody will use it: give back the caller's upload quota.
@@ -114,6 +121,7 @@ export async function denoiseRegion({
 
   onStage('download')
   const blob = await downloadJob(jobId, 'Noise reduction download failed')
+  if (sent) return { dry: null, wet: null, wetBlob: blob, report: job.report ?? null }
   return { dry, wet: await denoisedFromBlob(blob, dry, sampleRate), report: job.report ?? null }
 }
 

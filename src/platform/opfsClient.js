@@ -71,6 +71,26 @@ export function createOpfsClient(worker) {
       }
     },
 
+    /**
+     * A file written in pieces, at any offset: `write(bytes, at)` in turn,
+     * then `close()`; `abort()` removes it. For a file whose first bytes are
+     * known only at the end (a streamed Save's header).
+     */
+    writer(path) {
+      let first = true
+      return {
+        async write(bytes, at) {
+          const buffer = bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer : bytes.slice().buffer
+          await send({ op: 'write', path, at, bytes: buffer, first, last: false }, [buffer])
+          first = false
+        },
+        async close() {
+          await send({ op: 'write', path, at: 0, bytes: null, first, last: true })
+        },
+        abort: () => send({ op: 'abort', path }).catch(() => {}),
+      }
+    },
+
     /** Up to `length` bytes of `path` from offset `at`. */
     async read(path, at, length) {
       return (await send({ op: 'read', path, at, length })).bytes
