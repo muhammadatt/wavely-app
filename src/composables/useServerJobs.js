@@ -37,7 +37,7 @@ import { computePeakCache } from '../audio/processing.js'
 import { regionStreams } from '../audio/regionStream.js'
 import { regionFrameCount } from '../audio/regionRender.js'
 import { blendDenoisedStream } from '../audio/streamedDenoise.js'
-import { isRenderedSource, discardRendered } from '../audio/renderedSource.js'
+import { isRenderedSource, discardRendered, holdRendered } from '../audio/renderedSource.js'
 import { decodeServerResult, streamServerResult } from './serverResult.js'
 import { readRegion } from '../audio/regionAudio.js'
 import { decodeWav } from '../audio/wavDecode.js'
@@ -217,6 +217,8 @@ export function useServerJobs() {
       return
     }
     entry.busy = true
+    // A long result is decoded to disk before it lands: keep it from an apply ending on another file.
+    const releaseRendered = holdRendered()
     try {
       // Kept once downloaded: the server deletes a result on its first
       // download, so a retry (the file changed meanwhile) must not ask again.
@@ -233,6 +235,7 @@ export function useServerJobs() {
       console.error('Resumed job could not be applied:', err)
       settleFailed(entry, err)
     } finally {
+      releaseRendered()
       entry.busy = false
     }
   }

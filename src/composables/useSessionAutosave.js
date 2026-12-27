@@ -23,6 +23,8 @@ import {
   buildManifest, bufferIdsOf, worthKeeping, isRestorableManifest, orphanedBufferIds,
 } from '../audio/sessionSnapshot.js'
 import { computePeakCache } from '../audio/processing.js'
+import { regionStreams } from '../audio/regionStream.js'
+import { createRenderedSink, adoptRendered, holdRendered } from '../audio/renderedSource.js'
 import { isMobileDevice, memoryBudget } from '../platform/memoryBudget.js'
 import { useServerJobs } from './useServerJobs.js'
 import { createPendingRecheck } from '../platform/pendingRecheck.js'
@@ -264,17 +266,40 @@ export function useSessionAutosave() {
    * back is a description of it (duration, rate, channels), not its audio.
    */
   async function readStored(id, meta, ctx) {
-    if (meta.kind === 'file' && meta.streamed) {
-      const sourceFile = await store.readSourceFile(id, meta)
-      const r = editor.bufferStore.has(id) ? { ok: true, ...editor.bufferStore.shape(id) } : await editor.importStreamedSource(sourceFile, { id })
-      if (r.ok) {
-        return {
-          buffer: { streamed: true, duration: r.length / r.sampleRate, length: r.length, sampleRate: r.sampleRate, numberOfChannels: r.channels },
-          sourceFile,
-        }
+    const described = r => ({ streamed: true, duration: r.length / r.sampleRate, length: r.length, sampleRate: r.sampleRate, numberOfChannels: r.channels ?? r.numberOfChannels })
+    if (editor.bufferStore.has(id) && editor.getPeakCache(id)) {
+      // Already in this tab: shared with a file restored earlier, or left by
+      // a restore that failed further on. Only its description is needed.
+      return {
+        buffer: described(editor.bufferStore.shape(id)),
+        sourceFile: meta.kind === 'file' ? await store.readSourceFile(id, meta) : null,
       }
+    }
+    if (editor.bufferStore.has(id)) {
+      // In the store with no peaks yet: read the old way, for its peak cache.
+    } else if (meta.kind === 'file' && meta.streamed) {
+      const sourceFile = await store.readSourceFile(id, meta)
+      // Pending, as a render's output is, until restoreDocument puts it on a
+      // timeline: unreferenced audio is released on the next edit otherwise.
+      const r = await editor.importRenderedSource(sourceFile, { id })
+      if (r.ok) return { buffer: described(r.rendered), sourceFile, rendered: r.rendered }
       // Not streamable here (another browser's decoders): the old way, if it fits.
       if (r.reason !== 'unsupported' && r.reason !== 'disk') throw new Error(r.message ?? 'could not decode the stored file')
+    } else if (meta.kind === 'pcm' && meta.chunkFrames && meta.sampleRate === ctx.sampleRate
+      && await regionStreams(meta.length, meta.channels)) {
+      // An apply's result too long to hold: it goes back into the store a
+      // chunk at a time, as it was rendered, never whole into memory.
+      const sink = createRenderedSink({ sampleRate: meta.sampleRate, channels: meta.channels, expectedFrames: meta.length, id })
+      try {
+        const count = Math.max(1, Math.ceil(meta.length / meta.chunkFrames))
+        for (let n = 0; n < count; n++) await sink.write(await store.readPcmChunk(id, meta, n))
+        const rendered = await sink.finish()
+        editor.setPeakCache(id, rendered.peaks)
+        return { buffer: described(rendered), sourceFile: null, rendered }
+      } catch (err) {
+        sink.abort()
+        throw err
+      }
     }
     return store.readBuffer(id, meta, ctx)
   }
@@ -295,6 +320,9 @@ export function useSessionAutosave() {
     let failed = 0
     let firstDocId = null
     let stoppedForMemory = false
+    // What is decoded to disk here is pending until its file opens: an apply
+    // ending on another file must not sweep it meanwhile.
+    const releaseRendered = holdRendered()
     try {
       for (const [sessionId, manifest] of pendingManifests) {
         const left = []
@@ -316,6 +344,8 @@ export function useSessionAutosave() {
               if (r.sourceFile) sourceFiles.set(id, r.sourceFile)
             }
             const docId = editor.restoreDocument(snapshot, buffers, { sourceFiles })
+            // Whatever was pending (from this pass or a failed one before it) is this file's now.
+            for (const id of buffers.keys()) adoptRendered({ renderedSource: true, id })
             // Already on disk: this tab adopts its buffers rather than writing them again.
             for (const id of buffers.keys()) stored.set(id, manifest.buffers[id])
             firstDocId ??= docId
@@ -361,6 +391,7 @@ export function useSessionAutosave() {
         editor.showToast(restored === 1 ? 'Restored 1 file' : `Restored ${restored} files`)
       }
     } finally {
+      releaseRendered()
       autosave.restoring = false
     }
   }

@@ -910,7 +910,7 @@ do not block it.
      (`blobCrc32` reads it in 8 MB slices), so the archive is a Blob of Blobs
      and is itself read from disk as it downloads. A page is never told when
      a download has finished reading, so a downloaded file's disk copy is
-     kept until the next download from disk replaces it (`downloadRendered`).
+     kept ten minutes (`DOWNLOAD_KEEP_MS`) and removed at the first download from disk after that (`downloadRendered`).
    - **Server uploads** (`encodeRegionStreamed` + `UPLOAD_WAV`: float WAV at
      the file's rate): mastering's timeline and Noise Reduction's selection
      are written to disk and uploaded from there (`uploadBlob` already slices
@@ -990,8 +990,8 @@ do not block it.
        rendered and encoded in memory.
      - The server's result arrives as a `fetch` Blob; whether the browser
        keeps a large one on disk is its own business.
-     - A streamed download's disk copy stays until the next one or the tab's
-       end: up to one exported file's size of disk held meanwhile.
+     - A streamed download's disk copy stays ten minutes, then goes at the next one or the tab's
+       end: what was exported in those minutes is held on disk meanwhile.
      - Timed in Chromium only, one run per format; nothing on Safari,
        Firefox or a phone, and no file longer than ten minutes.
    - Tests: `test/dsp/streamEncode.test.js` (every format, depth and rate in

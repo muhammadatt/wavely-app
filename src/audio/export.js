@@ -104,8 +104,11 @@ export function fileSize(file) {
 
 // A download reads its Blob after `downloadBlob` returns, for as long as the
 // browser takes, and a page is never told when it is done. So a downloaded
-// file's disk copy is kept until the NEXT download from disk replaces it (or
-// the tab closes, which clears this tab's disk).
+// file's disk copy is kept for DOWNLOAD_KEEP_MS and removed at the first
+// download from disk after that (or when the tab closes, which clears this
+// tab's disk). ⚠ Never at the NEXT download: the browser may still be
+// reading the one before it.
+export const DOWNLOAD_KEEP_MS = 10 * 60 * 1000
 let downloading = []
 
 /**
@@ -115,8 +118,13 @@ let downloading = []
 export function downloadRendered(blob, fileName, files) {
   const kept = files.filter(f => f?.dispose)
   if (kept.length) {
-    for (const old of downloading) disposeFile(old)
-    downloading = kept
+    const now = Date.now()
+    downloading = downloading.filter((old) => {
+      if (now - old.at < DOWNLOAD_KEEP_MS) return true
+      for (const file of old.files) disposeFile(file)
+      return false
+    })
+    downloading.push({ files: kept, at: now })
   }
   downloadBlob(blob, fileName)
 }

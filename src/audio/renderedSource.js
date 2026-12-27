@@ -61,8 +61,28 @@ export function discardRendered(rendered) {
   host.remove(rendered.id)
 }
 
+let sweepHolds = 0
+
+/**
+ * Keep pending sources from being swept while a flow that is NOT a file's
+ * processing (a share's render, a noise learn through the slots ahead, a
+ * resumed server job, a session restore) still reads or commits them: an
+ * apply ending on another file would otherwise delete them under it. Call
+ * the returned release when done; what is still pending goes at the next sweep.
+ */
+export function holdRendered() {
+  sweepHolds++
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    sweepHolds--
+  }
+}
+
 /** Delete every rendered source still pending. The editor calls it when no file is processing. */
 export function sweepRendered() {
+  if (sweepHolds > 0) return
   for (const rendered of [...pending.values()]) discardRendered(rendered)
 }
 

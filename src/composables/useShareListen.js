@@ -1,4 +1,4 @@
-import { isRenderedSource, discardRendered } from '../audio/renderedSource.js'
+import { isRenderedSource, discardRendered, holdRendered } from '../audio/renderedSource.js'
 import { reactive } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { usePluginChain } from './usePluginChain.js'
@@ -133,6 +133,8 @@ export function useShareListen() {
     state.busy = true
     state.error = ''
     state.made = null
+    // Its streamed render is nobody's processing: an apply ending on another file must not sweep it.
+    const releaseRendered = holdRendered()
     try {
       state.stage = 'render'
       const dry = await readRegion(editor.segments, start, end, rate, channels)
@@ -179,6 +181,7 @@ export function useShareListen() {
       state.error = err instanceof DocumentSwitchedError ? err.message : (err?.message || 'The share could not be made')
       return null
     } finally {
+      releaseRendered()
       state.busy = false
       state.stage = ''
     }

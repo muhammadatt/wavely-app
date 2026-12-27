@@ -7,7 +7,7 @@ import { getEffectChain, getEffectChainIfExists, onEffectChainCreated } from '..
 import { v4 as uuidv4 } from 'uuid'
 import { replaceRegionWithBuffer } from '../audio/operations.js'
 import { holdScratchSource } from '../audio/sources.js'
-import { isRenderedSource, discardRendered } from '../audio/renderedSource.js'
+import { isRenderedSource, discardRendered, holdRendered } from '../audio/renderedSource.js'
 import { computePeakCache } from '../audio/processing.js'
 import { useEntitlements } from './useEntitlements.js'
 
@@ -287,7 +287,8 @@ function spliceScratch(segments, start, end, buffer) {
  */
 export async function renderUpstream(id, segments, start, end, read, onStep) {
   const defs = upstreamDefs(id)
-  const releases = []
+  // Streamed scratch renders are nobody's processing: keep them from an apply ending on another file.
+  const releases = [holdRendered()]
   try {
     let segs = segments
     for (let i = 0; i < defs.length; i++) {

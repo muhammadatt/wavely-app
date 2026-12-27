@@ -1667,6 +1667,8 @@ export function useEditorState() {
     const doc = activeDocument.value
     if (!hasClipboard.value || !doc || editBlockedByProcessing()) return false
     position = onGrid(position)
+    // The clipboard as it is NOW: the wait below holds this one's audio, and
+    // copying something else meanwhile must not change what is pasted.
     const source = currentClip.value.segments
     const length = getTimelineDuration(source)
     // The join at each end reads the clip's audio just past its own edges; a
@@ -1681,7 +1683,7 @@ export function useEditorState() {
       // source document. Claim shared ownership so closing that document doesn't
       // free a buffer this one is now rendering from.
       const owned = buffersFor(doc.id)
-      let clip = currentClip.value.segments
+      let clip = source
       if (doc.currentFile.channels === 1) {
         // The clipboard keeps its stereo, for a paste into a stereo file.
         const mono = clipToMono(clip, (length, sampleRate) => new AudioBuffer({ length, sampleRate, numberOfChannels: 1 }))

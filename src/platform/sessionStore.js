@@ -178,6 +178,19 @@ export async function openSessionStore({ sessionId, nav = globalThis.navigator }
       return new File([file], meta.name, { type: meta.type })
     },
 
+    /** One stored chunk of a float32 buffer: a Float32Array per channel. */
+    async readPcmChunk(id, meta, n) {
+      const from = n * meta.chunkFrames
+      const frames = Math.min(meta.chunkFrames, meta.length - from)
+      const part = await (await buffersDir.getFileHandle(chunkName(id, n))).getFile()
+      if (part.size !== frames * meta.channels * 4) throw new Error(`stored chunk ${n} of buffer ${id} is ${part.size} bytes`)
+      const out = []
+      for (let c = 0; c < meta.channels; c++) {
+        out.push(new Float32Array(await part.slice(c * frames * 4, (c + 1) * frames * 4).arrayBuffer()))
+      }
+      return out
+    },
+
     async readBuffer(id, meta, ctx) {
       if (meta.kind === 'file') {
         const file = await (await buffersDir.getFileHandle(`${id}.bin`)).getFile()
