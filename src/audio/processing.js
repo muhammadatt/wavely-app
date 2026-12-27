@@ -1,19 +1,19 @@
 import { getSegmentDuration } from './operations.js'
 import { isSilence } from './sources.js'
 import { renderRegionToBuffer } from './regionRender.js'
-import { afterAudio, readRegion, withRegionAudio, withSpansAudio } from './regionAudio.js'
+import { afterAudio, readRegion, withRegionSteps, withSpansAudio } from './regionAudio.js'
 import { applyGainSegments } from './dsp/autoLevel.js'
 import { playedSampleCount } from './dsp/fade.js'
 import { mixPasteChannels } from './dsp/mixPaste.js'
 import { toMono } from './dsp/mono.js'
 import { mixChannels } from './dsp/channelMix.js'
-import { analysisWindow, analysedWholeRegion, regionPeakDb, voiceProfileSpans, concatChannelParts } from './analysisWindow.js'
+import { analysisWindow, analysedWholeRegion, regionPeakSteps, voiceProfileSpans, concatChannelParts } from './analysisWindow.js'
 import { ensureLA2AWorklet } from './la2aWorkletLoader.js'
 import { LA2A_PREROLL_S } from './la2aProcessor.js'
 // ⚠ From the PROCESSOR, not the effect wrapper — the wrapper pulls the worklet
 // URL and does not re-export kernel constants. Same shape as LA2A_PREROLL_S.
 import { FET1176_PREROLL_S } from './fet1176Processor.js'
-import { restorePeakToCeiling } from './dsp/makeupReference.js'
+import { restorePeakToCeiling, peakRestoreTrimDb } from './dsp/makeupReference.js'
 import {
   LA2A_DEFAULTS, la2aPatchLatencySamples, toKernelParams,
 } from './effects/la2aCompressor.js'
@@ -125,6 +125,13 @@ import { DEREVERB_LATENCY_SAMPLES, DEREVERB_PREROLL_S } from './dereverbProcesso
 import { DEREVERB_DEFAULTS, toKernelParams as toDereverbKernelParams } from './effects/dereverb.js'
 import { noiseFrameColumns } from './dsp/spectralDenoise.js'
 export { noiseFrameColumns }
+import { regionStreams, streamBudgetBytes } from './regionStream.js'
+import { streamWorkletRegion, streamChunkedRegion, streamChunkPlan, worthChunking } from './streamedApply.js'
+import { isRenderedSource, discardRendered } from './renderedSource.js'
+import { audioSegment } from './operations.js'
+import {
+  streamVolume, streamPeakNormalize, streamFade, streamInvert, streamMono, streamChannelMix, streamReverse, streamGain,
+} from './streamedOps.js'
 
 // Kept in a module of its own so it can be tested outside a browser (this file
 // pulls Vite worker URLs).
@@ -132,7 +139,7 @@ export { renderRegionToBuffer }
 
 /** `regionPeakDb` over audio that may be on disk. */
 const regionPeak = (segments, start, end, sampleRate, channels) =>
-  withRegionAudio(segments, start, end, () => regionPeakDb(segments, start, end, sampleRate, channels))
+  withRegionSteps(segments, start, end, () => regionPeakSteps(segments, start, end, sampleRate, channels))
 
 /** Each of `spans` (`{ start, end }`) rendered, loading only those spans: a promise of the renders, in order. */
 async function renderSpans(segments, spans, sampleRate, channels) {
@@ -294,6 +301,7 @@ function writeString(view, offset, string) {
  * Returns a Promise that resolves to the processed AudioBuffer.
  */
 export async function normalizeRegion(segments, start, end, targetPeakDb, audioContext, sampleRate, channels) {
+  if (await regionStreams(Math.ceil((end - start) * sampleRate), channels)) return streamPeakNormalize(segments, start, end, sampleRate, channels, targetPeakDb)
   const channelData = await readRegion(segments, start, end, sampleRate, channels)
   return new Promise((resolve, reject) => {
 
@@ -338,6 +346,7 @@ export async function normalizeRegion(segments, start, end, targetPeakDb, audioC
  * the processing overlay paints. Resolves the faded AudioBuffer.
  */
 export async function renderFadeRegion(segments, start, end, { type, curve }, audioContext, sampleRate, channels) {
+  if (await regionStreams(Math.ceil((end - start) * sampleRate), channels)) return streamFade(segments, start, end, sampleRate, channels, { type, curve })
   const channelData = await readRegion(segments, start, end, sampleRate, channels)
   return new Promise((resolve, reject) => {
     const played = playedSampleCount(end - start, sampleRate)
@@ -359,7 +368,8 @@ export async function renderFadeRegion(segments, start, end, { type, curve }, au
 }
 
 /** The region as one channel (dsp/mono.js), as an AudioBuffer. */
-export function renderMono(segments, start, end, source, audioContext, sampleRate, channels) {
+export async function renderMono(segments, start, end, source, audioContext, sampleRate, channels) {
+  if (await regionStreams(Math.ceil((end - start) * sampleRate), channels)) return streamMono(segments, start, end, sampleRate, channels, source)
   return afterAudio(readRegion(segments, start, end, sampleRate, channels), (data) => {
     const mono = toMono(data, source)
     const buffer = audioContext.createBuffer(1, mono.length, sampleRate)
@@ -375,7 +385,8 @@ function bufferOf(channelData, audioContext, sampleRate) {
 }
 
 /** A region played backwards. */
-export function renderReversed(segments, start, end, audioContext, sampleRate, channels) {
+export async function renderReversed(segments, start, end, audioContext, sampleRate, channels) {
+  if (await regionStreams(Math.ceil((end - start) * sampleRate), channels)) return streamReverse(segments, start, end, sampleRate, channels)
   // Only the samples that play: a render can carry a spare zero at its end,
   // which would become a hole at the start.
   const played = Math.max(1, playedSampleCount(end - start, sampleRate))
@@ -384,7 +395,8 @@ export function renderReversed(segments, start, end, audioContext, sampleRate, c
 }
 
 /** A region with its polarity flipped. */
-export function renderInverted(segments, start, end, audioContext, sampleRate, channels) {
+export async function renderInverted(segments, start, end, audioContext, sampleRate, channels) {
+  if (await regionStreams(Math.ceil((end - start) * sampleRate), channels)) return streamInvert(segments, start, end, sampleRate, channels)
   return afterAudio(readRegion(segments, start, end, sampleRate, channels), (data) => {
     for (const c of data) for (let i = 0; i < c.length; i++) c[i] = -c[i]
     return bufferOf(data, audioContext, sampleRate)
@@ -392,7 +404,8 @@ export function renderInverted(segments, start, end, audioContext, sampleRate, c
 }
 
 /** A stereo region through the Channel Mixer. */
-export function renderChannelMix(segments, start, end, shares, audioContext, sampleRate) {
+export async function renderChannelMix(segments, start, end, shares, audioContext, sampleRate) {
+  if (await regionStreams(Math.ceil((end - start) * sampleRate), 2)) return streamChannelMix(segments, start, end, sampleRate, shares)
   return afterAudio(readRegion(segments, start, end, sampleRate, 2), (data) => {
     const peak = mixChannels(data, shares)
     return { buffer: bufferOf(data, audioContext, sampleRate), peak }
@@ -441,6 +454,7 @@ export async function renderMixPaste(segments, start, clip, levelDb, audioContex
  * Returns a Promise that resolves to the processed AudioBuffer.
  */
 export async function adjustVolumeRegion(segments, start, end, gainDb, audioContext, sampleRate, channels) {
+  if (await regionStreams(Math.ceil((end - start) * sampleRate), channels)) return streamVolume(segments, start, end, sampleRate, channels, gainDb)
   const channelData = await readRegion(segments, start, end, sampleRate, channels)
   return new Promise((resolve, reject) => {
 
@@ -882,10 +896,8 @@ function regionPreRoll(preRollSamples, start, sampleRate) {
  * Zero-latency effects take the original path untouched — no extra render, no
  * copy.
  */
-async function applyWorkletRegion(
-  segments, start, end, sampleRate, channels,
-  { ensureWorklet, processorName, kernelParams, latencySamples = 0, preRollSamples = 0, preStages = [], postStages = [] },
-) {
+async function applyWorkletRegion(segments, start, end, sampleRate, channels, opts) {
+  const { ensureWorklet, processorName, kernelParams, latencySamples = 0, preRollSamples = 0, preStages = [], postStages = [] } = opts
   const duration = end - start
   const numSamples = Math.ceil(duration * sampleRate)
   // Pre- and post-stages are worklets chained AHEAD of / AFTER the main one,
@@ -936,6 +948,18 @@ async function applyWorkletRegion(
   // that happens to land hop-aligned looks exact and is not.
   const preRoll = regionPreRoll(preRollSamples, start, sampleRate)
   const renderSamples = preRoll + numSamples + latency
+
+  // Too long to hold twice over (the offline context wants its whole input
+  // and returns its whole output): the same processors in a worker, a window
+  // at a time, written straight to disk. See streamedApply.js.
+  if (await regionStreams(renderSamples, channels)) {
+    return streamWorkletRegion(segments, start, end, sampleRate, channels, {
+      stages: [...preStages, { processorName, kernelParams, processorOptions: opts.processorOptions }, ...postStages]
+        .map(st => ({ processorName: st.processorName, kernelParams: st.kernelParams, processorOptions: st.processorOptions })),
+      numSamples, preRoll, latency,
+      createWorker: () => new Worker(new URL('../workers/renderWorker.js', import.meta.url), { type: 'module' }),
+    })
+  }
 
   // Pull `latency` extra samples of real audio from past the region where the
   // timeline has them, so the tail is reconstructed from context rather than
@@ -1027,6 +1051,33 @@ async function applyRegion(segments, start, end, sampleRate, channels, opts) {
   if (chunkable) {
     const numSamples = Math.ceil((end - start) * sampleRate)
     const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1
+    // Too long to hold: the same chunks, more and shorter, a few in flight at
+    // a time and written to disk in order. With one worker to spare the
+    // one-thread streamed render is as fast and exact, so that runs instead.
+    if (await regionStreams(numSamples, channels)) {
+      const plan = streamChunkPlan(numSamples, sampleRate, channels, { cores, budgetBytes: streamBudgetBytes() })
+      if (plan.workers > 1 && worthChunking(numSamples, sampleRate)) {
+        try {
+          const { kernelParams, latencySamples = 0, preRollSamples = 0 } = opts
+          return await streamChunkedRegion(segments, start, end, sampleRate, channels, {
+            stages: [
+              { renderer: chunk.renderer, kernelParams, options: opts.processorOptions },
+              ...postStages.map(st => ({ renderer: st.renderer, kernelParams: st.kernelParams, options: st.processorOptions })),
+            ],
+            numSamples,
+            preRoll: regionPreRoll(preRollSamples, start, sampleRate),
+            latency: chainLatency(latencySamples, postStages),
+            grid: chunk.grid,
+            count: plan.count,
+            workers: plan.workers,
+            createWorker: () => new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' }),
+          })
+        } catch (err) {
+          console.error(`${opts.processorName}: streamed parallel apply failed, rendering on one thread:`, err)
+        }
+      }
+      return applyWorkletRegion(segments, start, end, sampleRate, channels, opts)
+    }
     const count = chunkCount(numSamples, sampleRate, cores)
     if (count > 1) {
       try {
@@ -1145,6 +1196,22 @@ export async function applyFET1176Region(segments, start, end, params, sampleRat
     // a chunk's peak is not the region's, so it runs after this resolves.
     chunk: { renderer: 'fet1176' },
   })
+  if (isRenderedSource(buffer)) {
+    // A streamed render has no samples to scale in place: its peak was read
+    // as it was written, and the trim is a second pass over it, window by
+    // window, into the source that is kept.
+    const trimDb = peakRestoreTrimDb([Float32Array.of(buffer.peak)], kernelParams.ceilingDb)
+    if (!trimDb) return { buffer, trimDb: 0 }
+    try {
+      const trimmed = await streamGain(
+        [audioSegment({ bufferId: buffer.id, duration: buffer.duration })], 0, buffer.duration, sampleRate, buffer.numberOfChannels,
+        Math.pow(10, trimDb / 20), { clamp: false, frames: buffer.length },
+      )
+      return { buffer: trimmed, trimDb }
+    } finally {
+      discardRendered(buffer)
+    }
+  }
   const channelData = []
   for (let ch = 0; ch < buffer.numberOfChannels; ch++) channelData.push(buffer.getChannelData(ch))
   // getChannelData hands back the buffer's own storage, so this scales in place.
@@ -1829,6 +1896,8 @@ export function applyResonanceRegion(segments, start, end, params, sampleRate, c
  * Compute peak cache for an AudioBuffer using a Web Worker.
  */
 export function computePeakCache(audioBuffer, samplesPerPx) {
+  // A streamed render built its peaks as it was written (renderedSource.js).
+  if (isRenderedSource(audioBuffer) && audioBuffer.peaks?.samplesPerPx === samplesPerPx) return Promise.resolve(audioBuffer.peaks)
   return new Promise((resolve, reject) => {
     const worker = new Worker(
       new URL('../workers/peakWorker.js', import.meta.url),

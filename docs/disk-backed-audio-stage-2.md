@@ -1,7 +1,7 @@
 # Disk-backed audio — stage 2 design
 
-> Status: steps 1 to 5 of section 5 are BUILT (December 2026); steps 6 and 7
-> are design. Stage 1 (`docs/disk-backed-audio.md`) is merged.
+> Status: steps 1 to 6 of section 5 are BUILT (December 2026; step 6 for the
+> applies and measurements it lists); step 7 is design. Stage 1 (`docs/disk-backed-audio.md`) is merged.
 >
 > Owner's direction (December 2026): the purpose of stage 2 is to prepare for
 > multi-track. No interim release is needed before it is complete. The
@@ -645,7 +645,123 @@ do not block it.
      in memory, full disk, cancel, unsupported, a lost chunk rewritten; the
      editor on 1,000-frame chunks). `npm run smoke` has a "Streamed import"
      step, and `npm run autosave:check` restores a streamed file.
-6. **Streaming applies and measurements.**
+6. **Streaming applies and measurements.** *Built (December 2026), for the
+   paths listed; the rest keep today's whole-region render — see "Not done".*
+   - **When.** `regionStreams(frames, channels)` (`audio/regionStream.js`),
+     asked by each apply: the region's samples pass a quarter of the device
+     budget (`shouldStreamRegion`, `STREAM_REGION_SHARE`) AND there is a
+     working disk. Otherwise everything renders as before, unchanged. Dev
+     builds: `localStorage['wavely:stream-apply'] = '1'` streams every apply.
+   - **Reading.** `renderRegionFrames` (`regionRender.js`) gives any window of
+     a region read, the same frames the whole read has by construction (one
+     piece arithmetic); `readRegionFrames` pins only that window's chunks.
+     `regionWindows` / `scanRegion` / `streamMap` walk a region 2^18 frames
+     at a time. After each window the editor's residency pass runs, so what
+     a long read loaded leaves memory again.
+   - **Writing: a rendered source** (`audio/renderedSource.js`). A streamed
+     apply returns, in place of an AudioBuffer, a small object naming a source
+     ALREADY in the store: `{ renderedSource, id, length, sampleRate,
+     numberOfChannels, duration, peak, peaks }` (its `getChannelData`
+     throws). `createRenderedSink` cuts the blocks it is given into store
+     chunks through `store.begin`, and builds the waveform peaks and the
+     sample peak on the way. So the ~25 commit sites did not change:
+     `replaceRegion` adopts it (and sets its peak cache at once: most applies
+     set theirs a tick later, and a draw in between would read samples that
+     are on disk), `computePeakCache` returns its `peaks`. One that is never
+     committed (an apply that failed, a document switch) is deleted when no
+     file is processing (`sweepRendered`), or at once by `discardRendered`.
+   - **Plugins: the worklet processors, in a worker.** All 19 processor
+     modules register at module scope when `registerProcessor` exists, so
+     `audio/workletHost.js` defines the worklet globals (`workletGlobals.js`,
+     imported first) and imports them; `createWorkletChain` then runs the
+     registered classes on 128-sample blocks, stages in series, exactly as
+     the offline context's graph does. `workers/renderWorker.js` serves it;
+     `streamWorkletRegion` (`streamedApply.js`) feeds it the pre-roll, the
+     region and the latency tail a window at a time, drops the pre-roll and
+     latency, and writes the rest to the sink. One thread, in order, so it is
+     the continuous render. ⚠ Never import `workletHost.js` on the main
+     thread: it defines globals.
+   - **Chunk-capable plugins in parallel** (`streamChunkedRegion`): the same
+     `planChunks` seams, grid and 6 s run-in, in 30 s chunks
+     (`STREAM_CHUNK_S`), on up to cores − 1 workers (≤ 8, and no more than a
+     quarter of the budget holds at three chunk sizes each), written in
+     order; a worker takes its next chunk only when the one a pool-length
+     earlier is written, so a slow first chunk cannot pile results up. With
+     one worker to spare the one-thread render above runs instead. LA
+     Classic 76's peak restore takes the trim from the result's `peak` and
+     applies it in a second streamed pass (`streamGain`).
+   - **The simple renders** (`audio/streamedOps.js`): Volume, Peak Normalize
+     (a scan for the peak, then the gain), Fade, Invert, Reverse (windows
+     from the end), Convert to mono, Channel Mixer.
+   - **The Effect Chain.** Each slot's streamed result is the next slot's
+     input by id (no scratch copy), and is deleted once the next has
+     rendered. A shared before / after reads a streamed result back whole
+     (ten minutes at most).
+   - **Whole-file measurements as step readers** (`regionAudio.js`): the peak
+     (`regionPeakSteps`), the level alignment nine plugins measure on open
+     (`regionAlignSteps`) and the band spectrum (`bandSpectrumSteps`) are
+     generators that yield the spans they are about to read. Run plainly they
+     are the synchronous readers they were (`regionPeakDb` etc.); run by
+     `readInSteps` each batch (10 s of timeline) is loaded and pinned, and the
+     one before let go. One body, so one answer. `whenRegionSteps` /
+     `withRegionSteps` pick: at once when the audio is in memory.
+   - **Measured** (`npm run apply:check`, Chromium in this sandbox, 4 cores;
+     a synthetic narration, stereo, 48 kHz):
+     - *Identity.* 19 plugins on a 67 s region starting off every block and
+       chunk edge, streamed against today's render: IDENTICAL, every sample
+       (LA Vintage 2A, LA Classic 76, Scheps, De-Esser in both modes, Reso
+       Tame, PHATaSS, Saturation Workbench, VoxPressor, Soft Clipper,
+       Cambridge Inflator, Air Boost, EQ, Hi-Freq Limiter, Plosive Tamer,
+       Tube Saturation, Hum Remover, Room Denoise adaptive, DeReverb). So the
+       worker's arithmetic is the audio thread's here; denormal handling was
+       the worry and did not show.
+     - *Ten minutes (220 MB of samples), whole file:*
+
+       | Plugin | Streamed | In memory | Browser memory rise, streamed / in memory | Difference |
+       |---|---|---|---|---|
+       | LA Vintage 2A (parallel) | 13.9 s | 10.8 s | 146 MB / 1170 MB | none |
+       | De-Esser, Natural (parallel) | 13.9 s | 11.7 s | 322 MB / 843 MB | none |
+       | Cambridge Inflator (one thread) | 16.7 s | 12.0 s | 210 MB / 949 MB | none |
+       | DeReverb (one thread) | 170 s | 208 s | 77 MB / 1021 MB | none |
+
+       The store held 8 to 20 MB of the file at most. ⚠ The streamed rise is
+       mostly the workers themselves (each loads the kernels), not audio, so
+       it does not grow with the file; three chunk workers cost more than one
+       render worker.
+     - ⚠ *A wrong test signal looked like a seam bug first.* A "voice" made
+       as sin(2π·f0(t)·t) sweeps ever wider with t; three minutes in it is
+       continuous high-frequency content, which the De-Esser's Natural mode
+       reads as ONE sibilant lasting seconds. A chunk that starts inside such
+       an event decides it differently (−36 dBFS at that seam, whatever the
+       run-in). Real sibilants are ≤ ~240 ms, and today's in-memory parallel
+       apply has the same exposure at its own seams; on material with
+       sustained high-frequency content (cymbals, hiss) the Natural mode's
+       parallel render is not exact. Not changed here.
+   - **Not done:**
+     - *Still rendered whole:* Loudness Normalize (its solve re-measures the
+       whole render), Mix Paste, Auto Leveler, Noise Reduction and the other
+       server paths (step 7's upload), the Sibilance Editor, Remove Silences,
+       Beat Slicer. Past the budget these behave as before step 6.
+     - *Still read whole:* Loudness and Statistics measurements, the
+       Spectrum Analyzer's SELECTION average, VoxPressor's and PHATaSS's
+       exact pre-apply measurements over a region longer than their window,
+       a chain slot's `renderUpstream` (a synchronous read of a scratch
+       result).
+     - No path refuses past the cap (the design's "refused meanwhile"): an
+       unconverted one tries as it always did, so nothing a desktop does
+       today was taken away.
+     - A streamed parallel apply cuts more seams than the in-memory plan
+       (30 s chunks), so the two need not be bit-identical where a seam
+       leaves residue (tested ≤ −144.5 dBFS); they were identical here.
+     - Chromium only. A module worker importing the processor modules is
+       untried in Safari and Firefox; nothing was run on a phone.
+   - Tests: `test/ui/streamedApply.test.js` (windows against the whole read;
+     the sink; every simple render, the worklet host per kind of plugin, the
+     parallel plan and the step readers against their in-memory results, on
+     1,000-frame chunks and a fake disk; workers in-process via
+     `test/helpers/inlineRenderWorkers.js`). `npm run smoke` has a "Streamed
+     apply" step (Reverse and a compressor's Apply streamed in the editor,
+     played, undone, redone).
 7. **Streaming save, export, share and server upload.** A mixdown is this
    step's render over several timelines.
 

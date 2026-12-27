@@ -67,7 +67,7 @@ export function useChannelConvert() {
       failed: 'Could not convert to mono',
     })
     // The one mix that can come out louder than its sides ('all' averages).
-    if (out && option.id === 'custom' && peakOf(out.buffer.getChannelData(0)) > 1) {
+    if (out && option.id === 'custom' && (out.buffer.peak ?? peakOf(out.buffer.getChannelData(0))) > 1) {
       showToast('Converted to mono. Peaks are now over 0 dB, so turn it down before saving.', 6000, { tone: 'warn' })
     } else if (out) showToast(option.toast)
     return !!out

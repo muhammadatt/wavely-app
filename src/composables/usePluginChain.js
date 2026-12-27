@@ -7,6 +7,7 @@ import { getEffectChain, getEffectChainIfExists, onEffectChainCreated } from '..
 import { v4 as uuidv4 } from 'uuid'
 import { replaceRegionWithBuffer } from '../audio/operations.js'
 import { holdScratchSource } from '../audio/sources.js'
+import { isRenderedSource, discardRendered } from '../audio/renderedSource.js'
 import { computePeakCache } from '../audio/processing.js'
 import { useEntitlements } from './useEntitlements.js'
 
@@ -266,6 +267,11 @@ export function hearsFile(id) {
  * own; `release` lets it go and must be called once the list has been read.
  */
 function spliceScratch(segments, start, end, buffer) {
+  // A streamed render is a stored source already: the next slot reads it by
+  // id, from disk, and letting go of it deletes it unless it was committed.
+  if (isRenderedSource(buffer)) {
+    return { segments: replaceRegionWithBuffer(segments, start, end, buffer.id), release: () => discardRendered(buffer) }
+  }
   const id = `scratch-${uuidv4()}`
   const release = holdScratchSource(id, buffer)
   return { segments: replaceRegionWithBuffer(segments, start, end, id), release }
@@ -464,6 +470,7 @@ export function usePluginChain() {
     if (!defs.length || defs.some(d => !d)) throw new Error(renderBlocker('render') || 'A plugin in the chain cannot be rendered')
     let segments = state.segments
     let buffer = null
+    let done = false
     const releases = []
     try {
       for (let i = 0; i < defs.length; i++) {
@@ -471,12 +478,19 @@ export function usePluginChain() {
         onStage?.(i, live[i].label)
         buffer = await defs[i].render(segments, start, end)
         check()
+        // The slot before this one has been read: its result can go (a
+        // streamed one is a file on disk as long as the region).
+        for (const release of releases.splice(0)) release()
+        if (i === defs.length - 1) break
         const spliced = spliceScratch(segments, start, end, buffer)
         releases.push(spliced.release)
         segments = spliced.segments
       }
+      done = true
     } finally {
       for (const release of releases) release()
+      // A streamed result nobody will commit.
+      if (!done) discardRendered(buffer)
     }
     return buffer
   }

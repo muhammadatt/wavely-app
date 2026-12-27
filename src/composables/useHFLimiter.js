@@ -1,4 +1,4 @@
-import { whenRegionAudio } from '../audio/regionAudio.js'
+import { whenRegionSteps } from '../audio/regionAudio.js'
 import { reactive, ref } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
@@ -7,7 +7,7 @@ import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import {
   applyHFLimiterRegion, computePeakCache,
 } from '../audio/processing.js'
-import { regionAlignDb } from '../audio/analysisWindow.js'
+import { regionAlignSteps } from '../audio/analysisWindow.js'
 import { shelfResponseDb } from '../audio/dsp/hfLimit.js'
 import {
   FREQ_MIN_HZ, FREQ_MAX_HZ, THRESHOLD_MIN_DB, THRESHOLD_MAX_DB,
@@ -130,7 +130,7 @@ const copies = pluginCopies((copy, life) => {
       levelMeasuredFor = key
       // Done at once when the file's audio is in memory; otherwise a promise,
       // which an apply awaits and a preview lets land when it lands.
-      return whenRegionAudio(segments, 0, end, () => regionAlignDb(segments, 0, end, sampleRate, channels), (db) => {
+      return whenRegionSteps(segments, 0, end, () => regionAlignSteps(segments, 0, end, sampleRate, channels), (db) => {
         const gated = ALIGN_TARGET_DBFS - db
         hflParams.voiceLevelDb = gated
         pushParam('voiceLevelDb', gated)

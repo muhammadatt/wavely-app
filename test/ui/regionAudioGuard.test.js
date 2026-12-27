@@ -27,10 +27,14 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const READERS = [
   'renderRegionToBuffer', 'regionPeakDb', 'regionAlignDb', 'measureBandSpectrum', 'readTimeline', 'gatherFrames',
   'readTimelineEnvelope', 'zeroCrossingNear', 'selectionToZero', 'smoothJoins', 'joinPatch', 'clipToMono',
+  // A window of a region read, and the step readers (regionAudio.js): a
+  // generator that names each span before it reads it, safe only under a
+  // driver that loads what it names.
+  'renderRegionFrames', 'regionPeakSteps', 'regionAlignSteps', 'bandSpectrumSteps',
 ]
 const WRAPPERS = [
   'withRegionAudio', 'withSpansAudio', 'whenRegionAudio', 'whenSpansAudio', 'readIfLoaded', 'editWithAudio',
-  'renderUpstream',
+  'renderUpstream', 'whenRegionSteps', 'withRegionSteps', 'readInSteps',
 ]
 
 /** file → { reader: [count, why] }: direct calls outside a wrapper, each with its reason. */
@@ -41,6 +45,19 @@ const ALLOWED = {
   },
   'src/audio/spectrogramTiles.js': {
     readTimeline: [1, 'gatherFrames, a reader wrapped by its caller (spectrogramCache.js)'],
+  },
+  'src/audio/analysisWindow.js': {
+    regionPeakSteps: [2, 'its own definition, and regionPeakDb running it plainly: a reader, wrapped by its caller'],
+    regionAlignSteps: [2, 'its own definition, and regionAlignDb running it plainly: a reader, wrapped by its caller'],
+  },
+  'src/audio/saturationBenchAnalysis.js': {
+    bandSpectrumSteps: [2, 'its own definition, and measureBandSpectrum running it plainly: a reader, wrapped by its caller'],
+  },
+  'src/audio/regionRender.js': {
+    renderRegionFrames: [1, 'renderRegionToBuffer, a reader wrapped by its caller'],
+  },
+  'src/audio/regionAudio.js': {
+    renderRegionFrames: [1, 'readRegionFrames for a window that lies wholly outside the timeline: it reads no source, only zeros'],
   },
   'src/audio/joins.js': {
     joinPatch: [1, 'smoothJoins, a reader wrapped by its caller'],

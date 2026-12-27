@@ -1,3 +1,4 @@
+import { isRenderedSource, discardRendered } from '../audio/renderedSource.js'
 import { reactive } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { usePluginChain } from './usePluginChain.js'
@@ -8,7 +9,7 @@ import { AUTH_ENABLED, SUPABASE_URL, SUPABASE_KEY } from '../auth/config.js'
 import { getSupabase } from '../auth/supabaseClient.js'
 import { createShareApi } from '../api/shares.js'
 import { readRegion } from '../audio/regionAudio.js'
-import { getTimelineDuration } from '../audio/operations.js'
+import { audioSegment, getTimelineDuration } from '../audio/operations.js'
 import { encodeInWorker } from '../audio/export.js'
 import {
   SHARE_MAX_SECONDS, SHARE_MP3_BITRATE, cleanShareText, cleanSharerName, defaultShareTitle,
@@ -139,7 +140,17 @@ export function useShareListen() {
       pin.check()
       const n = Math.min(dry[0].length, rendered.length)
       const off = dry.map(ch => ch.slice(0, n))
-      const on = Array.from({ length: channels }, (_, c) => rendered.getChannelData(Math.min(c, rendered.numberOfChannels - 1)).slice(0, n))
+      // A streamed render (a small memory budget) is on disk: a share is ten
+      // minutes at most, so it is read back whole.
+      let on
+      if (isRenderedSource(rendered)) {
+        try {
+          const wet = await readRegion([audioSegment({ bufferId: rendered.id, duration: rendered.duration })], 0, rendered.duration, rate, rendered.numberOfChannels)
+          on = Array.from({ length: channels }, (_, c) => wet[Math.min(c, wet.length - 1)].slice(0, n))
+        } finally {
+          discardRendered(rendered)
+        }
+      } else on = Array.from({ length: channels }, (_, c) => rendered.getChannelData(Math.min(c, rendered.numberOfChannels - 1)).slice(0, n))
       const levelDb = { off: gatedRmsDb(off, rate), on: gatedRmsDb(on, rate) }
 
       state.stage = 'encode'

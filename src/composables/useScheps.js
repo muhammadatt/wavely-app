@@ -1,4 +1,4 @@
-import { whenRegionAudio } from '../audio/regionAudio.js'
+import { whenRegionSteps } from '../audio/regionAudio.js'
 import { ref, watch } from 'vue'
 import { la2aTuningOverrides } from '../audio/effects/la2aTuning.js'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
@@ -6,7 +6,7 @@ import { useWindows } from './useWindows.js'
 import { registerChainPlugin } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import { applySchepsRegion, computeSchepsTrim, computePeakCache } from '../audio/processing.js'
-import { regionAlignDb } from '../audio/analysisWindow.js'
+import { regionAlignSteps } from '../audio/analysisWindow.js'
 import { getEffectChain } from '../audio/effectChain.js'
 import { schepsEffect as soloSchepsEffect, SCHEPS_DEFAULTS } from '../audio/effects/scheps.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
@@ -249,7 +249,7 @@ const copies = pluginCopies((copy, life) => {
     /**
      * Measure the file's alignment offset for the embedded compressor and push it.
      *
-     * ⚠ THE WHOLE FILE, IGNORING THE SELECTION — see `regionAlignDb`. Scheps
+     * ⚠ THE WHOLE FILE, IGNORING THE SELECTION — see `regionAlignSteps`. Scheps
      * applies to a selection, so this is the one measurement here that is
      * deliberately NOT scoped to it: a per-selection offset would make the
      * embedded cell a different compressor on every selection, and two applies
@@ -274,7 +274,7 @@ const copies = pluginCopies((copy, life) => {
       alignedFor = key
       // Done at once when the file's audio is in memory; otherwise a promise,
       // which an apply awaits and a preview lets land when it lands.
-      return whenRegionAudio(segments, 0, end, () => regionAlignDb(segments, 0, end, sampleRate, channels), (db) => {
+      return whenRegionSteps(segments, 0, end, () => regionAlignSteps(segments, 0, end, sampleRate, channels), (db) => {
         schepsInputAlignDb.value = db
         pushParam('inputAlignDb', db)
       }, {

@@ -24,7 +24,7 @@
  * reader outside these wrappers, each with why it is safe.
  */
 import { getSegmentDuration } from './operations.js'
-import { renderRegionToBuffer } from './regionRender.js'
+import { renderRegionFrames, renderRegionToBuffer } from './regionRender.js'
 import { chunkBuffer, chunkRuns, holdChunks, sourceInfo } from './sources.js'
 
 /**
@@ -161,6 +161,74 @@ export function whenSpansAudio(segments, spans, read, use, options = {}) {
   return whenAudio(withSpansAudio(segments, spans, read, options), use, options)
 }
 
+/**
+ * STEP READERS: a measurement over a whole file that must not hold the whole
+ * file. It is written as a generator that YIELDS the spans it is about to
+ * read (`[[start, end], …]`), reads them, and yields the next; it returns its
+ * result. Run plainly (`runSteps`) the yields mean nothing and it is the
+ * synchronous reader it always was, for audio that is all in memory. Run by
+ * `readInSteps`, each yielded batch is loaded and pinned before the generator
+ * goes on, and the batch before it is let go, so only a batch is ever held.
+ * One body, so both give the same answer.
+ */
+let afterLongRead = () => {}
+
+/**
+ * Called each time a step reader lets a batch go. The editor runs its
+ * residency pass from it, so the chunks a whole-file measurement loads leave
+ * memory again as it moves on. Returns the hook it replaced.
+ */
+export function setAfterLongRead(fn) {
+  const prev = afterLongRead
+  afterLongRead = fn ?? (() => {})
+  return prev
+}
+
+export function runSteps(steps) {
+  for (;;) {
+    const { value, done } = steps.next()
+    if (done) return value
+  }
+}
+
+/** Run a step reader over `segments`, loading each batch of spans as it asks. Resolves its result. */
+export async function readInSteps(segments, steps, options = {}) {
+  let held = []
+  const release = () => { for (const h of held.splice(0)) h.release() }
+  try {
+    for (;;) {
+      const { value, done } = steps.next()
+      if (done) return value
+      // The next batch is pinned before the last is let go: a chunk in both stays.
+      const next = (value ?? []).map(([a, b]) => holdRegionAudio(segments, a, b, options))
+      release()
+      held = next
+      afterLongRead()
+      const waiting = held.filter(h => !h.resident)
+      if (waiting.length) await Promise.all(waiting.map(h => h.ready))
+    }
+  } finally {
+    release()
+  }
+}
+
+/**
+ * `whenRegionAudio` for a step reader over timeline [start, end): `use(value)`
+ * at once when all of it is in memory, else when the reader has worked
+ * through it a batch at a time (and `current()` still holds), returning a
+ * promise that settles then. `makeSteps()` builds the generator.
+ */
+export function whenRegionSteps(segments, start, end, makeSteps, use, options = {}) {
+  if (regionResident(segments, start, end)) return whenAudio(withRegionAudio(segments, start, end, () => runSteps(makeSteps()), options), use, options)
+  return whenAudio(readInSteps(segments, makeSteps(), options), use, options)
+}
+
+/** A step reader's value: now when [start, end) is in memory, else a promise of it. */
+export function withRegionSteps(segments, start, end, makeSteps, options = {}) {
+  if (regionResident(segments, start, end)) return withRegionAudio(segments, start, end, () => runSteps(makeSteps()), options)
+  return readInSteps(segments, makeSteps(), options)
+}
+
 function whenAudio(result, use, { current = () => true, failed } = {}) {
   if (!isThenable(result)) {
     use(result)
@@ -210,4 +278,17 @@ export function afterAudio(value, fn) {
 /** `renderRegionToBuffer` over audio that may be on disk: the channels, or a promise of them. */
 export function readRegion(segments, start, end, sampleRate, channels, options) {
   return withRegionAudio(segments, start, end, () => renderRegionToBuffer(segments, start, end, sampleRate, channels), options)
+}
+
+/**
+ * Frames [from, from + count) of `readRegion(segments, start, end, …)`,
+ * loading and pinning only the chunks that window plays (see
+ * `renderRegionFrames`): how a region too long to hold is read, a window at a
+ * time. The channels, or a promise of them.
+ */
+export function readRegionFrames(segments, start, end, sampleRate, channels, from, count, options) {
+  const a = start + from / sampleRate
+  const b = Math.min(end, start + (from + count) / sampleRate)
+  if (!(b > a)) return renderRegionFrames(segments, start, end, sampleRate, channels, from, count)
+  return withRegionAudio(segments, a, b, () => renderRegionFrames(segments, start, end, sampleRate, channels, from, count), options)
 }

@@ -59,6 +59,20 @@ export function setSourceStore(next) {
   return prev
 }
 
+/**
+ * Start writing a new source a chunk at a time, straight to disk (the store's
+ * `begin`): what a streamed render writes its output through. Null when the
+ * installed store has no writer.
+ */
+export function beginSource(id, shape) {
+  return store?.begin ? store.begin(id, shape) : null
+}
+
+/** Frames per chunk of the installed store. */
+export function sourceChunkFrames() {
+  return store?.chunkFrames ?? null
+}
+
 /** The whole AudioBuffer of a source in ONE chunk (or a scratch source). Throws while it is out of memory, when unknown, or for a source in several chunks. */
 export function sourceBuffer(id) {
   const local = scratch.get(id)

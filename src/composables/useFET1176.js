@@ -1,4 +1,4 @@
-import { whenRegionAudio } from '../audio/regionAudio.js'
+import { whenRegionSteps } from '../audio/regionAudio.js'
 import { computed, ref, watch } from 'vue'
 import { createMeasureThrottle } from './measureThrottle.js'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
@@ -12,7 +12,7 @@ import { getEffectChain, getEffectChainIfExists } from '../audio/effectChain.js'
 import { fet1176Effect as soloFet1176Effect, FET1176_DEFAULTS } from '../audio/effects/fet1176Compressor.js'
 import { fetDriveFor, releaseDialFor } from '../audio/effects/fet1176Params.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
-import { regionAlignDb } from '../audio/analysisWindow.js'
+import { regionAlignSteps } from '../audio/analysisWindow.js'
 import { INPUT_TRIM_MAX_DB } from '../audio/dsp/inputAlign.js'
 import { getSegmentDuration } from '../audio/operations.js'
 import {
@@ -305,7 +305,7 @@ const copies = pluginCopies((copy, life) => {
     /**
      * Measure the file's alignment offset and push it.
      *
-     * ⚠ THE WHOLE FILE, ALWAYS, IGNORING THE SELECTION — see `regionAlignDb`. A
+     * ⚠ THE WHOLE FILE, ALWAYS, IGNORING THE SELECTION — see `regionAlignSteps`. A
      * per-selection offset would make this a different compressor on every
      * selection, so the same edit applied to a phrase and to the paragraph
      * containing it would not agree.
@@ -343,7 +343,7 @@ const copies = pluginCopies((copy, life) => {
       fetAlignedFor = key
       // Done at once when the file's audio is in memory; otherwise a promise,
       // which an apply awaits and a preview lets land when it lands.
-      return whenRegionAudio(segments, 0, end, () => regionAlignDb(segments, 0, end, sampleRate, channels), (db) => {
+      return whenRegionSteps(segments, 0, end, () => regionAlignSteps(segments, 0, end, sampleRate, channels), (db) => {
         fetInputAlignDb.value = db
         pushParam('inputAlignDb', db)
       }, {

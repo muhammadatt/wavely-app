@@ -40,10 +40,12 @@ import { zeroCrossingIfLoaded } from '../audio/zeroCross.js'
 import { stopPlayback } from '../audio/playback.js'
 import { getDefaultOutputProfile, isOutputProfileLocked } from '../audio/presets.js'
 import { createAudioContext, onContextStopped, resumeIfStopped } from '../platform/audioSession.js'
-import { memoryBudget } from '../platform/memoryBudget.js'
+import { memoryBudget, shouldStreamRegion } from '../platform/memoryBudget.js'
+import { setRegionStreamPolicy } from '../audio/regionStream.js'
+import { setRenderedSourceHost, isRenderedSource, isPendingRendered, adoptRendered, sweepRendered } from '../audio/renderedSource.js'
 import { createSourceStore } from '../platform/sourceStore.js'
 import { hotWindows } from '../audio/hotWindows.js'
-import { holdRegionAudio } from '../audio/regionAudio.js'
+import { holdRegionAudio, setAfterLongRead } from '../audio/regionAudio.js'
 import { setSourceStore, sourceInfo, holdChunks, setLostAudioHandler } from '../audio/sources.js'
 import { createResidency } from '../platform/residency.js'
 import { importStreamed, rewriteLostChunks } from '../audio/import/importFile.js'
@@ -512,6 +514,41 @@ async function redecodeLostBuffer(id) {
   }
 }
 
+// A streamed render writes its output into the store before anything
+// references it (audio/renderedSource.js); this is how one is deleted.
+setRenderedSourceHost({
+  remove: (id) => {
+    poolDelete(id)
+    peakCaches.delete(id)
+  },
+})
+
+/**
+ * Dev builds: `localStorage['wavely:stream-apply'] = '1'` streams every
+ * region render, whatever its length, so the path can be driven with short
+ * files (`npm run smoke`, `npm run apply:check`).
+ */
+function forceStreamApply() {
+  try {
+    return !!import.meta.env?.DEV && globalThis.localStorage?.getItem('wavely:stream-apply') === '1'
+  } catch {
+    return false
+  }
+}
+
+// A region too long to hold is worked on a window at a time, its result
+// written straight to disk (audio/regionStream.js). That needs the disk.
+setAfterLongRead(() => residency.refresh())
+setRegionStreamPolicy({
+  budgetBytes: () => memoryBudget(),
+  // A long read loads chunk after chunk; this lets the cold ones leave again.
+  afterRead: () => residency.refresh(),
+  shouldStream: async (bytes) => {
+    if (!forceStreamApply() && !shouldStreamRegion({ bytes, budgetBytes: memoryBudget() })) return false
+    return (await residency.ensureDisk()) && bufferStore.stats.diskState === 'ok'
+  },
+})
+
 // Set by the composable: what to do about a source that cannot be brought back.
 let lostAudioGone = null
 
@@ -579,6 +616,8 @@ if (import.meta.env?.DEV && typeof window !== 'undefined') {
  */
 function releaseUnreferencedBuffers() {
   for (const id of unreferencedBufferIds([...bufferPool.keys()], allSegmentLists())) {
+    // A streamed render's output, written and about to be committed.
+    if (isPendingRendered(id)) continue
     poolDelete(id)
     peakCaches.delete(id)
     for (const owned of docBuffers.values()) owned.delete(id)
@@ -1655,8 +1694,21 @@ export function useEditorState() {
     // null says "nothing was selected"; omitting it falls back to the live one.
     let dropped = recordUndo(doc, label, selection === undefined ? doc.selection : selection)
 
-    const bufferId = uuidv4()
-    addBuffer(bufferId, newBuffer, doc.id)
+    // A streamed render is in the store already, under its own id.
+    const bufferId = isRenderedSource(newBuffer) ? newBuffer.id : uuidv4()
+    if (isRenderedSource(newBuffer)) {
+      if (!bufferStore.has(bufferId)) throw new Error('The rendered audio is no longer in the store')
+      adoptRendered(newBuffer)
+      buffersFor(doc.id).add(bufferId)
+      // ⚠ Its waveform must be drawable the moment it joins the timeline:
+      // most applies set the peak cache a tick AFTER this call, and a draw in
+      // between falls back to the samples, which for this source are on disk.
+      if (newBuffer.peaks) {
+        peakCaches.set(bufferId, newBuffer.peaks)
+        peakCacheVersion.value++
+      }
+      residency.refresh()
+    } else addBuffer(bufferId, newBuffer, doc.id)
     doc.segments = replaceRegionWithBuffer(doc.segments, start, end, bufferId)
     // Again now the replaced audio has left the timeline (see enforceHistoryBudget).
     dropped += enforceHistoryBudget(doc)
@@ -2071,6 +2123,10 @@ export function useEditorState() {
     doc.processingMessage = ''
     doc.processingStage = ''
     doc.processingProgress = 0
+    // A streamed render that was never committed (it failed after writing,
+    // or its file changed under it) leaves its output behind: gone once
+    // nothing is rendering.
+    if (!appState.documents.some(d => d.isProcessing)) sweepRendered()
   }
 
   /** True while any document has a job in flight. */

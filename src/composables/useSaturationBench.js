@@ -1,4 +1,4 @@
-import { whenRegionAudio } from '../audio/regionAudio.js'
+import { whenRegionSteps } from '../audio/regionAudio.js'
 import { computed, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
@@ -11,7 +11,7 @@ import {
 } from '../audio/effects/saturationBench.js'
 import { addLayer as addLayerTo, removeLayer as removeLayerFrom } from '../audio/saturationBenchParams.js'
 import {
-  measureBandSpectrum, bandRefPeakDb, voicingOffsetDb,
+  bandSpectrumSteps, bandRefPeakDb, voicingOffsetDb,
 } from '../audio/saturationBenchAnalysis.js'
 import { SAT_DEFAULT_REF_PEAK_DB } from '../audio/saturationBenchProcessor.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
@@ -97,7 +97,7 @@ const copies = pluginCopies((copy, life) => {
       const { sampleRate, channels } = state.currentFile
       // Done at once when the file's audio is in memory; otherwise a promise,
       // which an apply awaits and a preview lets land when it lands.
-      return whenRegionAudio(segments, 0, end, () => measureBandSpectrum(segments, 0, end, sampleRate, channels), (spectrum) => {
+      return whenRegionSteps(segments, 0, end, () => bandSpectrumSteps(segments, 0, end, sampleRate, channels), (spectrum) => {
         sbSpectrum.value = spectrum
         pushAll()
       }, {

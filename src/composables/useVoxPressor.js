@@ -1,4 +1,4 @@
-import { whenRegionAudio } from '../audio/regionAudio.js'
+import { whenRegionSteps } from '../audio/regionAudio.js'
 import { computed, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
@@ -9,7 +9,7 @@ import {
   applyVoxPressorRegion, computeVoxPressorMeasure, computeVoxPressorGuides, computeVoxPressorExact, computePeakCache,
   computeVoiceProfileSampled,
 } from '../audio/processing.js'
-import { analysedWholeRegion, regionAlignDb } from '../audio/analysisWindow.js'
+import { analysedWholeRegion, regionAlignSteps } from '../audio/analysisWindow.js'
 import { createVoiceProfileCache } from '../audio/voiceProfileCache.js'
 import { getSegmentDuration } from '../audio/operations.js'
 import { createMeasureThrottle } from './measureThrottle.js'
@@ -307,7 +307,7 @@ const copies = pluginCopies((copy, life) => {
       alignedFor = key
       // Done at once when the file's audio is in memory; otherwise a promise,
       // which an apply awaits and a preview lets land when it lands.
-      return whenRegionAudio(segments, 0, end, () => regionAlignDb(segments, 0, end, sampleRate, channels), (db) => {
+      return whenRegionSteps(segments, 0, end, () => regionAlignSteps(segments, 0, end, sampleRate, channels), (db) => {
         voxAlignDb.value = db
         pushParam('alignDb', db)
       }, {

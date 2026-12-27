@@ -29,6 +29,7 @@
 
 import { getSegmentDuration } from './operations.js'
 import { copySamples, isSilence } from './sources.js'
+import { runSteps } from './regionAudio.js'
 import { ALIGN_GATE_RANGE_DB } from './dsp/inputAlign.js'
 import { getFFT } from './dsp/fft.js'
 import { magnitudeResponseDb } from './dsp/biquad.js'
@@ -90,9 +91,18 @@ function readChannel(index, ch, t0, n, sampleRate, out) {
  * @returns {{ gatedRmsDb: number, power: Float64Array, sampleRate: number, fftSize: number } | null}
  *   `power` is per rfft bin, normalised to sum 1; null for a silent region.
  */
-export function measureBandSpectrum(
+export function measureBandSpectrum(segments, start, end, sampleRate, channels, options) {
+  return runSteps(bandSpectrumSteps(segments, start, end, sampleRate, channels, options))
+}
+
+/** Blocks read between yields. */
+const SPECTRUM_STEP_BLOCKS = 64
+
+/** `measureBandSpectrum` as a step reader (regionAudio.js): each batch of blocks yielded, then read. */
+export function* bandSpectrumSteps(
   segments, start, end, sampleRate, channels, { maxBlocks = 400, maxRmsBlocks = 4096 } = {},
 ) {
+  const spansOf = blocks => blocks.map(b => [start + (b * N) / sampleRate, start + ((b + 1) * N) / sampleRate])
   const N = BAND_SPECTRUM_FFT
   const total = Math.floor((end - start) * sampleRate)
   const nBlocks = Math.floor(total / N)
@@ -106,6 +116,7 @@ export function measureBandSpectrum(
   for (let p = 0; p < nBlocks; p += stride) sampled.push(Math.floor(p))
   const power = new Float64Array(sampled.length)
   for (let i = 0; i < sampled.length; i++) {
+    if (i % SPECTRUM_STEP_BLOCKS === 0) yield spansOf(sampled.slice(i, i + SPECTRUM_STEP_BLOCKS))
     let ms = 0
     for (let ch = 0; ch < nCh; ch++) {
       readChannel(index, ch, start + (sampled[i] * N) / sampleRate, N, sampleRate, buf)
@@ -137,8 +148,11 @@ export function measureBandSpectrum(
   const bins = N / 2 + 1
   const spec = new Float64Array(bins)
   const step = Math.max(1, passing.length / maxBlocks)
-  for (let p = 0; p < passing.length; p += step) {
-    const b = passing[Math.floor(p)]
+  const chosen = []
+  for (let p = 0; p < passing.length; p += step) chosen.push(passing[Math.floor(p)])
+  for (let i = 0; i < chosen.length; i++) {
+    if (i % SPECTRUM_STEP_BLOCKS === 0) yield spansOf(chosen.slice(i, i + SPECTRUM_STEP_BLOCKS))
+    const b = chosen[i]
     for (let ch = 0; ch < nCh; ch++) {
       readChannel(index, ch, start + (b * N) / sampleRate, N, sampleRate, buf)
       for (let i = 0; i < N; i++) {

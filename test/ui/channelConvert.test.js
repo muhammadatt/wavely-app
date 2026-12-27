@@ -65,9 +65,9 @@ test('the mix averages, and one side is taken as it is', () => {
   assert.deepEqual([...toMono([Float32Array.of(0.3)], 'right')], [Math.fround(0.3)])
 })
 
-test('rendering to mono never writes to the source buffer', () => {
+test('rendering to mono never writes to the source buffer', async () => {
   const b = stereo()
-  const out = renderMono(seg(b), 0, 1, 'all', ctx, SR, 2)
+  const out = await renderMono(seg(b), 0, 1, 'all', ctx, SR, 2)
   assert.equal(out.numberOfChannels, 1)
   assert.equal(out.length, SR)
   assert.equal(out.data[0][10], 0.125)
@@ -80,7 +80,7 @@ test('converting sets the channel count, and undo / redo carry it', async () => 
   const real = { ...editor, getAudioContext: () => ctx }
   const out = await applyToRegion({
     what: 'It', label: 'it', busy: '...', start: 0, end: 1,
-    render: async r => ({ buffer: renderMono(r.segments, r.start, r.end, 'all', r.ctx, r.sampleRate, r.channels), fileChannels: 1 }),
+    render: async r => ({ buffer: await renderMono(r.segments, r.start, r.end, 'all', r.ctx, r.sampleRate, r.channels), fileChannels: 1 }),
   }, { editor: real, peakCache: async () => ({}) })
   assert.ok(out)
   assert.equal(editor.state.currentFile.channels, 1)

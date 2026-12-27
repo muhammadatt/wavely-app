@@ -1287,6 +1287,88 @@ try {
     console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Streamed import'.padEnd(16)} ${why.join('')}${fresh.join(' | ')}`)
   }
   /**
+   * STREAMED APPLY (docs/disk-backed-audio-stage-2.md, step 6). A region too
+   * long to hold is rendered a window at a time and its result written
+   * straight to disk. Regions that long cannot be made here, so the dev
+   * build's `wavely:stream-apply` switch sends every apply that way: Reverse
+   * (a streamed pass in the page, its edges then smoothed from audio that is
+   * on disk) and a compressor's Apply (its worklet processor in a worker).
+   * Each result must be a new source that is on disk and was never in memory
+   * whole, must play, and must undo and redo.
+   */
+  {
+    const before = errors.length
+    const ctx3 = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const sa = await ctx3.newPage()
+    await sa.addInitScript(setChunkFrames, CHUNK_FRAMES)
+    await sa.addInitScript(() => { window.showOpenFilePicker = undefined; localStorage.setItem('wavely:stream-apply', '1') })
+    sa.on('pageerror', e => errors.push(`PAGEERROR (streamed apply) ${e.message}`))
+    sa.on('console', (m) => { if (m.type() === 'error') errors.push(`CONSOLE (streamed apply) ${m.text()}`) })
+    const why = []
+    try {
+      await sa.goto(URL_, { waitUntil: 'networkidle' })
+      const chooserA = sa.waitForEvent('filechooser')
+      await sa.getByText('Choose audio files').click()
+      await (await chooserA).setFiles(wav)
+      await sa.waitForTimeout(3000)
+      const aKey = async (k, ms = 500) => { await sa.keyboard.press(k); await sa.waitForTimeout(ms) }
+      const active = () => sa.evaluate(() => {
+        const b = window.__wavelyBuffers
+        return b.activeIds().map(id => ({ id, ...b.source(id) }))
+      })
+      const original = (await active()).map(s => s.id)
+      if (original.length !== 1) why.push(`${original.length} source(s) in the opened file; `)
+      /** Wait for the timeline to play a source that was not there before; say what is wrong with it. */
+      const landed = async (what, known) => {
+        let fresh = []
+        for (let i = 0; i < 150 && !fresh.length; i++) {
+          await sa.waitForTimeout(100)
+          fresh = (await active()).filter(s => !known.includes(s.id))
+        }
+        if (!fresh.length) { why.push(`${what} did not land; `); return known }
+        // The result itself is the source with the most chunks (smoothed joins are tiny clips of their own).
+        const result = fresh.reduce((a, b) => (b.chunks > a.chunks ? b : a))
+        if (!result.onDisk) why.push(`${what}: its result is not on disk; `)
+        if (!(result.chunks > 4)) why.push(`${what}: its result has ${result.chunks} chunk(s); `)
+        return [...known, ...fresh.map(s => s.id)]
+      }
+
+      await aKey('Control+a')
+      await sa.keyboard.press('Control+k'); await sa.waitForTimeout(250)
+      await sa.keyboard.type('Reverse'); await sa.waitForTimeout(450)
+      await sa.keyboard.press('Enter')
+      let known = await landed('Reverse', original)
+      await aKey('Space', 900); await aKey('Space')
+      await aKey('Control+z', 700)
+      if ((await active()).some(s => !original.includes(s.id))) why.push('undoing the streamed Reverse did not bring the file back; ')
+      await aKey('Control+Shift+z', 700)
+      await aKey('Space', 700); await aKey('Space')
+
+      await aKey('Control+a')
+      await sa.keyboard.press('Control+k'); await sa.waitForTimeout(250)
+      await sa.keyboard.type('LA Vintage 2A'); await sa.waitForTimeout(450)
+      await sa.keyboard.press('Enter'); await sa.waitForTimeout(1500)
+      const apply = sa.locator('.win-frame .win-apply').first()
+      if (!(await apply.count())) why.push('no Apply button in the compressor window; ')
+      else {
+        await apply.click()
+        known = await landed('the compressor\'s Apply', known)
+      }
+      await sa.keyboard.press('Escape'); await sa.waitForTimeout(500)
+      await aKey('Space', 900); await aKey('Space')
+      await aKey('Control+z', 700); await aKey('Control+Shift+z', 700)
+      await aKey('Space', 700); await aKey('Space')
+    } catch (err) {
+      why.push(`threw: ${err.message.split('\n')[0]}; `)
+    } finally {
+      await ctx3.close()
+    }
+    const fresh = errors.slice(before)
+    const ok = why.length === 0 && fresh.length === 0
+    if (!ok) failures++
+    console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Streamed apply'.padEnd(16)} ${why.join('')}${fresh.join(' | ')}`)
+  }
+  /**
    * AIFF. Chrome's decodeAudioData does not read it, so the editor decodes it
    * with its own PCM decoder (audio/loader.js): a short one whole, in the
    * import worker, into memory. Opened here, checked for its length and

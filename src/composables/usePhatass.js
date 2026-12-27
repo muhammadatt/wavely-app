@@ -1,4 +1,4 @@
-import { whenRegionAudio } from '../audio/regionAudio.js'
+import { whenRegionSteps } from '../audio/regionAudio.js'
 import { computed, reactive, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
@@ -8,12 +8,12 @@ import {
   applyPhatassRegion, cancelPhatassOutputMakeup, cancelPhatassTapeMakeup, computePeakCache,
   measurePhatassOutputMakeup, measurePhatassTapeMakeup, measurePhatassWarmthBands,
 } from '../audio/processing.js'
-import { regionAlignDb, regionPeakDb } from '../audio/analysisWindow.js'
+import { regionAlignSteps, regionPeakSteps } from '../audio/analysisWindow.js'
 import { ALIGN_TARGET_DBFS } from '../audio/dsp/inputAlign.js'
 import { getEffectChain } from '../audio/effectChain.js'
 import { phatassEffect as soloPhatassEffect, PHATASS_DEFAULTS } from '../audio/effects/phatass.js'
 import { WARMTH_LAYERS, warmthActive, headBumpFor, headBumpMaxLiftDb, TAPE_SPEEDS } from '../audio/phatassParams.js'
-import { measureBandSpectrum, bandRefPeakDb } from '../audio/saturationBenchAnalysis.js'
+import { bandSpectrumSteps, bandRefPeakDb } from '../audio/saturationBenchAnalysis.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
 import { NeedleSpring, satMeterValue } from '../audio/dsp/saturationMeter.js'
 
@@ -171,12 +171,14 @@ const copies = pluginCopies((copy, life) => {
       levelMeasuredFor = key
       // Done at once when the file's audio is in memory; otherwise a promise,
       // which an apply awaits and a preview lets land when it lands.
-      return whenRegionAudio(segments, 0, end, () => ({
-        alignDb: regionAlignDb(segments, 0, end, sampleRate, channels),
-        // Warmth's calibration, the Saturation Bench's: each layer's band level on
-        // this file, so a Warmth setting means the same on a quiet take and a hot one.
-        spectrum: measureBandSpectrum(segments, 0, end, sampleRate, channels),
-      }), ({ alignDb, spectrum }) => {
+      return whenRegionSteps(segments, 0, end, function* () {
+        return {
+          alignDb: yield* regionAlignSteps(segments, 0, end, sampleRate, channels),
+          // Warmth's calibration, the Saturation Bench's: each layer's band level on
+          // this file, so a Warmth setting means the same on a quiet take and a hot one.
+          spectrum: yield* bandSpectrumSteps(segments, 0, end, sampleRate, channels),
+        }
+      }, ({ alignDb, spectrum }) => {
         const gated = ALIGN_TARGET_DBFS - alignDb
         phParams.voiceLevelDb = gated
         pushParam('voiceLevelDb', gated)
@@ -451,7 +453,7 @@ const copies = pluginCopies((copy, life) => {
       if (own && ceilingMeasuredFor === key) return
       ceilingMeasuredFor = key
       const { sampleRate, channels } = state.currentFile
-      return whenRegionAudio(segments, start, end, () => regionPeakDb(segments, start, end, sampleRate, channels), (db) => {
+      return whenRegionSteps(segments, start, end, () => regionPeakSteps(segments, start, end, sampleRate, channels), (db) => {
         const v = Number.isFinite(db) ? db : null
         if (phParams.warmthCeilingDb === v) return
         phParams.warmthCeilingDb = v

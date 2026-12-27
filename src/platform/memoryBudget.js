@@ -110,6 +110,19 @@ export function checkImport({ newBytes, fileBytes = 0, poolBytes, budgetBytes, m
 export const STREAM_IMPORT_SHARE = 0.25
 
 /**
+ * A region whose samples would take more than this share of the budget is
+ * worked on a window at a time instead of being read whole (audio/
+ * regionStream.js): an apply holds its input and its output at once, and
+ * other files, undo and the peak cache need the rest.
+ */
+export const STREAM_REGION_SHARE = 0.25
+
+/** Whether work on a region of `bytes` of samples streams. */
+export function shouldStreamRegion({ bytes, budgetBytes }) {
+  return bytes > 0 && bytes > budgetBytes * STREAM_REGION_SHARE
+}
+
+/**
  * Whether to open a file a chunk at a time, straight to disk, instead of with
  * decodeAudioData: when it would be warned about or refused, or is simply
  * long. A file whose length could not be read is not (the old way finds out).

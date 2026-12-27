@@ -204,7 +204,7 @@ async function flip(editor, render) {
   const { start, end } = editor.state.selection
   return applyToRegion({
     what: 'It', label: 'it', busy: '…', start, end, smoothEdges: true,
-    render: async r => ({ buffer: render(r.segments, r.start, r.end, r.ctx, r.sampleRate, r.channels) }),
+    render: async r => ({ buffer: await render(r.segments, r.start, r.end, r.ctx, r.sampleRate, r.channels) }),
   }, { editor: { ...editor, getAudioContext: () => ctx }, peakCache: async () => ({}) })
 }
 
@@ -234,20 +234,20 @@ for (const [name, render, at] of [
 }
 function render_(editor) { return render(editor.state)[0] }
 
-test('channel mixer: every preset, and the source is never written to', () => {
+test('channel mixer: every preset, and the source is never written to', async () => {
   const editor = open([new Float32Array(SR).fill(0.5), new Float32Array(SR).fill(0.25)])
-  const run = (id) => {
-    const out = renderChannelMix(editor.state.segments, 0, 1, MIX_PRESETS.find(p => p.id === id).shares, ctx, SR)
+  const run = async (id) => {
+    const out = await renderChannelMix(editor.state.segments, 0, 1, MIX_PRESETS.find(p => p.id === id).shares, ctx, SR)
     return [out.buffer.data[0][9], out.buffer.data[1][9], out.peak]
   }
-  assert.deepEqual(run('swap'), [0.25, 0.5, 0.5])
-  assert.deepEqual(run('left'), [0.5, 0.5, 0.5])
-  assert.deepEqual(run('right'), [0.25, 0.25, 0.25])
-  assert.deepEqual(run('average'), [0.375, 0.375, 0.375])
-  assert.deepEqual(run('invert-left'), [-0.5, 0.25, 0.5])
-  assert.deepEqual(run('invert-right'), [0.5, -0.25, 0.5])
-  assert.deepEqual(run('narrow'), [0.4375, 0.3125, 0.4375])
-  assert.deepEqual(run('wide'), [0.5625, 0.1875, 0.5625])
+  assert.deepEqual(await run('swap'), [0.25, 0.5, 0.5])
+  assert.deepEqual(await run('left'), [0.5, 0.5, 0.5])
+  assert.deepEqual(await run('right'), [0.25, 0.25, 0.25])
+  assert.deepEqual(await run('average'), [0.375, 0.375, 0.375])
+  assert.deepEqual(await run('invert-left'), [-0.5, 0.25, 0.5])
+  assert.deepEqual(await run('invert-right'), [0.5, -0.25, 0.5])
+  assert.deepEqual(await run('narrow'), [0.4375, 0.3125, 0.4375])
+  assert.deepEqual(await run('wide'), [0.5625, 0.1875, 0.5625])
   assert.equal(segmentBuffer(editor.state.segments[0]).data[0][9], 0.5)
 })
 
