@@ -1,6 +1,6 @@
 <script setup>
 import BaseButton from '../ui/BaseButton.vue'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { useSlicer } from '../../composables/useSlicer.js'
 import { useMarkers } from '../../composables/useMarkers.js'
@@ -36,6 +36,10 @@ const {
   sliceCount, exportOpen, openExport, isExporting, tooManySlices,
 } = useMarkers()
 
+// Slices stand and the hits have not moved: Export is the next step. `edited`
+// is the same slices after the user changed one by hand.
+const settled = computed(() => sliceState.value === 'current' || sliceState.value === 'edited')
+
 // What the count line shows: the last finished scan, kept while the next one
 // runs so the line does not blank on every settings nudge.
 const shown = ref(null)
@@ -64,11 +68,12 @@ const showSettings = ref(false)
     <div class="p-4 flex flex-col gap-4">
       <div class="sl-card">
         <!-- The primary button is the NEXT STEP: Slice until there are
-             slices, Export once they match the hits, Re-slice when the hits
-             have moved away from them. -->
-        <BaseButton :color="sliceState === 'current' ? 'ghost' : 'primary'" :pill="false" block size="md"
+             slices, Export once they match the hits (or the user has changed
+             them by hand), Re-slice when the hits have moved away from them. -->
+        <BaseButton :color="settled ? 'ghost' : 'primary'" :pill="false" block size="md"
           :disabled="!hasFile || scanning || sliceState === 'current'"
-          :title="sliceState === 'current' ? 'The slices already match the hits' : ''"
+          :title="sliceState === 'current' ? 'The slices already match the hits'
+            : sliceState === 'edited' ? 'Puts the slices back on the hits, undoing your changes to them' : ''"
           @click="sliceAtTransients">
           <Icon name="split" :size="14" :stroke-width="2" />
           <span v-if="scanning">Scanning…</span>
@@ -83,10 +88,14 @@ const showSettings = ref(false)
         </p>
         <!-- The last count stays up (dimmed) while a re-scan runs, and the
              line keeps its two-line height, so the panel never jumps. -->
-        <p v-if="hasFile" class="sl-last" :class="{ 'is-stale': !preview.ready, 'is-done': sliceState === 'current', 'is-changed': sliceState === 'stale' }" aria-live="polite">
+        <p v-if="hasFile" class="sl-last" :class="{ 'is-stale': !preview.ready, 'is-done': settled, 'is-changed': sliceState === 'stale' }" aria-live="polite">
           <template v-if="sliceState === 'current'">
             <span class="sl-ok">✓</span> {{ slicedCount }} slice{{ slicedCount === 1 ? '' : 's' }} marked.
             <span v-if="shown?.tempo" title="Estimated from how evenly the hits are spaced">About {{ shown.tempo }} BPM.</span>
+          </template>
+          <template v-else-if="sliceState === 'edited'">
+            <span class="sl-ok">✓</span> {{ slicedCount }} slice{{ slicedCount === 1 ? '' : 's' }} marked,
+            with your changes. Re-slice puts them back on the hits.
           </template>
           <template v-else-if="sliceState === 'stale' && preview.failed">
             Couldn't check the hits. Re-slice to try again.
@@ -168,7 +177,7 @@ const showSettings = ref(false)
 
       <div class="sl-card">
         <span class="sl-caption">Export</span>
-        <BaseButton :color="sliceState === 'current' ? 'primary' : 'ghost'" :pill="false" block size="md"
+        <BaseButton :color="settled ? 'primary' : 'ghost'" :pill="false" block size="md"
           :disabled="sliceCount === 0 || isExporting || tooManySlices"
           :title="tooManySlices ? 'Too many ranges' : 'Choose names and which ranges to write'"
           @click="openExport">
