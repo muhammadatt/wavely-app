@@ -48,25 +48,37 @@ function waitFor(worker, types) {
  * @param {number} o.latency     the chain's delay, frames
  * @param {() => Worker} o.createWorker  a render worker (workers/renderWorker.js)
  * @param {(fraction: number) => void} [o.onProgress]
+ * @param {boolean} [o.perChannel]  a worker PER CHANNEL, each a mono instance
+ *   of the chain fed that channel's windows. Only for a plugin whose channels
+ *   share nothing (Dereverb: a filter per channel) — then it is the same
+ *   render, on as many threads as there are channels.
  * @returns {Promise<object>} a rendered source of `numSamples` frames
  */
 export async function streamWorkletRegion(segments, start, end, sampleRate, channels, {
   stages, numSamples, preRoll = 0, latency = 0, createWorker, onProgress = null, windowFrames = STREAM_WINDOW_FRAMES,
+  perChannel = false,
 }) {
   const head = preRoll + latency
   const total = head + numSamples
   const from = start - preRoll / sampleRate
   const to = end + latency / sampleRate
-  const worker = createWorker()
+  const split = perChannel && channels > 1
+  const pool = Array.from({ length: split ? channels : 1 }, () => createWorker())
   const sink = createRenderedSink({ sampleRate, channels, expectedFrames: numSamples })
   try {
-    const ready = waitFor(worker, ['ready'])
-    worker.postMessage({ type: 'open', stages, sampleRate, channels })
-    await ready
+    await Promise.all(pool.map((worker) => {
+      const ready = waitFor(worker, ['ready'])
+      worker.postMessage({ type: 'open', stages, sampleRate, channels: split ? 1 : channels })
+      return ready
+    }))
     for await (const { from: at, data } of regionWindows(segments, from, to, sampleRate, channels, { frames: total, windowFrames, why: 'streamed apply' })) {
-      const reply = waitFor(worker, ['out'])
-      worker.postMessage({ type: 'block', channelData: data }, data.map(d => d.buffer))
-      const out = (await reply).channelData
+      const replies = pool.map((worker, c) => {
+        const part = split ? [data[c]] : data
+        const reply = waitFor(worker, ['out'])
+        worker.postMessage({ type: 'block', channelData: part }, part.map(d => d.buffer))
+        return reply
+      })
+      const out = (await Promise.all(replies)).flatMap(r => r.channelData)
       // Output frame i answers input frame i − latency; the region's first is at `head`.
       const a = Math.max(head, at)
       const b = Math.min(total, at + out[0].length)
@@ -78,7 +90,7 @@ export async function streamWorkletRegion(segments, start, end, sampleRate, chan
     sink.abort()
     throw err
   } finally {
-    worker.terminate()
+    for (const worker of pool) worker.terminate()
   }
 }
 

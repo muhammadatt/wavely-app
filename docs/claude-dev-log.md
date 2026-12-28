@@ -7986,3 +7986,73 @@ All figures below are from the 4-core sandbox (headless Chromium), so a desktop 
 **3. Apply.** Eight more plugins render in parallel chunks: VoxPressor, Cambridge Inflator, Parametric EQ, Air Boost, Hi-Freq Limiter, Plosive Tamer, Hum Remover, and the Soft Clipper at a fixed ceiling. Seams on the three stitch materials: Inflator, Soft Clipper (clip and limit), Air Boost exact; EQ and Hum ≤ −150.5 dBFS; Hi-Freq Limiter exact / −168.6; Plosive exact / −216.7; VoxPressor exact / −144.5. ⚠ The Soft Clipper's ADAPTIVE threshold does not settle on any run-in (−7.9 / −17.9 / −31.9 dBFS) and stays on one thread. Each new chunk renderer is checked equal to its worklet processor (`test/ui/streamedApply.test.js`). VoxPressor costs ~8 s of CPU per stereo minute on one thread, and its Apply ran three such passes in a row (two exact-restore passes, then the render); the two exact passes now run in parallel chunks as well (a pass ends on a peak, so the answer is the largest chunk peak; within 0.001 dB of the one-pass result). Streamed applies cut 120 / 60 / 30 s chunks by memory instead of always 30 s, which re-rendered 6 s of run-in per 30 s (a fifth more work).
 
 **Left alone.** LA Classic 76's streamed apply still makes a second pass for its peak restore; the Effect Chain still renders its slots one after another (each slot is itself parallel now); Tube Saturation, Room Denoise, DeReverb and the adaptive Soft Clipper stay on one thread for the reasons in CLAUDE.md.
+
+## DeReverb speed: WebAssembly update, a worker per channel, and the run-in question (December 2026)
+
+Owner: DeReverb's Apply was the slowest thing left on long files (10 min stereo:
+201 s streamed, 271 s in memory, on 4 cores), and Room Denoise's REVERB fader runs
+the same filter. (ECHO does not: it is the Lebart power estimate.)
+
+**Where the time went.** Profiled in Node on the echo clip: 77 % in
+`OnlineWpe.processBins` — per frame, per bin, a 15 × 15 complex matrix update in
+double precision — 10 % in synthesis, 5 % in the FFT.
+
+**Step 2, the inner loop (shipped, output bit-identical).**
+- P stored as its packed upper triangle, complex values interleaved, a bin's
+  state contiguous: 1.33× in JS. P is now Hermitian by construction (the lower
+  triangle is never stored), which is the property the old mirror-write kept.
+- The update in WebAssembly SIMD, hand-written (`src/audio/dsp/wpeUpdate.wat`,
+  one complex number per 128-bit lane pair, the JS loop's operations in the
+  JS loop's order): 2.1× on the filter, 1.85× on the whole kernel (76 → 41 ms
+  per channel-second in Node). The module is 951 bytes, assembled by
+  `npm run wasm:wpe` (wabt, a dev dependency) into `wpeUpdateWasm.js` as a number
+  list — a worklet has no atob and cannot fetch. Compiled once per global scope;
+  each filter has its own memory. Without WebAssembly SIMD (Safari before 16.4)
+  the JS loop runs. Checked in Chromium that an AudioWorklet takes the wasm path.
+- Tests: the old loop is kept as `test/helpers/wpeOnlineReference.js`; the new
+  filter in JS and in wasm must give its bits over 160 frames that cross the
+  silent-frame, quiet-bin and reset branches; the committed bytes must be the
+  .wat assembled.
+- Not done: single precision (the filter has blown up from rounding before),
+  skipping bins above the source's bandwidth (the −50 dB quiet-bin rule already
+  skips their update), moving the regressor gather and the prediction into wasm
+  (they are now ~24 % of the kernel).
+
+**Step 1, a worker per channel (shipped, output identical).** Each channel has
+its own filter, so a stereo Apply renders each channel alone: in memory on two
+process workers through a `dereverb` chunk renderer (`applyChannelsRegion`),
+streamed on two render workers each holding a mono instance of the processor
+(`streamWorkletRegion`'s `perChannel`). Mono, one core or any error: the
+one-thread render. Room Denoise is NOT split this way: its noise gain is decided
+on the channel mean.
+
+**Measured** (`npm run apply:check`, Chromium, 4 cores, stereo): 75 s 22 s → 4.8 s
+in memory / 5.1 s streamed; 10 min 271 s → 39.1 s in memory, 201 s → 42.7 s
+streamed, both equal to each other exactly. Room Denoise with REVERB 100 in
+Node, 29 s stereo: 5.7 → 3.6 s, same output.
+
+**Step 3, chunks in time: MEASURED, NOT BUILT (the owner decides).** A chunk
+started from a run-in of R seconds against the continuous render, three seams
+each, mono. Difference in dB re the output's level over the first 50 ms /
+50 ms–0.5 s / 0.5–2 s / 2–10 s after the seam, then the quiet windows (the
+tails) re the continuous render over the first 2 s:
+
+| run-in | echo clip ×7 | tails | synthetic 0.5 s room | tails |
+|---|---|---|---|---|
+| 0 s | −10.7 / −12.6 / −16.9 / −25.1 | +0.82 dB | −7.5 / −8.5 / −11.4 / −17.2 | +1.95 dB |
+| 2 s | −18.8 / −20.0 / −22.3 / −26.5 | +0.26 | −14.9 / −13.6 / −16.8 / −19.6 | +0.81 |
+| 4 s | −22.8 / −22.5 / −24.3 / −27.0 | +0.09 | −15.7 / −16.3 / −18.1 / −20.3 | +0.37 |
+| 6 s | −25.5 / −26.1 / −27.7 / −30.4 | +0.13 | −17.9 / −18.6 / −19.7 / −21.2 | +0.30 |
+| 10 s | −26.5 / −26.1 / −27.4 / −27.7 | +0.02 | −22.3 / −21.6 / −23.0 / −23.6 | +0.15 |
+| 15 s | −31.9 / −32.7 / −33.5 / −33.8 | +0.03 | −22.7 / −22.5 / −23.6 / −22.8 | +0.08 |
+| 20 s | −29.1 / −28.5 / −29.3 / −29.4 | −0.02 | −24.7 / −23.4 / −24.1 / −24.2 | +0.11 |
+| 30 s | −32.9 / −33.6 / −34.1 / −34.9 | −0.00 | −23.5 / −23.3 / −24.0 / −23.7 | −0.04 |
+
+(The continuous render takes 2.25 / 3.58 dB off those quiet windows.) Reading:
+from about 10 s the difference stops falling — that level is two runs of the
+same filter wandering round each other, the same thing that keeps preview and
+Apply from being sample-identical — and the reverb removed is the same within
+~0.15 dB. So a chunked DeReverb would remove the same reverb, and each seam
+would join two renders that differ at −22 to −27 dB re the signal: not a level
+step, but not a null either, so a seam wants a short crossfade and a listen.
+At a 10 s run-in and 2-minute chunks the extra rendering is ~8 %.

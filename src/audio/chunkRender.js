@@ -23,6 +23,7 @@ import { processManualEqBuffer } from './eqProcessor.js'
 import { processAirBandBuffer } from './airBandProcessor.js'
 import { processPlosiveBuffer } from './plosiveProcessor.js'
 import { processHumNotchBuffer } from './humNotchProcessor.js'
+import { processDereverbStream } from './dereverbProcessor.js'
 
 /**
  * The kernels a chunk may render, by name. Each takes the same kernel params
@@ -56,6 +57,11 @@ export const CHUNK_RENDERERS = {
   airBand: (ch, sr, p) => processAirBandBuffer(ch, sr, p),
   plosive: (ch, sr, p) => processPlosiveBuffer(ch, sr, p),
   humNotch: (ch, sr, p) => processHumNotchBuffer(ch, sr, p),
+  // ⚠ NOT FOR CHUNKS IN TIME: the filter never settles to the continuous
+  // render's samples (dereverbProcessor.js). Here for a CHANNEL of the whole
+  // region on a worker of its own (applyChannelsRegion): each channel has its
+  // own filter, so that is the one-thread render exactly.
+  dereverb: (ch, sr, p) => processDereverbStream(ch, sr, p),
 }
 
 /**

@@ -51,7 +51,8 @@ const note = label => console.log(`       ${label}`)
  * 'sequence' = one worker, in order: the same arithmetic as the offline
  * context. 'chunks' = parallel chunks with a run-in; today's render of a
  * region this long is chunked too, at other seams, so the two differ by what
- * a seam leaves (test/dsp/chunkedApply*.test.js: ≤ −144.5 dBFS).
+ * a seam leaves (test/dsp/chunkedApply*.test.js: ≤ −144.5 dBFS). DeReverb is
+ * 'sequence' in time, a channel per worker both ways (the same samples).
  */
 const PLUGINS = [
   ['LA Vintage 2A', 'applyLA2ARegion', { peakReduction: 70, inputAlignDb: 6 }, 'chunks', -120],

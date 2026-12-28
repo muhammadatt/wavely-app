@@ -33,6 +33,7 @@ const ops = await import('../../src/audio/streamedOps.js')
 const { streamWorkletRegion, streamChunkedRegion, streamChunkPlan, STREAM_CHUNK_S } = await import('../../src/audio/streamedApply.js')
 const { planChunks } = await import('../../src/audio/chunkedApply.js')
 const { renderChunk, CHUNK_RENDERERS } = await import('../../src/audio/chunkRender.js')
+const { DEREVERB_LATENCY_SAMPLES } = await import('../../src/audio/dereverbProcessor.js')
 const { VOX_DEFAULTS, voxLatencySamples, toKernelParams: voxParams } = await import('../../src/audio/effects/voxPressorParams.js')
 const hfLimiter = await import('../../src/audio/hfLimiterParams.js')
 const plosive = await import('../../src/audio/plosiveParams.js')
@@ -335,6 +336,42 @@ test('a compressor streamed through its worklet processor is the continuous rend
       assertSame(await samplesOf(store, rendered), want, 'la2a')
       assert.equal(store.meta(rendered.id).residentChunks, 0)
       discardRendered(rendered)
+    } finally {
+      globalThis.AudioBuffer = prevBuffer
+    }
+  })
+})
+
+test('Dereverb with a worker per channel is the one-worker render, exactly, streamed and in memory', async () => {
+  // Each channel has its own filter, so a channel alone on a worker is that
+  // channel of the stereo render: the per-channel Apply writes the same file.
+  await withTimeline(async ({ store, segments }) => {
+    const prevBuffer = globalThis.AudioBuffer
+    globalThis.AudioBuffer = class { constructor(options) { return createFakeBuffer(options) } }
+    try {
+      const [start, end] = [2.0, 5.2]
+      const preRoll = SR
+      const latency = DEREVERB_LATENCY_SAMPLES
+      const stages = [{ processorName: 'dereverb-processor', kernelParams: { mix: 0.8 } }]
+      const { numSamples, input } = renderInput(segments, start, end, { preRoll, latency }, 2)
+      assert.ok(maxDiff([input[0]], [input[1]]) > 1e-3, 'the two channels differ in this test')
+      const common = { stages, numSamples, preRoll, latency, windowFrames: 4096, createWorker: inlineRenderWorker }
+      const one = await streamWorkletRegion(segments, start, end, SR, 2, common)
+      const want = await samplesOf(store, one)
+      assert.ok(maxDiff(want, input.map(d => d.subarray(preRoll, preRoll + numSamples))) > 1e-4, 'Dereverb changes the audio in this test')
+      let made = 0
+      const each = await streamWorkletRegion(segments, start, end, SR, 2, {
+        ...common, perChannel: true, createWorker: () => { made++; return inlineRenderWorker() },
+      })
+      assert.equal(made, 2, 'one worker a channel')
+      assertSame(await samplesOf(store, each), want, 'streamed per channel')
+      // In memory: each channel through the chunk renderer, as applyChannelsRegion posts it.
+      const alone = input.map(x => renderChunk([x], SR, {
+        stages: [{ renderer: 'dereverb', kernelParams: { mix: 0.8 } }], latency, skip: preRoll, length: numSamples,
+      })[0])
+      assertSame(alone, want, 'in memory per channel')
+      discardRendered(one)
+      discardRendered(each)
     } finally {
       globalThis.AudioBuffer = prevBuffer
     }

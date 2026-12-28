@@ -1990,21 +1990,82 @@ export function applyDenoiserRegion(segments, start, end, params, sampleRate, ch
 }
 
 /**
+ * A region through a plugin whose CHANNELS SHARE NOTHING, each channel on a
+ * worker of its own: the one-thread render's samples, on as many threads as
+ * the file has channels. `opts` is applyWorkletRegion's plus `renderer`, the
+ * kernel's name in chunkRender.js. A mono file, a machine with one core and
+ * any error render through applyWorkletRegion.
+ */
+async function applyChannelsRegion(segments, start, end, sampleRate, channels, opts) {
+  const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1
+  if (channels < 2 || cores < 2) return applyWorkletRegion(segments, start, end, sampleRate, channels, opts)
+  const { kernelParams, latencySamples: latency = 0, preRollSamples = 0, renderer } = opts
+  const numSamples = Math.ceil((end - start) * sampleRate)
+  const preRoll = regionPreRoll(preRollSamples, start, sampleRate)
+  if (await regionStreams(preRoll + numSamples + latency, channels)) {
+    try {
+      return await streamWorkletRegion(segments, start, end, sampleRate, channels, {
+        stages: [{ processorName: opts.processorName, kernelParams, processorOptions: opts.processorOptions }],
+        numSamples, preRoll, latency, perChannel: true,
+        createWorker: () => new Worker(new URL('../workers/renderWorker.js', import.meta.url), { type: 'module' }),
+      })
+    } catch (err) {
+      console.error(`${opts.processorName}: per-channel streamed apply failed, rendering on one thread:`, err)
+      return applyWorkletRegion(segments, start, end, sampleRate, channels, opts)
+    }
+  }
+  const workers = []
+  try {
+    const input = await readRegion(segments, start - preRoll / sampleRate, end + latency / sampleRate, sampleRate, channels)
+    const total = preRoll + numSamples + latency
+    const parts = await Promise.all(input.map((src) => {
+      // readRegion sizes to ceil() of the extended duration, which can differ
+      // from `total` by a sample.
+      const x = new Float32Array(total)
+      x.set(src.length > total ? src.subarray(0, total) : src)
+      return new Promise((resolve, reject) => {
+        const worker = new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' })
+        workers.push(worker)
+        worker.onmessage = (e) => {
+          if (e.data?.type === 'done') resolve(e.data.channelData[0])
+          else reject(new Error(e.data?.message ?? 'channel render failed'))
+        }
+        worker.onerror = reject
+        worker.postMessage(
+          { __id: 0, type: 'renderChunk', channelData: [x], sampleRate, params: { stages: [{ renderer, kernelParams, options: opts.processorOptions }], latency, skip: preRoll, length: numSamples } },
+          [x.buffer],
+        )
+      })
+    }))
+    const out = new AudioBuffer({ length: numSamples, numberOfChannels: channels, sampleRate })
+    parts.forEach((y, ch) => out.copyToChannel(y, ch))
+    return out
+  } catch (err) {
+    console.error(`${opts.processorName}: per-channel apply failed, rendering on one thread:`, err)
+    return applyWorkletRegion(segments, start, end, sampleRate, channels, opts)
+  } finally {
+    for (const w of workers) w.terminate()
+  }
+}
+
+/**
  * Apply Dereverb (online WPE) to a region. The STFT and the deferred solve
  * delay the output by DEREVERB_LATENCY_SAMPLES, rendered long and trimmed. The
  * filter starts from nothing, so DEREVERB_PREROLL_S of the audio before the
  * region lets it learn the room first. ⚠ Not sample-identical to the preview,
  * whose filter has learned from wherever playback started — both are the same
  * room's filter, converging on the same answer (see DEREVERB_PREROLL_S). Not
- * chunked: the filter's memory is long.
+ * chunked in time: the filter's memory is long. Each channel has a filter of
+ * its own, so a stereo file renders a channel per worker (the same samples).
  */
 export function applyDereverbRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyChannelsRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureDereverbWorklet,
     processorName: 'dereverb-processor',
     kernelParams: toDereverbKernelParams({ ...DEREVERB_DEFAULTS, ...params }),
     latencySamples: DEREVERB_LATENCY_SAMPLES,
     preRollSamples: Math.round(DEREVERB_PREROLL_S * sampleRate),
+    renderer: 'dereverb',
   })
 }
 
