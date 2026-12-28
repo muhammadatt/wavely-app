@@ -250,21 +250,26 @@ function measureAgainst(channelData, sampleRate, target) {
 }
 
 /**
- * Normalize a region to a target and return the rendered channels plus a
- * report measured on them.
+ * The normalizer's decisions, apart from the audio: a generator that asks for
+ * a render pass — `{ gainDb, ceilingDb, last }`, `ceilingDb` null for a plain
+ * gain — is sent what that pass measured (`{ achievedDb, achievedPeakDb }`, on
+ * the target's own meters), and returns `{ render, report }`: the pass whose
+ * output is the result (null when the region is silent and is left as it is)
+ * and the report measured on it.
  *
- * @param {Float32Array[]} channelData
- * @param {number} sampleRate
- * @param {{targetDb:number, unit:'LUFS'|'RMS', ceilingDb:number}} target
- * @param {'limit'|'safe'} peakMode
+ * One solve for both ways of running it: `renderLoudnessNormalize` holds the
+ * region, and a region too long to hold is read once per pass
+ * (audio/streamedLoudness.js). `last` marks a pass known in advance to be the
+ * result, so a streamed run can write it as it measures.
+ *
+ * @param {object} before  `measureLoudness` of the region
  */
-export function renderLoudnessNormalize(channelData, sampleRate, target, peakMode) {
-  const before = measureLoudness(channelData, sampleRate)
+export function* normalizeSteps(before, target, peakMode) {
   const plan = planNormalization(before, target, peakMode)
 
   if (plan.silent) {
     return {
-      channelData,
+      render: null,
       report: {
         ...plan, achievedDb: plan.measuredDb, achievedPeakDb: plan.peakBeforeDb,
         limitedDb: 0, passes: 0, converged: true,
@@ -275,7 +280,7 @@ export function renderLoudnessNormalize(channelData, sampleRate, target, peakMod
   // SAFE, or a target that fits under the ceiling on its own: one gain, no
   // limiter, nothing to converge.
   if (peakMode === 'safe' || !plan.ceilingHit) {
-    const out = applyGain(channelData, plan.gainDb)
+    const render = { gainDb: plan.gainDb, ceilingDb: null, last: true }
     // ⚠ THE RESULT IS MEASURED, NOT `measuredDb + gainDb`, AND THE SHORTCUT IS
     // WRONG EVEN THOUGH THE GAIN IS EXACT. RMS really does move by the gain, so
     // the two agree there — but LUFS is GATED, and both gates are evaluated
@@ -287,9 +292,9 @@ export function renderLoudnessNormalize(channelData, sampleRate, target, peakMod
     // it is the file the user reached for this tool to fix. Predicting it here
     // would also make this the one path whose printed figure was not the
     // rendered one, which is the promise the whole module is built on.
-    const { achievedDb, achievedPeakDb } = measureAgainst(out, sampleRate, target)
+    const { achievedDb, achievedPeakDb } = yield render
     return {
-      channelData: out,
+      render,
       report: {
         ...plan,
         achievedDb,
@@ -305,7 +310,7 @@ export function renderLoudnessNormalize(channelData, sampleRate, target, peakMod
   // the loudness the limiting cost.
   let extraDb = 0
   let guardDb = 0
-  let out = null
+  let render = null
   let achievedDb = plan.measuredDb
   let achievedPeakDb = plan.peakAfterDb
   let passes = 0
@@ -314,13 +319,8 @@ export function renderLoudnessNormalize(channelData, sampleRate, target, peakMod
 
   for (let pass = 1; pass <= MAX_PASSES; pass++) {
     passes = pass
-    out = limitToCeiling(
-      applyGain(channelData, plan.gainDb + extraDb),
-      target.ceilingDb - guardDb,
-      sampleRate,
-    )
-
-    ;({ achievedDb, achievedPeakDb } = measureAgainst(out, sampleRate, target))
+    render = { gainDb: plan.gainDb + extraDb, ceilingDb: target.ceilingDb - guardDb, last: false }
+    ;({ achievedDb, achievedPeakDb } = yield render)
 
     const over = achievedPeakDb - target.ceilingDb
     const short = target.targetDb - achievedDb
@@ -340,7 +340,7 @@ export function renderLoudnessNormalize(channelData, sampleRate, target, peakMod
   }
 
   return {
-    channelData: out,
+    render,
     report: {
       ...plan,
       achievedDb,
@@ -349,5 +349,93 @@ export function renderLoudnessNormalize(channelData, sampleRate, target, peakMod
       passes,
       converged,
     },
+  }
+}
+
+/**
+ * Normalize a region to a target and return the rendered channels plus a
+ * report measured on them.
+ *
+ * @param {Float32Array[]} channelData
+ * @param {number} sampleRate
+ * @param {{targetDb:number, unit:'LUFS'|'RMS', ceilingDb:number}} target
+ * @param {'limit'|'safe'} peakMode
+ */
+export function renderLoudnessNormalize(channelData, sampleRate, target, peakMode) {
+  const steps = normalizeSteps(measureLoudness(channelData, sampleRate), target, peakMode)
+  let out = channelData
+  let step = steps.next()
+  while (!step.done) {
+    const { gainDb, ceilingDb } = step.value
+    out = applyGain(channelData, gainDb)
+    if (ceilingDb !== null) out = limitToCeiling(out, ceilingDb, sampleRate)
+    step = steps.next(measureAgainst(out, sampleRate, target))
+  }
+  return { channelData: step.value.render ? out : channelData, report: step.value.report }
+}
+
+/**
+ * `applyGain` then `limitToCeiling` for audio that arrives a window at a
+ * time: `push` returns the frames that are ready (the limiter holds
+ * `latency` back), `flush()` the rest. All the pushes and the flush joined
+ * are the in-memory render, sample for sample. `ceilingDb` null is the gain
+ * alone, and holds nothing back.
+ */
+export function createGainLimiter(channels, gainDb, ceilingDb, sampleRate) {
+  const g = dbToLin(gainDb)
+  const chans = Math.max(1, channels | 0)
+  if (ceilingDb === null || ceilingDb === undefined) {
+    return {
+      latency: 0,
+      push(channelData) {
+        return channelData.map((ch) => {
+          const out = new Float32Array(ch.length)
+          for (let i = 0; i < ch.length; i++) out[i] = ch[i] * g
+          return out
+        })
+      },
+      flush: () => Array.from({ length: chans }, () => new Float32Array(0)),
+    }
+  }
+
+  const threshold = dbToLin(ceilingDb)
+  const half = Math.max(1, Math.round((LOOKAHEAD_MS / 1000) * sampleRate))
+  const limiter = new LookaheadLimiter(half)
+  const latency = limiter.latencySamples
+  const delays = Array.from({ length: chans }, () => new Float32Array(latency))
+  const gained = new Float32Array(chans)
+  let pos = 0
+  let fed = 0
+
+  /** `count` frames in (zeros past `channelData`), the frames they push out. */
+  function run(channelData, count) {
+    const skip = Math.max(0, latency - fed)
+    const out = Array.from({ length: chans }, () => new Float32Array(Math.max(0, count - skip)))
+    for (let i = 0; i < count; i++) {
+      let side = 0
+      for (let c = 0; c < chans; c++) {
+        // Through float32, as the in-memory gain's output buffer is.
+        const v = channelData ? Math.fround(channelData[c][i] * g) : 0
+        gained[c] = v
+        const a = v < 0 ? -v : v
+        if (a > side) side = a
+      }
+      limiter.processSample(side, threshold)
+      const lg = limiter.gain
+      for (let c = 0; c < chans; c++) {
+        const held = delays[c][pos]
+        delays[c][pos] = gained[c]
+        if (i >= skip) out[c][i - skip] = held * lg
+      }
+      pos = pos + 1 === latency ? 0 : pos + 1
+    }
+    fed += count
+    return out
+  }
+
+  return {
+    latency,
+    push: channelData => run(channelData, channelData[0]?.length ?? 0),
+    flush: () => run(null, latency),
   }
 }

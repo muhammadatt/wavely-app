@@ -6,6 +6,11 @@
 > than the current one. Each is loaded back when asked for. Opening a file
 > that would not fit first moves that audio to disk, then judges the file
 > against what has to stay in memory.
+>
+> Stage 2 (the active file itself no longer whole in memory) is designed in
+> `docs/disk-backed-audio-stage-2.md`. It keeps section 7's data model (segments
+> carry only an id) but stores each source in chunks and keeps reads
+> synchronous over pinned audio, rather than section 7's async byte-range pages.
 
 ---
 
@@ -70,6 +75,11 @@ Two more facts constrain the fix:
   `WaveformThumbnail.vue`, `serverJobRecord.js`, `timelineKey`).
 
 ### Decision: swap in a placeholder for cold segments
+
+> REPLACED in stage 2, step 1 (`docs/disk-backed-audio-stage-2.md`): segments
+> now name their audio by id and hold none of it, so there is no placeholder
+> and no swap. `store.resident(id)` is `store.buffer(id)`, which throws for
+> evicted audio. What follows is the stage 1 record.
 
 When a buffer is evicted, every segment that references it (in any timeline,
 history entry or clipboard) has its `sourceBuffer` replaced by a

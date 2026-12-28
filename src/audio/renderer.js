@@ -1,4 +1,5 @@
 import { getSegmentDuration } from './operations.js'
+import { forEachRun, isSilence, samplesResident, sourceInfo, sourceSamples, wantSamples } from './sources.js'
 
 /**
  * Waveform Canvas Renderer
@@ -73,7 +74,7 @@ const LANE_LABELS = ['L', 'R']
  * is small enough that scanning it directly every frame is still cheap.
  */
 function getSegmentPeaksForRange(segment, peakCaches, startPx, endPx, samplesPerPx, sampleRate, channelIndex = 0) {
-  if (segment.sourceBuffer === null) {
+  if (isSilence(segment)) {
     // Silence — return flat line
     const count = endPx - startPx
     const result = []
@@ -91,12 +92,29 @@ function getSegmentPeaksForRange(segment, peakCaches, startPx, endPx, samplesPer
   // server-processed mono result dropped into a stereo file, say. Fall back to
   // its last channel so that segment still draws in both lanes rather than
   // vanishing from the right one.
-  const bufferCh = Math.min(channelIndex, segment.sourceBuffer.numberOfChannels - 1)
+  const bufferCh = Math.min(channelIndex, sourceInfo(bufferId).channels - 1)
 
-  const useRaw = !cache || samplesPerPx < cache.samplesPerPx
+  // Closer in than the cache resolves, the samples themselves are read. They
+  // may be on disk (a view scrolled far from the playhead): the cache is drawn
+  // meanwhile, blocky, and the samples are asked for — the view draws again
+  // when they are in (the store's 'loaded' event).
+  const wantsRaw = !cache || samplesPerPx < cache.samplesPerPx
+  let useRaw = wantsRaw
+  if (wantsRaw && cache && endPx > startPx) {
+    const base = Math.max(0, sourceStartSample + Math.floor(startPx * samplesPerPx))
+    const top = sourceStartSample + Math.floor(endPx * samplesPerPx) + 1
+    if (!samplesResident(bufferId, base, top)) {
+      wantSamples(bufferId, base, top)
+      useRaw = false
+    }
+  }
   if (useRaw) {
-    const channelData = segment.sourceBuffer.getChannelData(bufferCh)
-    const totalSamples = channelData.length
+    // Only the samples these columns cover: a source is stored in chunks, and
+    // a zoomed-in view spans a sliver of one (or the join of two).
+    const totalSamples = sourceInfo(bufferId).length
+    const base = Math.max(0, sourceStartSample + Math.floor(startPx * samplesPerPx))
+    const top = Math.max(sourceStartSample + Math.floor((endPx - 1) * samplesPerPx) + 1, sourceStartSample + Math.floor(endPx * samplesPerPx))
+    const channelData = endPx > startPx ? sourceSamples(bufferId, bufferCh, base, top) : new Float32Array(0)
     const result = []
     for (let px = startPx; px < endPx; px++) {
       const sampleStart = sourceStartSample + Math.floor(px * samplesPerPx)
@@ -110,7 +128,7 @@ function getSegmentPeaksForRange(segment, peakCaches, startPx, endPx, samplesPer
       const s0 = Math.max(0, sampleStart)
       const s1 = Math.min(totalSamples, sampleEnd)
       for (let j = s0; j < s1; j++) {
-        const v = channelData[j]
+        const v = channelData[j - base]
         if (v < min) min = v
         if (v > max) max = v
         hasData = true
@@ -900,8 +918,8 @@ export function waveColumns(segments, peakCacheMap, sampleRate, totalDuration, c
   if (!(totalDuration > 0) || !sampleRate || columns <= 0) return out
   const colDur = totalDuration / columns
   for (const seg of segments) {
-    const buf = seg.sourceBuffer
-    if (!buf) continue // silence
+    if (isSilence(seg)) continue
+    const buf = sourceInfo(seg.sourceBufferId)
     const segStart = seg.outputStart
     const segEnd = segStart + getSegmentDuration(seg)
     if (!(segEnd > segStart)) continue
@@ -917,37 +935,49 @@ export function waveColumns(segments, peakCacheMap, sampleRate, totalDuration, c
       const s0 = Math.max(srcStart, srcStart + Math.floor((t0 - segStart) * sampleRate))
       const s1 = Math.min(srcEnd, srcStart + Math.ceil((t1 - segStart) * sampleRate))
       if (s1 <= s0) continue
-      sourceRange(buf, cache, s0, s1, out, c * 2)
+      sourceRange(seg.sourceBufferId, buf.channels, cache, s0, s1, out, c * 2)
     }
   }
   return out
 }
 
-/** min / max of [s0, s1) over every channel of `buf`, widened into out[at], out[at + 1]: the cache's buckets inside the range, raw samples at its ragged ends. */
-function sourceRange(buf, cache, s0, s1, out, at) {
+/** min / max of [s0, s1) over every channel of source `id`, widened into out[at], out[at + 1]: the cache's buckets inside the range, raw samples at its ragged ends. */
+function sourceRange(id, channels, cache, s0, s1, out, at) {
   let lo = out[at]
   let hi = out[at + 1]
-  const raw = (data, a, b) => {
-    for (let j = a; j < b; j++) {
+  const scan = (data, from, to) => {
+    for (let j = from; j < to; j++) {
       const v = data[j]
       if (v < lo) lo = v
       if (v > hi) hi = v
     }
   }
-  for (let ch = 0; ch < buf.numberOfChannels; ch++) {
-    const data = buf.getChannelData(ch)
+  for (let ch = 0; ch < channels; ch++) {
     const spp = cache?.samplesPerPx
     const peaks = cache?.channels?.[Math.min(ch, cache.channels.length - 1)]
-    if (!peaks || !(spp >= 1) || s1 - s0 < 2 * spp) { raw(data, s0, s1); continue }
+    // The ragged ends of a column are read from the samples when they are in
+    // memory. When they are on disk, the cache's buckets that cover them stand
+    // in (up to one bucket wider than the truth): a whole-file picture must
+    // not load the whole file.
+    const raw = (a, b) => {
+      if (b <= a) return
+      if (!peaks || !(spp >= 1) || samplesResident(id, a, b)) { forEachRun(id, ch, a, b, scan); return }
+      const last = Math.min(peaks.length / 2 - 1, Math.floor((b - 1) / spp))
+      for (let k = Math.max(0, Math.floor(a / spp)); k <= last; k++) {
+        if (peaks[k * 2] < lo) lo = peaks[k * 2]
+        if (peaks[k * 2 + 1] > hi) hi = peaks[k * 2 + 1]
+      }
+    }
+    if (!peaks || !(spp >= 1) || s1 - s0 < 2 * spp) { raw(s0, s1); continue }
     // Whole buckets wholly inside the range from the cache; the partial ones raw.
     const b0 = Math.ceil(s0 / spp)
     const b1 = Math.floor(s1 / spp)
-    raw(data, s0, Math.min(s1, Math.floor(b0 * spp)))
+    raw(s0, Math.min(s1, Math.floor(b0 * spp)))
     for (let b = b0; b < b1 && b * 2 + 1 < peaks.length; b++) {
       if (peaks[b * 2] < lo) lo = peaks[b * 2]
       if (peaks[b * 2 + 1] > hi) hi = peaks[b * 2 + 1]
     }
-    raw(data, Math.max(s0, Math.floor(b1 * spp)), s1)
+    raw(Math.max(s0, Math.floor(b1 * spp)), s1)
   }
   out[at] = lo
   out[at + 1] = hi

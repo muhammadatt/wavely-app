@@ -142,8 +142,12 @@ export function measureIntegratedLufs(channelData, sampleRate) {
       blocks.push(meanSquares(weighted, off, off + blockN))
     }
   }
-  if (!blocks.length) return -Infinity
+  return gatedLoudness(blocks)
+}
 
+/** Both gates over a list of per-channel block mean squares: the integrated loudness, LUFS. */
+function gatedLoudness(blocks) {
+  if (!blocks.length) return -Infinity
   const loud = blocks.map(z => LOUDNESS_OFFSET_DB + 10 * Math.log10(sumChannels(z)))
 
   // Absolute gate.
@@ -383,4 +387,186 @@ export function measureLoudness(channelData, sampleRate) {
     short: n > 0 && n < Math.round(BLOCK_S * sampleRate),
     durationS: sampleRate > 0 ? n / sampleRate : 0,
   }
+}
+
+/**
+ * `measureLoudness` for audio that arrives a window at a time: a region too
+ * long to hold (docs/disk-backed-audio-stage-2.md, step 6). `push` each
+ * window's channels in order, then `finish()` for the same object
+ * `measureLoudness` returns.
+ *
+ * The same arithmetic in the same order, so LUFS and sample peak are the
+ * in-memory figures exactly, whatever the window size; RMS pools the channels
+ * after summing each (the last bit of a double may differ).
+ *
+ * ⚠ TRUE PEAK SCREENS AGAINST THE LOUDEST SAMPLE SO FAR, not the region's
+ * loudest, which is not known until the end. That interpolates round MORE
+ * samples than the in-memory pass, never fewer, so it can only read the same
+ * or higher; and by the screen's own argument (see TP_SCREEN_DB) nothing it
+ * adds can be the peak. Pass `knownPeak` (linear) to screen against it.
+ *
+ * `want` turns off what a caller does not read: a normalize pass against an
+ * RMS target needs neither the K-weighting nor the interpolation.
+ */
+export function createLoudnessMeter(sampleRate, channels, {
+  lufs: wantLufs = true, rms: wantRms = true, truePeak: wantTruePeak = true, knownPeak = null,
+} = {}) {
+  const chans = Math.max(1, channels | 0)
+  const blockN = Math.max(1, Math.round(BLOCK_S * sampleRate))
+  const stepN = Math.max(1, Math.round(BLOCK_STEP_S * sampleRate))
+  const sections = wantLufs ? kWeightingSections(sampleRate) : []
+  // K-weighting state, per channel per section: x1, x2, y1, y2.
+  const kState = Array.from({ length: chans }, () => sections.map(() => new Float64Array(4)))
+  // Weighted samples not yet behind every block that reads them.
+  let carry = Array.from({ length: chans }, () => new Float32Array(0))
+  let carryAt = 0      // region frame of carry[0]
+  let nextBlock = 0    // region frame the next block starts on
+  const blocks = []
+
+  const sums = new Float64Array(chans)
+  let n = 0
+  let samplePk = 0
+
+  // True peak: the samples from six before the next one to look at.
+  const half = TP_TAPS_PER_PHASE >> 1
+  let tpHist = Array.from({ length: chans }, () => new Float32Array(0))
+  let tpHistAt = 0
+  let tpNext = 0
+  let truePk = 0
+  const screenGain = Math.pow(10, -TP_SCREEN_DB / 20)
+
+  function weigh(ch, c) {
+    let y = ch
+    for (let s = 0; s < sections.length; s++) {
+      const k = sections[s]
+      const st = kState[c][s]
+      const out = new Float32Array(y.length)
+      let x1 = st[0], x2 = st[1], y1 = st[2], y2 = st[3]
+      for (let i = 0; i < y.length; i++) {
+        const xi = y[i]
+        const yi = k.b0 * xi + k.b1 * x1 + k.b2 * x2 - k.a1 * y1 - k.a2 * y2
+        x2 = x1; x1 = xi
+        y2 = y1; y1 = yi
+        out[i] = yi
+      }
+      st[0] = x1; st[1] = x2; st[2] = y1; st[3] = y2
+      y = out
+    }
+    return y
+  }
+
+  function join(a, b) {
+    if (!a.length) return b
+    const out = new Float32Array(a.length + b.length)
+    out.set(a, 0)
+    out.set(b, a.length)
+    return out
+  }
+
+  /** Look for inter-sample peaks round every region frame in [tpNext, upTo). */
+  function scanTruePeak(upTo, total) {
+    const screen = (knownPeak ?? samplePk) * screenGain
+    for (let c = 0; c < chans; c++) {
+      const buf = tpHist[c]
+      for (let i = tpNext; i < upTo; i++) {
+        const v = buf[i - tpHistAt]
+        const a = v < 0 ? -v : v
+        if (a < screen) continue
+        for (let j = i - 1; j <= i; j++) {
+          if (j < 0) break
+          for (let p = 1; p < TP_OVERSAMPLE; p++) {
+            const taps = TP_PHASES[p]
+            let acc = 0
+            for (let k = 0; k < TP_TAPS_PER_PHASE; k++) {
+              const idx = j - half + 1 + k
+              if (idx >= 0 && idx < total) acc += taps[k] * buf[idx - tpHistAt]
+            }
+            const b = acc < 0 ? -acc : acc
+            if (b > truePk) truePk = b
+          }
+        }
+      }
+    }
+    tpNext = upTo
+  }
+
+  function push(channelData) {
+    const len = channelData?.[0]?.length ?? 0
+    if (!len) return
+    for (let c = 0; c < chans; c++) {
+      const ch = channelData[c] ?? channelData[channelData.length - 1]
+      let s = sums[c]
+      for (let i = 0; i < len; i++) {
+        const x = ch[i]
+        if (wantRms) s += x * x
+        const a = x < 0 ? -x : x
+        if (a > samplePk) samplePk = a
+      }
+      sums[c] = s
+    }
+
+    if (wantLufs) {
+      const joined = []
+      for (let c = 0; c < chans; c++) {
+        joined.push(join(carry[c], weigh(channelData[c] ?? channelData[channelData.length - 1], c)))
+      }
+      const have = carryAt + joined[0].length
+      while (nextBlock + blockN <= have) {
+        blocks.push(meanSquares(joined, nextBlock - carryAt, nextBlock - carryAt + blockN))
+        nextBlock += stepN
+      }
+      // Until the first block is whole the region may still be a short one,
+      // read as a single block at the end: keep everything.
+      const keepFrom = blocks.length ? Math.min(nextBlock, have) : carryAt
+      carry = joined.map(j => j.slice(keepFrom - carryAt))
+      carryAt = keepFrom
+    }
+
+    if (wantTruePeak) {
+      for (let c = 0; c < chans; c++) tpHist[c] = join(tpHist[c], channelData[c] ?? channelData[channelData.length - 1])
+      // A frame is judged once the six after it are here.
+      const upTo = n + len - half
+      if (upTo > tpNext) scanTruePeak(upTo, Infinity)
+      const keepFrom = Math.max(tpHistAt, tpNext - half - 1)
+      if (keepFrom > tpHistAt) {
+        tpHist = tpHist.map(h => h.slice(keepFrom - tpHistAt))
+        tpHistAt = keepFrom
+      }
+    }
+    n += len
+  }
+
+  function finish() {
+    let lufs
+    if (wantLufs) {
+      if (n > 0 && !blocks.length && n < blockN) blocks.push(meanSquares(carry, 0, n))
+      lufs = n ? gatedLoudness(blocks) : -Infinity
+    }
+    let rmsDb
+    if (wantRms) {
+      let sum = 0
+      for (let c = 0; c < chans; c++) sum += sums[c]
+      rmsDb = n && sum > 0 ? 10 * Math.log10(sum / (n * chans)) : -Infinity
+    }
+    let truePeakDb
+    if (wantTruePeak) {
+      if (samplePk > 0) {
+        if (truePk < samplePk) truePk = samplePk
+        scanTruePeak(n, n)
+        truePeakDb = 20 * Math.log10(Math.max(truePk, samplePk))
+      } else {
+        truePeakDb = -Infinity
+      }
+    }
+    return {
+      lufs,
+      rmsDb,
+      samplePeakDb: samplePk > 0 ? 20 * Math.log10(samplePk) : -Infinity,
+      truePeakDb,
+      short: n > 0 && n < Math.round(BLOCK_S * sampleRate),
+      durationS: sampleRate > 0 ? n / sampleRate : 0,
+    }
+  }
+
+  return { push, finish }
 }

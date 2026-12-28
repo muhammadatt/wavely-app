@@ -65,35 +65,182 @@ export function resampledLength(inputLength, fromRate, toRate) {
  */
 export function resample(input, fromRate, toRate) {
   if (fromRate === toRate) return input
-  if (!(fromRate > 0) || !(toRate > 0)) throw new Error('sample rates must be positive')
+  const r = createResampler(fromRate, toRate)
+  const body = r.process(input)
+  const tail = r.flush()
+  if (tail.length === 0) return body
+  const out = new Float32Array(body.length + tail.length)
+  out.set(body)
+  out.set(tail, body.length)
+  return out
+}
 
+function gcd(a, b) {
+  while (b) [a, b] = [b, a % b]
+  return a
+}
+
+/** Most phases a filter bank is built for; past it the kernel is evaluated per sample. */
+const MAX_PHASES = 2048
+/** Filter banks by "from:to": building one costs a few milliseconds. */
+const banks = new Map()
+
+/**
+ * For a ratio of whole numbers L / M (44100 → 48000 is 160 / 147) output
+ * sample j sits at input time floor(j·M / L) + phase / L with phase = j·M mod
+ * L, so there are only L different sets of kernel weights. They are worked out
+ * once, and each output sample is then one dot product.
+ */
+function filterBank(fromRate, toRate, table) {
+  const key = `${fromRate}:${toRate}`
+  if (banks.has(key)) return banks.get(key)
+  let bank = null
+  const g = Number.isInteger(fromRate) && Number.isInteger(toRate) ? gcd(fromRate, toRate) : 0
+  const L = g ? toRate / g : Infinity
+  if (L <= MAX_PHASES) {
+    const M = fromRate / g
+    const fc = CUTOFF * Math.min(1, toRate / fromRate)
+    const halfWidth = ZERO_CROSSINGS / fc
+    const tableStep = fc * TABLE_OVERSAMPLE
+    const tableMax = ZERO_CROSSINGS * TABLE_OVERSAMPLE
+    // Taps run from input index (base + lo) to (base + lo + taps − 1).
+    const lo = Math.ceil(-halfWidth)
+    const taps = Math.floor(1 + halfWidth) - lo + 1
+    const weights = new Float64Array(L * taps)
+    for (let phase = 0; phase < L; phase++) {
+      const frac = phase / L
+      for (let m = 0; m < taps; m++) {
+        const pos = Math.abs(lo + m - frac) * tableStep
+        if (pos >= tableMax) continue
+        const i = pos | 0
+        weights[phase * taps + m] = (table[i] + (table[i + 1] - table[i]) * (pos - i)) * fc
+      }
+    }
+    bank = { L, M, lo, taps, weights }
+  }
+  banks.set(key, bank)
+  return bank
+}
+
+/**
+ * The conversion fed a block at a time, for audio that does not fit in memory
+ * at once (a streamed import; later a streamed save). Its output, block after
+ * block, is `resample()` of the whole input, sample for sample, whatever the
+ * block sizes: `resample` is this, fed one block.
+ *
+ *   const r = createResampler(44100, 48000)
+ *   out.push(r.process(block))
+ *   out.push(r.flush())          // the last kernel half-width, once the input has ended
+ *
+ * It holds a kernel's width of input (about 64 samples going up, more going
+ * down) and nothing else. One per channel.
+ *
+ * @returns {{ process(input: Float32Array): Float32Array, flush(): Float32Array, readonly latency: number }}
+ */
+export function createResampler(fromRate, toRate) {
+  if (!(fromRate > 0) || !(toRate > 0)) throw new Error('sample rates must be positive')
+  if (fromRate === toRate) {
+    return { process: input => input, flush: () => new Float32Array(0), latency: 0 }
+  }
   const table = sharedTable ?? (sharedTable = buildTable())
+  const bank = filterBank(fromRate, toRate, table)
   const ratio = toRate / fromRate
-  // Cutoff in cycles per INPUT sample, relative to the input's Nyquist.
   const fc = CUTOFF * Math.min(1, ratio)
-  // Half-width of the kernel in input samples.
   const halfWidth = ZERO_CROSSINGS / fc
-  // Table index per input sample of distance.
   const tableStep = fc * TABLE_OVERSAMPLE
   const tableMax = ZERO_CROSSINGS * TABLE_OVERSAMPLE
+  // How far past an output sample's own input position its kernel reads.
+  const reach = bank ? bank.lo + bank.taps - 1 : Math.ceil(halfWidth)
+  const back = bank ? -bank.lo : Math.ceil(halfWidth)
 
-  const inLen = input.length
-  const outLen = resampledLength(inLen, fromRate, toRate)
-  const out = new Float32Array(outLen)
+  /** Input not yet out of reach of a later output sample; `base` is the index of held[0]. */
+  let held = new Float32Array(0)
+  let base = 0
+  /** Input samples seen so far, and output samples made. */
+  let seen = 0
+  let made = 0
 
-  for (let j = 0; j < outLen; j++) {
-    const t = j / ratio
-    const kStart = Math.max(0, Math.ceil(t - halfWidth))
-    const kEnd = Math.min(inLen - 1, Math.floor(t + halfWidth))
-    let acc = 0
-    for (let k = kStart; k <= kEnd; k++) {
-      const pos = Math.abs(k - t) * tableStep
-      if (pos >= tableMax) continue
-      const i = pos | 0
-      const frac = pos - i
-      acc += input[k] * (table[i] + (table[i + 1] - table[i]) * frac)
+  /** Input index output sample j is centred on (rounded down). */
+  const centre = bank
+    ? j => Math.floor(j * bank.M / bank.L)
+    : j => Math.floor(j / ratio)
+
+  /** Output samples j in [made, until), reading input indices clamped to [0, last]. */
+  function run(until, last) {
+    const out = new Float32Array(Math.max(0, until - made))
+    if (bank) {
+      const { L, M, lo, taps, weights } = bank
+      // Locals, and four running sums: this loop is the cost of an import.
+      const x = held
+      const shift = lo - base
+      // j·M stays exact in a double far past any file length.
+      for (let j = made, n = 0; j < until; j++, n++) {
+        const jm = j * M
+        const at = Math.floor(jm / L)
+        const w = (jm - at * L) * taps
+        const first = at + lo
+        let m = first < 0 ? -first : 0
+        const mEnd = first + taps - 1 > last ? last - first + 1 : taps
+        const p = at + shift
+        let a0 = 0
+        let a1 = 0
+        let a2 = 0
+        let a3 = 0
+        for (const stop = mEnd - 3; m < stop; m += 4) {
+          a0 += x[p + m] * weights[w + m]
+          a1 += x[p + m + 1] * weights[w + m + 1]
+          a2 += x[p + m + 2] * weights[w + m + 2]
+          a3 += x[p + m + 3] * weights[w + m + 3]
+        }
+        for (; m < mEnd; m++) a0 += x[p + m] * weights[w + m]
+        out[n] = (a0 + a1) + (a2 + a3)
+      }
+    } else {
+      for (let j = made, n = 0; j < until; j++, n++) {
+        const t = j / ratio
+        const kStart = Math.max(0, Math.ceil(t - halfWidth))
+        const kEnd = Math.min(last, Math.floor(t + halfWidth))
+        let acc = 0
+        for (let k = kStart; k <= kEnd; k++) {
+          const pos = Math.abs(k - t) * tableStep
+          if (pos >= tableMax) continue
+          const i = pos | 0
+          const frac = pos - i
+          acc += held[k - base] * (table[i] + (table[i + 1] - table[i]) * frac)
+        }
+        out[n] = acc * fc
+      }
     }
-    out[j] = acc * fc
+    made = Math.max(made, until)
+    // Drop what no later output reads.
+    const keepFrom = Math.max(base, Math.min(seen, Math.max(0, centre(made) - back - 1)))
+    if (keepFrom > base) {
+      held = held.slice(keepFrom - base)
+      base = keepFrom
+    }
+    return out
   }
-  return out
+
+  return {
+    /** Input samples that must follow a sample before its output is final. */
+    latency: reach,
+    process(input) {
+      if (!input.length) return new Float32Array(0)
+      const joined = new Float32Array(held.length + input.length)
+      joined.set(held)
+      joined.set(input, held.length)
+      held = joined
+      seen += input.length
+      // Output j is final once the input reaches centre(j) + reach.
+      let until = Math.max(made, Math.floor((seen - 1 - reach) * ratio))
+      while (until > made && centre(until - 1) + reach + 1 > seen - 1) until--
+      while (centre(until) + reach + 1 <= seen - 1) until++
+      return run(until, seen - 1)
+    },
+    flush() {
+      const out = run(resampledLength(seen, fromRate, toRate), seen - 1)
+      held = new Float32Array(0)
+      return out
+    },
+  }
 }

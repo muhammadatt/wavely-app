@@ -1,9 +1,9 @@
 import { ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
-import { renderTimelineForSave } from '../audio/export.js'
+import { renderTimelineForSave, downloadRendered, fileBlob, disposeFile } from '../audio/export.js'
 import {
   canSaveInPlace, isCancellation, pickSaveTarget, ensureWritePermission,
-  writeFileToHandle, saveTargetKind, downloadFile,
+  writeFileToHandle, saveTargetKind, handleOutput,
 } from '../audio/fileSave.js'
 import { savePlan, toSaveFileName, splitAudioName, formatForExtension, FORMATS } from '../audio/saveFormat.js'
 import { useWorkingFolder } from './useWorkingFolder.js'
@@ -35,7 +35,7 @@ const saveProgress = ref(null)
 
 export function useFileSave() {
   const {
-    getDocument, appState, showToast, renameDocument, holdDocumentAudio,
+    getDocument, appState, showToast, renameDocument,
     markDocumentSaved, getSaveTarget, setSaveTarget,
     getSaveSettings, setSaveSettings, getSourceHandle,
   } = useEditorState()
@@ -82,28 +82,28 @@ export function useFileSave() {
     // The revision these bytes are of. Editing stays open while the worker
     // encodes, so marking the document's revision AT THE END would call an edit
     // made during the encode saved, and closing the tab would lose it silently.
-    // The render reads `doc.segments` synchronously before its first await, so
-    // this is exactly the state written. A file in another tab may have its
-    // audio on disk: it is brought back first, and held until the render has
-    // read it.
-    let release = () => {}
+    // The render is handed `doc.segments` as it stands now, before its first
+    // await, so this is exactly the state written (an edit replaces the array,
+    // it never changes one). Audio on disk is loaded by the render itself and
+    // let go when it has been read.
     let revision
     let file
     try {
-      release = await holdDocumentAudio(doc.id, 'save')
       revision = doc.revision
       file = await renderTimelineForSave(
         doc.segments, doc.currentFile.sampleRate, doc.currentFile.channels, settings,
-        { onProgress: (stage, fraction) => { saveProgress.value = { stage, fraction } } },
+        {
+          onProgress: (stage, fraction) => { saveProgress.value = { stage, fraction } },
+          // A file too long to hold is encoded straight into the user's file.
+          output: handle ? () => handleOutput(handle) : undefined,
+        },
       )
     } catch (err) {
-      release()
       console.error(`Failed to render ${doc.name}:`, err)
       // A too-long WAV says why and what to do; anything else is a fault.
       showToast(err?.name === 'WavTooLargeError' ? err.message : `Couldn't save ${doc.name}`, 6000)
       return false
     }
-    release()
     if (!file) {
       showToast('Nothing to save — the timeline is empty')
       return false
@@ -113,7 +113,7 @@ export function useFileSave() {
       // No write API in this browser. The bytes still reach the disk, just via
       // the download folder and under whatever name it picks on a collision.
       const savedAs = toSaveFileName(settings.fileName, settings.format)
-      downloadFile(file.bytes, savedAs, file.mime)
+      downloadRendered(fileBlob(file), savedAs, [file])
       markDocumentSaved(doc.id, revision)
       showToast(`Saved ${savedAs} to your downloads`)
       return true
@@ -121,11 +121,14 @@ export function useFileSave() {
 
     saveProgress.value = { stage: 'write', fraction: 1 }
     try {
-      await writeFileToHandle(handle, file.bytes, file.mime)
+      // A long file was encoded straight into the user's file and is there already.
+      if (!file.written) await writeFileToHandle(handle, file.blob ?? file.bytes, file.mime)
     } catch (err) {
       console.error(`Failed to write ${doc.name}:`, err)
       showToast(`Couldn't write ${handle.name ?? doc.name}`)
       return false
+    } finally {
+      disposeFile(file)
     }
 
     markDocumentSaved(doc.id, revision)

@@ -1,10 +1,11 @@
+import { whenRegionSteps } from '../audio/regionAudio.js'
 import { computed, reactive, ref, watch } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
 import { hearsFile, registerChainPlugin } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import { applyPlosiveRegion, computePeakCache } from '../audio/processing.js'
-import { regionAlignDb } from '../audio/analysisWindow.js'
+import { regionAlignSteps } from '../audio/analysisWindow.js'
 import { ALIGN_TARGET_DBFS } from '../audio/dsp/inputAlign.js'
 import { getEffectChain, getEffectChainIfExists } from '../audio/effectChain.js'
 import { plosiveEffect as soloPlosiveEffect, PLOSIVE_DEFAULTS } from '../audio/effects/plosive.js'
@@ -112,12 +113,19 @@ const copies = pluginCopies((copy, life) => {
       if (own && levelMeasuredFor === key) return
       const end = totalDuration.value
       if (!(end > 0)) return
-      const gated = ALIGN_TARGET_DBFS - regionAlignDb(
-        segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels,
-      )
+      const { sampleRate, channels } = state.currentFile
+      // Recorded now, so a second call while the audio loads measures nothing twice.
       levelMeasuredFor = key
-      plParams.voiceLevelDb = gated
-      pushParam('voiceLevelDb', gated)
+      // Done at once when the file's audio is in memory; otherwise a promise,
+      // which an apply awaits and a preview lets land when it lands.
+      return whenRegionSteps(segments, 0, end, () => regionAlignSteps(segments, 0, end, sampleRate, channels), (db) => {
+        const gated = ALIGN_TARGET_DBFS - db
+        plParams.voiceLevelDb = gated
+        pushParam('voiceLevelDb', gated)
+      }, {
+        current: () => !own || state.segments === segments,
+        failed: () => { if (levelMeasuredFor === key) levelMeasuredFor = null },
+      })
     }
 
     function togglePreview() {
@@ -180,7 +188,7 @@ const copies = pluginCopies((copy, life) => {
 
     /** What apply re-measures first, so it renders with exact rather than live values. */
     async function prepareApply(segments = state.segments) {
-      refreshLevel(segments)
+      await refreshLevel(segments)
     }
 
     /**

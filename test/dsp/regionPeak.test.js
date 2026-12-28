@@ -23,6 +23,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { regionPeakDb, AUTO_MAKEUP_MAX_ANALYSIS_S } from '../../src/audio/analysisWindow.js'
+import { sourceId } from '../helpers/sources.js'
 
 const SR = 44100
 
@@ -44,7 +45,7 @@ function segment(samples, { outputStart = 0, sourceStart = 0 } = {}) {
     outputStart,
     sourceStart,
     sourceEnd: sourceStart + samples.length / SR,
-    sourceBuffer: buffer([samples]),
+    sourceBufferId: sourceId(buffer([samples])),
   }
 }
 
@@ -69,7 +70,7 @@ test('reads the peak of a simple region', () => {
 
 test('a silent or empty region reports -Infinity rather than 0 dBFS', () => {
   assert.equal(regionPeakDb([], 0, 1, SR, 1), -Infinity)
-  const silence = { outputStart: 0, sourceStart: 0, duration: 1, sourceBuffer: null }
+  const silence = { outputStart: 0, sourceStart: 0, duration: 1, sourceBufferId: null }
   assert.equal(regionPeakDb([silence], 0, 1, SR, 1), -Infinity)
 })
 
@@ -93,7 +94,7 @@ test('scans every channel', () => {
   const left = ramp(SR, 0.2)
   const right = ramp(SR, 0.7)
   const seg = {
-    outputStart: 0, sourceStart: 0, sourceEnd: 1, sourceBuffer: buffer([left, right]),
+    outputStart: 0, sourceStart: 0, sourceEnd: 1, sourceBufferId: sourceId(buffer([left, right])),
   }
   closeDb(regionPeakDb([seg], 0, 1, SR, 2), 20 * Math.log10(0.7), 'stereo')
   closeDb(regionPeakDb([seg], 0, 1, SR, 1), 20 * Math.log10(0.2),

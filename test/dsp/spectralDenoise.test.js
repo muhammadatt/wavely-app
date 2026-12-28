@@ -392,8 +392,8 @@ test('peakColumns: a segment starting mid-column reads none of the audio cut fro
   // The timeline keeps only the quiet half, starting at 0.25 s of output
   // (after a 0.25 s silence segment) — mid-column for 4 columns over 5.25 s.
   const segs = [
-    { sourceBuffer: null, sourceBufferId: null, sourceStart: 0, sourceEnd: 0.25, outputStart: 0, duration: 0.25 },
-    { sourceBuffer: buf, sourceBufferId: 'b', sourceStart: 5, sourceEnd: 10, outputStart: 0.25 },
+    { sourceBufferId: null, sourceStart: 0, sourceEnd: 0.25, outputStart: 0, duration: 0.25 },
+    { sourceBufferId: namedSource('b', buf), sourceStart: 5, sourceEnd: 10, outputStart: 0.25 },
   ]
   for (const caches of [new Map(), new Map([['b', { samplesPerPx: 8, channels: [peaksOf(data, 8)] }]])]) {
     const cols = peakColumns(segs, caches, sr, 5.25, 4)
@@ -408,7 +408,7 @@ test('waveColumns: signed min / max per column over every channel, from the cach
   const a = new Float32Array(4 * sr), b = new Float32Array(4 * sr)
   for (let i = 0; i < a.length; i++) { a[i] = i < 2 * sr ? 0.5 : 0.1; b[i] = i < 2 * sr ? 0 : -0.8 }
   const buf = { numberOfChannels: 2, length: a.length, getChannelData: ch => (ch ? b : a) }
-  const segs = [{ sourceBuffer: buf, sourceBufferId: 'b', sourceStart: 0, sourceEnd: 4, outputStart: 0 }]
+  const segs = [{ sourceBufferId: namedSource('b', buf), sourceStart: 0, sourceEnd: 4, outputStart: 0 }]
   const cached = new Map([['b', { samplesPerPx: 8, channels: [peaksOf(a, 8), peaksOf(b, 8)] }]])
   for (const caches of [new Map(), cached]) {
     const w = waveColumns(segs, caches, sr, 4, 2)
@@ -623,6 +623,7 @@ test('AUTO: a steady window never bridges a join between spans', () => {
 })
 
 import { quietestSteadyFrames } from '../../src/audio/dsp/spectralDenoise.js'
+import { namedSource } from '../helpers/sources.js'
 
 test('AUTO: a pause too short for minFrames never lets a held vowel set the ceiling', () => {
   // 10 steady noise frames at −65 dBFS, then a long steady "vowel" at −24.
@@ -666,4 +667,49 @@ test('stereo stays in step through the mono blocks a stopped transport gets', ()
     }
     assert.ok(worst < 1e-9, `${mode}: channels ${worst.toExponential(2)} apart`)
   }
+})
+
+// ── Learning through the plugins ahead: only the stretches holding the pauses ──
+import { quietWindows } from '../../src/audio/dsp/spectralDenoise.js'
+
+test('quietWindows: a region no longer than a window is rendered whole', () => {
+  const sr = 44100
+  const w = quietWindows(Int32Array.of(10, 500), [{ start: 2, end: 22 }], [20 * sr], 2, 22, sr)
+  assert.deepEqual(w, [{ start: 2, end: 22 }])
+  assert.deepEqual(quietWindows(new Int32Array(0), [{ start: 0, end: 300 }], [300 * sr], 0, 300, sr), [])
+})
+
+test('quietWindows: takes the stretch holding the most chosen frames, and stops when it has enough', () => {
+  const sr = 44100
+  const hop = 512
+  const frameAt = t => Math.round((t * sr - 1024) / hop)
+  // A long pause round 100 s (60 frames) and a short one at 250 s (5 frames), in a 300 s file read whole.
+  const frames = [...Array.from({ length: 60 }, (_, i) => frameAt(100) + i), ...Array.from({ length: 5 }, (_, i) => frameAt(250) + i)]
+  const spans = [{ start: 0, end: 300 }]
+  const one = quietWindows(Int32Array.from(frames), spans, [300 * sr], 0, 300, sr, { enoughFrames: 50 })
+  assert.equal(one.length, 1)
+  assert.ok(Math.abs(one[0].start - 99) < 0.05 && Math.abs(one[0].end - 129) < 0.05, JSON.stringify(one))
+  // Asked for more than the first holds, it adds the next, in time order.
+  const two = quietWindows(Int32Array.from(frames), spans, [300 * sr], 0, 300, sr, { enoughFrames: 65 })
+  assert.equal(two.length, 2)
+  assert.ok(two[0].start < two[1].start && Math.abs(two[1].start - 249) < 0.05)
+  for (const w of two) assert.ok(w.start >= 0 && w.end <= 300)
+})
+
+test('quietWindows: maps frames through joined spans, clamps at the ends and never overlaps', () => {
+  const sr = 48000
+  const hop = 512
+  // Twenty 30 s spans spread over an hour; a frame 1 s into span 19 (the last) and one 20 s into it.
+  const spans = Array.from({ length: 20 }, (_, i) => ({ start: i * (3600 - 30) / 19, end: i * (3600 - 30) / 19 + 30 }))
+  const lengths = spans.map(() => 30 * sr)
+  const inLast = t => Math.round((19 * 30 * sr + t * sr - 1024) / hop)
+  const w = quietWindows(Int32Array.of(inLast(1), inLast(20), inLast(29)), spans, lengths, 0, 3600, sr, { maxWindows: 3 })
+  assert.equal(w.length, 1, 'one clamped window holds all three')
+  assert.ok(w[0].end <= 3600 && Math.abs(w[0].start - 3570) < 0.05, JSON.stringify(w))
+  // Two clusters 20 s apart: the second window is cut where the first ends.
+  const mid = t => Math.round((t * sr - 1024) / hop)
+  const frames = [...Array.from({ length: 30 }, (_, i) => mid(100) + i), ...Array.from({ length: 10 }, (_, i) => mid(135) + i)]
+  const both = quietWindows(Int32Array.from(frames), [{ start: 0, end: 600 }], [600 * sr], 0, 600, sr)
+  assert.equal(both.length, 2)
+  assert.ok(both[0].end <= both[1].start + 1e-9, JSON.stringify(both))
 })

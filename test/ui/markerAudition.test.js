@@ -15,6 +15,7 @@ import { rangeAtTime, createMarker } from '../../src/audio/markers.js'
 import { snapTime, snapMarkerTime, SNAP_PX, SNAP_ZERO_REACH_S } from '../../src/audio/snapping.js'
 import { EDGE_DEFAULTS } from '../../src/composables/edgeSettings.js'
 import { register } from 'node:module'
+import { namedSource } from '../helpers/sources.js'
 
 // Lets the editor's composables load under node:test: stubs the `?worker|url`
 // imports and injects import.meta.env. The same block as the other composable
@@ -121,7 +122,7 @@ function segmentsOf(data, sampleRate = 48000) {
     getChannelData: () => data,
   }
   return [{
-    id: 's', sourceBuffer: buffer, sourceBufferId: 'b',
+    id: 's', sourceBufferId: namedSource('b', buffer),
     sourceStart: 0, sourceEnd: data.length / sampleRate, outputStart: 0,
   }]
 }

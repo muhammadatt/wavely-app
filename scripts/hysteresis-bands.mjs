@@ -18,6 +18,15 @@ import { processSaturationBenchBuffer, SAT_BENCH_LAYER_LATENCY } from '../src/au
 import { measureBandSpectrum, bandRefPeakDb } from '../src/audio/saturationBenchAnalysis.js'
 import { BiquadCascade, highpass, lowpass } from '../src/audio/dsp/biquad.js'
 import { setHysteresisShape, hysteresisShape, hysteresisSineResponse, hysteresisSmallGain } from '../src/audio/dsp/hysteresis.js'
+import { holdScratchSource } from '../src/audio/sources.js'
+
+/** A segment's audio is named by id (src/audio/sources.js): hold `buffer` and return its id. */
+let sourceSeq = 0
+function sourceOf(buffer) {
+  const id = `script-${++sourceSeq}`
+  holdScratchSource(id, buffer)
+  return id
+}
 
 const [, , path, outDir, drivesArg, shapeArg] = process.argv
 // Optional shape override, e.g. c=0.85,K=5 — sweeps the model, never the app.
@@ -32,7 +41,7 @@ const BANDS = [
   { id: 'mid', label: '20 Hz–4 kHz', loHz: 20, hiHz: 4000 },
   { id: 'full', label: 'full band', loHz: 1, hiHz: 20000 },
 ]
-const seg = [{ outputStart: 0, sourceStart: 0, sourceEnd: x.length / sr, sourceBuffer: { numberOfChannels: 1, getChannelData: () => x } }]
+const seg = [{ outputStart: 0, sourceStart: 0, sourceEnd: x.length / sr, sourceBufferId: sourceOf({ numberOfChannels: 1, getChannelData: () => x }) }]
 const spectrum = measureBandSpectrum(seg, 0, x.length / sr, sr, 1)
 
 const db = v => 20 * Math.log10(Math.max(v, 1e-12))

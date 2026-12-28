@@ -571,6 +571,72 @@ export function noiseFrameColumns(frames, spans, spanLengths, start, end, sample
 }
 
 /**
+ * Where to learn the noise THROUGH THE PLUGINS AHEAD of a chain slot: a few
+ * stretches of the file holding the quietest steady frames an AUTO learn on
+ * the raw file chose (`frames`, with the `spans` / `spanLengths` it read).
+ * Rendering the whole file through the slots ahead to learn two seconds of
+ * noise took minutes behind a heavy plugin; the pauses are where they were
+ * before the plugins, so only the stretches round them are rendered.
+ *
+ * Greedy: the window holding the most chosen frames, then the next, until
+ * `enoughFrames` are covered or `maxWindows` are taken. Each starts `leadS`
+ * before its first frame and is `windowS` long (clamped to [start, end]), so
+ * a region no longer than a window is one window: the whole region, as before.
+ * Windows come back in time order and never overlap.
+ *
+ * @returns {{ start: number, end: number }[]}
+ */
+export function quietWindows(frames, spans, spanLengths, start, end, sampleRate, {
+  windowS = 30, leadS = 1, maxWindows = 3, enoughFrames = Infinity,
+  fftSize = DENOISE_FFT_SIZE, hopSize = DENOISE_HOP_SIZE,
+} = {}) {
+  if (!(end > start) || !frames?.length) return []
+  if (end - start <= windowS) return [{ start, end }]
+  const offsets = []
+  let acc = 0
+  for (const n of spanLengths) { offsets.push(acc); acc += n }
+  const times = []
+  let k = 0
+  for (const f of [...frames].sort((x, y) => x - y)) {
+    const centre = f * hopSize + fftSize / 2
+    while (k + 1 < offsets.length && centre >= offsets[k + 1]) k++
+    times.push(spans[k].start + (centre - offsets[k]) / sampleRate)
+  }
+  times.sort((x, y) => x - y)
+  const place = (t) => {
+    const a = Math.min(Math.max(start, t - leadS), end - windowS)
+    return { start: a, end: a + windowS }
+  }
+  const windows = []
+  let left = times
+  let covered = 0
+  while (left.length && windows.length < maxWindows && covered < enoughFrames) {
+    let best = null
+    let bestCount = 0
+    for (const t of left) {
+      const w = place(t)
+      const count = left.filter(x => x >= w.start && x < w.end).length
+      if (count > bestCount) { bestCount = count; best = w }
+    }
+    if (!best) break
+    // Kept clear of the windows already taken.
+    for (const w of windows) {
+      if (best.start < w.end && best.end > w.start) {
+        if (best.start < w.start) best = { start: best.start, end: w.start }
+        else best = { start: w.end, end: best.end }
+      }
+    }
+    if (!(best.end > best.start)) break
+    const inside = left.filter(t => t >= best.start && t < best.end).length
+    if (!inside) break
+    windows.push(best)
+    covered += inside
+    left = left.filter(t => !(t >= best.start && t < best.end))
+  }
+  return windows.sort((x, y) => x.start - y.start)
+}
+
+/**
  * A power value from the kernel's spectrum as a sine-equivalent level, dBFS:
  * a full-scale sine's peak bin reads 0. For display only.
  */

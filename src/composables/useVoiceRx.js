@@ -4,7 +4,7 @@ import { createEqInstance } from './useEqInstance.js'
 import { pluginCopies, effectForCopy, idForCopy, baseId, copyOfId } from './pluginCopies.js'
 import { usePluginChain } from './usePluginChain.js'
 import { voiceRxEqEffect } from '../audio/effects/manualEq.js'
-import { renderRegionToBuffer } from '../audio/processing.js'
+import { readRegion } from '../audio/regionAudio.js'
 import {
   getRole, bandForRole, ROLES_IN_ORDER, roleForRegion,
   roleFreqRange, clamp,
@@ -55,6 +55,9 @@ const copies = pluginCopies((copy, life) => {
   const analyzedKey = ref(null)
   const analyzing = ref(false)
   const analysisError = ref(null)
+  // A removed chain slot's analysis must not land after its copy is gone.
+  let disposed = false
+  life.onDispose(() => { disposed = true })
 
   /**
    * Whether the panel has moved past its opening offer to analyse.
@@ -583,15 +586,20 @@ const copies = pluginCopies((copy, life) => {
       try {
         const { sampleRate, channels } = state.currentFile
         const sel = state.selection
+        // The read below may wait for audio on disk. What it measures is THIS
+        // file and selection, so the result is dropped if either moved meanwhile.
+        const file = state.currentFile
+        const key = selectionKey()
         const range = widenedRange(
           sel.start, sel.end, getTimelineDuration(state.segments), sampleRate,
         )
 
-        const rendered = renderRegionToBuffer(
+        const rendered = await readRegion(
           state.segments, range.start, range.end, sampleRate, channels,
         )
         // Mono for analysis: the envelope is a single-channel measurement and a
         // stereo pair would otherwise be analysed as its left channel alone.
+        if (disposed || state.currentFile !== file || selectionKey() !== key) return
         const mono = rendered.length === 1 ? rendered[0] : mixToMono(rendered)
 
         const baseline = resolveBaseline()
@@ -610,7 +618,7 @@ const copies = pluginCopies((copy, life) => {
         }
 
         analysis.value = result
-        analyzedKey.value = selectionKey()
+        analyzedKey.value = key
         introDismissed.value = true
 
         // A fresh diagnosis replaces the old one outright. Keeping bands from a

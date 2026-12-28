@@ -101,6 +101,76 @@ export function checkImport({ newBytes, fileBytes = 0, poolBytes, budgetBytes, m
   return { action: afterBytes > budgetBytes ? 'warn' : 'ok', afterBytes, peakBytes }
 }
 
+/**
+ * A file this large, decoded, is opened through the streaming decoders
+ * (audio/import) when they can read it: as a share of the device budget.
+ * REASONED: decodeAudioData holds about twice the decoded size while it works,
+ * so a quarter of the budget decoded is half of it at the peak.
+ */
+export const STREAM_IMPORT_SHARE = 0.25
+
+/**
+ * A region whose samples would take more than this share of the budget is
+ * worked on a window at a time instead of being read whole (audio/
+ * regionStream.js): an apply holds its input and its output at once, and
+ * other files, undo and the peak cache need the rest.
+ */
+export const STREAM_REGION_SHARE = 0.25
+
+/** Whether work on a region of `bytes` of samples streams. */
+export function shouldStreamRegion({ bytes, budgetBytes }) {
+  return bytes > 0 && bytes > budgetBytes * STREAM_REGION_SHARE
+}
+
+/**
+ * The same, on a desktop, for a file whose sample rate is not the editor's.
+ * Streaming such a file is three to four times slower than decodeAudioData
+ * (our resampler against the browser's), while one already at the editor's
+ * rate streams as fast, so only these are worth keeping in memory longer.
+ * REASONED, not measured on an 8 GB machine: at 4 GiB of budget this is
+ * 1.6 GiB decoded (about 70 minutes of stereo at 48 kHz) and a decode peak
+ * of 4 to 5 GB. Never on a phone or tablet, where the budget is what keeps
+ * the tab alive.
+ */
+export const STREAM_IMPORT_SHARE_RESAMPLED = 0.4
+
+/**
+ * Whether to open a file a chunk at a time, straight to disk, instead of with
+ * decodeAudioData: when it would be warned about or refused, or is simply
+ * long. A file whose length could not be read is not (the old way finds out).
+ *
+ * `resampled` is true only when the file's own rate is KNOWN (from its
+ * header) and differs from the editor's; an unknown rate takes the lower
+ * share.
+ * @param {{ action: 'ok'|'warn'|'refuse', newBytes: number|null, budgetBytes: number, mobile?: boolean, resampled?: boolean }} p
+ */
+export function shouldStreamImport({ action, newBytes, budgetBytes, mobile = true, resampled = false }) {
+  if (action !== 'ok') return true
+  const share = !mobile && resampled ? STREAM_IMPORT_SHARE_RESAMPLED : STREAM_IMPORT_SHARE
+  return newBytes > 0 && newBytes > budgetBytes * share
+}
+
+/**
+ * Whether the browser's storage has room for `bytes` more (a streamed import
+ * writes the decoded audio there). `freeBytes` is null where the browser does
+ * not say, and the import is then tried: a full disk stops it part way with
+ * nothing left behind.
+ */
+export async function storageRoomFor(bytes, nav = globalThis.navigator) {
+  let estimate = null
+  try { estimate = await nav?.storage?.estimate?.() } catch { /* not told */ }
+  if (!estimate || !(estimate.quota > 0) || !(bytes > 0)) return { ok: true, freeBytes: null }
+  const freeBytes = Math.max(0, estimate.quota - (estimate.usage ?? 0))
+  // A little over: the files' own overhead, and autosave's recovery point.
+  return { ok: bytes * 1.05 <= freeBytes, freeBytes }
+}
+
+/** The message when a long file does not fit in the browser's storage. */
+export function storageMessage({ fileName, newBytes, freeBytes }) {
+  return `${fileName} is too long to open here. It needs about ${formatBytes(newBytes)} of browser storage,`
+    + ` and about ${formatBytes(freeBytes)} is free. Close other files, or free some disk space.`
+}
+
 /** "1.38 GB", "820 MB" — for messages. Decimal units, as file sizes are shown. */
 export function formatBytes(bytes) {
   // Two decimals under 10 GB: a refusal sets what opening needs against what
@@ -115,8 +185,17 @@ export const CLOSABLE_BYTES = 50e6
 /**
  * The message for a refused or warned import, or null for 'ok'.
  * @param {'ok'|'warn'|'refuse'} action
+ * @param {object} p
+ * @param {'disk'|'format'|null} [p.noStream]  why the file was not opened from
+ *   disk instead (a long file normally is, and then none of this applies): the
+ *   browser's storage cannot be used, or the format is not one that streams.
  */
-export function importMessage(action, { fileName, newBytes, peakBytes = newBytes, poolBytes = 0, clipBytes = 0, budgetBytes, mobile }) {
+export function importMessage(action, { fileName, newBytes, peakBytes = newBytes, poolBytes = 0, clipBytes = 0, budgetBytes, mobile, noStream = null }) {
+  const why = noStream === 'disk'
+    ? ' Long files are opened from the browser’s storage, which is not available here (a private window, or it is full).'
+    : noStream === 'format'
+      ? ' Long WAV, AIFF, FLAC, MP3 and M4A files are opened from the browser’s storage instead; this file could not be.'
+      : ''
   if (action === 'refuse') {
     // The figure is what OPENING needs (the decode peak), which is what did
     // not fit; quoting the decoded size alone read as "423 MB of 1.1 GB".
@@ -124,7 +203,7 @@ export function importMessage(action, { fileName, newBytes, peakBytes = newBytes
     const clips = clipBytes >= CLOSABLE_BYTES ? ` Clearing your clipboards frees ${formatBytes(clipBytes)}.` : ''
     return `${fileName} is too long to open on this ${mobile ? 'phone or tablet' : 'device'}.`
       + ` Opening it takes about ${formatBytes(peakBytes - poolBytes)} of memory, and about`
-      + ` ${formatBytes(Math.max(0, budgetBytes - poolBytes))} is free.${others}`
+      + ` ${formatBytes(Math.max(0, budgetBytes - poolBytes))} is free.${why}${others}`
       + (clips || ' Try a shorter file, or open this one on a computer.')
   }
   if (action === 'warn') {
@@ -141,7 +220,8 @@ export function importMessage(action, { fileName, newBytes, peakBytes = newBytes
  * when the duration cannot be read, and the caller lets such a file through.
  */
 export async function estimateDecodedBytes(file, { sourceFormat = null, sampleRate, probe = probeDuration } = {}) {
-  const durationSec = await probe(file)
+  // A length the header states outright (AIFF) needs no probe.
+  const durationSec = sourceFormat?.durationSec > 0 ? sourceFormat.durationSec : await probe(file)
   return decodedBytes({ durationSec, channels: sourceFormat?.channels || 2, sampleRate })
 }
 

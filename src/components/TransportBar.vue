@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useEditorState } from '../composables/useEditorState.js'
-import { useTransport, installTransport } from '../composables/useTransport.js'
+import { useTransport, installTransport, playbackLoading } from '../composables/useTransport.js'
 import { MAX_PIXELS_PER_SECOND } from '../audio/zoom.js'
 import BaseButton from './ui/BaseButton.vue'
 
@@ -21,7 +21,8 @@ const minPps = ref(10)
 const maxPps = ref(MAX_PIXELS_PER_SECOND)
 
 const playTitle = computed(() =>
-  hasSelection.value ? 'Play selection (Space)' : 'Play/Pause (Space)'
+  playbackLoading.value ? 'Loading audio…'
+    : hasSelection.value ? 'Play selection (Space)' : 'Play/Pause (Space)'
 )
 
 function formatTime(seconds) {
@@ -113,6 +114,8 @@ onUnmounted(() => {
       <BaseButton
         size="lg" circle
         class="play-btn"
+        :class="{ 'is-loading': playbackLoading }"
+        :aria-busy="playbackLoading"
         :disabled="!hasFile"
         @click="togglePlay"
         :title="playTitle"
@@ -199,6 +202,10 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+/* Playback is holding for audio that is still loading from disk. */
+.play-btn.is-loading { animation: play-wait 1s ease-in-out infinite; }
+@keyframes play-wait { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .play-btn.is-loading { animation: none; opacity: .6; } }
 /* Compact: the 58 px play button is most of a 52 px bar. Important because
    BaseButton sets its diameter inline. */
 @media (max-height: 520px), (max-width: 640px) {

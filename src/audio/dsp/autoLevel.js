@@ -31,10 +31,10 @@
  *
  * ── THE TWO-PHASE SHAPE ──────────────────────────────────────────────────────
  *
- *   prepareAutoLevel()  audio + mask -> clips, per-clip LUFS, a block power
- *                       index. O(n), two biquad passes, once per analysis.
- *                       Transiently allocates one Float32 copy of the audio and
- *                       RETAINS under a megabyte of it — see BlockPowerSum.
+ *   prepareAutoLevel()  audio + mask -> clips, per-clip LUFS, the energy
+ *                       indexes. O(n), two biquad passes, once per analysis.
+ *                       Copies none of the audio (PowerCells) and can be fed
+ *                       it a window at a time (createAutoLevelAnalysis).
  *   solveAutoLevel()    prepared + config -> gains, merges, crossfades.
  *                       O(clips). Runs on every knob move.
  *
@@ -194,22 +194,7 @@ export class BlockPowerSum {
     const a = Math.max(0, start)
     const b = Math.min(this.samples.length, end)
     if (b <= a) return 0
-
-    const firstWhole = Math.ceil(a / POWER_BLOCK)
-    const lastWhole = Math.floor(b / POWER_BLOCK)
-    const { samples } = this
-
-    // Too short to contain a whole block: sum it directly.
-    if (firstWhole >= lastWhole) {
-      let sum = 0
-      for (let i = a; i < b; i++) sum += samples[i] * samples[i]
-      return sum
-    }
-
-    let sum = this.blockPrefix[lastWhole] - this.blockPrefix[firstWhole]
-    for (let i = a; i < firstWhole * POWER_BLOCK; i++) sum += samples[i] * samples[i]
-    for (let i = lastWhole * POWER_BLOCK; i < b; i++) sum += samples[i] * samples[i]
-    return sum
+    return blockRangeSum(this.blockPrefix, this.samples, 0, a, b)
   }
 
   /** Mean square over [start, end), or 0 for an empty range. */
@@ -218,6 +203,247 @@ export class BlockPowerSum {
     const b = Math.min(this.samples.length, end)
     if (b <= a) return 0
     return this.sum(a, b) / (b - a)
+  }
+}
+
+/**
+ * BlockPowerSum's arithmetic for one range, with the samples held anywhere:
+ * `samples[i - offset]` is sample i. One body, so the index built from a
+ * stream (GapPowerSums) gives the sums the one over the whole array gives,
+ * to the bit.
+ */
+function blockRangeSum(blockPrefix, samples, offset, a, b) {
+  const firstWhole = Math.ceil(a / POWER_BLOCK)
+  const lastWhole = Math.floor(b / POWER_BLOCK)
+
+  // Too short to contain a whole block: sum it directly.
+  if (firstWhole >= lastWhole) {
+    let sum = 0
+    for (let i = a - offset; i < b - offset; i++) sum += samples[i] * samples[i]
+    return sum
+  }
+
+  let sum = blockPrefix[lastWhole] - blockPrefix[firstWhole]
+  for (let i = a - offset; i < firstWhole * POWER_BLOCK - offset; i++) sum += samples[i] * samples[i]
+  for (let i = lastWhole * POWER_BLOCK - offset; i < b - offset; i++) sum += samples[i] * samples[i]
+  return sum
+}
+
+// ── Energy without the samples (a region read a window at a time) ────────────
+
+/**
+ * Energy between points known BEFORE the audio is read, built from a stream.
+ *
+ * The K-weighted signal is only ever asked about ranges whose ends lie on a
+ * lattice the hop grid fixes (`kwLatticePoints`): the short-term windows and
+ * the clips. So nothing of it needs keeping but the sum of squares between
+ * each pair of neighbouring points — two or three Float64 per hop, where
+ * BlockPowerSum kept a Float32 copy of the whole signal. A range's energy is
+ * its cells added in order, which forms no large intermediate either.
+ *
+ * Fed in pieces of any size (`push`), the cells are the same: each is one
+ * running sum over its own samples.
+ */
+export class PowerCells {
+  /** @param {Float64Array} points  sorted, unique, from 0 to the total length */
+  constructor(points) {
+    this.points = points
+    this.cells = new Float64Array(Math.max(0, points.length - 1))
+    this.total = points.length ? points[points.length - 1] : 0
+    this._at = 0
+    this._cell = 0
+    this._acc = 0
+  }
+
+  /** The next `n` samples of the signal. */
+  push(samples, n = samples.length) {
+    const { points, cells } = this
+    let i = 0
+    while (i < n && this._cell < cells.length) {
+      const cellEnd = points[this._cell + 1]
+      const stop = i + Math.min(n - i, cellEnd - this._at)
+      let acc = this._acc
+      for (let k = i; k < stop; k++) acc += samples[k] * samples[k]
+      this._at += stop - i
+      i = stop
+      if (this._at === cellEnd) {
+        cells[this._cell++] = acc
+        acc = 0
+      }
+      this._acc = acc
+    }
+  }
+
+  /** Whether every sample up to the total has been pushed. */
+  get complete() { return this._cell === this.cells.length }
+
+  _index(p) {
+    const { points } = this
+    let lo = 0, hi = points.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (points[mid] < p) lo = mid + 1
+      else hi = mid
+    }
+    if (points[lo] !== p) throw new Error(`PowerCells: ${p} is not a point of the lattice`)
+    return lo
+  }
+
+  /** Sum of squares over [start, end): both must be lattice points (after clamping to the signal). */
+  sum(start, end) {
+    const a = Math.max(0, start)
+    const b = Math.min(this.total, end)
+    if (b <= a) return 0
+    const to = this._index(b)
+    let sum = 0
+    for (let j = this._index(a); j < to; j++) sum += this.cells[j]
+    return sum
+  }
+
+  /** Mean square over [start, end), or 0 for an empty range. */
+  meanSquare(start, end) {
+    const a = Math.max(0, start)
+    const b = Math.min(this.total, end)
+    if (b <= a) return 0
+    return this.sum(a, b) / (b - a)
+  }
+}
+
+/**
+ * Every sample position the K-weighted energy is asked about: the hop
+ * boundaries (clip edges), both ends of each hop's short-term window
+ * (`computeLufsCurve`), and the two ends of the signal.
+ */
+export function kwLatticePoints(totalSamples, hopSamples, windowSamples) {
+  const halfWin = Math.floor(windowSamples / 2)
+  const centre = Math.floor(hopSamples / 2)
+  const mod = v => ((v % hopSamples) + hopSamples) % hopSamples
+  const offsets = [...new Set([0, mod(centre - halfWin), mod(centre + halfWin)])].sort((x, y) => x - y)
+  const points = []
+  for (let base = 0; base < totalSamples; base += hopSamples) {
+    for (const o of offsets) if (base + o < totalSamples) points.push(base + o)
+  }
+  points.push(totalSamples)
+  return Float64Array.from(points)
+}
+
+/**
+ * The windows `findLowestEnergyWindow` weighs inside [lo, hi): `count` of
+ * them, `win` long, `stride` apart from `lo`. Null when the gap is no longer
+ * than one window (nothing is weighed; the fade goes at `lo`).
+ */
+function searchWindows(lo, hi, windowSamples) {
+  const win = Math.max(1, Math.min(windowSamples, hi - lo))
+  if (hi - lo <= win) return null
+  const stride = Math.max(1, Math.floor(win / 4))
+  return { win, stride, count: Math.floor((hi - lo - win) / stride) + 1 }
+}
+
+/**
+ * The raw audio's energy in the crossfade search windows, built from a stream.
+ *
+ * The solve asks the raw audio one thing: the energy of each candidate window
+ * in the gaps between clips. The gaps are the unvoiced runs of the mask, known
+ * before the audio is read, so every window it can ask about is listed up
+ * front and summed as the audio goes by. Each sum is BlockPowerSum's own
+ * (`blockRangeSum`), so the window chosen is the one the in-memory solve
+ * chooses. A range that was not listed throws.
+ */
+export class GapPowerSums {
+  /**
+   * @param {number} totalSamples
+   * @param {{ lo: number, hi: number }[]} gaps  in order, not overlapping
+   * @param {number} windowSamples  the crossfade length
+   */
+  constructor(totalSamples, gaps, windowSamples) {
+    this.total = totalSamples
+    this.gaps = []
+    let base = 0
+    let reach = 0
+    for (const { lo, hi } of gaps) {
+      const w = searchWindows(lo, hi, windowSamples)
+      if (!w) continue
+      this.gaps.push({ lo, ...w, base })
+      base += w.count
+      reach = Math.max(reach, w.win)
+    }
+    this.sums = new Float64Array(base)
+    this.blockPrefix = new Float64Array(Math.ceil(totalSamples / POWER_BLOCK) + 1)
+    this._reach = reach
+    this._at = 0
+    this._blockAcc = 0
+    this._carry = new Float32Array(0)
+    this._gap = 0
+    this._k = 0
+  }
+
+  /** The next samples of the signal. */
+  push(samples) {
+    const n = samples.length
+    const start = this._at
+    // The block table first: a window ending in this piece may need it.
+    let acc = this._blockAcc
+    for (let i = 0; i < n; i++) {
+      acc += samples[i] * samples[i]
+      const pos = start + i + 1
+      if (pos % POWER_BLOCK === 0) {
+        const b = pos / POWER_BLOCK
+        this.blockPrefix[b] = this.blockPrefix[b - 1] + acc
+        acc = 0
+      }
+    }
+    this._blockAcc = acc
+    this._at = start + n
+
+    const next = () => {
+      const g = this.gaps[this._gap]
+      return g ? g.lo + this._k * g.stride : Infinity
+    }
+    const carry = this._carry
+    // Only when a window touches this piece is the piece joined to what came before.
+    if (next() < this._at) {
+      const held = new Float32Array(carry.length + n)
+      held.set(carry)
+      held.set(samples, carry.length)
+      const offset = start - carry.length
+      for (;;) {
+        const g = this.gaps[this._gap]
+        if (!g) break
+        const s = g.lo + this._k * g.stride
+        if (s + g.win > this._at) break
+        this.sums[g.base + this._k] = blockRangeSum(this.blockPrefix, held, offset, s, s + g.win)
+        if (++this._k === g.count) { this._gap++; this._k = 0 }
+      }
+      const keep = Math.min(held.length, this._reach)
+      this._carry = held.slice(held.length - keep)
+    } else {
+      // Nothing listed reaches back into this piece.
+      this._carry = new Float32Array(0)
+    }
+  }
+
+  /** Whether every listed window has been summed. */
+  get complete() { return this._gap === this.gaps.length }
+
+  sum(start, end) {
+    const { gaps } = this
+    let lo = 0, hi = gaps.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (gaps[mid].lo <= start) lo = mid
+      else hi = mid - 1
+    }
+    const g = gaps[lo]
+    const k = g ? (start - g.lo) / g.stride : -1
+    if (!g || !Number.isInteger(k) || k < 0 || k >= g.count || end - start !== g.win) {
+      throw new Error(`GapPowerSums: [${start}, ${end}) is not a listed window`)
+    }
+    return this.sums[g.base + k]
+  }
+
+  meanSquare(start, end) {
+    if (end <= start) return 0
+    return this.sum(start, end) / (end - start)
   }
 }
 
@@ -634,10 +860,10 @@ export function mergeClipsForGainConflict(clips, gains, mergeMaxDeltaDb = MERGE_
 function findLowestEnergyWindow(audioPowerSum, fromSample, toSample, windowSamples, totalSamples) {
   const lo  = Math.max(0, fromSample)
   const hi  = Math.min(totalSamples, toSample)
-  const win = Math.max(1, Math.min(windowSamples, hi - lo))
-  if (hi - lo <= win) return lo
+  const search = searchWindows(lo, hi, windowSamples)
+  if (!search) return lo
+  const { win, stride } = search
 
-  const stride = Math.max(1, Math.floor(win / 4))
   let bestStart = lo
   let bestEnergy = Infinity
   for (let s = lo; s + win <= hi; s += stride) {
@@ -901,7 +1127,22 @@ export function gainDbAtSample(segments, sample) {
  * @returns {PreparedAutoLevel}
  */
 export function prepareAutoLevel({ audio, sampleRate, frameVoiced, frameDurationS, noiseFloorDbfs }) {
-  const n = audio.length
+  const plan = planAutoLevel({ totalSamples: audio.length, sampleRate, frameVoiced, frameDurationS })
+  if (!plan.applicable) return plan
+  const analysis = createAutoLevelAnalysis(plan, { audio })
+  analysis.push(audio)
+  return analysis.finish(noiseFloorDbfs)
+}
+
+/**
+ * What the mask alone decides, before any audio is read: whether there is
+ * enough speech to level, and the hop grid everything else hangs on.
+ *
+ * @returns {{ applicable: false, reason: string, clips: [], sampleRate, totalSamples }
+ *   | { applicable: true, sampleRate, totalSamples, hopSamples, hopVoiced: Uint8Array, windowSt: number }}
+ */
+export function planAutoLevel({ totalSamples, sampleRate, frameVoiced, frameDurationS }) {
+  const n = totalSamples
   const fail = reason => ({ applicable: false, reason, clips: [], sampleRate, totalSamples: n })
 
   if (n / sampleRate < MIN_FILE_DURATION_S) return fail('duration_too_short')
@@ -919,41 +1160,127 @@ export function prepareAutoLevel({ audio, sampleRate, frameVoiced, frameDuration
     return fail('insufficient_voiced_audio')
   }
 
-  // K-weight once; reuse for L_st (sub-phrase splitting) and per-clip LUFS.
-  // The K-weighted copy is the only full-length array this pass allocates; the
-  // raw-audio index borrows the caller's samples and adds only its block table.
-  const kwSamples     = applyKWeighting(audio, sampleRate)
-  const kwPowerSum    = new BlockPowerSum(kwSamples)
-  const audioPowerSum = new BlockPowerSum(audio)
+  return {
+    applicable: true, sampleRate, totalSamples: n, hopSamples, hopVoiced,
+    windowSt: Math.round(ST_WINDOW_MS * 0.001 * sampleRate),
+  }
+}
 
-  const windowSt = Math.round(ST_WINDOW_MS * 0.001 * sampleRate)
-  const L_st     = computeLufsCurve(kwPowerSum, hopVoiced, windowSt, hopSamples, n)
+/** Samples K-weighted at a time. Fixed, so the analysis does not depend on how the audio is handed over. */
+const ANALYSIS_BLOCK = 1 << 16
 
-  const { clips, subphraseSplits } = detectClips({
-    hopVoiced, L_st, hopSamples, totalSamples: n,
-  })
+/**
+ * The audio pass of the analysis, fed the mono signal in order, in pieces of
+ * any size: `push(mono)` then `finish(noiseFloorDbfs)` → PreparedAutoLevel.
+ *
+ * It keeps none of the audio: the K-weighted energy goes into PowerCells and
+ * the raw energy of the crossfade search windows into GapPowerSums, so a
+ * region read a window at a time is analysed in a few megabytes. Handed the
+ * whole signal (`audio`, borrowed), the raw energy is indexed by BlockPowerSum
+ * instead, which answers the same questions with the same numbers.
+ *
+ * @param {ReturnType<typeof planAutoLevel>} plan  an applicable one
+ * @param {{ audio?: Float32Array }} [o]
+ */
+export function createAutoLevelAnalysis(plan, { audio = null } = {}) {
+  const { sampleRate, totalSamples: n, hopSamples, hopVoiced, windowSt } = plan
 
-  if (clips.length < 2) return fail('insufficient_clips')
+  const cascade = new BiquadCascade(2, 1)
+  cascade.setSections(kWeightingSections(sampleRate))
+  const kwPowerSum = new PowerCells(kwLatticePoints(n, hopSamples, windowSt))
+  // FLOAT32 OUT, FLOAT64 INSIDE, as applyKWeighting: the cascade's state is
+  // Float64; what is squared is the narrowed sample.
+  const weighted = new Float32Array(ANALYSIS_BLOCK)
+  const pending = new Float32Array(ANALYSIS_BLOCK)
+  let fill = 0
+  const weigh = (block, len) => {
+    cascade.process(block, weighted, len, 0)
+    kwPowerSum.push(weighted, len)
+  }
 
-  const clipLufs      = clips.map(c => computeClipLufs(kwPowerSum, c))
-  const clipDurations = clips.map(c => c.sampleEnd - c.sampleStart)
-  const sampleStarts  = clips.map(c => c.sampleStart)
-  const inClipStd     = weightedStd(clipLufs, clipDurations)
+  let audioPowerSum = null
+  if (!audio) {
+    // The gaps between clips are the unvoiced runs between voiced ones
+    // (vadRunsToClips; a sub-phrase split adds a boundary with no gap, and a
+    // merge only removes boundaries).
+    const gaps = []
+    let lastEnd = -1
+    for (let h = 0; h < hopVoiced.length;) {
+      if (!hopVoiced[h]) { h++; continue }
+      if (lastEnd >= 0 && h > lastEnd) gaps.push({ lo: lastEnd * hopSamples, hi: h * hopSamples })
+      while (h < hopVoiced.length && hopVoiced[h]) h++
+      lastEnd = h
+    }
+    const crossfadeSamples = Math.max(1, Math.round(CROSSFADE_MS * 0.001 * sampleRate))
+    audioPowerSum = new GapPowerSums(n, gaps, crossfadeSamples)
+  }
 
   return {
-    applicable: true,
-    reason: null,
-    clips,
-    clipLufs,
-    clipDurations,
-    sampleStarts,
-    inClipStd,
-    subphraseSplits,
-    sampleRate,
-    totalSamples: n,
-    noiseFloorDbfs: Number.isFinite(noiseFloorDbfs) ? noiseFloorDbfs : -60,
-    audioPowerSum,
+    push(mono) {
+      if (!audio) audioPowerSum.push(mono)
+      let at = 0
+      while (at < mono.length) {
+        if (fill === 0 && mono.length - at >= ANALYSIS_BLOCK) {
+          weigh(mono.subarray(at, at + ANALYSIS_BLOCK), ANALYSIS_BLOCK)
+          at += ANALYSIS_BLOCK
+          continue
+        }
+        const take = Math.min(mono.length - at, ANALYSIS_BLOCK - fill)
+        pending.set(mono.subarray(at, at + take), fill)
+        fill += take
+        at += take
+        if (fill === ANALYSIS_BLOCK) { weigh(pending, fill); fill = 0 }
+      }
+    },
+
+    finish(noiseFloorDbfs) {
+      if (fill) { weigh(pending, fill); fill = 0 }
+      if (!kwPowerSum.complete || (!audio && !audioPowerSum.complete)) {
+        throw new Error('Auto Leveler: the analysis was not given the whole region')
+      }
+      const fail = reason => ({ applicable: false, reason, clips: [], sampleRate, totalSamples: n })
+      const L_st = computeLufsCurve(kwPowerSum, hopVoiced, windowSt, hopSamples, n)
+
+      const { clips, subphraseSplits } = detectClips({
+        hopVoiced, L_st, hopSamples, totalSamples: n,
+      })
+
+      if (clips.length < 2) return fail('insufficient_clips')
+
+      const clipLufs      = clips.map(c => computeClipLufs(kwPowerSum, c))
+      const clipDurations = clips.map(c => c.sampleEnd - c.sampleStart)
+      const sampleStarts  = clips.map(c => c.sampleStart)
+      const inClipStd     = weightedStd(clipLufs, clipDurations)
+
+      return {
+        applicable: true,
+        reason: null,
+        clips,
+        clipLufs,
+        clipDurations,
+        sampleStarts,
+        inClipStd,
+        subphraseSplits,
+        sampleRate,
+        totalSamples: n,
+        noiseFloorDbfs: Number.isFinite(noiseFloorDbfs) ? noiseFloorDbfs : -60,
+        audioPowerSum: audio ? new BlockPowerSum(audio) : audioPowerSum,
+      }
+    },
   }
+}
+
+/** Average the channels down to one, which is what the analysis measures. */
+export function monoMixdown(channelData) {
+  if (channelData.length === 1) return channelData[0]
+  const n = channelData[0].length
+  const mono = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    let sum = 0
+    for (let c = 0; c < channelData.length; c++) sum += channelData[c][i]
+    mono[i] = sum / channelData.length
+  }
+  return mono
 }
 
 // ── Phase 2: solve (config dependent, runs on every knob move) ───────────────

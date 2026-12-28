@@ -47,6 +47,6 @@ test('only real keys are looked up', async () => {
 test('the tool pages turn away what the editor cannot open', () => {
   // The drop zone uses the editor's own list, so the two cannot disagree.
   for (const f of SUPPORTED_FORMATS) assert.ok(isSupportedFormat(audio(`a.${f}`)), f)
-  assert.ok(!isSupportedFormat(audio('a.aiff')), 'AIFF is not decoded by the editor')
+  assert.ok(!isSupportedFormat(audio('a.aifc')), 'only .aiff and .aif are offered')
   assert.ok(!isSupportedFormat(audio('notes.txt')))
 })

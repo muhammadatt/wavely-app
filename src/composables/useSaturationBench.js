@@ -1,3 +1,4 @@
+import { whenRegionSteps } from '../audio/regionAudio.js'
 import { computed, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
@@ -10,7 +11,7 @@ import {
 } from '../audio/effects/saturationBench.js'
 import { addLayer as addLayerTo, removeLayer as removeLayerFrom } from '../audio/saturationBenchParams.js'
 import {
-  measureBandSpectrum, bandRefPeakDb, voicingOffsetDb,
+  bandSpectrumSteps, bandRefPeakDb, voicingOffsetDb,
 } from '../audio/saturationBenchAnalysis.js'
 import { SAT_DEFAULT_REF_PEAK_DB } from '../audio/saturationBenchProcessor.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
@@ -93,10 +94,16 @@ const copies = pluginCopies((copy, life) => {
       const end = totalDuration.value
       if (!(end > 0)) return
       measuredFor = key
-      sbSpectrum.value = measureBandSpectrum(
-        segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels,
-      )
-      pushAll()
+      const { sampleRate, channels } = state.currentFile
+      // Done at once when the file's audio is in memory; otherwise a promise,
+      // which an apply awaits and a preview lets land when it lands.
+      return whenRegionSteps(segments, 0, end, () => bandSpectrumSteps(segments, 0, end, sampleRate, channels), (spectrum) => {
+        sbSpectrum.value = spectrum
+        pushAll()
+      }, {
+        current: () => !own || state.segments === segments,
+        failed: () => { if (measuredFor === key) measuredFor = null },
+      })
     }
 
     function startMeters(chain) {
@@ -221,7 +228,7 @@ const copies = pluginCopies((copy, life) => {
 
     /** What apply re-measures first, so it renders with exact rather than live values. */
     async function prepareApply(segments = state.segments) {
-      refreshSpectrum(segments)
+      await refreshSpectrum(segments)
     }
 
     /** Render [start, end) of `segments` with the current settings, uncommitted. */

@@ -107,6 +107,7 @@ function parseAiff(view, isAifc) {
     if (id === 'COMM') {
       const body = offset + 8
       const channels = view.getUint16(body, false)
+      const frames = view.getUint32(body + 2, false)
       const bitDepth = view.getUint16(body + 6, false)
       const sampleRate = Math.round(readExtended(view, body + 8))
       const compression = isAifc && size >= 22 ? fourCC(view, body + 18) : 'NONE'
@@ -114,6 +115,9 @@ function parseAiff(view, isAifc) {
       return {
         container: 'aiff', lossy: false,
         bitDepth: float ? 32 : bitDepth, float, sampleRate, channels,
+        // The browser's audio element cannot tell an AIFF's length (Chrome and
+        // Firefox do not play it), so the import's size check takes it from here.
+        ...(frames > 0 && sampleRate > 0 ? { durationSec: frames / sampleRate } : {}),
       }
     }
     offset += 8 + size + (size & 1)
@@ -155,7 +159,7 @@ const MP3_KBPS = {
 const MP3_RATES = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] }
 
 /** A Layer III frame header at `i`: its fields, or null if this is not one. */
-function mp3Header(view, i) {
+export function mp3Header(view, i) {
   if (i + 4 > view.byteLength) return null
   const b1 = view.getUint8(i + 1), b2 = view.getUint8(i + 2), b3 = view.getUint8(i + 3)
   if (view.getUint8(i) !== 0xff || (b1 & 0xe0) !== 0xe0) return null

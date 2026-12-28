@@ -1,3 +1,4 @@
+import { isRenderedSource, discardRendered, holdRendered } from '../audio/renderedSource.js'
 import { reactive } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { usePluginChain } from './usePluginChain.js'
@@ -7,8 +8,8 @@ import { useAuth } from './useAuth.js'
 import { AUTH_ENABLED, SUPABASE_URL, SUPABASE_KEY } from '../auth/config.js'
 import { getSupabase } from '../auth/supabaseClient.js'
 import { createShareApi } from '../api/shares.js'
-import { renderRegionToBuffer } from '../audio/processing.js'
-import { getTimelineDuration } from '../audio/operations.js'
+import { readRegion } from '../audio/regionAudio.js'
+import { audioSegment, getTimelineDuration } from '../audio/operations.js'
 import { encodeInWorker } from '../audio/export.js'
 import {
   SHARE_MAX_SECONDS, SHARE_MP3_BITRATE, cleanShareText, cleanSharerName, defaultShareTitle,
@@ -132,14 +133,26 @@ export function useShareListen() {
     state.busy = true
     state.error = ''
     state.made = null
+    // Its streamed render is nobody's processing: an apply ending on another file must not sweep it.
+    const releaseRendered = holdRendered()
     try {
       state.stage = 'render'
-      const dry = renderRegionToBuffer(editor.segments, start, end, rate, channels)
+      const dry = await readRegion(editor.segments, start, end, rate, channels)
       const rendered = await chain.renderLive(start, end, { check: () => pin.check() })
       pin.check()
       const n = Math.min(dry[0].length, rendered.length)
       const off = dry.map(ch => ch.slice(0, n))
-      const on = Array.from({ length: channels }, (_, c) => rendered.getChannelData(Math.min(c, rendered.numberOfChannels - 1)).slice(0, n))
+      // A streamed render (a small memory budget) is on disk: a share is ten
+      // minutes at most, so it is read back whole.
+      let on
+      if (isRenderedSource(rendered)) {
+        try {
+          const wet = await readRegion([audioSegment({ bufferId: rendered.id, duration: rendered.duration })], 0, rendered.duration, rate, rendered.numberOfChannels)
+          on = Array.from({ length: channels }, (_, c) => wet[Math.min(c, wet.length - 1)].slice(0, n))
+        } finally {
+          discardRendered(rendered)
+        }
+      } else on = Array.from({ length: channels }, (_, c) => rendered.getChannelData(Math.min(c, rendered.numberOfChannels - 1)).slice(0, n))
       const levelDb = { off: gatedRmsDb(off, rate), on: gatedRmsDb(on, rate) }
 
       state.stage = 'encode'
@@ -168,6 +181,7 @@ export function useShareListen() {
       state.error = err instanceof DocumentSwitchedError ? err.message : (err?.message || 'The share could not be made')
       return null
     } finally {
+      releaseRendered()
       state.busy = false
       state.stage = ''
     }

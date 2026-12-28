@@ -10,6 +10,7 @@ import {
   applyDenoiserRegion, learnNoiseProfileRegion, NOISE_PROFILE_MAX_S, renderRegionToBuffer,
 } from '../audio/processing.js'
 import { voiceProfileSpans } from '../audio/analysisWindow.js'
+import { readRegion, withSpansAudio } from '../audio/regionAudio.js'
 import { getEffectChain } from '../audio/effectChain.js'
 import { denoiserEffect as soloDenoiserEffect, DENOISER_DEFAULTS, toKernelParams as toDenoiserKernelParams } from '../audio/effects/denoiser.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
@@ -580,6 +581,7 @@ const copies = pluginCopies((copy, life) => {
               pin.check()
               return renderUpstream(
                 effect.id, segments, a, b,
+                segs => renderRegionToBuffer(segs, a, b, sampleRate, channels),
                 (k, m, label) => { learningStep.value = n > 1 ? `${label} · ${i + 1}/${n}` : label },
               )
             },
@@ -814,17 +816,20 @@ const copies = pluginCopies((copy, life) => {
           const { sampleRate, channels } = file
           const parts = []
           for (const sp of spans) {
-            let segs = segments
             if (upstreamDefs(effect.id).length > 0) {
+              let part
               try {
-                segs = await renderUpstream(effect.id, segments, sp.start, sp.end)
+                part = await renderUpstream(effect.id, segments, sp.start, sp.end,
+                  segs => renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels))
               } catch (err) {
                 if (my === seq) console.error('Room decay sample through the chain failed:', err)
                 return false
               }
               if (my !== seq) return false
+              parts.push(part)
+            } else {
+              parts.push(await readRegion(segments, sp.start, sp.end, sampleRate, channels))
             }
-            parts.push(renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels))
           }
           const mono = monoOf(parts)
           decayKey = key
@@ -881,16 +886,30 @@ const copies = pluginCopies((copy, life) => {
             const { sampleRate, channels } = file
             let parts
             if (upstreamDefs(effect.id).length === 0) {
-              parts = spans.map(sp => renderRegionToBuffer(segments, sp.start, sp.end, sampleRate, channels))
+              try {
+                // At once when the audio is in memory; a wait when it is on disk.
+                parts = await withSpansAudio(segments, spans.map(sp => [sp.start, sp.end]),
+                  () => spans.map(sp => renderRegionToBuffer(segments, sp.start, sp.end, sampleRate, channels)))
+              } catch (err) {
+                if (my !== seq) return
+                console.error('Voice-loss sample could not be read:', err)
+                voiceLoss.value = null
+                voiceLossBusy.value = false
+                return
+              }
+              if (my !== seq) return
             } else {
               parts = []
               try {
                 for (const sp of spans) {
-                  const segs = await renderUpstream(effect.id, segments, sp.start, sp.end)
+                  const part = await renderUpstream(
+                    effect.id, segments, sp.start, sp.end,
+                    segs => renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels),
+                  )
                   // Superseded (a setting, the region, the file or a slot ahead
                   // moved): the newer call renders its own.
                   if (my !== seq) return
-                  parts.push(renderRegionToBuffer(segs, sp.start, sp.end, sampleRate, channels))
+                  parts.push(part)
                 }
               } catch (err) {
                 if (my !== seq) return

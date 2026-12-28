@@ -6,6 +6,7 @@ import { useEditorState } from './useEditorState.js'
 import { PRESETS } from '../audio/presets.js'
 import { computePeakCache } from '../audio/processing.js'
 import { getTimelineDuration } from '../audio/operations.js'
+import { discardRendered } from '../audio/renderedSource.js'
 
 /**
  * Replace the whole of `docId`'s timeline with the decoded result as one undo
@@ -14,7 +15,9 @@ import { getTimelineDuration } from '../audio/operations.js'
  *
  * @param {object} o
  * @param {string} o.docId
- * @param {AudioBuffer} o.audioBuffer   the decoded result
+ * @param {AudioBuffer|object} o.audioBuffer  the decoded result: an AudioBuffer, or a
+ *                                      rendered source for one too long to hold
+ *                                      (serverResult.js)
  * @param {object} o.report             the server's processing report
  * @param {string} o.preset             preset id, for the undo label
  * @param {object|null} [o.selection]   what was selected when the job started
@@ -22,7 +25,10 @@ import { getTimelineDuration } from '../audio/operations.js'
 export async function commitMasteringResult({ docId, audioBuffer, report, preset, selection = null }) {
   const { appState, getDocument, replaceRegion, setPeakCache, setProcessingReport, showToast } = useEditorState()
   const doc = getDocument(docId)
-  if (!doc) return false
+  if (!doc) {
+    discardRendered(audioBuffer)
+    return false
+  }
 
   const dur = getTimelineDuration(doc.segments)
   const bufferId = replaceRegion(

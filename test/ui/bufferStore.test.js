@@ -35,14 +35,14 @@ test('put, has, meta and delete keep the counters in step', () => {
   assert.deepEqual(seen, [800, 1000])
   assert.equal(store.stats.count, 2)
   assert.deepEqual(store.ids(), ['a', 'b'])
-  assert.equal(store.resident('a'), a)
+  assert.equal(store.buffer('a'), a)
 
   assert.deepEqual(store.meta('a'), {
     id: 'a', sampleRate: 48000, channels: 2, length: 100, bytes: 800,
     resident: true, onDisk: false, lost: false, pins: 0, hot: false,
   })
   assert.equal(store.meta('missing'), null)
-  assert.equal(store.resident('missing'), undefined)
+  assert.equal(store.buffer('missing'), undefined)
 
   store.put('a', fakeBuffer(10)) // replaced by a smaller buffer
   assert.equal(store.stats.residentBytes, 240)
@@ -69,7 +69,7 @@ test('read returns the asked samples of one channel', async () => {
   assert.deepEqual([...got], [...Float32Array.from([1.010, 1.011, 1.012, 1.013])])
   // A copy, not a view of the buffer's own samples.
   got[0] = 99
-  assert.notEqual(store.resident('a').getChannelData(1)[10], 99)
+  assert.notEqual(store.buffer('a').getChannelData(1)[10], 99)
 })
 
 test('read pads with zeros outside the buffer and fills a given array', async () => {
@@ -108,7 +108,7 @@ test('with no disk, residency calls resolve and nothing leaves memory', async ()
   await store.ensureResident(['a'])
   await store.persist('a')
   await store.evict(['a'])
-  assert.equal(store.resident('a'), a)
+  assert.equal(store.buffer('a'), a)
   assert.equal(store.meta('a').resident, true)
   assert.equal(store.meta('a').onDisk, false)
   assert.deepEqual(evicted, [])
@@ -171,7 +171,7 @@ test('the editor pool is the store: documents add to it and closing releases it'
   const id = doc.bufferId
   assert.ok(id)
 
-  assert.equal(editor.bufferStore.resident(id), buffer)
+  assert.equal(editor.bufferStore.buffer(id), buffer)
   assert.equal(editor.bufferPool.get(id), buffer)
   assert.equal(editor.getBuffer(id), buffer)
   assert.equal(editor.bufferPool.has(id), true)

@@ -19,6 +19,7 @@ import { useTryOut } from './composables/useTryOut.js'
 import { useSessionAutosave } from './composables/useSessionAutosave.js'
 import { useServerJobs } from './composables/useServerJobs.js'
 import ServerJobsNotice from './components/ServerJobsNotice.vue'
+import ImportNotice from './components/ImportNotice.vue'
 import SharedLinkNotice from './components/SharedLinkNotice.vue'
 import OfferNotice from './components/OfferNotice.vue'
 import ShareDialog from './components/ShareDialog.vue'
@@ -121,6 +122,7 @@ useBilling().start().then(result => {
   <UpgradeDialog v-if="authState.upgradeFor" />
   <AuthDialog v-if="authState.dialog" />
   <ServerJobsNotice />
+  <ImportNotice />
   <SharedLinkNotice />
   <OfferNotice />
   <ShareDialog />

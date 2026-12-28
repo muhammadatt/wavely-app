@@ -15,6 +15,7 @@ import {
   holdsUnwritableWork,
   worthKeeping} from '../../src/audio/sessionSnapshot.js'
 import { useEditorState } from '../../src/composables/useEditorState.js'
+import { namedSource } from '../helpers/sources.js'
 
 const buf = (duration = 4) => ({ duration, sampleRate: 1000, numberOfChannels: 1, length: duration * 1000 })
 
@@ -25,9 +26,9 @@ function doc({ revision = 2, savedRevision = 1, segments } = {}) {
     selection: { start: 1, end: 2 }, playhead: 1.5,
     selectedPreset: 'acx_audiobook', selectedOutputProfile: 'acx',
     segments: segments ?? [
-      { id: 's1', sourceBuffer: buf(), sourceBufferId: 'A', sourceStart: 0, sourceEnd: 2, outputStart: 0 },
-      { id: 's2', sourceBuffer: null, duration: 0.5, outputStart: 2 },
-      { id: 's3', sourceBuffer: buf(), sourceBufferId: 'B', sourceStart: 1, sourceEnd: 3, outputStart: 2.5 },
+      { id: 's1', sourceBufferId: namedSource('A', buf()), sourceStart: 0, sourceEnd: 2, outputStart: 0 },
+      { id: 's2', sourceBufferId: null, duration: 0.5, outputStart: 2 },
+      { id: 's3', sourceBufferId: namedSource('B', buf()), sourceStart: 1, sourceEnd: 3, outputStart: 2.5 },
     ],
   }
 }
@@ -65,8 +66,10 @@ test('restoring puts the buffers back and clamps an edge a re-decode shortened',
   const A = buf(4)
   const B = buf(2.999)
   const segs = restoreSegments(s, new Map([['A', A], ['B', B]]))
-  assert.equal(segs[0].sourceBuffer, A)
-  assert.equal(segs[1].sourceBuffer, null)
+  assert.equal(segs[0].sourceBufferId, 'A')
+  assert.equal('sourceBuffer' in segs[0], false)
+  assert.equal(segs[1].sourceBufferId, null)
+  assert.equal(segs[1].duration, 0.5)
   assert.equal(segs[2].sourceEnd, 2.999)
   assert.throws(() => restoreSegments(s, new Map([['A', A]])), /missing buffer B/)
 })

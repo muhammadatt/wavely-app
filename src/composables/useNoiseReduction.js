@@ -2,8 +2,10 @@ import { computed, reactive, ref } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useEntitlements } from './useEntitlements.js'
 import { useWindows } from './useWindows.js'
-import { computePeakCache, renderRegionToBuffer } from '../audio/processing.js'
+import { computePeakCache } from '../audio/processing.js'
+import { readRegion } from '../audio/regionAudio.js'
 import { denoiseRegion } from '../api/noiseReduction.js'
+import { blendDenoisedStream } from '../audio/streamedDenoise.js'
 import { useServerJobs } from './useServerJobs.js'
 import { timelineKey } from '../audio/serverJobRecord.js'
 import {
@@ -215,6 +217,7 @@ export function useNoiseReduction() {
     })
     try {
       let wet
+      let wetBlob = null   // a selection too long to hold: the result, still a file
       if (reuse) {
         wet = reuse.wet
       } else {
@@ -227,25 +230,33 @@ export function useNoiseReduction() {
         })
         if (!out || cancelled()) return false
         wet = out.wet
+        wetBlob = out.wetBlob ?? null
       }
       pin.check()
       if (state.revision !== revision) {
         showToast('Audio changed during noise reduction — try again')
         return false
       }
-      held = end - start <= HOLD_MAX_SECONDS
+      held = wet && end - start <= HOLD_MAX_SECONDS
         ? { docId: pin.docId, revision, start, end, paramsKey, sampleRate, wet }
         : null
 
       showStage(r, 'apply')
-      const dry = renderRegionToBuffer(state.segments, start, end, sampleRate, channels)
-      const blended = blendDryWet(dry, wet, settings.mix)
-      const buffer = getAudioContext().createBuffer(blended.length, blended[0].length, sampleRate)
-      blended.forEach((d, ch) => buffer.copyToChannel(d, ch))
+      let buffer
+      if (wetBlob) {
+        // Blended a window at a time and written to disk as it goes.
+        buffer = await blendDenoisedStream(state.segments, start, end, sampleRate, channels, wetBlob, settings.mix)
+      } else {
+        const dry = await readRegion(state.segments, start, end, sampleRate, channels)
+        const blended = blendDryWet(dry, wet, settings.mix)
+        buffer = getAudioContext().createBuffer(blended.length, blended[0].length, sampleRate)
+        blended.forEach((d, ch) => buffer.copyToChannel(d, ch))
+      }
       // The peak cache is the last await, so it runs BEFORE the commit and
       // everything is re-checked after it: a Cancel, a tab switch or an edit
       // landing while it computes must commit nothing (and say nothing).
       const cache = await computePeakCache(buffer, 256)
+      // (A streamed result that is not committed is swept once nothing is processing.)
       if (cancelled()) return false
       pin.check()
       if (state.revision !== revision) {

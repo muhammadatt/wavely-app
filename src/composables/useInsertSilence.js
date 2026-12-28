@@ -1,3 +1,4 @@
+import { afterAudio } from '../audio/regionAudio.js'
 import { computed, ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
 
@@ -28,15 +29,19 @@ export function useInsertSilence() {
   function apply() {
     if (!hasFile.value || !lengthValid.value) return false
     const at = { playhead: state.playhead, start: 0, end: totalDuration.value }[place.value]
-    if (!performInsertSilence(at, lengthS.value)) return false
-    if (place.value !== 'playhead') {
-      // The new pause may be off screen; the playhead goes to it and it is shown.
-      setPlayhead(at)
-      window.dispatchEvent(new CustomEvent('wavely:reveal-time', { detail: { time: at } }))
-    }
-    const where = SILENCE_PLACES.find(p => p.id === place.value).toast
-    showToast(`Added ${lengthS.value} s of silence ${where}`)
-    return true
+    const where = place.value
+    const length = lengthS.value
+    // Usually done at once; a promise when the audio at that point had to load.
+    return afterAudio(performInsertSilence(at, length), (ok) => {
+      if (!ok) return false
+      if (where !== 'playhead') {
+        // The new pause may be off screen; the playhead goes to it and it is shown.
+        setPlayhead(at)
+        window.dispatchEvent(new CustomEvent('wavely:reveal-time', { detail: { time: at } }))
+      }
+      showToast(`Added ${length} s of silence ${SILENCE_PLACES.find(p => p.id === where).toast}`)
+      return true
+    })
   }
 
   return { lengthS, place, hasFile, lengthValid, canApply, apply }

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useEditorState } from '../composables/useEditorState.js'
 import { renderRegionToBuffer } from '../audio/processing.js'
+import { readIfLoaded } from '../audio/regionAudio.js'
 import {
   LOUPE_SIZE_PX, loupeColumns, loupeGain, loupePosition, loupeWindow,
 } from '../audio/selectionLoupe.js'
@@ -81,7 +82,11 @@ function draw() {
   ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(SIZE, mid); ctx.stroke()
 
   if (to > from && x1 - x0 >= 1) {
-    const [samples] = renderRegionToBuffer(state.segments, from, to, file.sampleRate, 1)
+    // An edge dragged far from where it was may be over audio on disk: the
+    // loupe draws without a waveform until it is in, then draws again.
+    const rendered = readIfLoaded(state.segments, from, to,
+      () => renderRegionToBuffer(state.segments, from, to, file.sampleRate, 1), draw)
+    const samples = rendered ? rendered[0] : new Float32Array(0)
     const cols = Math.max(1, Math.round(x1 - x0))
     const peaks = loupeColumns(samples, cols)
     // Scaled to what is in view (loupeGain), so quiet gaps show their detail.

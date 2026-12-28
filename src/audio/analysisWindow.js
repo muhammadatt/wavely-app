@@ -1,4 +1,6 @@
-import { getSegmentDuration, sourceChannelData } from './operations.js'
+import { getSegmentDuration } from './operations.js'
+import { forEachRun, isSilence } from './sources.js'
+import { runSteps } from './regionAudio.js'
 import {
   ALIGN_BLOCK_MS, alignDbForRms, gatedRmsFromBlocks,
 } from './dsp/inputAlign.js'
@@ -187,12 +189,24 @@ export function voiceProfileExcerpt(channels, sampleRate) {
  * "no ceiling to set".
  */
 export function regionPeakDb(segments, start, end, sampleRate, channels) {
+  return runSteps(regionPeakSteps(segments, start, end, sampleRate, channels))
+}
+
+/** Seconds of timeline a whole-file measurement reads between yields (regionAudio.js, STEP READERS). */
+export const MEASURE_STEP_S = 10
+
+/**
+ * `regionPeakDb` as a step reader: the same walk, each segment's samples
+ * taken a stretch at a time, the stretch's span yielded before it is read.
+ */
+export function* regionPeakSteps(segments, start, end, sampleRate, channels) {
   let peak = 0
+  const stretch = Math.max(1, Math.round(MEASURE_STEP_S * sampleRate))
   for (const seg of segments) {
     const dur = getSegmentDuration(seg)
     const segEnd = seg.outputStart + dur
     if (segEnd <= start || seg.outputStart >= end) continue
-    if (seg.sourceBuffer === null) continue // silence
+    if (isSilence(seg)) continue // silence
 
     const overlapStart = Math.max(start, seg.outputStart)
     const overlapEnd = Math.min(end, segEnd)
@@ -200,13 +214,17 @@ export function regionPeakDb(segments, start, end, sampleRate, channels) {
     const sourceSampleStart = Math.floor(sourceOffset * sampleRate)
     const copySamples = Math.floor((overlapEnd - overlapStart) * sampleRate)
 
-    for (let ch = 0; ch < channels; ch++) {
-      const srcData = sourceChannelData(seg.sourceBuffer, ch)
-      const n = Math.min(copySamples, srcData.length - sourceSampleStart)
-      for (let i = 0; i < n; i++) {
-        const v = srcData[sourceSampleStart + i]
-        const a = v < 0 ? -v : v
-        if (a > peak) peak = a
+    for (let at = 0; at < copySamples; at += stretch) {
+      const n = Math.min(stretch, copySamples - at)
+      yield [[overlapStart + at / sampleRate, overlapStart + (at + n) / sampleRate]]
+      for (let ch = 0; ch < channels; ch++) {
+        forEachRun(seg.sourceBufferId, ch, sourceSampleStart + at, sourceSampleStart + at + n, (data, from, to) => {
+          for (let i = from; i < to; i++) {
+            const v = data[i]
+            const a = v < 0 ? -v : v
+            if (a > peak) peak = a
+          }
+        })
       }
     }
   }
@@ -235,6 +253,11 @@ export function regionPeakDb(segments, start, end, sampleRate, channels) {
  * Returns 0 for an empty or silent region, which is "no offset", not "unknown".
  */
 export function regionAlignDb(segments, start, end, sampleRate, channels) {
+  return runSteps(regionAlignSteps(segments, start, end, sampleRate, channels))
+}
+
+/** `regionAlignDb` as a step reader: a stretch of blocks yielded, then measured. */
+export function* regionAlignSteps(segments, start, end, sampleRate, channels) {
   const full = Math.max(1, Math.round(sampleRate * ALIGN_BLOCK_MS / 1000))
   const total = Math.floor((end - start) * sampleRate)
   if (total < 1) return 0
@@ -256,7 +279,11 @@ export function regionAlignDb(segments, start, end, sampleRate, channels) {
   // adding each channel's energy independently as an earlier version did.
   const mono = new Float64Array(block)
 
+  const perStep = Math.max(1, Math.round(MEASURE_STEP_S * sampleRate / block))
   for (let b = 0; b < nBlocks; b++) {
+    if (b % perStep === 0) {
+      yield [[start + (b * block) / sampleRate, start + (Math.min(nBlocks, b + perStep) * block) / sampleRate]]
+    }
     mono.fill(0)
     const blockStart = b * block
     const blockEnd = blockStart + block
@@ -268,7 +295,7 @@ export function regionAlignDb(segments, start, end, sampleRate, channels) {
       const dur = getSegmentDuration(seg)
       const segEnd = seg.outputStart + dur
       if (segEnd <= tStart || seg.outputStart >= tEnd) continue
-      if (seg.sourceBuffer === null) continue // silence: contributes zero
+      if (isSilence(seg)) continue // silence: contributes zero
 
       const overlapStart = Math.max(tStart, seg.outputStart)
       const overlapEnd = Math.min(tEnd, segEnd)
@@ -279,13 +306,14 @@ export function regionAlignDb(segments, start, end, sampleRate, channels) {
       const outBase = Math.floor((overlapStart - start) * sampleRate) - blockStart
 
       for (let ch = 0; ch < channels; ch++) {
-        const srcData = sourceChannelData(seg.sourceBuffer, ch)
-        const n = Math.min(copySamples, srcData.length - sourceSampleStart)
-        for (let i = 0; i < n; i++) {
-          const at = outBase + i
-          if (at < 0 || at >= block) continue
-          mono[at] += srcData[sourceSampleStart + i]
-        }
+        forEachRun(seg.sourceBufferId, ch, sourceSampleStart, sourceSampleStart + copySamples, (data, from, to, srcAt) => {
+          const shift = outBase + (srcAt - sourceSampleStart) - from
+          for (let i = from; i < to; i++) {
+            const at = shift + i
+            if (at < 0 || at >= block) continue
+            mono[at] += data[i]
+          }
+        })
       }
     }
 

@@ -6,6 +6,7 @@
  * and Trim dispatch the registry's operations, as the rail and the right-click
  * menu do.
  */
+import { afterAudio } from '../audio/regionAudio.js'
 import { computed, ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { useOperationDispatch } from './useOperationDispatch.js'
@@ -41,12 +42,12 @@ export function useSelectionActions() {
 
   function cut() {
     if (!hasSelection.value) return
-    if (performCut()) showToast('Cut to clipboard')
+    afterAudio(performCut(), ok => ok && showToast('Cut to clipboard'))
   }
 
   function paste() {
     if (!hasClipboard.value) return
-    if (performPaste(state.playhead)) showToast('Pasted at playhead')
+    afterAudio(performPaste(state.playhead), ok => ok && showToast('Pasted at playhead'))
   }
 
   function silence() {

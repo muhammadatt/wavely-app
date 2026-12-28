@@ -12,7 +12,8 @@ export function useRegionFlip() {
     const out = await applyToRegion({
       what, label, busy, failed, start, end,
       smoothEdges: true,
-      render: async r => ({ buffer: render(r.segments, r.start, r.end, r.ctx, r.sampleRate, r.channels) }),
+      // The render is a promise when part of the region had to load from disk.
+      render: async r => ({ buffer: await render(r.segments, r.start, r.end, r.ctx, r.sampleRate, r.channels) }),
     })
     if (out) showToast(toast)
     return !!out

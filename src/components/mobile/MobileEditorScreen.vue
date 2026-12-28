@@ -15,7 +15,6 @@ import MobileEffectsMenu from './MobileEffectsMenu.vue'
 import MobileFileSheet from './MobileFileSheet.vue'
 import { useMobileSheets } from '../../composables/useMobileSheets.js'
 import EmptyState from '../EmptyState.vue'
-import FileLoading from '../FileLoading.vue'
 import ProcessingOverlay from '../ProcessingOverlay.vue'
 
 /**
@@ -32,7 +31,7 @@ import ProcessingOverlay from '../ProcessingOverlay.vue'
  * Chosen at startup on a phone (ui/formFactor.js); "Use desktop layout" in the
  * ⋯ menu switches back.
  */
-const { state, hasFile, closeRail, loadingDocument } = useEditorState()
+const { state, hasFile, closeRail } = useEditorState()
 const { fileSheetOpen, closeFileSheet, effectsMenuOpen, closeEffectsMenu } = useMobileSheets()
 // One sheet at a time: a tool opening closes the switcher and the menu. A
 // category list with no tool in it (the desktop rail, open when the user
@@ -71,7 +70,6 @@ const { isDragOver, onDragEnter, onDragOver, onDragLeave, onDrop } = useWorkspac
              with nothing selected. -->
         <MobileSelectionBar />
       </template>
-      <FileLoading v-else-if="loadingDocument" :name="loadingDocument.name" class="flex-1 min-h-0" />
       <EmptyState v-else class="flex-1 min-h-0" />
 
       <Transition name="m-sheet">

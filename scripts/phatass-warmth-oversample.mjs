@@ -1,4 +1,13 @@
 import { readFileSync } from 'node:fs'
+import { holdScratchSource } from '../src/audio/sources.js'
+
+/** A segment's audio is named by id (src/audio/sources.js): hold `buffer` and return its id. */
+let sourceSeq = 0
+function sourceOf(buffer) {
+  const id = `script-${++sourceSeq}`
+  holdScratchSource(id, buffer)
+  return id
+}
 const R = new URL('../src/audio/', import.meta.url).href
 const { toKernelParams, PHATASS_DEFAULTS, WARMTH_LAYERS } = await import(R + 'phatassParams.js')
 const { processSaturationBenchBuffer } = await import(R + 'dsp/saturationLayers.js')
@@ -17,7 +26,7 @@ const variants = [['1x', false], ['2x', OS.COMPRESSOR_OVERSAMPLE_2X], ['4x', tru
 const db = v => 10 * Math.log10(v)
 for (const [fname, x] of Object.entries(files)) {
   const T = x.length / SR
-  const seg = [{ outputStart: 0, sourceStart: 0, sourceEnd: T, sourceBuffer: { numberOfChannels: 1, getChannelData: () => x } }]
+  const seg = [{ outputStart: 0, sourceStart: 0, sourceEnd: T, sourceBufferId: sourceOf({ numberOfChannels: 1, getChannelData: () => x }) }]
   const spec = measureBandSpectrum(seg, 0, T, SR, 1)
   const refs = WARMTH_LAYERS.map(l => bandRefPeakDb(spec, l.loHz, l.hiHz))
   for (const warmth of [5, 10]) {

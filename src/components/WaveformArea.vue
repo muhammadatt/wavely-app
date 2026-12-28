@@ -40,7 +40,7 @@ import {
 import { renamingMarkerId, beginMarkerRename, endMarkerRename } from '../composables/markerInlineRename.js'
 
 const {
-  state, appState, peakCaches, peakCacheVersion, setSelection, setPlayhead, totalDuration,
+  state, appState, peakCaches, peakCacheVersion, residentVersion, setSelection, setPlayhead, totalDuration,
   openContextMenu, setMarkerEdgeTime, setMarkerTime, renameMarkerById, deleteMarker, showToast,
 } = useEditorState()
 
@@ -1289,6 +1289,14 @@ watch(() => [silencePreview.active, silences.value, silenceIndex.value], () => d
 // fit scale, which would leave the overlay's selection and playhead painted at
 // the previous scale.
 watch(peakCacheVersion, () => drawAll())
+// Zoomed in past the peak cache the waveform is drawn from samples, which may
+// have been on disk: drawn again when they arrive. Once a frame at most (a
+// long region loading brings in many chunks).
+let residentRedraw = 0
+watch(residentVersion, () => {
+  if (residentRedraw) return
+  residentRedraw = requestAnimationFrame(() => { residentRedraw = 0; drawAll() })
+})
 watch([spectral, spectralScale, spectralBoost], () => { spectralReadout.value = null; drawAll() })
 
 // scrollLeft is always changed by an event handler that already calls drawAll(),

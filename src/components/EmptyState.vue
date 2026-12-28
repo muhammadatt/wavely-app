@@ -173,7 +173,7 @@ function savedAgo(ms) {
         </BaseButton>
 
         <div class="mt-5 flex flex-wrap items-center justify-center gap-1.5">
-          <span v-for="fmt in ['MP3', 'WAV', 'OGG', 'M4A', 'FLAC']" :key="fmt"
+          <span v-for="fmt in ['MP3', 'WAV', 'OGG', 'M4A', 'FLAC', 'AIFF']" :key="fmt"
                 class="text-[10px] font-bold px-2 py-0.5 rounded-[6px]"
                 style="background:rgba(255,255,255,.05);color:rgba(255,255,255,.4);border:1px solid rgba(255,255,255,.08)">
             {{ fmt }}

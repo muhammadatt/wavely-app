@@ -2,6 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { register } from 'node:module'
+import { namedSource } from '../helpers/sources.js'
 
 const HOOKS = `
 const SRC = ${JSON.stringify(new URL('../../src/', import.meta.url).href)}
@@ -38,7 +39,7 @@ class FakeBuffer {
 }
 const ctx = { createBuffer: (n, length) => new FakeBuffer(Array.from({ length: n }, () => new Float32Array(length))) }
 const flat = (n, v) => new Float32Array(n).fill(v)
-const whole = (buffer, id) => [{ id, sourceBuffer: buffer, sourceBufferId: id, sourceStart: 0, sourceEnd: buffer.duration, outputStart: 0 }]
+const whole = (buffer, id) => [{ id, sourceBufferId: namedSource(id, buffer), sourceStart: 0, sourceEnd: buffer.duration, outputStart: 0 }]
 const clipOf = (...channels) => {
   const buffer = new FakeBuffer(channels)
   return { segments: whole(buffer, 'clip'), duration: buffer.duration, channels: channels.length }
@@ -60,7 +61,7 @@ test('a mix inside the file leaves its length alone', async () => {
   const { buffer, peak } = await renderMixPaste(file, 1, clipOf(flat(SR, 0.5)), 0, ctx, SR, 1)
   assert.equal(buffer.length, SR)
   near(peak, 0.75)
-  const out = replaceRegionWithBuffer(file, 1, 2, buffer, 'mix')
+  const out = replaceRegionWithBuffer(file, 1, 2, namedSource('mix', buffer))
   assert.equal(getTimelineDuration(out), 4)
   const [data] = renderRegionToBuffer(out, 0, 4, SR, 1)
   near(data[999], 0.25)
@@ -73,7 +74,7 @@ test('a clip that runs past the end makes the file longer', async () => {
   const file = whole(new FakeBuffer([flat(2 * SR, 0.25)]), 'file')
   const clip = clipOf(flat(SR, 0.5))
   const { buffer } = await renderMixPaste(file, 1.5, clip, 0, ctx, SR, 1)
-  const out = replaceRegionWithBuffer(file, 1.5, 2.5, buffer, 'mix')
+  const out = replaceRegionWithBuffer(file, 1.5, 2.5, namedSource('mix', buffer))
   assert.equal(getTimelineDuration(out), 2.5)
   const [data] = renderRegionToBuffer(out, 0, 2.5, SR, 1)
   near(data[1499], 0.25)
@@ -85,14 +86,14 @@ test('a clip that runs past the end makes the file longer', async () => {
 test('with the playhead at the very end the clip goes on the end', async () => {
   const file = whole(new FakeBuffer([flat(2 * SR, 0.25)]), 'file')
   const { buffer } = await renderMixPaste(file, 2, clipOf(flat(SR, 0.5)), -6.0206, ctx, SR, 1)
-  const out = replaceRegionWithBuffer(file, 2, 3, buffer, 'mix')
+  const out = replaceRegionWithBuffer(file, 2, 3, namedSource('mix', buffer))
   assert.equal(out.length, 2)
   assert.equal(getTimelineDuration(out), 3)
   const [data] = renderRegionToBuffer(out, 0, 3, SR, 1)
   near(data[1999], 0.25)
   near(data[2000], 0.25)
   // An ordinary replace that covers nothing still changes nothing.
-  assert.equal(replaceRegionWithBuffer(file, 0.5, 0.5, buffer, 'x'), file)
+  assert.equal(replaceRegionWithBuffer(file, 0.5, 0.5, namedSource('x', buffer)), file)
 })
 
 test('a stereo clip in a mono file is mixed to mono, and a mono clip plays on both sides', async () => {

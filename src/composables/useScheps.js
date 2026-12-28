@@ -1,3 +1,4 @@
+import { whenRegionSteps } from '../audio/regionAudio.js'
 import { ref, watch } from 'vue'
 import { la2aTuningOverrides } from '../audio/effects/la2aTuning.js'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
@@ -5,7 +6,7 @@ import { useWindows } from './useWindows.js'
 import { registerChainPlugin } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import { applySchepsRegion, computeSchepsTrim, computePeakCache } from '../audio/processing.js'
-import { regionAlignDb } from '../audio/analysisWindow.js'
+import { regionAlignSteps } from '../audio/analysisWindow.js'
 import { getEffectChain } from '../audio/effectChain.js'
 import { schepsEffect as soloSchepsEffect, SCHEPS_DEFAULTS } from '../audio/effects/scheps.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
@@ -248,7 +249,7 @@ const copies = pluginCopies((copy, life) => {
     /**
      * Measure the file's alignment offset for the embedded compressor and push it.
      *
-     * ⚠ THE WHOLE FILE, IGNORING THE SELECTION — see `regionAlignDb`. Scheps
+     * ⚠ THE WHOLE FILE, IGNORING THE SELECTION — see `regionAlignSteps`. Scheps
      * applies to a selection, so this is the one measurement here that is
      * deliberately NOT scoped to it: a per-selection offset would make the
      * embedded cell a different compressor on every selection, and two applies
@@ -267,12 +268,19 @@ const copies = pluginCopies((copy, life) => {
       if (own && alignedFor === key) return // already measured for this exact timeline
       const end = totalDuration.value
       if (!(end > 0)) return
-      const db = regionAlignDb(
-        segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels,
-      )
+      const { sampleRate, channels } = state.currentFile
+      // Recorded now, so a second call while the audio loads measures nothing twice.
+      const before = alignedFor
       alignedFor = key
-      schepsInputAlignDb.value = db
-      pushParam('inputAlignDb', db)
+      // Done at once when the file's audio is in memory; otherwise a promise,
+      // which an apply awaits and a preview lets land when it lands.
+      return whenRegionSteps(segments, 0, end, () => regionAlignSteps(segments, 0, end, sampleRate, channels), (db) => {
+        schepsInputAlignDb.value = db
+        pushParam('inputAlignDb', db)
+      }, {
+        current: () => !own || state.segments === segments,
+        failed: () => { if (alignedFor === key) alignedFor = before },
+      })
     }
 
     /**
@@ -423,7 +431,7 @@ const copies = pluginCopies((copy, life) => {
 
     /** What apply re-measures first, so it renders with exact rather than live values. */
     async function prepareApply(segments = state.segments) {
-      refreshInputAlign(segments)
+      await refreshInputAlign(segments)
     }
 
     /** Render [start, end) of `segments` with the current settings, uncommitted. */

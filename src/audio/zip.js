@@ -26,10 +26,28 @@ const CRC_TABLE = (() => {
   return table
 })()
 
-function crc32(bytes) {
-  let c = 0xffffffff
+function crcFeed(c, bytes) {
   for (let i = 0; i < bytes.length; i++) {
     c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8)
+  }
+  return c
+}
+
+function crc32(bytes) {
+  return (crcFeed(0xffffffff, bytes) ^ 0xffffffff) >>> 0
+}
+
+const CRC_SLICE_BYTES = 8 << 20
+
+/**
+ * The CRC-32 of a Blob, read a slice at a time: for a file kept on disk
+ * because it is too long to hold (a streamed export), which `createZip` then
+ * takes as `{ name, blob, crc }`.
+ */
+export async function blobCrc32(blob) {
+  let c = 0xffffffff
+  for (let at = 0; at < blob.size; at += CRC_SLICE_BYTES) {
+    c = crcFeed(c, new Uint8Array(await blob.slice(at, at + CRC_SLICE_BYTES).arrayBuffer()))
   }
   return (c ^ 0xffffffff) >>> 0
 }
@@ -49,7 +67,9 @@ function dosDateTime(date) {
 
 /**
  * Build a ZIP archive.
- * @param {{ name: string, data: ArrayBuffer|Uint8Array }[]} files
+ * @param {({ name: string, data: ArrayBuffer|Uint8Array } | { name: string, blob: Blob, crc: number })[]} files
+ *   an entry on disk is given as its Blob and its CRC-32 (`blobCrc32`); the
+ *   archive then reads it from disk as it is downloaded
  * @returns {Blob}
  */
 export function createZip(files) {
@@ -62,8 +82,10 @@ export function createZip(files) {
 
   for (const file of files) {
     const nameBytes = encoder.encode(file.name)
-    const data = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data)
-    const crc = crc32(data)
+    const data = file.blob
+      ? { length: file.blob.size, part: file.blob }
+      : file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data)
+    const crc = file.blob ? file.crc : crc32(data)
 
     // Local file header
     const local = new Uint8Array(30 + nameBytes.length)
@@ -82,7 +104,7 @@ export function createZip(files) {
     lv.setUint16(28, 0, true)           // extra field length
     local.set(nameBytes, 30)
 
-    parts.push(local, data)
+    parts.push(local, data.part ?? data)
 
     // Central directory record for this entry
     const cd = new Uint8Array(46 + nameBytes.length)

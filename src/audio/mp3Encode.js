@@ -109,8 +109,26 @@ export function withInfoTag(stream, samples) {
   }
   if (frames === 0) return stream
 
+  const tag = infoTagFrame({
+    header: stream.subarray(0, 4), frames, streamBytes: stream.length, streamCrc: crc16Arc(stream, 0, stream.length), samples,
+  })
+  const out = new Uint8Array(tag.length + stream.length)
+  out.set(tag)
+  out.set(stream, tag.length)
+  return out
+}
+
+/** The length of the tag frame a stream at this bitrate and rate gets, bytes. */
+export function infoTagBytes(bitrate, sampleRate) {
+  return Math.floor(144000 * bitrate / sampleRate)
+}
+
+/**
+ * The tag frame itself, from what a pass over the stream collects: its first
+ * four bytes, its frame count, its length and its CRC-16.
+ */
+export function infoTagFrame({ header, frames, streamBytes, streamCrc, samples }) {
   // The tag frame copies the stream's header with the padding bit cleared.
-  const header = stream.subarray(0, 4)
   const kbps = BITRATES_MPEG1_L3[header[2] >> 4]
   const rate = RATES_MPEG1[(header[2] >> 2) & 3]
   const frameLen = Math.floor(144000 * kbps / rate)
@@ -121,7 +139,7 @@ export function withInfoTag(stream, samples) {
   tag.set(header)
   tag[2] &= ~0x02
   const v = new DataView(tag.buffer)
-  const total = frameLen + stream.length
+  const total = frameLen + streamBytes
 
   let o = xingAt
   for (const c of 'Info') tag[o++] = c.charCodeAt(0)
@@ -140,11 +158,112 @@ export function withInfoTag(stream, samples) {
   tag[lame + 22] = ((ENCODER_DELAY & 0x0f) << 4) | (padding >> 8)
   tag[lame + 23] = padding & 0xff
   v.setUint32(lame + 28, total, false) // music length, tag frame included
-  v.setUint16(lame + 32, crc16Arc(stream, 0, stream.length), false)
+  v.setUint16(lame + 32, streamCrc, false)
   v.setUint16(lame + 34, crc16Arc(tag, 0, lame + 34), false)
+  return tag
+}
 
-  const out = new Uint8Array(total)
-  out.set(tag)
-  out.set(stream, frameLen)
-  return out
+/**
+ * `encodeMp3` for audio that arrives a window at a time (a file too long to
+ * hold in memory): `push` returns the stream's next bytes — the first call's
+ * begin with the tag frame's place, zeros — and `finish()` returns
+ * `{ bytes, header }`: the stream's end, and the tag frame to write over the
+ * file's first bytes. The encoder is fed the same blocks from the first
+ * sample, so joined and patched it is the same file exactly.
+ */
+export async function createMp3Encoder(sampleRate, channels, { bitrate, wasm }) {
+  if (!MP3_SAMPLE_RATES.includes(sampleRate)) throw new Error(`MP3 cannot carry ${sampleRate} Hz`)
+  if (!MP3_BITRATES.includes(bitrate)) throw new Error(`unsupported MP3 bitrate: ${bitrate}`)
+  if (channels !== 1 && channels !== 2) throw new Error('MP3 carries one or two channels')
+
+  const encoder = await createEncoder('audio/mpeg', wasm instanceof URL ? wasm.href : wasm)
+  encoder.configure({ sampleRate, channels, bitrate })
+  const reserve = infoTagBytes(bitrate, sampleRate)
+  const pend = Array.from({ length: channels }, () => new Float32Array(CHUNK))
+  let fill = 0
+  let samples = 0
+  let started = false
+  // What the tag needs of the stream, kept as it goes by.
+  let header = null
+  let streamBytes = 0
+  let streamCrc = 0
+  let frames = 0
+  let nextFrameAt = 0       // stream offset of the next frame's header
+  let counting = true
+  let tail = new Uint8Array(0)   // the stream's last bytes, for a header that straddles two pieces
+
+  function note(piece) {
+    if (!piece.length) return
+    if (!header && streamBytes + piece.length >= 4) {
+      const first = new Uint8Array(4)
+      first.set(tail.subarray(0, Math.min(4, tail.length)))
+      first.set(piece.subarray(0, 4 - Math.min(4, tail.length)), Math.min(4, tail.length))
+      header = first
+    }
+    streamCrc = crc16Arc(piece, 0, piece.length, streamCrc)
+    // Count frames over the bytes seen so far: `joined` starts at stream offset `base`.
+    const base = streamBytes - tail.length
+    const joined = new Uint8Array(tail.length + piece.length)
+    joined.set(tail)
+    joined.set(piece, tail.length)
+    streamBytes += piece.length
+    while (counting && nextFrameAt + 4 <= streamBytes) {
+      const len = mp3FrameLength(joined, nextFrameAt - base)
+      if (!len) { counting = false; break }
+      frames++
+      nextFrameAt += len
+    }
+    tail = joined.slice(Math.max(0, joined.length - 3))
+  }
+
+  function collect(parts) {
+    let size = started ? 0 : reserve
+    for (const p of parts) size += p.length
+    const out = new Uint8Array(size)
+    let at = started ? 0 : reserve
+    started = true
+    for (const p of parts) { out.set(p, at); at += p.length }
+    return out
+  }
+
+  return {
+    reserve,
+    push(channelData) {
+      const len = channelData[0].length
+      const parts = []
+      const take = (piece) => {
+        // The encoder reuses its output buffer between calls: copy before the next.
+        if (piece.length) { const copy = piece.slice(); note(copy); parts.push(copy) }
+      }
+      let at = 0
+      while (at < len) {
+        const n = Math.min(CHUNK - fill, len - at)
+        if (fill === 0 && n === CHUNK) {
+          take(encoder.encode(channelData.map(ch => ch.subarray(at, at + CHUNK))))
+        } else {
+          for (let c = 0; c < channels; c++) pend[c].set(channelData[c].subarray(at, at + n), fill)
+          fill += n
+          if (fill === CHUNK) {
+            take(encoder.encode(pend))
+            fill = 0
+          }
+        }
+        at += n
+      }
+      samples += len
+      return collect(parts)
+    },
+    finish() {
+      const parts = []
+      const take = (piece) => {
+        if (piece.length) { const copy = piece.slice(); note(copy); parts.push(copy) }
+      }
+      if (fill > 0) take(encoder.encode(pend.map(p => p.subarray(0, fill))))
+      take(encoder.finalize())
+      const bytes = collect(parts)
+      // No whole frame (nothing was encoded): no tag, as encodeMp3 writes none.
+      if (!frames || !header) return { bytes, header: null }
+      return { bytes, header: infoTagFrame({ header, frames, streamBytes, streamCrc, samples }) }
+    },
+  }
 }

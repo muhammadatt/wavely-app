@@ -80,3 +80,75 @@ export function averageSpectrum(channelData, sampleRate, fftSize) {
   }
   return { db, peakDb, binWidthHz: sampleRate / fftSize, frames }
 }
+
+/**
+ * `averageSpectrum` for audio that arrives a window at a time (a region too
+ * long to hold): `push` each window's channels in order, `finish()` for the
+ * same result, the same frames in the same order.
+ */
+export function createAverageSpectrum(sampleRate, channelCount, fftSize) {
+  const chans = Math.max(1, channelCount | 0)
+  const bins = fftSize >>> 1
+  const fft = getFFT(fftSize)
+  const win = blackman(fftSize)
+  const hop = fftSize >>> 1
+  const frame = new Float64Array(fftSize)
+  const re = new Float64Array(bins + 1)
+  const im = new Float64Array(bins + 1)
+  const sum = new Float64Array(bins)
+  const max = new Float64Array(bins)
+  const scale = 1 / (fftSize * fftSize)
+  let carry = new Float64Array(0)   // the mono mix from the next frame's start
+  let last = new Float64Array(0)    // the region's last fftSize frames of it
+  let length = 0
+  let frames = 0
+
+  function add(mono, at, n) {
+    for (let i = 0; i < n; i++) frame[i] = mono[at + i] * win[i]
+    for (let i = n; i < fftSize; i++) frame[i] = 0
+    fft.rfft(frame, re, im)
+    for (let k = 0; k < bins; k++) {
+      const p = (re[k] * re[k] + im[k] * im[k]) * scale
+      sum[k] += p
+      if (p > max[k]) max[k] = p
+    }
+    frames++
+  }
+
+  function push(channelData) {
+    const len = channelData?.[0]?.length ?? 0
+    if (!len) return
+    const mono = new Float64Array(carry.length + len)
+    mono.set(carry, 0)
+    for (let i = 0; i < len; i++) {
+      let s = 0
+      for (let c = 0; c < chans; c++) s += (channelData[c] ?? channelData[channelData.length - 1])[i]
+      mono[carry.length + i] = s / chans
+    }
+    length += len
+    let at = 0
+    for (; at + fftSize <= mono.length; at += hop) add(mono, at, fftSize)
+    const fresh = mono.subarray(carry.length)
+    const keep = Math.min(fftSize, last.length + fresh.length)
+    const tail = new Float64Array(keep)
+    const fromOld = keep - Math.min(fresh.length, keep)
+    tail.set(last.subarray(last.length - fromOld), 0)
+    tail.set(fresh.subarray(fresh.length - (keep - fromOld)), fromOld)
+    last = tail
+    carry = mono.slice(at)
+  }
+
+  function finish() {
+    if (length > 0 && length <= fftSize && !frames) add(carry, 0, length)
+    else if (length > fftSize && (length - fftSize) % hop !== 0) add(last, 0, fftSize)
+    const db = new Float32Array(bins)
+    const peakDb = new Float32Array(bins)
+    for (let k = 0; k < bins; k++) {
+      db[k] = 10 * Math.log10(Math.max(FLOOR_POWER, frames ? sum[k] / frames : 0))
+      peakDb[k] = 10 * Math.log10(Math.max(FLOOR_POWER, max[k]))
+    }
+    return { db, peakDb, binWidthHz: sampleRate / fftSize, frames }
+  }
+
+  return { push, finish }
+}

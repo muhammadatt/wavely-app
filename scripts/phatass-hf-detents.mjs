@@ -31,6 +31,15 @@ import { processPhatassBuffer } from '../src/audio/phatassProcessor.js'
 import { measureTapeMakeup } from '../src/audio/phatassTapeMakeup.js'
 import { toKernelParams, HF_PANEL_DETENTS, TAPE_SPEEDS, TAPE_HF_LAW, tapeHfShelfParams } from '../src/audio/phatassParams.js'
 import { getFFT } from '../src/audio/dsp/fft.js'
+import { holdScratchSource } from '../src/audio/sources.js'
+
+/** A segment's audio is named by id (src/audio/sources.js): hold `buffer` and return its id. */
+let sourceSeq = 0
+function sourceOf(buffer) {
+  const id = `script-${++sourceSeq}`
+  holdScratchSource(id, buffer)
+  return id
+}
 
 const FRAME = 1024
 const HOP = 512
@@ -38,7 +47,7 @@ const ACTIVE_BELOW_DB = 30
 const TAPES = [0, 4, 8]
 
 function voiceLevel(x, sr) {
-  const seg = { outputStart: 0, sourceStart: 0, sourceEnd: x.length / sr, sourceBuffer: { getChannelData: () => x, numberOfChannels: 1 } }
+  const seg = { outputStart: 0, sourceStart: 0, sourceEnd: x.length / sr, sourceBufferId: sourceOf({ getChannelData: () => x, numberOfChannels: 1 }) }
   return ALIGN_TARGET_DBFS - regionAlignDb([seg], 0, x.length / sr, sr, 1)
 }
 

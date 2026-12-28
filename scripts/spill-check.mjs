@@ -110,11 +110,10 @@ try {
 
     store.put('a', buffer)
     const persisted = await store.persist('a')
-    const stillThere = store.resident('a') === buffer
+    const stillThere = store.buffer('a') === buffer
     const evicted = await store.evict('a')
-    const stand = store.resident('a')
     let refused = false
-    try { stand.getChannelData(0) } catch (err) { refused = err.name === 'EvictedBufferError' }
+    try { store.buffer('a') } catch (err) { refused = err.name === 'EvictedBufferError' }
 
     const want = kept.get('a')
     const coldReads =
@@ -125,7 +124,7 @@ try {
     const residentAfterReads = store.meta('a').resident
 
     await store.ensureResident('a')
-    const back = store.resident('a')
+    const back = store.buffer('a')
     return {
       persisted, stillThere, evicted, refused, coldReads, residentAfterReads,
       isAudioBuffer: back instanceof AudioBuffer,
@@ -136,7 +135,7 @@ try {
     }
   })
   check(trip.persisted && trip.stillThere, 'persist writes the disk copy and keeps the buffer in memory')
-  check(trip.evicted.join() === 'a' && trip.refused, 'evict leaves a placeholder that refuses samples')
+  check(trip.evicted.join() === 'a' && trip.refused, 'an evicted buffer refuses its samples')
   check(trip.coldReads && trip.residentAfterReads === false, 'ranges read from disk match the original, and nothing is loaded for them')
   check(trip.isAudioBuffer && trip.identical && trip.rate === 48000, 'the loaded AudioBuffer is sample-identical to what was evicted')
   check(trip.events.join() === 'evicted:a,loaded:a', `events: ${trip.events.join()}`)
@@ -217,7 +216,7 @@ try {
         const t1 = performance.now()
         await store.ensureResident(id)
         const t2 = performance.now()
-        const back = store.resident(id)
+        const back = store.buffer(id)
         let ok = gone.length === 1 && back.length === length
         for (let c = 0; c < 2 && ok; c++) {
           const d = back.getChannelData(c)

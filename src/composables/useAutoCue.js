@@ -1,3 +1,4 @@
+import { afterAudio } from '../audio/regionAudio.js'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { requestPlayback } from '../ui/transportBus.js'
@@ -357,12 +358,14 @@ export function useAutoCue() {
       return null
     }
     if (editBlockedByProcessing()) return null
-    const result = performDeleteSpans(
-      silences.value, mark ? 'delete silences and mark' : 'delete silences', { mark })
-    if (!result) return null
-    forgetScan()
-    showToast(`Cut ${result.seconds.toFixed(1)} s from ${result.removed} silence${result.removed === 1 ? '' : 's'}`)
-    return result
+    // Usually done at once; a promise when audio at a cut's edge had to load.
+    return afterAudio(performDeleteSpans(
+      silences.value, mark ? 'delete silences and mark' : 'delete silences', { mark }), (result) => {
+      if (!result) return null
+      forgetScan()
+      showToast(`Cut ${result.seconds.toFixed(1)} s from ${result.removed} silence${result.removed === 1 ? '' : 's'}`)
+      return result
+    })
   }
 
   /**

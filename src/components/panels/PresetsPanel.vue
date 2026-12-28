@@ -11,6 +11,7 @@ import { useEntitlements } from '../../composables/useEntitlements.js'
 import { getTimelineDuration } from '../../audio/operations.js'
 import { useServerJobs } from '../../composables/useServerJobs.js'
 import { commitMasteringResult } from '../../composables/masteringResult.js'
+import { decodeServerResult } from '../../composables/serverResult.js'
 import { timelineKey } from '../../audio/serverJobRecord.js'
 import ProcessingReportPanel from './ProcessingReportPanel.vue'
 import BaseButton from '../ui/BaseButton.vue'
@@ -18,7 +19,7 @@ import Icon from '../ui/Icon.vue'
 
 const {
   state, appState, setPreset, setOutputProfile, showToast,
-  getAudioContext, getDocument,
+  getDocument,
   startProcessing, updateProcessingProgress, updateProcessingStage, endProcessing,
 } = useEditorState()
 const entitlements = useEntitlements()
@@ -224,7 +225,10 @@ async function handleProcess() {
     // into the pool.
     if (!getDocument(docId)) return
 
-    const audioBuffer = await getAudioContext().decodeAudioData(await audioBlob.arrayBuffer())
+    // A long result is decoded to disk a chunk at a time, never in memory whole.
+    const audioBuffer = await decodeServerResult(audioBlob, {
+      name: doc.name, seconds: doc.currentFile.duration, channels: doc.currentFile.channels,
+    })
     await commitMasteringResult({ docId, audioBuffer, report, preset, selection: selectionAtStart })
   } catch (err) {
     console.error('Server processing failed:', err)

@@ -1,8 +1,7 @@
 import { ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
-import { renderTimelineForSave } from '../audio/export.js'
-import { downloadBlob } from '../audio/download.js'
-import { createZip } from '../audio/zip.js'
+import { renderTimelineForSave, downloadRendered, fileBlob, fileSize, disposeFile } from '../audio/export.js'
+import { createZip, blobCrc32 } from '../audio/zip.js'
 import {
   estimatedBytes, totalBytes, formatSize, exportSizeLimit, uniqueNames, exportSettingsFor, encodedZipLimit,
 } from '../audio/exportPlan.js'
@@ -34,7 +33,7 @@ const isExporting = ref(false)
 const exportProgress = ref({ done: 0, total: 0 })
 
 export function useExport() {
-  const { showToast, holdDocumentAudio } = useEditorState()
+  const { showToast } = useEditorState()
 
   /**
    * Render `docs` and deliver them.
@@ -61,22 +60,18 @@ export function useExport() {
         // paints — the timeline render is synchronous and would otherwise
         // freeze the UI solid until every file was done.
         await new Promise(r => setTimeout(r, 0))
-        // One file's audio in memory at a time: a file in another tab is
-        // loaded from disk for its render and let go again after it.
-        let release = () => {}
+        // One file's audio in memory at a time: the render loads what is on
+        // disk and lets it go again when it has read it.
         try {
-          release = await holdDocumentAudio(doc.id, 'export')
           const file = await renderTimelineForSave(
             doc.segments, doc.currentFile.sampleRate, doc.currentFile.channels,
             exportSettingsFor(doc),
           )
-          if (file) rendered.push({ name: names[i], data: file.bytes, mime: file.mime })
+          if (file) rendered.push({ name: names[i], file })
           else failed.push(doc.name)
         } catch (err) {
           console.error(`Failed to render ${doc.name}:`, err)
           failed.push(doc.name)
-        } finally {
-          release()
         }
         exportProgress.value = { done: i + 1, total: docs.length }
       }
@@ -86,20 +81,28 @@ export function useExport() {
         return false
       }
 
+      const files = rendered.map(r => r.file)
       if (rendered.length === 1) {
-        downloadBlob(new Blob([rendered[0].data], { type: rendered[0].mime }), rendered[0].name)
+        downloadRendered(fileBlob(files[0]), rendered[0].name, files)
         showToast(`Exported ${rendered[0].name}`)
       } else {
-        const over = encodedZipLimit(rendered.map(f => ({ name: f.name, size: f.data.byteLength })))
+        const over = encodedZipLimit(rendered.map(r => ({ name: r.name, size: fileSize(r.file) })))
         if (over) {
+          for (const file of files) disposeFile(file)
           showToast(over.message, 6000)
           return false
+        }
+        // A file too long to hold was encoded to disk: the archive names it
+        // there, and is read from disk as it downloads.
+        const entries = []
+        for (const { name, file } of rendered) {
+          entries.push(file.blob ? { name, blob: file.blob, crc: await blobCrc32(file.blob) } : { name, data: file.bytes })
         }
         // Slices name their archive after the file and prefix they came
         // from; a plain multi-file export has no one file to name it after,
         // so it is dated.
         const stamp = new Date().toISOString().slice(0, 10)
-        downloadBlob(createZip(rendered), zipName ?? `wavely-export-${stamp}.zip`)
+        downloadRendered(createZip(entries), zipName ?? `wavely-export-${stamp}.zip`, files)
         showToast(`Exported ${rendered.length} files as a zip`)
       }
 

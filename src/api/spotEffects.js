@@ -14,7 +14,9 @@
  * chain's own Python vocalSaturation stage is untouched.
  */
 
-import { renderRegionToBuffer, floatChannelsToWavBlob } from '../audio/processing.js'
+import { floatChannelsToWavBlob } from '../audio/processing.js'
+import { readRegion } from '../audio/regionAudio.js'
+import { encodeRegionStreamed, disposeFile, UPLOAD_WAV } from '../audio/export.js'
 import { uploadAudio, postWithUpload } from './uploadAudio.js'
 
 /**
@@ -33,10 +35,19 @@ import { uploadAudio, postWithUpload } from './uploadAudio.js'
 export async function runSpotEffect({
   operation, segments, start, end, sampleRate, channels, params = {},
 }) {
-  const channelData = renderRegionToBuffer(segments, start, end, sampleRate, channels)
-  const wavBlob = floatChannelsToWavBlob(channelData, sampleRate, channels)
-
-  const uploadId = await uploadAudio(wavBlob, { filename: 'selection.wav' })
+  // A selection too long to hold is written to disk as the WAV to send. The
+  // result comes back as a Blob either way, never decoded here: a caller
+  // blends or opens it a window at a time (audio/streamedDenoise.js,
+  // composables/serverResult.js).
+  const sent = await encodeRegionStreamed(segments, start, end, sampleRate, channels, UPLOAD_WAV(sampleRate), { why: 'spot effect' })
+  let uploadId
+  try {
+    const wavBlob = sent ? sent.blob
+      : floatChannelsToWavBlob(await readRegion(segments, start, end, sampleRate, channels), sampleRate, channels)
+    uploadId = await uploadAudio(wavBlob, { filename: 'selection.wav' })
+  } finally {
+    disposeFile(sent)
+  }
   const res = await postWithUpload(`/api/spot/${operation}`, {
     uploadId, params: JSON.stringify(params),
   }, 'Spot effect failed')

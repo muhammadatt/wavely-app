@@ -33,7 +33,13 @@ import { pollJob } from '../api/pollJob.js'
 import { fetchJobStatus, downloadJob } from '../api/jobs.js'
 import { denoisedFromBlob } from '../api/noiseReduction.js'
 import { blendDryWet } from '../audio/noiseReductionParams.js'
-import { computePeakCache, renderRegionToBuffer } from '../audio/processing.js'
+import { computePeakCache } from '../audio/processing.js'
+import { regionStreams } from '../audio/regionStream.js'
+import { regionFrameCount } from '../audio/regionRender.js'
+import { blendDenoisedStream } from '../audio/streamedDenoise.js'
+import { isRenderedSource, discardRendered, holdRendered } from '../audio/renderedSource.js'
+import { decodeServerResult, streamServerResult } from './serverResult.js'
+import { readRegion } from '../audio/regionAudio.js'
 import { decodeWav } from '../audio/wavDecode.js'
 import { matchDocument, partitionRecords, resultFileName, timelineKey } from '../audio/serverJobRecord.js'
 
@@ -211,10 +217,9 @@ export function useServerJobs() {
       return
     }
     entry.busy = true
-    // The file may be in another tab with its audio on disk: landing reads it.
-    let release = () => {}
+    // A long result is decoded to disk before it lands: keep it from an apply ending on another file.
+    const releaseRendered = holdRendered()
     try {
-      if (doc) release = await editor.holdDocumentAudio(doc.id, 'server job')
       // Kept once downloaded: the server deletes a result on its first
       // download, so a retry (the file changed meanwhile) must not ask again.
       let blob = downloaded.get(r.jobId)
@@ -230,20 +235,24 @@ export function useServerJobs() {
       console.error('Resumed job could not be applied:', err)
       settleFailed(entry, err)
     } finally {
-      release()
+      releaseRendered()
       entry.busy = false
     }
   }
 
   async function landMastering(editor, entry, blob, doc) {
     const r = entry.record
-    const audioBuffer = await editor.getAudioContext().decodeAudioData(await blob.arrayBuffer())
+    // A long result is decoded to disk a chunk at a time (serverResult.js).
+    const audioBuffer = await decodeServerResult(blob, { name: r.name, seconds: r.end - r.start, channels: r.channels })
     if (doc) {
-      if (timelineKey(doc.segments) !== r.timeline) throw changedMeanwhile(doc.name)
+      if (timelineKey(doc.segments) !== r.timeline) {
+        discardRendered(audioBuffer)
+        throw changedMeanwhile(doc.name)
+      }
       await commitMasteringResult({
         docId: doc.id, audioBuffer, report: entry.report, preset: r.extra?.preset, selection: doc.selection,
       })
-      await editor.setActiveDocument(doc.id)
+      editor.setActiveDocument(doc.id)
       return
     }
     const docId = await openAsNewFile(editor, r, audioBuffer)
@@ -256,7 +265,20 @@ export function useServerJobs() {
     if (doc) {
       const docId = doc.id
       const revision = doc.revision
-      const dry = renderRegionToBuffer(doc.segments, r.start, r.end, r.sampleRate, r.channels)
+      // A selection too long to hold: the result stays a Blob and is blended
+      // a window at a time straight to disk, as the job's own tab would have.
+      if (await regionStreams(regionFrameCount(r.start, r.end, r.sampleRate), r.channels)) {
+        const rendered = await blendDenoisedStream(doc.segments, r.start, r.end, r.sampleRate, r.channels, blob, r.extra?.mix ?? 1)
+        if (editor.getDocument(docId)?.revision !== revision) {
+          discardRendered(rendered)
+          throw changedMeanwhile(doc.name)
+        }
+        editor.replaceRegion(r.start, r.end, rendered, 'noise reduction', docId, doc.selection)
+        editor.setActiveDocument(docId)
+        editor.showToast(`Noise reduced — ${doc.name}. Undo to compare`)
+        return
+      }
+      const dry = await readRegion(doc.segments, r.start, r.end, r.sampleRate, r.channels)
       const wet = await denoisedFromBlob(blob, dry, r.sampleRate)
       const blended = blendDryWet(dry, wet, r.extra?.mix ?? 1)
       const buffer = ctx.createBuffer(blended.length, blended[0].length, r.sampleRate)
@@ -265,11 +287,16 @@ export function useServerJobs() {
       if (editor.getDocument(docId)?.revision !== revision) throw changedMeanwhile(doc.name)
       const bufferId = editor.replaceRegion(r.start, r.end, buffer, 'noise reduction', docId, doc.selection)
       editor.setPeakCache(bufferId, cache)
-      await editor.setActiveDocument(docId)
+      editor.setActiveDocument(docId)
       editor.showToast(`Noise reduced — ${doc.name}. Undo to compare`)
       return
     }
     // No file to blend into: the denoised selection alone, at full mix.
+    const streamed = await streamServerResult(blob, { name: r.name, seconds: r.end - r.start, channels: r.channels })
+    if (streamed) {
+      await openAsNewFile(editor, r, streamed)
+      return
+    }
     const decoded = decodeWav(await blob.arrayBuffer())
     const buffer = ctx.createBuffer(decoded.channels.length, decoded.channels[0].length, decoded.sampleRate)
     decoded.channels.forEach((d, ch) => buffer.copyToChannel(d, ch))
@@ -278,7 +305,10 @@ export function useServerJobs() {
 
   async function openAsNewFile(editor, r, audioBuffer) {
     const name = resultFileName(r.name, r.kind)
-    const { docId, bufferId } = editor.createDocument(name, audioBuffer, { unsaved: true })
+    // A result decoded to disk is in the store already, under its own id.
+    const { docId, bufferId } = isRenderedSource(audioBuffer)
+      ? editor.createDocument(name, null, { unsaved: true, source: audioBuffer })
+      : editor.createDocument(name, audioBuffer, { unsaved: true })
     editor.setPeakCache(bufferId, await computePeakCache(audioBuffer, 256))
     editor.showToast(`${r.name} isn't open as it was sent, so the result opened as ${name}`, 6000)
     return docId

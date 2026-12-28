@@ -1,4 +1,4 @@
-import { reactive, computed, ref, readonly } from 'vue'
+import { reactive, computed, ref, readonly, watch } from 'vue'
 import { v4 as uuidv4 } from 'uuid'
 import {
   audioSegment,
@@ -36,14 +36,20 @@ import {
   replaceSlices,
   MARKER_EPSILON,
 } from '../audio/markers.js'
-import { zeroCrossingNear } from '../audio/zeroCross.js'
+import { zeroCrossingIfLoaded } from '../audio/zeroCross.js'
 import { stopPlayback } from '../audio/playback.js'
 import { getDefaultOutputProfile, isOutputProfileLocked } from '../audio/presets.js'
 import { createAudioContext, onContextStopped, resumeIfStopped } from '../platform/audioSession.js'
-import { memoryBudget } from '../platform/memoryBudget.js'
-import { createBufferStore } from '../platform/bufferStore.js'
-import { swapSegmentBuffers, isEvictedSegment, hotBufferIds as hotIdsOf, documentBufferIds } from '../audio/segmentBuffers.js'
+import { memoryBudget, shouldStreamRegion } from '../platform/memoryBudget.js'
+import { setRegionStreamPolicy } from '../audio/regionStream.js'
+import { setRenderedSourceHost, isRenderedSource, isPendingRendered, adoptRendered, sweepRendered, renderedFromStored } from '../audio/renderedSource.js'
+import { createSourceStore } from '../platform/sourceStore.js'
+import { hotWindows } from '../audio/hotWindows.js'
+import { holdRegionAudio, setAfterLongRead } from '../audio/regionAudio.js'
+import { setSourceStore, sourceInfo, holdChunks, setLostAudioHandler } from '../audio/sources.js'
 import { createResidency } from '../platform/residency.js'
+import { importStreamed, rewriteLostChunks } from '../audio/import/importFile.js'
+import { decodeAudioFile } from '../audio/loader.js'
 import { historyTrim, segmentBufferIds, unreferencedBufferIds } from '../audio/historyBudget.js'
 import { restoreSegments } from '../audio/sessionSnapshot.js'
 import { clipToMono } from '../audio/monoClip.js'
@@ -109,10 +115,8 @@ const appState = reactive({
   activeDocumentId: null,
   // The file a switch is waiting on while its audio loads from disk, else null
   // (setActiveDocument). The active file stays active, and usable, meanwhile.
-  loadingDocumentId: null,
   // 'undo' | 'redo' while the active file waits for that step's audio to load
   // from disk (the step applies when it arrives).
-  historyLoading: null,
 
   // The clipboards (audio/clips.js), newest first, and the id of the one Paste
   // inserts. Deliberately app-level: copying a region in one document and
@@ -142,16 +146,34 @@ const appState = reactive({
   toasts: [],
 })
 
-// Buffer store — every decoded AudioBuffer the editor holds, by buffer id
-// (platform/bufferStore.js; design in docs/disk-backed-audio.md). App-level and
+// Source store — all the decoded audio the editor holds, by buffer (source) id,
+// each source cut into chunks (platform/sourceStore.js over bufferStore.js;
+// design in docs/disk-backed-audio.md and -stage-2.md). App-level and
 // shared across documents; ownership is tracked separately so closing a
 // document can free the buffers no other document still references. It starts
 // in memory only; `residency` (below) gives it a disk once memory runs short.
-const bufferStore = createBufferStore({ hotOnPut: true })
+// DEV BUILDS ONLY: `localStorage['wavely:chunk-frames']` sets the chunk length,
+// so `npm run smoke` and the autosave check run the whole editor on sources cut
+// into many small chunks (a real chunk is 11 s, longer than their clips).
+const devChunkFrames = import.meta.env?.DEV && typeof localStorage !== 'undefined'
+  ? Math.floor(Number(localStorage.getItem('wavely:chunk-frames'))) || undefined
+  : undefined
+// Tests of the editor on many-chunk sources set this before importing the module.
+const chunkFramesOverride = globalThis.__wavelyTestChunkFrames ?? devChunkFrames
+const bufferStore = createSourceStore({ hotOnPut: true, ...(chunkFramesOverride > 0 ? { chunkFrames: chunkFramesOverride } : {}) })
+// Segments name their audio by id; every reader resolves it here (audio/sources.js).
+setSourceStore(bufferStore)
 
-// Read-only view of the store for code that only looks buffers up.
+// Bumped whenever a buffer moves in or out of memory. Nothing in a segment
+// changes then, so a computed that depends on residency reads this.
+const residentVersion = ref(0)
+
+// Read-only view of the store for code that only looks buffers up. `get` is
+// the whole AudioBuffer of a source stored as one chunk: it throws an
+// EvictedBufferError for audio that is out of memory, and for a source in
+// several chunks (read those through audio/sources.js).
 const bufferPool = {
-  get: id => bufferStore.resident(id),
+  get: id => bufferStore.buffer(id),
   has: id => bufferStore.has(id),
   keys: () => bufferStore.ids(),
 }
@@ -168,6 +190,7 @@ const diskBytes = ref(0)
 bufferStore.on('stats', (stats) => {
   poolBytes.value = stats.residentBytes
   diskBytes.value = stats.diskBytes
+  if (stats.diskState !== 'unavailable') diskOpened.value = true
 })
 
 function poolSet(id, buffer) {
@@ -178,6 +201,7 @@ function poolSet(id, buffer) {
 function poolDelete(id) {
   if (!bufferStore.delete(id)) return
   bufferSourceFiles.delete(id)
+  streamedSources.delete(id)
 }
 
 /** Decoded size of a pooled buffer, in memory or not; 0 when unknown. */
@@ -191,6 +215,23 @@ function poolBytesOf(id) {
 // restore. A File from a picker or a drop is backed by the disk, so holding it
 // costs nothing.
 const bufferSourceFiles = new Map()
+
+// Sources opened by the streaming decoders (audio/import): written to disk a
+// chunk at a time and never in memory whole. A lost chunk of one is decoded
+// again the same way, and session autosave restores it the same way, so its
+// samples are the ones first imported.
+const streamedSources = new Set()
+
+// What a streamed import runs on: the decode worker and the buffers its
+// chunks land in. Tests put an in-process worker here (Node has neither).
+let importEnv = {}
+
+/** Replace the streamed import's worker / buffer makers. Returns the previous ones. */
+export function setImportEnv(env) {
+  const prev = importEnv
+  importEnv = env ?? {}
+  return prev
+}
 
 // Peak caches — Map<bufferId, { samplesPerPx, peaks }>
 const peakCaches = new Map()
@@ -239,10 +280,8 @@ let activationSeq = 0
 // are what drive canUndo/canRedo.
 const docHistory = new Map()
 
-// The switch to a file whose audio is loading, and the undo or redo step
-// waiting for its audio. Module state: every useEditorState() caller shares it.
-let pendingSwitch = null
-let pendingStep = null
+/** How far round a join's time an edit reads (the 5 ms crossfade, with room), seconds. */
+const EDIT_REACH_S = 0.05
 
 // Files already told that their undo history was trimmed (see noteHistoryTrim).
 const historyTrimNoticed = new Set()
@@ -389,22 +428,19 @@ function allSegmentLists() {
 }
 
 /**
- * The buffers that must stay in memory right now (docs/disk-backed-audio.md,
- * section 5.1): the active file's timeline with its NEWEST undo and redo
- * step, the CURRENT clipboard, files processing and the file a switch is
- * loading. Older steps, other clipboards and other files may be on disk:
- * undo, redo and choosing a clipboard load what they need first.
+ * What must stay in memory right now (audio/hotWindows.js): a few chunks of
+ * the active file — round its playhead, its selection's edges and its loop —
+ * the edges of the current clipboard, and whole, the audio of any file with
+ * processing in flight. Everything else may be on disk; what reads it loads it
+ * first (audio/regionAudio.js, the playback scheduler).
  */
 function hotBufferIds() {
-  return hotIdsOf({
+  return hotWindows({
     documents: appState.documents,
     activeDocumentId: appState.activeDocumentId,
-    loadingDocumentId: appState.loadingDocumentId,
-    history: docHistory,
     clips: appState.clips,
     clipId: appState.clipId,
-    historyReach: 'newest',
-    clipReach: 'current',
+    shapeOf: id => bufferStore.shape(id),
   })
 }
 
@@ -415,11 +451,15 @@ function hotBufferIds() {
  */
 export const RESIDENT_BUDGET_SHARE = 0.5
 
+// The disk itself, once open: a streamed Save writes its file beside the audio there.
+let audioDisk = null
+
 /** This tab's audio on disk (platform/spillStore.js), opened the first time memory runs short. */
 async function openAudioDisk() {
   if (typeof window === 'undefined') return null
   const { openSpillStore } = await import('../platform/spillStore.js')
   const disk = await openSpillStore({ sessionId: uuidv4() })
+  audioDisk = disk
   if (disk) {
     try {
       const { quota } = await navigator.storage.estimate()
@@ -454,35 +494,23 @@ export function setResidentBudgetBytes(bytes) {
   return prev
 }
 
-/**
- * Bring buffers into memory, whatever it takes. A buffer whose disk copy is
- * gone is decoded again from the file it was opened from when we still hold
- * that file; otherwise this rejects with the store's BufferLostError.
- */
-async function loadBuffers(ids, { signal } = {}) {
-  const wanted = [...ids].filter(id => bufferStore.has(id))
-  for (let attempt = 0; ; attempt++) {
-    residency.syncHot()
-    try {
-      await bufferStore.ensureResident(wanted.filter(id => bufferStore.has(id)), { signal })
-      return
-    } catch (err) {
-      if (err?.name !== 'BufferLostError' || attempt >= wanted.length) throw err
-      if (!(await redecodeLostBuffer(err.bufferId ?? err.id))) throw err
-    }
-  }
-}
-
 async function redecodeLostBuffer(id) {
   const file = bufferSourceFiles.get(id)
   const meta = bufferStore.meta(id)
   if (!file || !meta || !audioContext) return false
+  if (streamedSources.has(id)) {
+    try {
+      return await rewriteLostChunks(file, { store: bufferStore, id, ...importEnv })
+    } catch (err) {
+      console.warn(`Couldn't decode the original of buffer ${id} again:`, err)
+      return false
+    }
+  }
   try {
-    const buffer = await audioContext.decodeAudioData(await file.arrayBuffer())
+    const buffer = await decodeAudioFile(file, audioContext, importEnv)
     if (buffer.length !== meta.length || buffer.numberOfChannels !== meta.channels || buffer.sampleRate !== meta.sampleRate) return false
     if (!bufferStore.has(id)) return false
     poolSet(id, buffer)
-    swapSegmentBuffers(allSegmentLists(), id, buffer)
     return true
   } catch (err) {
     console.warn(`Couldn't decode the original of buffer ${id} again:`, err)
@@ -490,35 +518,100 @@ async function redecodeLostBuffer(id) {
   }
 }
 
+// A streamed render writes its output into the store before anything
+// references it (audio/renderedSource.js); this is how one is deleted.
+setRenderedSourceHost({
+  remove: (id) => {
+    poolDelete(id)
+    peakCaches.delete(id)
+  },
+})
+
 /**
- * Hold buffers in memory for a job that reads their samples across awaits
- * (save, export, a server result landing): pins them, loads what is on disk,
- * and resolves the function that lets them go. Call it in a `finally`.
+ * Dev builds: `localStorage['wavely:stream-apply'] = '1'` streams every
+ * region render, whatever its length, so the path can be driven with short
+ * files (`npm run smoke`, `npm run apply:check`).
  */
-async function holdBuffers(ids, reason, options) {
-  const list = [...ids]
-  const release = bufferStore.pin(list, reason)
+function forceStreamApply() {
   try {
-    await loadBuffers(list, options)
-  } catch (err) {
-    release()
-    throw err
+    return !!import.meta.env?.DEV && globalThis.localStorage?.getItem('wavely:stream-apply') === '1'
+  } catch {
+    return false
   }
-  return release
 }
 
-// ⚠ A SEGMENT HOLDS ITS AudioBuffer, so a buffer the store moves out of memory
-// is freed only when every segment playing it lets go: each gets the store's
-// placeholder (metadata only; reading samples throws EvictedBufferError), and
-// the real buffer back when it is loaded. Segments made in between copy the
-// reference of the one they came from, so they are swapped with the rest.
-// A list an operation still holds across an await is NOT walked: it keeps the
-// real buffer and works; holdBuffers pins what such a job reads.
-bufferStore.on('evicted', ({ id, placeholder }) => { swapSegmentBuffers(allSegmentLists(), id, placeholder) })
-bufferStore.on('loaded', ({ id, buffer }) => { swapSegmentBuffers(allSegmentLists(), id, buffer) })
+// A region too long to hold is worked on a window at a time, its result
+// written straight to disk (audio/regionStream.js). That needs the disk.
+setAfterLongRead(() => residency.refresh())
+setRegionStreamPolicy({
+  budgetBytes: () => memoryBudget(),
+  // A long read loads chunk after chunk; this lets the cold ones leave again.
+  afterRead: () => residency.refresh(),
+  shouldStream: async (bytes) => {
+    if (!forceStreamApply() && !shouldStreamRegion({ bytes, budgetBytes: memoryBudget() })) return false
+    return (await residency.ensureDisk()) && bufferStore.stats.diskState === 'ok'
+  },
+  // A file being made for the user (audio/streamedSave.js); null with no disk of ours.
+  openOutput: () => (audioDisk?.output ? audioDisk.output(uuidv4()) : null),
+})
+
+// Set by the composable: what to do about a source that cannot be brought back.
+let lostAudioGone = null
+
+// A chunk's disk copy is gone. The file it was opened from is decoded again
+// when we still hold it; otherwise whatever only history or a clipboard held
+// of it is dropped, and the read that asked fails.
+setLostAudioHandler(async (id) => {
+  if (await redecodeLostBuffer(id)) return true
+  lostAudioGone?.(id)
+  return false
+})
+
+/**
+ * Tell the store what is hot, and bring the hot chunks that are on disk back:
+ * being hot keeps a chunk once it is in memory, it does not load it. Runs when
+ * the playhead crosses into another chunk, the selection or the loop changes,
+ * or another file or clipboard becomes current.
+ */
+function warmWindows() {
+  residency.syncHot()
+  if (bufferStore.stats.diskState === 'unavailable') return
+  for (const [id, numbers] of hotBufferIds().chunks) {
+    for (const n of numbers) {
+      if (bufferStore.chunkResident(id, n)) continue
+      const held = holdChunks(id, n, n, 'window')
+      held.ready.then(held.release, (err) => {
+        held.release()
+        console.warn('Could not load audio near the playhead:', err)
+      })
+    }
+  }
+  residency.refresh()
+}
+
+// Which chunks the windows cover, as a string, so the watcher below runs only
+// when the answer changes (the playhead moves every frame while playing).
+// Nothing ever left memory before a disk was opened: no work until then.
+const diskOpened = ref(false)
+function windowKey() {
+  if (!diskOpened.value) return ''
+  const { sources, chunks } = hotBufferIds()
+  let key = [...sources].join(',')
+  for (const [id, numbers] of chunks) key += `|${id}:${[...numbers].join(',')}`
+  return key
+}
+watch(windowKey, warmWindows, { flush: 'sync' })
+
+// A segment names its audio by id and holds none of it, so moving a chunk out
+// of memory or back touches no timeline, undo step or clipboard.
+bufferStore.on('evicted', () => { residentVersion.value++ })
+bufferStore.on('loaded', () => { residentVersion.value++ })
 
 if (import.meta.env?.DEV && typeof window !== 'undefined') {
-  import('../platform/bufferDebug.js').then(m => m.installBufferDebug({ store: bufferStore, residency, allSegmentLists }))
+  import('../platform/bufferDebug.js').then(m => m.installBufferDebug({
+    store: bufferStore, residency, allSegmentLists, activeSegments: () => activeDocument.value?.segments ?? [],
+    isStreamed: id => streamedSources.has(id),
+  }))
 }
 
 /**
@@ -529,6 +622,8 @@ if (import.meta.env?.DEV && typeof window !== 'undefined') {
  */
 function releaseUnreferencedBuffers() {
   for (const id of unreferencedBufferIds([...bufferPool.keys()], allSegmentLists())) {
+    // A streamed render's output, written and about to be committed.
+    if (isPendingRendered(id)) continue
     poolDelete(id)
     peakCaches.delete(id)
     for (const owned of docBuffers.values()) owned.delete(id)
@@ -597,7 +692,10 @@ function clipOnlyBytes() {
   for (const c of appState.clips) segmentBufferIds(c.segments, ids)
   let bytes = 0
   for (const id of ids) {
-    if (!held.has(id) && bufferStore.meta(id)?.resident !== false) bytes += poolBytesOf(id)
+    if (held.has(id)) continue
+    // What is in memory of it, to the nearest chunk.
+    const m = bufferStore.meta(id)
+    if (m?.residentChunks) bytes += Math.round(m.bytes * m.residentChunks / m.chunks)
   }
   return bytes
 }
@@ -605,8 +703,8 @@ function clipOnlyBytes() {
 /**
  * Move everything nothing is using to disk NOW, whatever the budget, to make
  * room for a file about to be opened. What stays is what cannot leave: the
- * active file's timeline and newest steps, the current clipboard, files
- * processing, pins. With no disk it changes nothing.
+ * chunks round the active file's playhead and selection, the current
+ * clipboard's edges, and pins. With no disk it changes nothing.
  * @returns {Promise<number>} bytes of audio still in memory
  */
 async function freeMemory() {
@@ -694,17 +792,10 @@ export function useEditorState() {
   const totalDuration = computed(() => getTimelineDuration(state.segments))
   const hasSelection = computed(() => state.selection !== null)
   const currentClip = computed(() => appState.clips.find(c => c.id === appState.clipId) ?? null)
-  /** True while the chosen clipboard's audio is loading from disk. */
-  const clipLoading = computed(() => !!currentClip.value?.segments.some(isEvictedSegment))
-  const hasClipboard = computed(() => !!currentClip.value?.segments.length && !clipLoading.value)
+  const hasClipboard = computed(() => !!currentClip.value?.segments.length)
   const canUndo = computed(() => state.undoCount > 0)
   const canRedo = computed(() => state.redoCount > 0)
   const hasFile = computed(() => state.currentFile !== null)
-  /** 'undo' or 'redo' while that step's audio loads from disk, else null. */
-  const historyLoading = computed(() => appState.historyLoading)
-  /** The file a switch is waiting on while its audio loads from disk, or null. */
-  const loadingDocument = computed(
-    () => appState.documents.find(d => d.id === appState.loadingDocumentId) ?? null)
 
   const documents = computed(() => appState.documents)
   const documentCount = computed(() => appState.documents.length)
@@ -787,33 +878,9 @@ export function useEditorState() {
     return entry
   }
 
-  const isResident = id => bufferStore.meta(id)?.resident !== false
-
-  function cancelPendingStep() {
-    pendingStep = null
-    appState.historyLoading = null
-  }
-
-  /**
-   * Load the newest undo and redo step of the active file in the background,
-   * so the next Undo or Redo is immediate. They are hot from here on (the
-   * store will not move them out), but being hot does not bring them back.
-   */
-  function warmHistory() {
-    residency.syncHot()
-    residency.refresh()
-    const doc = activeDocument.value
-    if (!doc) return
-    const h = historyFor(doc.id)
-    const ids = new Set()
-    segmentBufferIds(h.undo[h.undo.length - 1]?.segments, ids)
-    segmentBufferIds(h.redo[h.redo.length - 1]?.segments, ids)
-    const cold = [...ids].filter(id => !isResident(id))
-    if (!cold.length) return
-    loadBuffers(cold).catch((err) => {
-      if (err?.name === 'BufferLostError') dropLostSteps(doc, err.bufferId ?? err.id)
-      else console.warn('Could not load the next undo step ahead of time:', err)
-    })
+  /** The hot set changed (a file, a step or a clipboard became current): tell the store, load what it needs. */
+  function refreshResidency() {
+    warmWindows()
   }
 
   /**
@@ -823,6 +890,9 @@ export function useEditorState() {
   function dropLostSteps(doc, lostId) {
     const h = docHistory.get(doc.id)
     if (!h || !lostId) return 0
+    // A step is dropped only when the timeline no longer plays that audio:
+    // otherwise undoing to it loses nothing the file has not lost already.
+    if (doc.segments.some(seg => seg.sourceBufferId === lostId)) return 0
     let dropped = 0
     for (const stack of [h.undo, h.redo]) {
       let last = -1
@@ -846,57 +916,31 @@ export function useEditorState() {
     if (!entry) return false
     if (kind === 'undo') showToast(entry.label ? `Undid ${entry.label}` : 'Undone')
     else showToast(entry.label ? `Redid ${entry.label}` : 'Redone')
-    warmHistory()
+    refreshResidency()
     return true
   }
 
   /**
-   * Undo or redo one step. Immediate (and synchronous) when the step's audio
-   * is in memory, which is the usual case: the newest step always is, and
-   * each step loads the next one in the background. A step whose audio is
-   * still on disk is applied when it has loaded (`appState.historyLoading`
-   * says which way meanwhile); an edit or a file switch in between drops it.
-   *
-   * @returns {boolean|Promise<boolean>} whether the step was applied
+   * Undo or redo one step. A pointer change: a step holds segments, and
+   * segments hold no audio, so nothing is loaded and nothing waits.
+   * @returns {boolean} whether a step was applied
    */
   function historyStep(kind) {
     const doc = activeDocument.value
     if (!doc || editBlockedByProcessing()) return false
-    if (pendingStep) return pendingStep.docId === doc.id && pendingStep.kind === kind ? pendingStep.done : false
-    const h = historyFor(doc.id)
-    const stack = kind === 'undo' ? h.undo : h.redo
-    const entry = stack[stack.length - 1]
-    if (!entry) return false
-    const ids = [...segmentBufferIds(entry.segments)]
-    if (ids.every(isResident)) return finishStep(kind)
+    return finishStep(kind)
+  }
 
-    const pending = { docId: doc.id, kind, done: null }
-    pendingStep = pending
-    appState.historyLoading = kind
-    pending.done = (async () => {
-      let release
-      try {
-        release = await holdBuffers(ids, kind)
-      } catch (err) {
-        if (pendingStep === pending) cancelPendingStep()
-        if (err?.name === 'BufferLostError') dropLostSteps(doc, err.bufferId ?? err.id)
-        else {
-          console.error(`Couldn't load the audio for ${kind}:`, err)
-          showToast(`Couldn't load that step. Try ${kind === 'undo' ? 'Undo' : 'Redo'} again.`, 6000, { tone: 'warn' })
-        }
-        return false
-      }
-      try {
-        if (pendingStep !== pending) return false
-        cancelPendingStep()
-        // The file, or the step on top of its stack, changed while we waited.
-        if (appState.activeDocumentId !== doc.id || stack[stack.length - 1] !== entry || editBlockedByProcessing()) return false
-        return finishStep(kind)
-      } finally {
-        release()
-      }
-    })()
-    return pending.done
+  // Audio that could not be brought back: the undo steps and clipboards that
+  // need it go, with a toast. A timeline that plays it keeps its segments;
+  // reading them fails, and says so where it happens (Play, an apply, Save).
+  lostAudioGone = (id) => {
+    for (const doc of appState.documents) dropLostSteps(doc, id)
+    const lost = appState.clips.filter(c => c.segments.some(seg => seg.sourceBufferId === id))
+    if (lost.length) {
+      for (const c of lost) removeClip(c.id)
+      showToast('A clipboard could not be loaded and was removed.', 8000, { tone: 'warn' })
+    }
   }
 
   const undo = () => historyStep('undo')
@@ -930,12 +974,11 @@ export function useEditorState() {
   }
 
   // ── Documents ──────────────────────────────────────────────────────────────
-  function makeDocument(name, audioBuffer, sourceFormat = null) {
+  function makeDocument(name, audioBuffer, sourceFormat = null, bufferId = uuidv4()) {
     const docId = uuidv4()
-    const bufferId = uuidv4()
     const openedAt = ++revisionSeq
 
-    const segment = audioSegment({ buffer: audioBuffer, bufferId })
+    const segment = audioSegment({ bufferId, duration: audioBuffer.duration })
 
     return {
       id: docId,
@@ -979,21 +1022,80 @@ export function useEditorState() {
    * Create a document from a decoded buffer and make it active.
    * @returns {{ docId: string, bufferId: string }}
    */
-  function createDocument(name, audioBuffer, { activate = true, sourceFormat = null, sourceHandle = null, sourceFile = null, unsaved = false } = {}) {
-    const doc = makeDocument(name, audioBuffer, sourceFormat)
+  function createDocument(name, audioBuffer, { activate = true, sourceFormat = null, sourceHandle = null, sourceFile = null, unsaved = false, source = null } = {}) {
+    // `source`: audio already in the store, named by id: a streamed import's
+    // result, or a rendered source (a server result decoded to disk).
+    const shape = source
+      ? { duration: source.length / source.sampleRate, sampleRate: source.sampleRate, numberOfChannels: source.channels ?? source.numberOfChannels }
+      : audioBuffer
+    const doc = makeDocument(name, shape, sourceFormat, source?.id)
+    // A rendered source (a server result decoded to disk) is on a timeline now.
+    if (source) adoptRendered(source)
     // Audio that exists nowhere on disk (a server result with no file to land
     // on) opens unsaved, so autosave keeps it and closing it asks first.
     if (unsaved) doc.savedRevision = -1
     if (sourceHandle) docSourceHandles.set(doc.id, sourceHandle)
     appState.documents.push(doc)
 
-    poolSet(doc.bufferId, audioBuffer)
+    if (source) residency.refresh()
+    else poolSet(doc.bufferId, audioBuffer)
     if (sourceFile) bufferSourceFiles.set(doc.bufferId, sourceFile)
     buffersFor(doc.id).add(doc.bufferId)
     historyFor(doc.id)
 
     if (activate) setActiveDocument(doc.id)
     return { docId: doc.id, bufferId: doc.bufferId }
+  }
+
+  /**
+   * Whether a file can be opened without holding it in memory: there is a
+   * working audio disk to stream it to. Opens the disk if it is not open yet.
+   */
+  async function canStreamImport() {
+    return (await residency.ensureDisk()) && bufferStore.stats.diskState === 'ok'
+  }
+
+  /**
+   * Decode a file straight into the store, a chunk at a time (audio/import/
+   * importFile.js), with its peak cache. Nothing references the new source
+   * yet: the caller opens a document on it in the same turn.
+   * @returns {Promise<{ ok: boolean, id: string, reason?: string, message?: string, length?: number, sampleRate?: number, channels?: number }>}
+   */
+  async function importStreamedSource(file, { id = uuidv4(), kind = null, onProgress = null, signal = null, env = {} } = {}) {
+    const ctx = getAudioContext()
+    if (!(await canStreamImport())) return { ok: false, id, reason: 'disk', message: 'There is no storage to open the file from' }
+    const result = await importStreamed(file, { store: bufferStore, id, targetRate: ctx.sampleRate, kind, onProgress, signal, ...importEnv, ...env })
+    if (!result.ok) return { ...result, id }
+    streamedSources.add(id)
+    bufferSourceFiles.set(id, file)
+    peakCaches.set(id, result.peaks)
+    return { ok: true, id, length: result.length, sampleRate: result.sampleRate, channels: result.channels, sourceRate: result.sourceRate }
+  }
+
+  /**
+   * Decode a file straight into the store and hand it back as a RENDERED
+   * SOURCE (audio/renderedSource.js), for `replaceRegion` or `createDocument`
+   * to take: a server result too long to decode in memory
+   * (composables/serverResult.js). Pending until it is committed.
+   * @returns {Promise<{ ok: true, rendered: object } | { ok: false, reason: string, message: string }>}
+   */
+  async function importRenderedSource(file, options) {
+    const result = await importStreamedSource(file, options)
+    if (!result.ok) return result
+    return { ok: true, rendered: renderedFromStored({ ...result, peaks: peakCaches.get(result.id) ?? null }) }
+  }
+
+  /** Open a file as a document through the streaming decoders. See importStreamedSource. */
+  async function importStreamedDocument(file, { name = file.name, activate = true, sourceFormat = null, sourceHandle = null, ...options } = {}) {
+    const result = await importStreamedSource(file, options)
+    if (!result.ok) return result
+    const { docId, bufferId } = createDocument(name, null, { activate, sourceFormat, sourceHandle, sourceFile: file, source: result })
+    return { ...result, docId, bufferId }
+  }
+
+  /** Whether a source was opened by the streaming decoders. */
+  function isStreamedSource(id) {
+    return streamedSources.has(id)
   }
 
   function getDocument(docId) {
@@ -1012,15 +1114,15 @@ export function useEditorState() {
    */
   function restoreDocument(snapshot, buffers, { sourceFiles = new Map(), activate = false } = {}) {
     const segments = restoreSegments(snapshot, buffers)
-    const first = segments.find(s => s.sourceBuffer) ?? null
-    const doc = makeDocument(snapshot.name, first?.sourceBuffer ?? { duration: 0, sampleRate: 44100, numberOfChannels: 1 }, snapshot.sourceFormat)
+    const first = segments.find(s => s.sourceBufferId) ?? null
+    const doc = makeDocument(snapshot.name, buffers.get(first?.sourceBufferId) ?? { duration: 0, sampleRate: 44100, numberOfChannels: 1 }, snapshot.sourceFormat)
     doc.bufferId = first?.sourceBufferId ?? doc.bufferId
     doc.segments = segments
     doc.currentFile.duration = getTimelineDuration(segments)
     // Not the first clip's count: a stereo file can open with a pasted mono
     // clip, or hold nothing else (Convert Channels). Older snapshots carry no
     // count, and the widest clip is the closest answer.
-    doc.currentFile.channels = snapshot.channels ?? Math.max(1, ...segments.map(s => s.sourceBuffer?.numberOfChannels ?? 1))
+    doc.currentFile.channels = snapshot.channels ?? Math.max(1, ...segments.map(s => buffers.get(s.sourceBufferId)?.numberOfChannels ?? 1))
     doc.selection = snapshot.selection
     doc.playhead = Math.min(snapshot.playhead ?? 0, doc.currentFile.duration)
     // Clamped like an imported label file: a snapshot written before a
@@ -1036,7 +1138,12 @@ export function useEditorState() {
     const owned = buffersFor(doc.id)
     for (const [id, buffer] of buffers) {
       if (!segments.some(s => s.sourceBufferId === id)) continue
-      poolSet(id, buffer)
+      // A clip opened as a file plays audio the store already holds.
+      if (!bufferStore.has(id)) {
+        // A streamed file is in the store already; only its description comes here.
+        if (buffer.streamed) throw new Error(`the audio of buffer ${id} is not in the store`)
+        poolSet(id, buffer)
+      }
       owned.add(id)
       if (sourceFiles.has(id)) bufferSourceFiles.set(id, sourceFiles.get(id))
     }
@@ -1068,78 +1175,20 @@ export function useEditorState() {
     if (prev) prev.isPlaying = false
     appState.activeDocumentId = docId
     activationSeq++
-    cancelPendingStep()
-    warmHistory()
-  }
-
-  function cancelPendingSwitch() {
-    if (!pendingSwitch) return
-    pendingSwitch.abort.abort()
-    pendingSwitch = null
-    appState.loadingDocumentId = null
-    residency.syncHot()
+    refreshResidency()
   }
 
   /**
-   * Switch to another file. Immediate (and synchronous) when its audio is in
-   * memory, which is the usual case. When some of it was moved to disk, the
-   * current file stays active while it loads (`appState.loadingDocumentId`
-   * names the one on its way) and the switch happens when the audio is back;
-   * switching anywhere else meanwhile abandons the load.
-   *
-   * @returns {boolean|Promise<boolean>} whether the file became active
+   * Switch to another file. A pointer change: nothing is loaded first. The
+   * chunks round its playhead and selection come back in the background, and
+   * whatever reads more (Play, a zoomed-in redraw, an apply) loads what it reads.
+   * @returns {boolean} whether the file is now the active one
    */
   function setActiveDocument(docId) {
-    if (appState.activeDocumentId === docId) {
-      cancelPendingSwitch()
-      return true
-    }
-    if (pendingSwitch?.docId === docId) return pendingSwitch.done
-    cancelPendingSwitch()
-    const doc = appState.documents.find(d => d.id === docId)
-    if (!doc) return false
-
-    // Its timeline only: its newest undo and redo step follow in the background.
-    const needed = [...documentBufferIds(doc)]
-    if (needed.every(id => bufferStore.meta(id)?.resident !== false)) {
-      activateDocument(docId)
-      return true
-    }
-
-    const abort = new AbortController()
-    const entry = { docId, abort, done: null }
-    pendingSwitch = entry
-    appState.loadingDocumentId = docId
-    entry.done = (async () => {
-      try {
-        await loadBuffers(needed, { signal: abort.signal })
-      } catch (err) {
-        if (pendingSwitch !== entry) return false
-        pendingSwitch = null
-        appState.loadingDocumentId = null
-        residency.syncHot()
-        console.error(`Couldn't load the audio of ${doc.name}:`, err)
-        showToast(`Couldn't open ${doc.name}. Its audio is no longer in this browser's storage.`, 8000, { tone: 'warn' })
-        return false
-      }
-      if (pendingSwitch !== entry) return false
-      pendingSwitch = null
-      appState.loadingDocumentId = null
-      if (!appState.documents.some(d => d.id === docId)) return false
-      activateDocument(docId)
-      return true
-    })()
-    return entry.done
-  }
-
-  /**
-   * Hold a file's current timeline in memory while a job reads it across
-   * awaits (save, export, a server result landing on it). Resolves the
-   * function that lets it go; call that in a `finally`.
-   */
-  function holdDocumentAudio(docId, reason = '') {
-    const doc = appState.documents.find(d => d.id === docId)
-    return holdBuffers(doc ? documentBufferIds(doc) : [], reason)
+    if (appState.activeDocumentId === docId) return true
+    if (!appState.documents.some(d => d.id === docId)) return false
+    activateDocument(docId)
+    return true
   }
 
   /**
@@ -1230,22 +1279,13 @@ export function useEditorState() {
     enforceClipBudget()
     releaseUnreferencedBuffers()
 
-    // The file a switch was waiting on. With no file active (the active tab was
-    // closed and this one was on its way in), another must take its place, or
-    // the editor is left on the empty state with files still open.
-    const wasAwaited = appState.loadingDocumentId === docId && appState.activeDocumentId === null
-    if (appState.loadingDocumentId === docId) cancelPendingSwitch()
     if (wasActive) {
       stopPlayback()
       appState.activeDocumentId = null
       activationSeq++
-      cancelPendingStep()
-    }
-    if (wasActive || wasAwaited) {
-      // Prefer the tab that slid into this slot, else the one before it. Its
-      // audio may be on disk: no file is active until it has loaded.
+      // Prefer the tab that slid into this slot, else the one before it.
       const next = appState.documents[idx] ?? appState.documents[idx - 1] ?? null
-      if (next && appState.loadingDocumentId !== next.id) setActiveDocument(next.id)
+      if (next) setActiveDocument(next.id)
     }
     residency.refresh()
     peakCacheVersion.value++
@@ -1317,11 +1357,22 @@ export function useEditorState() {
   function smoothJoinsAt(times, docId = appState.activeDocumentId) {
     const doc = getDocument(docId)
     if (!doc?.currentFile || !edgeSettings.smoothJoins || typeof AudioBuffer === 'undefined') return
-    const { segments, added } = smoothJoins(doc.segments, times, {
-      sampleRate: doc.currentFile.sampleRate,
-      channels: doc.currentFile.channels,
-      makeBuffer: (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate }),
-    })
+    let smoothed
+    try {
+      smoothed = smoothJoins(doc.segments, times, {
+        sampleRate: doc.currentFile.sampleRate,
+        channels: doc.currentFile.channels,
+        makeBuffer: (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate }),
+      })
+    } catch (err) {
+      // The edit is already made and must stand. Every caller holds the audio
+      // round its joins first (editWithAudio), so this is a missed case: the
+      // join stays a plain cut, and we say so where a developer will see it.
+      if (err?.name !== 'EvictedBufferError') throw err
+      console.error('A join was left unsmoothed: its audio was not in memory.', err)
+      return
+    }
+    const { segments, added } = smoothed
     for (const { id, buffer, peaks } of added) {
       addBuffer(id, buffer, doc.id)
       setPeakCache(id, peaks)
@@ -1329,8 +1380,51 @@ export function useEditorState() {
     doc.segments = segments
   }
 
+  /**
+   * Run an edit that reads audio: the few milliseconds round each of `times`
+   * on the active timeline that a join's crossfade is made of, and the
+   * `extra` regions (`{ segments, start, end, beyond }`, e.g. a clipboard).
+   *
+   * That audio is in memory nearly always: the selection's edges, the playhead
+   * and the current clipboard's edges are kept there (audio/hotWindows.js), so
+   * `run` is called at once and its result returned. When it is not (times
+   * typed in and the edit made before their audio arrived), this returns a
+   * PROMISE: the edit is made when the audio has loaded, unless the file was
+   * edited, switched away from or began processing meanwhile (then false).
+   */
+  function editWithAudio(times, run, extra = []) {
+    const doc = activeDocument.value
+    const holds = []
+    try {
+      if (edgeSettings.smoothJoins) {
+        for (const t of times) {
+          holds.push(holdRegionAudio(doc.segments, t - EDIT_REACH_S, t + EDIT_REACH_S, { beyond: EDIT_REACH_S, why: 'edit' }))
+        }
+      }
+      for (const e of extra) holds.push(holdRegionAudio(e.segments, e.start, e.end, { beyond: e.beyond ?? 0, why: 'edit' }))
+    } catch (err) {
+      for (const h of holds) h.release()
+      throw err
+    }
+    const release = () => { for (const h of holds) h.release() }
+    if (holds.every(h => h.resident)) {
+      try { return run() } finally { release() }
+    }
+    const { revision } = doc
+    const seq = activationSeq
+    return Promise.all(holds.map(h => h.ready)).then(() => {
+      if (activationSeq !== seq || appState.activeDocumentId !== doc.id || doc.revision !== revision || editBlockedByProcessing()) return false
+      return run()
+    }, (err) => {
+      console.error('Could not load the audio this edit needs:', err)
+      showToast('That edit could not be made: part of this file’s audio could not be loaded.', 8000, { tone: 'warn' })
+      return false
+    }).finally(release)
+  }
+
   // Each returns true when it changed the timeline, false when it refused, so
-  // a caller announces only an edit that happened.
+  // a caller announces only an edit that happened. The ones that smooth their
+  // joins may return a promise of that instead (editWithAudio).
   function performTrimToSelection() {
     if (!state.selection || editBlockedByProcessing()) return false
     pushUndo('trim to selection')
@@ -1366,24 +1460,28 @@ export function useEditorState() {
 
   function performSilence() {
     if (!state.selection || editBlockedByProcessing()) return false
-    pushUndo('silence')
     const { start, end } = selectionOnGrid()
-    state.segments = silenceRegion(state.segments, start, end)
-    smoothJoinsAt([start, end])
-    return true
+    return editWithAudio([start, end], () => {
+      pushUndo('silence')
+      state.segments = silenceRegion(state.segments, start, end)
+      smoothJoinsAt([start, end])
+      return true
+    })
   }
 
   /** Put `duration` seconds of silence in at `position`, moving what follows later. */
   function performInsertSilence(position, duration) {
     if (!activeDocument.value || !(duration > 0) || editBlockedByProcessing()) return false
-    pushUndo('insert silence')
     position = onGrid(position)
     duration = toSample(duration, state.currentFile?.sampleRate)
-    state.segments = insertSilence(state.segments, position, duration)
-    state.markers = markersAfterInsert(state.markers, position, duration)
-    state.selection = selectionAfterInsert(state.selection, position, duration)
-    smoothJoinsAt([position, position + duration])
-    return true
+    return editWithAudio([position], () => {
+      pushUndo('insert silence')
+      state.segments = insertSilence(state.segments, position, duration)
+      state.markers = markersAfterInsert(state.markers, position, duration)
+      state.selection = selectionAfterInsert(state.selection, position, duration)
+      smoothJoinsAt([position, position + duration])
+      return true
+    })
   }
 
   /** The audio in [start, end) of the active file, with what a file made of it needs. */
@@ -1411,36 +1509,15 @@ export function useEditorState() {
   }
 
   /**
-   * Bring the chosen clipboard's audio into memory. Only the current
-   * clipboard is kept there; the others may be on disk, and Paste is
-   * unavailable (`clipLoading`) until the chosen one has arrived.
-   *
-   * @returns {boolean|Promise<boolean>} whether its audio is in memory
-   */
-  function warmClip() {
-    residency.syncHot()
-    const clip = appState.clips.find(c => c.id === appState.clipId)
-    if (!clip) return false
-    const cold = [...segmentBufferIds(clip.segments)].filter(id => !isResident(id))
-    if (!cold.length) return true
-    return loadBuffers(cold).then(() => true, (err) => {
-      console.error(`Couldn't load the clipboard ${clip.name}:`, err)
-      if (err?.name === 'BufferLostError') {
-        removeClip(clip.id)
-        showToast('That clipboard could not be loaded and was removed.', 8000, { tone: 'warn' })
-      }
-      return false
-    })
-  }
-
-  /**
-   * Make a clipboard the one Paste inserts.
-   * @returns {boolean|Promise<boolean>} whether it is ready to paste
+   * Make a clipboard the one Paste inserts. A pointer change: the audio round
+   * its edges loads in the background, and a paste that gets there first waits
+   * for it (`editWithAudio`).
    */
   function selectClip(id) {
     if (!appState.clips.some(c => c.id === id)) return false
     appState.clipId = id
-    return warmClip()
+    refreshResidency()
+    return true
   }
 
   /** Keep a clipboard when newer ones come in, or stop keeping it. False when too many are kept. */
@@ -1458,7 +1535,7 @@ export function useEditorState() {
     const wasCurrent = appState.clipId === id
     if (wasCurrent) appState.clipId = appState.clips[0]?.id ?? null
     releaseUnreferencedBuffers()
-    if (wasCurrent) warmClip()
+    if (wasCurrent) refreshResidency()
   }
 
   /** Drop every clipboard, kept ones too. */
@@ -1474,12 +1551,18 @@ export function useEditorState() {
    */
   function openClip(clip) {
     if (!clip?.segments.length) return null
+    // Already in the store (a clipboard's audio is never released while the
+    // clip exists); restoreDocument needs only each one's shape, so a clip
+    // whose audio is on disk opens without loading it.
     const buffers = new Map()
-    for (const seg of clip.segments) if (seg.sourceBufferId) buffers.set(seg.sourceBufferId, seg.sourceBuffer)
+    for (const seg of clip.segments) {
+      const info = seg.sourceBufferId ? sourceInfo(seg.sourceBufferId) : null
+      if (info) buffers.set(seg.sourceBufferId, { duration: info.duration, sampleRate: info.sampleRate, numberOfChannels: info.channels, length: info.length })
+    }
     const docId = restoreDocument({
       ...clip,
       name: clipFileName(clip.name, appState.documents.map(d => d.name)),
-      segments: clip.segments.map(seg => ({ ...seg, id: uuidv4(), silence: seg.sourceBuffer === null })),
+      segments: clip.segments.map(seg => ({ ...seg, id: uuidv4(), silence: seg.sourceBufferId == null })),
       selection: null,
       playhead: 0,
     }, buffers, { activate: true })
@@ -1500,18 +1583,20 @@ export function useEditorState() {
 
   function performCut() {
     if (!state.selection || editBlockedByProcessing()) return false
-    pushUndo('cut')
     const { start, end } = selectionOnGrid()
-    toClipboard(clipOf(start, end))
-    state.segments = deleteRegion(state.segments, start, end)
-    state.markers = markersAfterDelete(state.markers, start, end)
-    smoothJoinsAt([start])
-    state.selection = null
-    // Cutting the tail can leave the playhead past the end of the shortened
-    // timeline — clamp it back onto the timeline.
-    const dur = getTimelineDuration(state.segments)
-    if (state.playhead > dur) state.playhead = dur
-    return true
+    return editWithAudio([start, end], () => {
+      pushUndo('cut')
+      toClipboard(clipOf(start, end))
+      state.segments = deleteRegion(state.segments, start, end)
+      state.markers = markersAfterDelete(state.markers, start, end)
+      smoothJoinsAt([start])
+      state.selection = null
+      // Cutting the tail can leave the playhead past the end of the shortened
+      // timeline — clamp it back onto the timeline.
+      const dur = getTimelineDuration(state.segments)
+      if (state.playhead > dur) state.playhead = dur
+      return true
+    })
   }
 
   /**
@@ -1528,7 +1613,7 @@ export function useEditorState() {
    * "Delete Silences and Mark" (manual §4.7).
    *
    * @param {{start: number, end: number}[]} spans  in timeline seconds
-   * @returns {{ removed: number, seconds: number, joins: number[] } | null}
+   * @returns {{ removed: number, seconds: number, joins: number[] } | null}  or a promise of it (editWithAudio)
    */
   function performDeleteSpans(spans, label = 'delete silences', { mark = false } = {}) {
     if (editBlockedByProcessing()) return null
@@ -1548,26 +1633,28 @@ export function useEditorState() {
       removedBefore += s.end - s.start
     }
 
-    pushUndo(label)
-    for (let i = ordered.length - 1; i >= 0; i--) {
-      const { start, end } = ordered[i]
-      state.segments = deleteRegion(state.segments, start, end)
-      state.markers = markersAfterDelete(state.markers, start, end)
-    }
-    smoothJoinsAt(joins)
-    if (mark) {
-      // A marker at every cut, so what was removed is still findable.
-      const dur = getTimelineDuration(state.segments)
-      const next = [...state.markers]
-      for (const t of joins) {
-        if (t > 0 && t < dur) next.push(createMarker(t))
+    return editWithAudio(ordered.flatMap(sp => [sp.start, sp.end]), () => {
+      pushUndo(label)
+      for (let i = ordered.length - 1; i >= 0; i--) {
+        const { start, end } = ordered[i]
+        state.segments = deleteRegion(state.segments, start, end)
+        state.markers = markersAfterDelete(state.markers, start, end)
       }
-      state.markers = normalizeMarkers(next)
-    }
-    state.selection = null
-    const dur = getTimelineDuration(state.segments)
-    if (state.playhead > dur) state.playhead = dur
-    return { removed: ordered.length, seconds: removedBefore, joins }
+      smoothJoinsAt(joins)
+      if (mark) {
+        // A marker at every cut, so what was removed is still findable.
+        const dur = getTimelineDuration(state.segments)
+        const next = [...state.markers]
+        for (const t of joins) {
+          if (t > 0 && t < dur) next.push(createMarker(t))
+        }
+        state.markers = normalizeMarkers(next)
+      }
+      state.selection = null
+      const dur = getTimelineDuration(state.segments)
+      if (state.playhead > dur) state.playhead = dur
+  return { removed: ordered.length, seconds: removedBefore, joins }
+    })
   }
 
   function performCopy() {
@@ -1579,30 +1666,39 @@ export function useEditorState() {
   function performPaste(position) {
     const doc = activeDocument.value
     if (!hasClipboard.value || !doc || editBlockedByProcessing()) return false
-    pushUndo('paste')
     position = onGrid(position)
-    // Pasting across documents brings in segments whose buffers belong to the
-    // source document. Claim shared ownership so closing that document doesn't
-    // free a buffer this one is now rendering from.
-    const owned = buffersFor(doc.id)
-    let clip = currentClip.value.segments
-    if (doc.currentFile.channels === 1) {
-      // The clipboard keeps its stereo, for a paste into a stereo file.
-      const mono = clipToMono(clip, (length, sampleRate) => new AudioBuffer({ length, sampleRate, numberOfChannels: 1 }))
-      clip = mono.segments
-      for (const [id, peaks] of mono.peaks) setPeakCache(id, peaks)
-    }
-    for (const seg of clip) {
-      if (!seg.sourceBufferId) continue
-      owned.add(seg.sourceBufferId)
-      if (!bufferPool.has(seg.sourceBufferId) && seg.sourceBuffer && !seg.sourceBuffer.evicted) {
-        poolSet(seg.sourceBufferId, seg.sourceBuffer)
+    // The clipboard as it is NOW: the wait below holds this one's audio, and
+    // copying something else meanwhile must not change what is pasted.
+    const source = currentClip.value.segments
+    const length = getTimelineDuration(source)
+    // The join at each end reads the clip's audio just past its own edges; a
+    // stereo clip going into a mono file is read whole, to be mixed down.
+    const toMono = doc.currentFile.channels === 1
+    const needs = toMono
+      ? [{ segments: source, start: 0, end: length, beyond: EDIT_REACH_S }]
+      : [{ segments: source, start: 0, end: 0, beyond: EDIT_REACH_S }, { segments: source, start: length, end: length, beyond: EDIT_REACH_S }]
+    return editWithAudio([position], () => {
+      pushUndo('paste')
+      // Pasting across documents brings in segments whose buffers belong to the
+      // source document. Claim shared ownership so closing that document doesn't
+      // free a buffer this one is now rendering from.
+      const owned = buffersFor(doc.id)
+      let clip = source
+      if (doc.currentFile.channels === 1) {
+        // The clipboard keeps its stereo, for a paste into a stereo file.
+        const mono = clipToMono(clip, (length, sampleRate) => new AudioBuffer({ length, sampleRate, numberOfChannels: 1 }))
+        clip = mono.segments
+        // Stored before anything reads the segments that name them.
+        for (const [id, buffer] of mono.buffers) poolSet(id, buffer)
+        for (const [id, peaks] of mono.peaks) setPeakCache(id, peaks)
       }
-    }
-    state.segments = insertSegments(state.segments, position, clip)
-    state.markers = markersAfterInsert(state.markers, position, getTimelineDuration(clip))
-    smoothJoinsAt([position, position + getTimelineDuration(clip)])
-    return true
+      for (const seg of clip) {
+        if (seg.sourceBufferId) owned.add(seg.sourceBufferId)
+      }
+      state.segments = insertSegments(state.segments, position, clip)
+      state.markers = markersAfterInsert(state.markers, position, getTimelineDuration(clip))
+      smoothJoinsAt([position, position + getTimelineDuration(clip)])
+      return true    }, needs)
   }
 
   /**
@@ -1622,9 +1718,22 @@ export function useEditorState() {
     // null says "nothing was selected"; omitting it falls back to the live one.
     let dropped = recordUndo(doc, label, selection === undefined ? doc.selection : selection)
 
-    const bufferId = uuidv4()
-    addBuffer(bufferId, newBuffer, doc.id)
-    doc.segments = replaceRegionWithBuffer(doc.segments, start, end, newBuffer, bufferId)
+    // A streamed render is in the store already, under its own id.
+    const bufferId = isRenderedSource(newBuffer) ? newBuffer.id : uuidv4()
+    if (isRenderedSource(newBuffer)) {
+      if (!bufferStore.has(bufferId)) throw new Error('The rendered audio is no longer in the store')
+      adoptRendered(newBuffer)
+      buffersFor(doc.id).add(bufferId)
+      // ⚠ Its waveform must be drawable the moment it joins the timeline:
+      // most applies set the peak cache a tick AFTER this call, and a draw in
+      // between falls back to the samples, which for this source are on disk.
+      if (newBuffer.peaks) {
+        peakCaches.set(bufferId, newBuffer.peaks)
+        peakCacheVersion.value++
+      }
+      residency.refresh()
+    } else addBuffer(bufferId, newBuffer, doc.id)
+    doc.segments = replaceRegionWithBuffer(doc.segments, start, end, bufferId)
     // Again now the replaced audio has left the timeline (see enforceHistoryBudget).
     dropped += enforceHistoryBudget(doc)
     noteHistoryTrim(doc, dropped)
@@ -1683,7 +1792,7 @@ export function useEditorState() {
     if (!edgeSettings.snapMarkersZero) return onGrid(clamped)
     const sampleRate = state.currentFile?.sampleRate
     if (!(sampleRate > 0)) return onGrid(clamped)
-    const zero = zeroCrossingNear(state.segments, clamped, 'nearest', { sampleRate, duration: dur })
+    const zero = zeroCrossingIfLoaded(state.segments, clamped, 'nearest', { sampleRate, duration: dur })
     return onGrid(zero ?? clamped)
   }
 
@@ -2038,6 +2147,10 @@ export function useEditorState() {
     doc.processingMessage = ''
     doc.processingStage = ''
     doc.processingProgress = 0
+    // A streamed render that was never committed (it failed after writing,
+    // or its file changed under it) leaves its output behind: gone once
+    // nothing is rendering.
+    if (!appState.documents.some(d => d.isProcessing)) sweepRendered()
   }
 
   /** True while any document has a job in flight. */
@@ -2089,6 +2202,8 @@ export function useEditorState() {
     hotBufferIds,
     allSegmentLists,
     peakCaches,
+    /** Bumped whenever audio moves into or out of memory: a view drawn from samples draws again. */
+    residentVersion: readonly(residentVersion),
     /** Bytes of decoded audio held by every open document (read-only). */
     poolBytes: readonly(poolBytes),
     /** Bytes of audio with a copy on disk (read-only). */
@@ -2103,7 +2218,6 @@ export function useEditorState() {
     canUndo,
     canRedo,
     hasFile,
-    loadingDocument,
     documents,
     documentCount,
     activeDoc,
@@ -2128,14 +2242,15 @@ export function useEditorState() {
     createDocument,
     restoreDocument,
     getBufferSourceFile,
+    canStreamImport,
+    importStreamedSource,
+    importRenderedSource,
+    importStreamedDocument,
+    isStreamedSource,
     forgetBufferSourceFile,
     getDocument,
     pinActiveDocument,
     setActiveDocument,
-    holdDocumentAudio,
-    clipLoading,
-    historyLoading,
-    holdBuffers,
     residency,
     closeDocument,
     closeDocuments,

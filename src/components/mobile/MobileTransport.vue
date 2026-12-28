@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useEditorState } from '../../composables/useEditorState.js'
-import { useTransport, installTransport, SKIP_SECONDS } from '../../composables/useTransport.js'
+import { useTransport, installTransport, playbackLoading, SKIP_SECONDS } from '../../composables/useTransport.js'
 
 /**
  * The mobile shell's transport: the clock, skip back / forward, Play and Loop.
@@ -36,7 +36,7 @@ const playLabel = computed(() => state.isPlaying ? 'Stop' : hasSelection.value ?
       <button type="button" class="m-tbtn" :disabled="!hasFile" :aria-label="`Back ${SKIP_SECONDS} seconds`" @click="skipBack">
         <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 19 2 12 11 5 11 19" /><polygon points="22 19 13 12 22 5 22 19" /></svg>
       </button>
-      <button type="button" class="m-play" :disabled="!hasFile" :aria-label="playLabel" data-testid="mobile-play" @click="togglePlay">
+      <button type="button" class="m-play" :class="{ 'is-loading': playbackLoading }" :aria-busy="playbackLoading" :disabled="!hasFile" :aria-label="playLabel" data-testid="mobile-play" @click="togglePlay">
         <svg v-if="!state.isPlaying" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" /></svg>
         <svg v-else viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
       </button>
@@ -92,6 +92,9 @@ const playLabel = computed(() => state.isPlaying ? 'Stop' : hasSelection.value ?
 }
 .m-play svg { width: 22px; height: 22px; fill: #08161a; }
 .m-play svg path { transform: translateX(1.5px); }
+.m-play.is-loading { animation: m-play-wait 1s ease-in-out infinite; }
+@keyframes m-play-wait { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .m-play.is-loading { animation: none; opacity: .6; } }
 .m-play:disabled, .m-tbtn:disabled, .m-loop:disabled { opacity: .35; }
 .m-loop {
   justify-self: end;

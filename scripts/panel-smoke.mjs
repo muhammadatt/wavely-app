@@ -69,6 +69,18 @@ function writeProbeWav(path) {
   writeFileSync(path, b)
 }
 
+/** A 3 s mono 16-bit AIFF at 22.05 kHz (so it is also converted to the editor's rate). */
+function writeProbeAiff(path) {
+  const sr = 22050, n = sr * 3, b = Buffer.alloc(54 + n * 2)
+  b.write('FORM', 0); b.writeUInt32BE(46 + n * 2, 4); b.write('AIFF', 8)
+  b.write('COMM', 12); b.writeUInt32BE(18, 16); b.writeUInt16BE(1, 20); b.writeUInt32BE(n, 22); b.writeUInt16BE(16, 26)
+  // The rate as an 80-bit extended float: exponent, then the mantissa's top 32 bits.
+  b.writeUInt16BE(16383 + 14, 28); b.writeUInt32BE(sr * 2 ** 17, 30); b.writeUInt32BE(0, 34)
+  b.write('SSND', 38); b.writeUInt32BE(8 + n * 2, 42); b.writeUInt32BE(0, 46); b.writeUInt32BE(0, 50)
+  for (let i = 0; i < n; i++) b.writeInt16BE(Math.round(0.5 * 32767 * Math.sin(2 * Math.PI * 440 * i / sr)), 54 + i * 2)
+  writeFileSync(path, b)
+}
+
 async function waitForServer(ms = 40000) {
   const until = Date.now() + ms
   while (Date.now() < until) {
@@ -83,6 +95,8 @@ writeProbeWav(wav)
 // A second file, for the per-file chain step.
 const wav2 = join(tmpdir(), 'second-take.wav')
 writeProbeWav(wav2)
+const aiff = join(tmpdir(), 'wavely-panel-smoke.aiff')
+writeProbeAiff(aiff)
 
 let server = null
 if (!(await waitForServer(1000))) {
@@ -110,6 +124,14 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 // Playwright raises no 'filechooser' for that picker. Hide it so the app falls
 // back to the <input type="file"> path, which Playwright can drive.
 await page.addInitScript(() => { window.showOpenFilePicker = undefined })
+// Sources are stored in chunks of 2^19 frames (11 s), longer than the clips
+// used here, so every pass would run on one-chunk sources. The dev build takes
+// a chunk length from localStorage: 4,099 frames (a prime, on no block grid)
+// puts a chunk join every 85 ms of every file, under every render, edit and
+// playback this script drives. SMOKE_CHUNK_FRAMES=0 runs the real length.
+const CHUNK_FRAMES = process.env.SMOKE_CHUNK_FRAMES ?? '4099'
+const setChunkFrames = (frames) => { if (Number(frames) > 0) localStorage.setItem('wavely:chunk-frames', frames) }
+await page.addInitScript(setChunkFrames, CHUNK_FRAMES)
 const errors = []
 page.on('pageerror', e => errors.push(`PAGEERROR ${e.message}`))
 /**
@@ -666,9 +688,9 @@ try {
    * another file's audio out of memory only when memory runs short, which a
    * smoke file never causes, so the dev hook forces it: everything the
    * residency policy calls cold goes to disk — here the first file, now in the
-   * background, with its undo steps — and every segment playing it holds a
-   * placeholder. Then the editor is driven on the second file. ANY read of a
-   * placeholder's samples throws EvictedBufferError, which lands in `errors`:
+   * background, with its undo steps. Segments name their audio by id, so its
+   * timeline is untouched. Then the editor is driven on the second file. ANY
+   * read of that audio's samples throws EvictedBufferError, which lands in `errors`:
    * that is code touching background audio without loading or pinning it.
    * Then the first file's tab is clicked: its audio must load and the switch
    * follow, and it must play as if nothing had happened. Its older undo steps
@@ -694,7 +716,12 @@ try {
     try { out = await hook(() => window.__wavelyBuffers.evictCold()) } catch (err) { why.push(`evicting failed: ${err.message.slice(0, 160)}; `) }
     if (out) {
       if (out.evicted.length < 2) why.push(`only ${out.evicted.length} buffer(s) left memory (expected the first file's undo steps); `)
-      if (out.placeholders !== out.evicted.length) why.push(`${out.evicted.length} evicted but ${out.placeholders} held as placeholders; `)
+      if (out.coldInUse !== out.evicted.length) why.push(`${out.evicted.length} evicted but ${out.coldInUse} of them still named by a segment; `)
+      // The first file's audio, all of it on disk now. (The active file keeps
+      // the chunks round its playhead; playing it below loads the rest.)
+      const active = new Set(await hook(() => window.__wavelyBuffers.activeIds()))
+      const background = out.evicted.filter(id => !active.has(id))
+      if (!background.length) why.push('none of the first file\'s audio left memory; ')
 
       // The second file, with the first one cold behind it.
       await key('Space', 700); await key('Space')
@@ -705,19 +732,19 @@ try {
       await page.locator('[role="tab"][title^="wavely-panel-smoke"]').first().hover(); await page.waitForTimeout(400)
       // Autosave writes 1.5 s after an edit.
       await page.waitForTimeout(2500)
-      const still = await hook(() => window.__wavelyBuffers.placeholders().length)
-      if (still !== out.evicted.length) why.push(`${out.evicted.length - still} buffer(s) came back unasked; `)
+      const cold = new Set(await hook(() => window.__wavelyBuffers.coldInUse()))
+      const back = background.filter(id => !cold.has(id)).length
+      if (back) why.push(`${back} of the first file's buffer(s) came back unasked; `)
 
-      // The first file itself: clicking its tab loads its audio from disk and
-      // then switches, with nothing loaded by hand.
+      // The first file itself: clicking its tab switches at once (a segment
+      // holds no audio), and playing it loads what it plays from disk.
       const firstTab = page.locator('[role="tab"][title*="wavely-panel-smoke"]').first()
       await firstTab.click(); await page.waitForTimeout(1500)
       if ((await firstTab.getAttribute('aria-selected')) !== 'true') why.push('clicking the cold file\'s tab did not switch to it; ')
       await key('Space', 700); await key('Space')
 
-      // Undo all the way down: only the newest step came back with the file,
-      // so the older ones load from disk as they are asked for (step 5). Each
-      // must be applied, and playing the result must read real audio.
+      // Undo all the way down: every step is a pointer change, whatever of its
+      // audio is on disk, and playing the result must read real audio.
       const enabled = name => page.locator(`button[aria-label="${name}"]`).first().isEnabled()
       let undone = 0
       for (; undone < 40 && await enabled('Undo'); undone++) await key('Control+z', 450)
@@ -727,6 +754,34 @@ try {
       for (let i = 0; i < 40 && await enabled('Redo'); i++) await key('Control+Shift+z', 450)
       if (await enabled('Redo')) why.push('Redo never reached the last step; ')
       await key('Space', 700); await key('Space')
+
+      // With nearly all of this file on disk (only the chunks round its
+      // playhead and selection stay): an apply over the whole file reads it
+      // through, and a plugin's preview measures the whole file.
+      await hook(() => window.__wavelyBuffers.evictCold())
+      await key('Control+a')
+      await page.keyboard.press('Control+k'); await page.waitForTimeout(250)
+      await page.keyboard.type('Reverse'); await page.waitForTimeout(450)
+      await page.keyboard.press('Enter')
+      let reversed = false
+      for (let i = 0; i < 60 && !reversed; i++) {
+        await page.waitForTimeout(100)
+        reversed = /Reversed/.test(await page.evaluate(() => document.body.innerText))
+      }
+      if (!reversed) why.push('Reverse over a file whose audio was on disk did not finish; ')
+      await key('Space', 700); await key('Space')
+      await key('Control+z', 700)
+      await hook(() => window.__wavelyBuffers.evictCold())
+      await page.keyboard.press('Control+k'); await page.waitForTimeout(250)
+      await page.keyboard.type('LA Vintage 2A'); await page.waitForTimeout(450)
+      await page.keyboard.press('Enter'); await page.waitForTimeout(1500)
+      const preview = page.locator('.win-frame').getByRole('button', { name: /^Preview/ }).first()
+      if (!(await preview.count())) why.push('no Preview button in the compressor window; ')
+      else {
+        await preview.click(); await page.waitForTimeout(2500)
+        await preview.click(); await page.waitForTimeout(400)
+      }
+      await page.keyboard.press('Escape'); await page.waitForTimeout(500)
 
       // A clipboard that is not the current one may be on disk too: choose the
       // older one, force the other out, then paste the one that left.
@@ -738,7 +793,7 @@ try {
       else {
         await cards.nth(1).locator('.cb-pick').click(); await page.waitForTimeout(600)
         const again = await hook(() => window.__wavelyBuffers.evictCold())
-        if (!again.evicted.length) why.push('no audio left memory with another clipboard chosen; ')
+        if (!(again.evictedBytes > 0)) why.push('no audio left memory with another clipboard chosen; ')
         await cards.nth(0).getByRole('button', { name: 'Paste', exact: true }).click()
         let pasted = false
         for (let i = 0; i < 30 && !pasted; i++) {
@@ -771,6 +826,7 @@ try {
       viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2,
     })
     const pp = await phone.newPage()
+    await pp.addInitScript(setChunkFrames, CHUNK_FRAMES)
     // The DESKTOP layout on a phone: a touch phone now opens the mobile shell
     // (checked below), and this pass keeps covering what "Use desktop layout"
     // leaves a phone user with.
@@ -934,6 +990,7 @@ try {
       hasTouch: true, isMobile: true, deviceScaleFactor: 2,
     })
     const pp = await phone.newPage()
+    await pp.addInitScript(setChunkFrames, CHUNK_FRAMES)
     await pp.addInitScript(() => { window.showOpenFilePicker = undefined })
     pp.on('pageerror', e => errors.push(`PAGEERROR (mobile) ${e.message}`))
     const why = []
@@ -1163,6 +1220,266 @@ try {
     const ok = why.length === 0 && fresh.length === 0
     if (!ok) failures++
     console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Phone (mobile)'.padEnd(16)} ${why.join('')}${fresh.join(' | ')}`)
+  }
+
+  /**
+   * STREAMED IMPORT (docs/disk-backed-audio-stage-2.md, step 5). A long file
+   * is not decoded in memory: a worker decodes it a chunk at a time and each
+   * chunk goes straight to disk. Files that long cannot be made here, so the
+   * dev build's `wavely:stream-import` switch sends this short one the same
+   * way: the worker, the store's writer, the document opened on a source that
+   * was never in memory whole, its waveform from the peaks made on the way,
+   * then playback, an edit over the whole file and its undo.
+   */
+  {
+    const before = errors.length
+    const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const sp = await ctx2.newPage()
+    await sp.addInitScript(setChunkFrames, CHUNK_FRAMES)
+    await sp.addInitScript(() => { window.showOpenFilePicker = undefined; localStorage.setItem('wavely:stream-import', '1') })
+    sp.on('pageerror', e => errors.push(`PAGEERROR (streamed) ${e.message}`))
+    sp.on('console', (m) => { if (m.type() === 'error') errors.push(`CONSOLE (streamed) ${m.text()}`) })
+    const why = []
+    try {
+      await sp.goto(URL_, { waitUntil: 'networkidle' })
+      const chooserS = sp.waitForEvent('filechooser')
+      await sp.getByText('Choose audio files').click()
+      await (await chooserS).setFiles(wav)
+      let source = null
+      for (let i = 0; i < 80 && !source; i++) {
+        await sp.waitForTimeout(100)
+        source = await sp.evaluate(() => {
+          const b = window.__wavelyBuffers
+          const id = b?.activeIds()[0]
+          return id ? b.source(id) : null
+        })
+      }
+      if (!source) why.push('no file opened; ')
+      else {
+        if (!source.streamed) why.push('the file was decoded in memory, not streamed; ')
+        if (!source.onDisk) why.push('not every chunk of it is on disk; ')
+        if (source.resident) why.push('the whole file is in memory; ')
+        if (!(source.chunks > 4)) why.push(`only ${source.chunks} chunk(s); `)
+      }
+      if (await sp.locator('[data-testid=import-notice]').count()) why.push('the import notice is still up; ')
+      const sKey = async (k, ms = 500) => { await sp.keyboard.press(k); await sp.waitForTimeout(ms) }
+      await sKey('Space', 900); await sKey('Space')
+      await sKey('Control+a')
+      await sp.keyboard.press('Control+k'); await sp.waitForTimeout(250)
+      await sp.keyboard.type('Reverse'); await sp.waitForTimeout(450)
+      await sp.keyboard.press('Enter')
+      let reversed = false
+      for (let i = 0; i < 60 && !reversed; i++) {
+        await sp.waitForTimeout(100)
+        reversed = /Reversed/.test(await sp.evaluate(() => document.body.innerText))
+      }
+      if (!reversed) why.push('Reverse over a streamed file did not finish; ')
+      await sKey('Space', 700); await sKey('Space')
+      await sKey('Control+z', 700)
+    } catch (err) {
+      why.push(`threw: ${err.message.split('\n')[0]}; `)
+    } finally {
+      await ctx2.close()
+    }
+    const fresh = errors.slice(before)
+    const ok = why.length === 0 && fresh.length === 0
+    if (!ok) failures++
+    console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Streamed import'.padEnd(16)} ${why.join('')}${fresh.join(' | ')}`)
+  }
+  /**
+   * STREAMED APPLY (docs/disk-backed-audio-stage-2.md, step 6). A region too
+   * long to hold is rendered a window at a time and its result written
+   * straight to disk. Regions that long cannot be made here, so the dev
+   * build's `wavely:stream-apply` switch sends every apply that way: Reverse
+   * (a streamed pass in the page, its edges then smoothed from audio that is
+   * on disk), Mix Paste and a compressor's Apply (its worklet processor in a worker).
+   * Each result must be a new source that is on disk and was never in memory
+   * whole, must play, and must undo and redo.
+   */
+  {
+    const before = errors.length
+    const ctx3 = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const sa = await ctx3.newPage()
+    await sa.addInitScript(setChunkFrames, CHUNK_FRAMES)
+    await sa.addInitScript(() => { window.showOpenFilePicker = undefined; localStorage.setItem('wavely:stream-apply', '1') })
+    sa.on('pageerror', e => errors.push(`PAGEERROR (streamed apply) ${e.message}`))
+    sa.on('console', (m) => { if (m.type() === 'error') errors.push(`CONSOLE (streamed apply) ${m.text()}`) })
+    const why = []
+    try {
+      await sa.goto(URL_, { waitUntil: 'networkidle' })
+      const chooserA = sa.waitForEvent('filechooser')
+      await sa.getByText('Choose audio files').click()
+      await (await chooserA).setFiles(wav)
+      await sa.waitForTimeout(3000)
+      const aKey = async (k, ms = 500) => { await sa.keyboard.press(k); await sa.waitForTimeout(ms) }
+      const active = () => sa.evaluate(() => {
+        const b = window.__wavelyBuffers
+        return b.activeIds().map(id => ({ id, ...b.source(id) }))
+      })
+      const original = (await active()).map(s => s.id)
+      if (original.length !== 1) why.push(`${original.length} source(s) in the opened file; `)
+      /** Wait for the timeline to play a source that was not there before; say what is wrong with it. */
+      const landed = async (what, known) => {
+        let fresh = []
+        for (let i = 0; i < 150 && !fresh.length; i++) {
+          await sa.waitForTimeout(100)
+          fresh = (await active()).filter(s => !known.includes(s.id))
+        }
+        if (!fresh.length) { why.push(`${what} did not land; `); return known }
+        // The result itself is the source with the most chunks (smoothed joins are tiny clips of their own).
+        const result = fresh.reduce((a, b) => (b.chunks > a.chunks ? b : a))
+        if (!result.onDisk) why.push(`${what}: its result is not on disk; `)
+        if (!(result.chunks > 4)) why.push(`${what}: its result has ${result.chunks} chunk(s); `)
+        return [...known, ...fresh.map(s => s.id)]
+      }
+
+      await aKey('Control+a')
+      await sa.keyboard.press('Control+k'); await sa.waitForTimeout(250)
+      await sa.keyboard.type('Reverse'); await sa.waitForTimeout(450)
+      await sa.keyboard.press('Enter')
+      let known = await landed('Reverse', original)
+      await aKey('Space', 900); await aKey('Space')
+      await aKey('Control+z', 700)
+      if ((await active()).some(s => !original.includes(s.id))) why.push('undoing the streamed Reverse did not bring the file back; ')
+      await aKey('Control+Shift+z', 700)
+      await aKey('Space', 700); await aKey('Space')
+
+      await aKey('Control+a')
+      await sa.keyboard.press('Control+k'); await sa.waitForTimeout(250)
+      await sa.keyboard.type('LA Vintage 2A'); await sa.waitForTimeout(450)
+      await sa.keyboard.press('Enter'); await sa.waitForTimeout(1500)
+      const apply = sa.locator('.win-frame .win-apply').first()
+      if (!(await apply.count())) why.push('no Apply button in the compressor window; ')
+      else {
+        await apply.click()
+        known = await landed('the compressor\'s Apply', known)
+      }
+      await sa.keyboard.press('Escape'); await sa.waitForTimeout(500)
+      await aKey('Space', 900); await aKey('Space')
+      await aKey('Control+z', 700); await aKey('Control+Shift+z', 700)
+      await aKey('Space', 700); await aKey('Space')
+
+      // Loudness Normalize: measured, solved and written a window at a time
+      // (one read of the file per pass), and re-measured the same way after.
+      const palette = async (name, ms = 1500) => {
+        await sa.keyboard.press('Control+k'); await sa.waitForTimeout(250)
+        await sa.keyboard.type(name); await sa.waitForTimeout(450)
+        await sa.keyboard.press('Enter'); await sa.waitForTimeout(ms)
+      }
+      await aKey('Control+a')
+      await palette('Loudness Normalize', 2500)
+      const normalize = sa.locator('.win-frame .win-apply').first()
+      if (!(await normalize.count())) why.push('no Apply button in Loudness Normalize; ')
+      else {
+        await normalize.click()
+        known = await landed('Loudness Normalize', known)
+      }
+      await sa.keyboard.press('Escape'); await sa.waitForTimeout(500)
+      await aKey('Space', 700); await aKey('Space')
+
+      // Mix Paste: the clipboard read a window at a time and added to the
+      // timeline's own windows.
+      await aKey('Control+a')
+      await aKey('Control+c')
+      await palette('Mix Paste', 1200)
+      const mixIn = sa.getByRole('button', { name: 'Mix In at Playhead' })
+      if (!(await mixIn.count())) why.push('no Mix In button; ')
+      else {
+        await mixIn.click()
+        known = await landed('Mix Paste', known)
+      }
+      await sa.keyboard.press('Escape'); await sa.waitForTimeout(400)
+      await aKey('Space', 700); await aKey('Space')
+      await aKey('Control+z', 700); await aKey('Control+Shift+z', 700)
+
+      // The measurements and scans that read the whole region: Statistics, and
+      // the silence and hit detectors, each a window at a time on a worker.
+      await palette('Statistics', 2500)
+      const figures = await sa.evaluate(() => document.querySelector('.win-frame')?.innerText ?? '')
+      if (!/-\d+(\.\d+)?/.test(figures)) why.push('Statistics shows no figure for a streamed file; ')
+      await sa.keyboard.press('Escape'); await sa.waitForTimeout(400)
+      await palette('Remove Silences', 2500)
+      await sa.keyboard.press('Escape'); await sa.waitForTimeout(400)
+      await palette('Beat Slicer', 2500)
+      await sa.keyboard.press('Escape'); await sa.waitForTimeout(400)
+
+      // Export (step 7): the file is encoded a window at a time to a file on
+      // disk, and the download is read from there.
+      await sa.keyboard.press('Control+e'); await sa.waitForTimeout(600)
+      const download = sa.waitForEvent('download', { timeout: 30000 }).catch(() => null)
+      await sa.getByRole('dialog', { name: 'Files' }).getByRole('button', { name: 'Export' }).click()
+      const got = await download
+      if (!got) why.push('the streamed Export delivered no file; ')
+      else {
+        const { statSync, readFileSync } = await import('node:fs')
+        const path = await got.path()
+        const head = readFileSync(path).subarray(0, 4).toString('latin1')
+        if (statSync(path).size < 100_000) why.push(`the streamed Export is only ${statSync(path).size} bytes; `)
+        if (head !== 'RIFF' && head !== 'fLaC' && !head.startsWith('\xff')) why.push(`the streamed Export starts with ${JSON.stringify(head)}; `)
+        const kept = await sa.evaluate(async () => {
+          const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('wavely-spill')
+          let n = 0
+          for await (const [, dir] of root.entries()) for await (const [name] of dir.entries()) if (name.startsWith('out-')) n++
+          return n
+        })
+        if (kept !== 1) why.push(`${kept} output files on disk after one streamed Export, expected the one being downloaded; `)
+      }
+    } catch (err) {
+      why.push(`threw: ${err.message.split('\n')[0]}; `)
+    } finally {
+      await ctx3.close()
+    }
+    const fresh = errors.slice(before)
+    const ok = why.length === 0 && fresh.length === 0
+    if (!ok) failures++
+    console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'Streamed apply'.padEnd(16)} ${why.join('')}${fresh.join(' | ')}`)
+  }
+  /**
+   * AIFF. Chrome's decodeAudioData does not read it, so the editor decodes it
+   * with its own PCM decoder (audio/loader.js): a short one whole, in the
+   * import worker, into memory. Opened here, checked for its length and
+   * channel count, and played.
+   */
+  {
+    const before = errors.length
+    const ctx3 = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const ap = await ctx3.newPage()
+    await ap.addInitScript(() => { window.showOpenFilePicker = undefined })
+    ap.on('pageerror', e => errors.push(`PAGEERROR (aiff) ${e.message}`))
+    ap.on('console', (m) => { if (m.type() === 'error') errors.push(`CONSOLE (aiff) ${m.text()}`) })
+    const why = []
+    try {
+      await ap.goto(URL_, { waitUntil: 'networkidle' })
+      const chooserA = ap.waitForEvent('filechooser')
+      await ap.getByText('Choose audio files').click()
+      await (await chooserA).setFiles(aiff)
+      let source = null
+      for (let i = 0; i < 80 && !source; i++) {
+        await ap.waitForTimeout(100)
+        source = await ap.evaluate(() => {
+          const b = window.__wavelyBuffers
+          const id = b?.activeIds()[0]
+          return id ? b.source(id) : null
+        })
+      }
+      if (!source) why.push(`no file opened (${(await ap.evaluate(() => document.body.innerText)).match(/Couldn.t load[^\n]*|Unsupported[^\n]*/)?.[0] ?? 'no message'}); `)
+      else {
+        if (source.streamed) why.push('a 3 s file was streamed; ')
+        const seconds = source.length / source.sampleRate
+        if (Math.abs(seconds - 3) > 0.01) why.push(`${seconds.toFixed(3)} s long, not 3; `)
+        if (source.channels !== 1) why.push(`${source.channels} channels; `)
+      }
+      const aKey = async (k, ms = 500) => { await ap.keyboard.press(k); await ap.waitForTimeout(ms) }
+      await aKey('Space', 900); await aKey('Space')
+    } catch (err) {
+      why.push(`threw: ${err.message.split('\n')[0]}; `)
+    } finally {
+      await ctx3.close()
+    }
+    const fresh = errors.slice(before)
+    const ok = why.length === 0 && fresh.length === 0
+    if (!ok) failures++
+    console.log(`${ok ? 'ok  ' : 'FAIL'}  ${'AIFF'.padEnd(16)} ${why.join('')}${fresh.join(' | ')}`)
   }
 } finally {
   await browser.close()

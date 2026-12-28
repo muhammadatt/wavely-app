@@ -1,3 +1,4 @@
+import { afterAudio } from '../audio/regionAudio.js'
 import ChannelsPanel from '../components/panels/ChannelsPanel.vue'
 import InsertSilencePanel from '../components/panels/InsertSilencePanel.vue'
 import ClipboardsPanel from '../components/panels/ClipboardsPanel.vue'
@@ -188,7 +189,7 @@ const ALL_OPERATIONS = [
     requires: 'selection',
     surface: 'immediate',
     action: editor => {
-      if (editor.performCut()) editor.showToast('Cut to clipboard')
+      afterAudio(editor.performCut(), ok => ok && editor.showToast('Cut to clipboard'))
     },
   },
   {
@@ -218,7 +219,7 @@ const ALL_OPERATIONS = [
     requires: 'clipboard',
     surface: 'immediate',
     action: editor => {
-      if (editor.performPaste(editor.state.playhead)) editor.showToast('Pasted at playhead')
+      afterAudio(editor.performPaste(editor.state.playhead), ok => ok && editor.showToast('Pasted at playhead'))
     },
   },
   {
@@ -331,7 +332,7 @@ const ALL_OPERATIONS = [
     requires: 'selection',
     surface: 'immediate',
     action: editor => {
-      if (editor.performSilence()) editor.showToast('Region silenced')
+      afterAudio(editor.performSilence(), ok => ok && editor.showToast('Region silenced'))
     },
   },
   {

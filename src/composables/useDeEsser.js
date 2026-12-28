@@ -1,10 +1,11 @@
+import { whenRegionSteps } from '../audio/regionAudio.js'
 import { computed, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
 import { useWindows } from './useWindows.js'
 import { hearsFile, registerChainPlugin } from './usePluginChain.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import { applyDeEsserPluginRegion, computePeakCache, measureDeEsserAutoAir } from '../audio/processing.js'
-import { regionAlignDb } from '../audio/analysisWindow.js'
+import { regionAlignSteps } from '../audio/analysisWindow.js'
 import { ALIGN_TARGET_DBFS } from '../audio/dsp/inputAlign.js'
 import { levelOffsetDbFor } from '../audio/deEsserProcessor.js'
 import { getEffectChain, getEffectChainIfExists } from '../audio/effectChain.js'
@@ -250,7 +251,7 @@ const copies = pluginCopies((copy, life) => {
      * Amount setting means the same thing on a quiet recording and a hot one.
      *
      * ⚠ THE WHOLE FILE, NEVER THE SELECTION — the same rule OptoSmooth's input
-     * alignment follows (see `regionAlignDb`). Measured per selection, a phrase
+     * alignment follows (see `regionAlignSteps`). Measured per selection, a phrase
      * and the paragraph containing it would get different thresholds, and the
      * same edit applied twice would disagree with itself. Same gated-RMS
      * statistic too, so the two plugins read one number for one file.
@@ -265,16 +266,23 @@ const copies = pluginCopies((copy, life) => {
       if (own && levelMeasuredFor === key) return
       const end = totalDuration.value
       if (!(end > 0)) return
-      // regionAlignDb answers "how far below the alignment target", so the
+      // regionAlignSteps answers "how far below the alignment target", so the
       // gated level itself is the target minus that.
-      const gated = ALIGN_TARGET_DBFS - regionAlignDb(
-        segments, 0, end, state.currentFile.sampleRate, state.currentFile.channels,
-      )
+      const { sampleRate, channels } = state.currentFile
+      // Recorded now, so a second call while the audio loads measures nothing twice.
       levelMeasuredFor = key
-      hfFileLevelDb.value = gated
-      hfLevelOffset.value = levelOffsetDbFor(gated)
-      pushParam('levelOffset', hfLevelOffset.value)
-      scheduleAutoAir()
+      // Done at once when the file's audio is in memory; otherwise a promise,
+      // which an apply awaits and a preview lets land when it lands.
+      return whenRegionSteps(segments, 0, end, () => regionAlignSteps(segments, 0, end, sampleRate, channels), (db) => {
+        const gated = ALIGN_TARGET_DBFS - db
+        hfFileLevelDb.value = gated
+        hfLevelOffset.value = levelOffsetDbFor(gated)
+        pushParam('levelOffset', hfLevelOffset.value)
+        scheduleAutoAir()
+      }, {
+        current: () => !own || state.segments === segments,
+        failed: () => { if (levelMeasuredFor === key) levelMeasuredFor = null },
+      })
     }
 
     /**
@@ -544,7 +552,7 @@ const copies = pluginCopies((copy, life) => {
 
     /** What apply re-measures first, so it renders with exact rather than live values. */
     async function prepareApply(segments = state.segments) {
-      refreshLevel(segments)
+      await refreshLevel(segments)
       // With AUTO on, render with the Air measured for exactly these settings, not
       // whatever a debounced request last left on the knob.
       if (hfComp.value) {

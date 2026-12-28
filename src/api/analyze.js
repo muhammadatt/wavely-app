@@ -12,8 +12,11 @@
  */
 
 import {
-  renderRegionToBuffer, floatChannelsToWavBlob, renderVadWavBlob,
+  floatChannelsToWavBlob,
+  renderVadWavBlob,
 } from '../audio/processing.js'
+import { readRegion } from '../audio/regionAudio.js'
+import { encodeRegionStreamed, disposeFile, UPLOAD_WAV, UPLOAD_VAD_WAV } from '../audio/export.js'
 import { uploadAudio, postWithUpload } from './uploadAudio.js'
 
 /**
@@ -36,6 +39,20 @@ function rescaleEvents(events, fromRate, toRate) {
 }
 
 /**
+ * Upload a region: from a file on disk when it is too long to hold
+ * (`streamed` resolves one, else null), from memory otherwise. The disk file
+ * is removed once it has gone up, or failed to.
+ */
+async function uploadRegion(streamed, inMemory) {
+  const sent = await streamed()
+  try {
+    return await uploadAudio(sent ? sent.blob : await inMemory(), { filename: 'selection.wav' })
+  } finally {
+    disposeFile(sent)
+  }
+}
+
+/**
  * Run sibilance detection over a region of the timeline.
  *
  * @param {object} options
@@ -51,10 +68,10 @@ function rescaleEvents(events, fromRate, toRate) {
 export async function analyzeSibilance({
   segments, start, end, sampleRate, channels, params = {},
 }) {
-  const channelData = renderRegionToBuffer(segments, start, end, sampleRate, channels)
-  const wavBlob = floatChannelsToWavBlob(channelData, sampleRate, channels)
-
-  const uploadId = await uploadAudio(wavBlob, { filename: 'selection.wav' })
+  const uploadId = await uploadRegion(
+    () => encodeRegionStreamed(segments, start, end, sampleRate, channels, UPLOAD_WAV(sampleRate), { why: 'analysis' }),
+    async () => floatChannelsToWavBlob(await readRegion(segments, start, end, sampleRate, channels), sampleRate, channels),
+  )
   const res = await postWithUpload('/api/analyze/sibilance', {
     uploadId, params: JSON.stringify(params),
   }, 'Analysis failed')
@@ -91,13 +108,15 @@ export async function analyzeSibilance({
  *                     frameDurationS: number, noiseFloorDbfs: number|null }>}
  */
 export async function analyzeVoiceActivity({ segments, start, end, sampleRate, channels }) {
-  const channelData = renderRegionToBuffer(segments, start, end, sampleRate, channels)
   // Mono 16 kHz 16-bit, not the full-rate float the sibilance route uploads:
   // this plugin's selections are chapters, and the detector reads nothing else.
-  // See renderVadWavBlob for what that costs and what it does not.
-  const wavBlob = await renderVadWavBlob(channelData, sampleRate)
-
-  const uploadId = await uploadAudio(wavBlob, { filename: 'selection.wav' })
+  // See renderVadWavBlob for what that costs and what it does not. A chapter
+  // too long to hold is mixed, resampled and written to disk a window at a
+  // time in the same format (our resampler in place of the browser's).
+  const uploadId = await uploadRegion(
+    () => encodeRegionStreamed(segments, start, end, sampleRate, channels, UPLOAD_VAD_WAV, { why: 'voice detection', mono: true }),
+    async () => renderVadWavBlob(await readRegion(segments, start, end, sampleRate, channels), sampleRate),
+  )
   const res = await postWithUpload('/api/analyze/vad', {
     uploadId, params: JSON.stringify({}),
   }, 'Analysis failed')

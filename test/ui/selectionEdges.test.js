@@ -5,6 +5,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { register } from 'node:module'
+import { namedSource } from '../helpers/sources.js'
+import { segmentBuffer } from '../../src/audio/sources.js'
 
 const HOOKS = `
 const SRC = ${JSON.stringify(new URL('../../src/', import.meta.url).href)}
@@ -140,7 +142,7 @@ test('a render has no hole between pieces that meet off the sample grid', () => 
   let at = 0
   for (let k = 0; k < 40; k++) {
     const dur = 0.0101 + k * 0.000123
-    segs.push({ id: String(k), sourceBuffer: ones, sourceBufferId: 'o', sourceStart: 0.1, sourceEnd: 0.1 + dur, outputStart: at })
+    segs.push({ id: String(k), sourceBufferId: namedSource('o', ones), sourceStart: 0.1, sourceEnd: 0.1 + dur, outputStart: at })
     at += dur
   }
   const [x] = renderRegionToBuffer(segs, 0, at, SR, 1)
@@ -171,7 +173,7 @@ test('zero crossings: nearest, one way, and stepping off the one it is on', () =
 
 test('zero crossings: none in a steady offset, any point of silence, and an inverted side', () => {
   const opts = { sampleRate: SR, duration: 1 }
-  const seg = b => [{ id: 's', sourceBuffer: b, sourceBufferId: 'b', sourceStart: 0, sourceEnd: 1, outputStart: 0 }]
+  const seg = b => [{ id: 's', sourceBufferId: namedSource('b', b), sourceStart: 0, sourceEnd: 1, outputStart: 0 }]
   assert.equal(zeroCrossingNear(seg(new FakeBuffer([new Float32Array(SR).fill(0.2)])), 0.5, 'nearest', opts), null)
   assert.equal(zeroCrossingNear(seg(new FakeBuffer([new Float32Array(SR)])), 0.5, 'nearest', opts), 0.5)
   const flipped = seg(new FakeBuffer([sine(SR), sine(SR, -0.5)]))
@@ -202,7 +204,7 @@ async function flip(editor, render) {
   const { start, end } = editor.state.selection
   return applyToRegion({
     what: 'It', label: 'it', busy: '…', start, end, smoothEdges: true,
-    render: async r => ({ buffer: render(r.segments, r.start, r.end, r.ctx, r.sampleRate, r.channels) }),
+    render: async r => ({ buffer: await render(r.segments, r.start, r.end, r.ctx, r.sampleRate, r.channels) }),
   }, { editor: { ...editor, getAudioContext: () => ctx }, peakCache: async () => ({}) })
 }
 
@@ -232,21 +234,21 @@ for (const [name, render, at] of [
 }
 function render_(editor) { return render(editor.state)[0] }
 
-test('channel mixer: every preset, and the source is never written to', () => {
+test('channel mixer: every preset, and the source is never written to', async () => {
   const editor = open([new Float32Array(SR).fill(0.5), new Float32Array(SR).fill(0.25)])
-  const run = (id) => {
-    const out = renderChannelMix(editor.state.segments, 0, 1, MIX_PRESETS.find(p => p.id === id).shares, ctx, SR)
+  const run = async (id) => {
+    const out = await renderChannelMix(editor.state.segments, 0, 1, MIX_PRESETS.find(p => p.id === id).shares, ctx, SR)
     return [out.buffer.data[0][9], out.buffer.data[1][9], out.peak]
   }
-  assert.deepEqual(run('swap'), [0.25, 0.5, 0.5])
-  assert.deepEqual(run('left'), [0.5, 0.5, 0.5])
-  assert.deepEqual(run('right'), [0.25, 0.25, 0.25])
-  assert.deepEqual(run('average'), [0.375, 0.375, 0.375])
-  assert.deepEqual(run('invert-left'), [-0.5, 0.25, 0.5])
-  assert.deepEqual(run('invert-right'), [0.5, -0.25, 0.5])
-  assert.deepEqual(run('narrow'), [0.4375, 0.3125, 0.4375])
-  assert.deepEqual(run('wide'), [0.5625, 0.1875, 0.5625])
-  assert.equal(editor.state.segments[0].sourceBuffer.data[0][9], 0.5)
+  assert.deepEqual(await run('swap'), [0.25, 0.5, 0.5])
+  assert.deepEqual(await run('left'), [0.5, 0.5, 0.5])
+  assert.deepEqual(await run('right'), [0.25, 0.25, 0.25])
+  assert.deepEqual(await run('average'), [0.375, 0.375, 0.375])
+  assert.deepEqual(await run('invert-left'), [-0.5, 0.25, 0.5])
+  assert.deepEqual(await run('invert-right'), [0.5, -0.25, 0.5])
+  assert.deepEqual(await run('narrow'), [0.4375, 0.3125, 0.4375])
+  assert.deepEqual(await run('wide'), [0.5625, 0.1875, 0.5625])
+  assert.equal(segmentBuffer(editor.state.segments[0]).data[0][9], 0.5)
 })
 
 test('a custom mono mix takes the shares it is given', () => {

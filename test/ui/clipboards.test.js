@@ -2,6 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { register } from 'node:module'
+import { namedSource } from '../helpers/sources.js'
 
 const HOOKS = `
 const SRC = ${JSON.stringify(new URL('../../src/', import.meta.url).href)}
@@ -122,9 +123,14 @@ test('paste to a new file works after its source closed, silence included', () =
 
 test('a short clip of audio only clips hold is copied out; a long one is left alone', () => {
   const src = new FakeBuffer([ramp()])
-  const clip = (start, end) => ({ segments: [{ sourceBuffer: src, sourceBufferId: 's', sourceStart: start, sourceEnd: end, outputStart: 0 }] })
+  const clip = (start, end) => ({ segments: [{ sourceBufferId: namedSource('s', src), sourceStart: start, sourceEnd: end, outputStart: 0 }] })
   const makeBuffer = (channels, length) => new FakeBuffer(Array.from({ length: channels }, () => new Float32Array(length)))
-  const run = (clips, held = []) => compactClips(clips, { heldIds: new Set(held), makeBuffer })
+  // As the editor does: the new buffers are stored before the clips are read.
+  const run = (clips, held = []) => {
+    const added = compactClips(clips, { heldIds: new Set(held), makeBuffer })
+    for (const { id, buffer } of added) namedSource(id, buffer)
+    return added
+  }
 
   const c = clip(0.5, 0.75)
   const [made] = run([c])

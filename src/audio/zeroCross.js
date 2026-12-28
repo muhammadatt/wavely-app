@@ -10,7 +10,9 @@
  * A position is a sample index `n`: the edge falls BETWEEN samples n − 1 and n.
  * Digital silence is one long crossing.
  */
-import { getSegmentOutputEnd, sourceChannelData } from './operations.js'
+import { getSegmentOutputEnd } from './operations.js'
+import { forEachRun, isSilence, sourceInfo } from './sources.js'
+import { holdRegionAudio } from './regionAudio.js'
 
 /** How far a search goes: past the longest half-cycle a voice or a bass has. */
 export const ZERO_SEARCH_S = 0.1
@@ -20,21 +22,23 @@ function readMix(segments, from, count, sampleRate) {
   const mix = new Float32Array(count)
   const left = new Float32Array(count)
   for (const seg of segments) {
-    const buf = seg.sourceBuffer
-    if (!buf) continue
+    if (isSilence(seg)) continue
     const at = Math.round(seg.outputStart * sampleRate)
     const i0 = Math.max(from, at)
     const i1 = Math.min(from + count, Math.round(getSegmentOutputEnd(seg) * sampleRate))
     if (i1 <= i0) continue
     const shift = Math.round(seg.sourceStart * sampleRate) - at
-    const n = buf.numberOfChannels
+    const n = sourceInfo(seg.sourceBufferId).channels
     for (let ch = 0; ch < n; ch++) {
-      const data = sourceChannelData(buf, ch)
-      for (let i = i0; i < i1; i++) {
-        const v = data[i + shift] ?? 0
-        mix[i - from] += v / n
-        if (ch === 0) left[i - from] = v
-      }
+      // Frames past the source's end are not visited: they stay zero.
+      forEachRun(seg.sourceBufferId, ch, i0 + shift, i1 + shift, (data, a, b, srcAt) => {
+        const out = srcAt - shift - from
+        for (let j = a; j < b; j++) {
+          const v = data[j]
+          mix[out + j - a] += v / n
+          if (ch === 0) left[out + j - a] = v
+        }
+      })
     }
   }
   return mix.some(v => v !== 0) ? mix : left
@@ -69,6 +73,27 @@ export function zeroCrossingNear(segments, time, direction, { sampleRate, durati
     if (direction !== 'left' && crosses(n + d)) return (n + d) / sampleRate
   }
   return null
+}
+
+/**
+ * `zeroCrossingNear` for a caller that cannot wait (a drag snapping as the
+ * pointer moves): when the audio round `time` is not in memory there is no
+ * crossing to offer (null), and that audio is asked for, so the pointer's next
+ * move finds it. The audio round the playhead and the selection's edges is
+ * always in memory; this covers an edge dragged far from where it was.
+ */
+export function zeroCrossingIfLoaded(segments, time, direction, opts) {
+  const reach = (opts.reach ?? ZERO_SEARCH_S) + 2 / opts.sampleRate
+  const held = holdRegionAudio(segments, time - reach, time + reach, { why: 'snap' })
+  if (!held.resident) {
+    held.ready.then(held.release, held.release)
+    return null
+  }
+  try {
+    return zeroCrossingNear(segments, time, direction, opts)
+  } finally {
+    held.release()
+  }
 }
 
 /**

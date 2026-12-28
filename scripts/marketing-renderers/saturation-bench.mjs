@@ -2,6 +2,9 @@ import { SR, renderAligned } from './shared.mjs'
 import { measureBandSpectrum, bandRefPeakDb, voicingOffsetDb } from '../../src/audio/saturationBenchAnalysis.js'
 import { SATURATION_BENCH_DEFAULTS, toKernelParams } from '../../src/audio/saturationBenchParams.js'
 import { SAT_BENCH_LATENCY_SAMPLES, processSaturationBenchBuffer } from '../../src/audio/dsp/saturationLayers.js'
+import { holdScratchSource } from '../../src/audio/sources.js'
+
+let sourceSeq = 0
 
 /**
  * useSaturationBench.prepareApply (refreshSpectrum: ONE gated long-term
@@ -13,8 +16,17 @@ import { SAT_BENCH_LATENCY_SAMPLES, processSaturationBenchBuffer } from '../../s
 export default function render(channels, settings) {
   const dur = channels[0].length / SR
   const sourceBuffer = { numberOfChannels: channels.length, length: channels[0].length, getChannelData: ch => channels[ch] }
-  const segments = [{ sourceBuffer, sourceStart: 0, sourceEnd: dur, outputStart: 0 }]
-  const spectrum = measureBandSpectrum(segments, 0, dur, SR, channels.length)
+  // Segments name their audio by id (src/audio/sources.js).
+  const sourceBufferId = `marketing-saturation-bench-${++sourceSeq}`
+  const release = holdScratchSource(sourceBufferId, sourceBuffer)
+  const segments = [{ sourceBufferId, sourceStart: 0, sourceEnd: dur, outputStart: 0 }]
+  // The one source-based measurement; the clip's scratch source is let go after it.
+  let spectrum
+  try {
+    spectrum = measureBandSpectrum(segments, 0, dur, SR, channels.length)
+  } finally {
+    release()
+  }
   const panel = { ...SATURATION_BENCH_DEFAULTS, ...settings }
   const layers = panel.layers.map(l => ({ ...l }))
   const params = {

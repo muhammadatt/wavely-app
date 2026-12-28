@@ -18,7 +18,7 @@ import { MARKETING, marketingTitle, openUrl, tryOutUrl } from '../content/market
 import { isOffline, requiredPlan } from '../auth/plans.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
 import { putHandoffFile } from '../platform/fileHandoff.js'
-import { SUPPORTED_FORMATS, isSupportedFormat } from '../audio/loader.js'
+import { SUPPORTED_FORMATS, FORMAT_NAMES, isSupportedFormat } from '../audio/loader.js'
 import { getIcon } from '../ui/icons.js'
 import { toolSlugFromPath } from './route.js'
 import LanesPlayer from './LanesPlayer.vue'
@@ -115,7 +115,7 @@ const dragging = ref(false)
 const fileName = ref('')
 const dropError = ref('')
 /** The formats the editor's import takes (`src/audio/loader.js`), for the drop zone's line. */
-const FORMATS = SUPPORTED_FORMATS.map(f => f.toUpperCase()).join(', ')
+const FORMATS = FORMAT_NAMES.join(', ')
 
 /**
  * Park the file and go to the editor; without storage, go without it (the

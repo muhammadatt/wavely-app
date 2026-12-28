@@ -35,13 +35,8 @@ export function createFakeOrigin({ quotaBytes = Infinity } = {}) {
       /** Test hook: cut the file short behind everyone's back. */
       truncateTo(n) { origin.usedBytes -= data.length - n; data = data.slice(0, n) },
       async getFile() {
-        const snap = data
-        return {
-          size: snap.length,
-          lastModified: 0,
-          slice: (a, b) => ({ arrayBuffer: async () => snap.slice(a, b).buffer }),
-          arrayBuffer: async () => snap.slice().buffer,
-        }
+        // A real File: a snapshot of the bytes, with size, slice and type as the browser's has.
+        return new File([data.slice()], name, { lastModified: 0 })
       },
       async createSyncAccessHandle() {
         if (locked) throw named('NoModificationAllowedError', `${name} is already open`)
