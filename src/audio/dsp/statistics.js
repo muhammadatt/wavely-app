@@ -23,7 +23,7 @@
  * Pure functions on Float32Array channels — no Web Audio, so they test in Node.
  */
 import {
-  measureIntegratedLufs, measureRmsDb, measureSamplePeakDb, measureTruePeakDb,
+  measureLufsReadings, measureRmsDb, measureSamplePeakDb, measureTruePeakDb,
 } from './loudness.js'
 
 /** The short window of the loudest / quietest RMS readings, seconds. */
@@ -196,7 +196,7 @@ export function measureStatistics(channelData, sampleRate) {
     peakAtS: peakAt < 0 ? null : peakAt / sampleRate,
     truePeakDb: Math.max(...channels.map(c => c.truePeakDb)),
     rmsDb,
-    lufs: measureIntegratedLufs(channelData, sampleRate),
+    ...measureLufsReadings(channelData, sampleRate),
     noiseFloorDb,
     noiseFloorAtS: quiet ? (quiet.block * blockN) / sampleRate : null,
     noiseFloorUnclear: noiseFloorDb !== null && noiseFloorDb > rmsDb - NOISE_CLEAR_GAP_DB,

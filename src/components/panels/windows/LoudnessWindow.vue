@@ -9,6 +9,7 @@ import FloatingWindow from '../FloatingWindow.vue'
 import ModulaKnob from '../../modula/ModulaKnob.vue'
 import ModulaChip from '../../modula/ModulaChip.vue'
 import ModulaSegmented from '../../modula/ModulaSegmented.vue'
+import MonoAsStereoSwitch from './MonoAsStereoSwitch.vue'
 
 defineProps({ z: { type: Number, default: 500 } })
 
@@ -21,7 +22,7 @@ const { hasSelection } = useEditorState()
  */
 const {
   targetDb, unit, ceilingDb, peakMode,
-  measurement, measuring, outcome, achieved, canApply,
+  measurement, measuring, readings, isMono, outcome, achieved, canApply,
   noteTarget, targetButtons: buttons, targetRange, peakUnit,
   selectTarget, apply: applyNormalize,
 } = useLoudnessNormalize()
@@ -68,19 +69,20 @@ const measuredLine = computed(() => {
         <div class="ln-well-head">
           <span class="m-caption">{{ hasSelection ? 'Selection' : 'Whole file' }}</span>
           <span v-if="measuredLine" class="ln-status">{{ measuredLine }}</span>
+          <MonoAsStereoSwitch v-if="isMono" class="ln-mono" :color="ACCENT" :disabled="unit === 'RMS'" />
         </div>
 
         <div v-if="measurement && !measuring" class="ln-reads">
           <div class="ln-read">
             <span class="ln-read-cap">{{ unit === 'RMS' ? 'RMS' : 'INTEGRATED' }}</span>
             <span class="ln-read-val" :style="{ color: ACCENT }">
-              {{ plain(unit === 'RMS' ? measurement.rmsDb : measurement.lufs) }}<span class="ln-read-unit">{{ unit === 'RMS' ? 'dBFS' : 'LUFS' }}</span>
+              {{ plain(readings.levelDb) }}<span class="ln-read-unit">{{ unit === 'RMS' ? 'dBFS' : 'LUFS' }}</span>
             </span>
           </div>
           <div class="ln-read">
             <span class="ln-read-cap">{{ unit === 'RMS' ? 'SAMPLE PEAK' : 'TRUE PEAK' }}</span>
             <span class="ln-read-val">
-              {{ plain(unit === 'RMS' ? measurement.samplePeakDb : measurement.truePeakDb) }}<span class="ln-read-unit">{{ peakUnit }}</span>
+              {{ plain(readings.peakDb) }}<span class="ln-read-unit">{{ peakUnit }}</span>
             </span>
           </div>
           <span v-if="outcome" class="ln-outcome">{{ outcome }}</span>
@@ -180,8 +182,10 @@ const measuredLine = computed(() => {
 .ln-well-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 12px;
+  min-height: 22px;
 }
+.ln-mono { margin-left: auto; }
 .ln-status {
   font: 600 10px/1 var(--m-font-ui);
   color: var(--m-ink-4);

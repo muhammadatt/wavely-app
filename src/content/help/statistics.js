@@ -15,6 +15,17 @@ export default {
 
   controls: [
     {
+      label: 'COUNT MONO AS STEREO',
+      shot: 'mono',
+      text: 'Reads the loudness of a mono file the way it plays from two speakers, which is 3 dB higher than one channel alone. Shown for mono files.',
+      details: [
+        'If another meter reads your mono file 3 dB lower than this, it is measuring the one channel. Turn this off to match it.',
+        'Only Loudness changes. Loudness Normalize shares this switch, so the two windows always agree.',
+      ],
+      range: 'On, Off',
+      default: 'On',
+    },
+    {
       label: 'Compare with',
       shot: 'compare',
       text: 'Sets the figures beside a delivery target. Off shows the measurements alone.',

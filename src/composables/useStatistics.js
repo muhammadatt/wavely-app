@@ -1,11 +1,13 @@
 import { computed, ref } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { useRegionMeasurement } from './useRegionMeasurement.js'
+import { useMonoAsStereo } from './useMonoAsStereo.js'
 import { useTransport } from './useTransport.js'
 import { measureRegionStatistics } from '../audio/processing.js'
 import { COMPARE_OPTIONS, compareStatistics } from '../audio/statisticsCompare.js'
 import { statisticsText } from '../audio/statisticsText.js'
 import { NOISE_WINDOW_S } from '../audio/dsp/statistics.js'
+import { lufsReading } from '../audio/dsp/loudness.js'
 
 /** What the figures are set beside; Off until the user picks one, then kept per browser. */
 const COMPARE_KEY = 'wavely:statistics-compare'
@@ -61,6 +63,7 @@ export function channelLabels(count) {
 export function useStatistics() {
   const { state, hasSelection, setPlayhead, showToast } = useEditorState()
   const { stop } = useTransport()
+  const { monoAsStereo } = useMonoAsStereo()
   const { measurement, measuring, measuredRegion } =
     useRegionMeasurement(measureRegionStatistics, 'Statistics')
 
@@ -78,8 +81,12 @@ export function useStatistics() {
     try { localStorage.setItem(COMPARE_KEY, id) } catch { /* private mode: not kept */ }
   }
 
+  /** Whether the file is mono, the only kind "Count mono as stereo" changes. */
+  const isMono = computed(() => state.currentFile?.channels === 1)
+
   const headline = computed(() => {
-    const m = measurement.value
+    const read = measurement.value
+    const m = read && { ...read, lufs: lufsReading(read, monoAsStereo.value) }
     const against = compareStatistics(compareWith.value, m, whole.value)
     const card = (id, fields) => ({
       ...fields, limit: against[id]?.limit ?? '', verdict: against[id]?.result ?? null,
@@ -87,6 +94,7 @@ export function useStatistics() {
     return {
       lufs: card('lufs', {
         label: 'Loudness', unit: 'LUFS', value: db(m?.lufs),
+        note: monoAsStereo.value && m?.channels.length === 1 ? 'Mono counted as stereo' : '',
         title: 'How loud it sounds overall, as podcast, music and video services measure it',
       }),
       peak: card('peak', {
@@ -161,7 +169,7 @@ export function useStatistics() {
   }
 
   return {
-    whole, measurement, measuring,
+    whole, measurement, measuring, isMono,
     compareWith, setCompareWith, compareNote,
     headline, rows, channels, clipped, silenceNote, goTo, copyText,
   }

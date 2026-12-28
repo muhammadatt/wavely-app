@@ -6,6 +6,17 @@
     "radius": 22
   },
   "controls": {
+    "mono": {
+      "src": "/help/shots/statistics/mono.png",
+      "w": 172,
+      "h": 34,
+      "at": {
+        "x": 223,
+        "y": 73,
+        "w": 160,
+        "h": 22
+      }
+    },
     "compare": {
       "src": "/help/shots/statistics/compare.png",
       "w": 208,

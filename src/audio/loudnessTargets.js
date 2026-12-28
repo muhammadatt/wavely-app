@@ -65,7 +65,7 @@ export const LOUDNESS_TARGETS = [
     targetDb: -16,
     unit: 'LUFS',
     ceilingDb: -1,
-    note: 'The mono-podcast norm Apple Podcasts and Spotify both play back at',
+    note: 'The podcast norm Apple Podcasts and Spotify both play back at',
   },
   {
     id: 'broadcast',

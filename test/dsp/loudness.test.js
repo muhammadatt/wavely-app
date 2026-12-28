@@ -197,3 +197,14 @@ test('K-weighting is two sections, whatever the rate', () => {
     }
   }
 })
+
+test('a mono region carries both readings, and as stereo it is exactly dual mono', () => {
+  // Just under the absolute gate as one channel, over it as two.
+  for (const amp of [0.25, 3.4e-4]) {
+    const x = new Float32Array(3 * 44100).map((_, i) => amp * Math.sin((2 * Math.PI * 997 * i) / 44100))
+    const mono = measureLoudness([x], 44100)
+    const dual = measureLoudness([x, x], 44100)
+    assert.equal(mono.lufsAsStereo, dual.lufs)
+    assert.equal(dual.lufsAsStereo, dual.lufs, 'a stereo region is not counted again')
+  }
+})

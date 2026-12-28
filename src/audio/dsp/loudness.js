@@ -16,12 +16,14 @@
  * module implements both rather than converting between them, because there is
  * no conversion: the offset is a property of the material.
  *
- * ── MONO IS MEASURED AS MONO ────────────────────────────────────────────────
+ * ── MONO HAS TWO READINGS ───────────────────────────────────────────────────
  * BS.1770 sums channel powers with weight 1.0 for L/R/C. A mono file is one
  * channel, so it measures 3 LU quieter than the same signal laid out as
- * dual-mono stereo — that is the specification working, not a bug, and it is
- * also what every compliant meter reports. Narration is delivered mono, so this
- * is the common path rather than a corner.
+ * dual-mono stereo — that is the specification working, not a bug. But a mono
+ * file is heard from two speakers, and platform targets are stated for stereo,
+ * so `measureLoudness` gives both: `lufs` (one channel) and `lufsAsStereo` (the
+ * channel counted twice, as Audacity does by default). The user's "Count mono
+ * as stereo" switch picks one through `lufsReading`. RMS and peak do not differ.
  */
 
 /** Blocks shorter than this cannot be gated per the spec. See `blockLoudness`. */
@@ -116,11 +118,28 @@ function kWeight(channel, sections) {
  *
  * @param {Float32Array[]} channelData
  * @param {number} sampleRate
+ * @param {boolean} [monoAsStereo] count a single channel twice; no effect on stereo
  * @returns {number} LUFS, or -Infinity for a region with no measurable content
  */
-export function measureIntegratedLufs(channelData, sampleRate) {
+export function measureIntegratedLufs(channelData, sampleRate, monoAsStereo = false) {
+  return gatedLufs(weightedBlocks(channelData, sampleRate), monoAsStereo)
+}
+
+/** Both readings of a region from one pass: `lufs`, and `lufsAsStereo` (equal unless mono). */
+export function measureLufsReadings(channelData, sampleRate) {
+  const blocks = weightedBlocks(channelData, sampleRate)
+  return { lufs: gatedLufs(blocks, false), lufsAsStereo: gatedLufs(blocks, true) }
+}
+
+/** The LUFS figure to show or aim with, off a measurement that holds both. */
+export function lufsReading(measurement, monoAsStereo) {
+  return monoAsStereo ? measurement.lufsAsStereo : measurement.lufs
+}
+
+/** K-weighted mean squares per channel, for every gating block. */
+function weightedBlocks(channelData, sampleRate) {
   const n = channelData?.[0]?.length ?? 0
-  if (!n) return -Infinity
+  if (!n) return []
 
   const sections = kWeightingSections(sampleRate)
   const weighted = channelData.map(ch => kWeight(ch, sections))
@@ -142,7 +161,17 @@ export function measureIntegratedLufs(channelData, sampleRate) {
       blocks.push(meanSquares(weighted, off, off + blockN))
     }
   }
-  if (!blocks.length) return -Infinity
+  return blocks
+}
+
+/** BS.1770's two gates over the blocks, and the loudness of what passes. */
+function gatedLufs(measuredBlocks, monoAsStereo) {
+  if (!measuredBlocks.length) return -Infinity
+  // Counted before the gates, not added after: near the absolute gate the
+  // second channel decides which blocks are in the average.
+  const blocks = monoAsStereo && measuredBlocks[0].length === 1
+    ? measuredBlocks.map(([z]) => [z, z])
+    : measuredBlocks
 
   const loud = blocks.map(z => LOUDNESS_OFFSET_DB + 10 * Math.log10(sumChannels(z)))
 
@@ -370,13 +399,13 @@ export function measureTruePeakDb(channelData) {
  * single ungated block rather than an integrated measurement, and the panel
  * says so rather than presenting it as compliant.
  *
- * @returns {{lufs:number, rmsDb:number, samplePeakDb:number, truePeakDb:number,
+ * @returns {{lufs:number, lufsAsStereo:number, rmsDb:number, samplePeakDb:number, truePeakDb:number,
  *   short:boolean, durationS:number}}
  */
 export function measureLoudness(channelData, sampleRate) {
   const n = channelData?.[0]?.length ?? 0
   return {
-    lufs: measureIntegratedLufs(channelData, sampleRate),
+    ...measureLufsReadings(channelData, sampleRate),
     rmsDb: measureRmsDb(channelData),
     samplePeakDb: measureSamplePeakDb(channelData),
     truePeakDb: measureTruePeakDb(channelData),

@@ -27,6 +27,18 @@ export default {
       ],
     },
     {
+      label: 'COUNT MONO AS STEREO',
+      shot: 'mono',
+      text: 'Reads a mono file the way it plays from two speakers, which is 3 dB louder in LUFS than one channel alone. Shown for mono files.',
+      details: [
+        'Leave it on for anything people will hear in stereo, such as a voiceover in a YouTube video. Off, a mono file set to −14 LUFS plays at −11 once it is in both speakers.',
+        'Turn it off when a spec asks for a mono file measured as one channel. Some podcast guides give that figure as −19 LUFS mono, which is the same loudness as −16 in stereo.',
+        'ACX is not affected: it uses RMS, which reads the same either way. Statistics shares this switch, so the two windows always agree.',
+      ],
+      range: 'On, Off',
+      default: 'On',
+    },
+    {
       label: 'SPOKEN WORD / MUSIC & VIDEO',
       shot: 'benchmarks',
       text: 'Benchmark buttons that set Target, the meter it is stated on, and Ceiling to a published delivery spec in one click.',

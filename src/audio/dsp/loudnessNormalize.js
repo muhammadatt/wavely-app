@@ -28,7 +28,7 @@
  * else will check.
  */
 
-import { measureLoudness, measureIntegratedLufs, measureRmsDb, measureSamplePeakDb, measureTruePeakDb } from './loudness.js'
+import { lufsReading, measureLoudness, measureIntegratedLufs, measureRmsDb, measureSamplePeakDb, measureTruePeakDb } from './loudness.js'
 import { LookaheadLimiter } from './lookaheadLimiter.js'
 
 /**
@@ -172,8 +172,8 @@ export function limitToCeiling(channelData, ceilingDb, sampleRate) {
  * and one of them getting it backwards — which would show a narrator an LUFS
  * figure next to an ACX target and a gain computed from neither.
  */
-export function measuredFor(measurement, unit) {
-  return unit === 'RMS' ? measurement.rmsDb : measurement.lufs
+export function measuredFor(measurement, unit, monoAsStereo = false) {
+  return unit === 'RMS' ? measurement.rmsDb : lufsReading(measurement, monoAsStereo)
 }
 
 /**
@@ -201,7 +201,7 @@ export function peakFor(measurement, unit) {
  *   shortfallDb:number, silent:boolean}}
  */
 export function planNormalization(measurement, target, peakMode) {
-  const measuredDb = measuredFor(measurement, target.unit)
+  const measuredDb = measuredFor(measurement, target.unit, target.monoAsStereo)
   const peakBeforeDb = peakFor(measurement, target.unit)
 
   if (!Number.isFinite(measuredDb) || !Number.isFinite(peakBeforeDb)) {
@@ -242,7 +242,7 @@ function measureAgainst(channelData, sampleRate, target) {
   return {
     achievedDb: target.unit === 'RMS'
       ? measureRmsDb(channelData)
-      : measureIntegratedLufs(channelData, sampleRate),
+      : measureIntegratedLufs(channelData, sampleRate, target.monoAsStereo),
     achievedPeakDb: target.unit === 'RMS'
       ? measureSamplePeakDb(channelData)
       : measureTruePeakDb(channelData),
@@ -255,7 +255,7 @@ function measureAgainst(channelData, sampleRate, target) {
  *
  * @param {Float32Array[]} channelData
  * @param {number} sampleRate
- * @param {{targetDb:number, unit:'LUFS'|'RMS', ceilingDb:number}} target
+ * @param {{targetDb:number, unit:'LUFS'|'RMS', ceilingDb:number, monoAsStereo?:boolean}} target
  * @param {'limit'|'safe'} peakMode
  */
 export function renderLoudnessNormalize(channelData, sampleRate, target, peakMode) {

@@ -48,7 +48,7 @@ const { useEditorState } = await import('../../src/composables/useEditorState.js
 const { useLoudnessNormalize } = await import('../../src/composables/useLoudnessNormalize.js')
 
 /** A reading as measureRegionLoudness returns it. */
-const reading = lufs => ({ lufs, truePeakDb: -1, rmsDb: lufs, samplePeakDb: -1, short: false, silent: false })
+const reading = lufs => ({ lufs, lufsAsStereo: lufs, truePeakDb: -1, rmsDb: lufs, samplePeakDb: -1, short: false, silent: false })
 
 function doc(id) {
   // `segments` carries the file's id so the stub knows which file a pass measures.

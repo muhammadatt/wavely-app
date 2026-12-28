@@ -241,3 +241,23 @@ test('a signal already under the ceiling passes through the limiter unchanged', 
     assert.ok(Math.abs(out[0][i] - x[0][i]) < 1e-6, `sample ${i} moved`)
   }
 })
+
+test('counting mono as stereo lands a mono file on target as two speakers play it', () => {
+  for (const [x, mode] of [[narration(), 'safe'], [spiky(), 'limit']]) {
+    const target = { ...podcast, targetDb: -20, monoAsStereo: true }
+    const { channelData: [y], report } = renderLoudnessNormalize([x], SR, target, mode)
+    const heard = measureIntegratedLufs([y, y], SR)
+    assert.ok(Math.abs(heard - -20) < 0.05, `${mode}: plays at ${heard.toFixed(3)}`)
+    assert.ok(Math.abs(report.achievedDb - heard) < 1e-9, 'the report is the same reading')
+  }
+})
+
+test('counting mono as stereo changes neither ACX nor a stereo file', () => {
+  const x = narration()
+  const y = narration(6, 0.1)
+  for (const [channels, target] of [[[x], acx], [[x, y], podcast]]) {
+    const off = renderLoudnessNormalize(channels, SR, target, 'limit')
+    const on = renderLoudnessNormalize(channels, SR, { ...target, monoAsStereo: true }, 'limit')
+    assert.deepEqual(on, off)
+  }
+})

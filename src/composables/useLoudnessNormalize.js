@@ -1,13 +1,14 @@
 import { computed, ref, watch } from 'vue'
 import { useEditorState } from './useEditorState.js'
 import { useRegionMeasurement } from './useRegionMeasurement.js'
+import { useMonoAsStereo } from './useMonoAsStereo.js'
 import { applyToRegion } from './regionApply.js'
 import { pendingWindowSettings, takeWindowSettings } from './windowHandoff.js'
 import { loudnessNormalizeRegion, measureRegionLoudness } from '../audio/processing.js'
 import {
   TARGET_GROUPS, DEFAULT_TARGET_ID, matchingTargets, targetById, targetsInGroup,
 } from '../audio/loudnessTargets.js'
-import { planNormalization } from '../audio/dsp/loudnessNormalize.js'
+import { measuredFor, peakFor, planNormalization } from '../audio/dsp/loudnessNormalize.js'
 
 /** `+1.2` / `-3.0` / `—`. */
 export const formatSignedDb = v => (Number.isFinite(v) ? `${v > 0 ? '+' : ''}${v.toFixed(1)}` : '—')
@@ -61,7 +62,8 @@ export const loudnessSettingsIO = {
  * state, kept per file (see above), so they outlive the window.
  */
 export function useLoudnessNormalize() {
-  const { appState, showToast } = useEditorState()
+  const { state, appState, showToast } = useEditorState()
+  const { monoAsStereo } = useMonoAsStereo()
 
   // The reading, and when it re-runs, are shared with the Statistics window.
   const { measurement, measuring, region, scheduleMeasure } =
@@ -79,7 +81,17 @@ export function useLoudnessNormalize() {
     targetDb: targetDb.value,
     unit: unit.value,
     ceilingDb: ceilingDb.value,
+    monoAsStereo: monoAsStereo.value,
   }))
+
+  /** Whether the file is mono, the only kind "Count mono as stereo" changes. */
+  const isMono = computed(() => state.currentFile?.channels === 1)
+
+  /** The region's level and peak on the target's own meters, or null. */
+  const readings = computed(() => measurement.value && {
+    levelDb: measuredFor(measurement.value, unit.value, monoAsStereo.value),
+    peakDb: peakFor(measurement.value, unit.value),
+  })
 
   /**
    * Every benchmark the three settings sit on — a set, because several of these
@@ -186,7 +198,8 @@ export function useLoudnessNormalize() {
     if (!r) return null
     const miss = Math.abs(r.achievedDb - r.targetDb)
     return {
-      text: `Applied: ${formatDb(r.achievedDb)} ${r.unitLabel} at ${formatDb(r.achievedPeakDb)} ${r.peakUnitLabel}`,
+      text: `Applied: ${formatDb(r.achievedDb)} ${r.unitLabel} at ${formatDb(r.achievedPeakDb)} ${r.peakUnitLabel}`
+        + (r.countedAsStereo ? ', mono counted as stereo' : ''),
       warn: !r.converged || miss > 0.5 || r.shortfallDb > 0.5,
     }
   })
@@ -205,6 +218,7 @@ export function useLoudnessNormalize() {
     const applied = target.value
     const appliedUnit = unit.value
     const appliedPeakUnit = peakUnit.value
+    const countedAsStereo = isMono.value && appliedUnit === 'LUFS' && applied.monoAsStereo
     const mode = peakMode.value
 
     // The longest-running client-side apply in the app — a whole-region
@@ -229,6 +243,7 @@ export function useLoudnessNormalize() {
       targetDb: applied.targetDb,
       unitLabel: appliedUnit,
         peakUnitLabel: appliedPeakUnit,
+        countedAsStereo,
       },
     }
     // The region now measures differently — say so with the new numbers rather
@@ -241,7 +256,7 @@ export function useLoudnessNormalize() {
 
   return {
     targetDb, unit, ceilingDb, peakMode,
-    measurement, measuring, plan, outcome, achieved, canApply,
+    measurement, measuring, readings, isMono, plan, outcome, achieved, canApply,
     noteTarget, targetButtons, targetRange, peakUnit,
     selectTarget, apply,
   }

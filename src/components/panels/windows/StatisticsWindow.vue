@@ -2,6 +2,7 @@
 import { useStatistics } from '../../../composables/useStatistics.js'
 import { COMPARE_OPTIONS } from '../../../audio/statisticsCompare.js'
 import FloatingWindow from '../FloatingWindow.vue'
+import MonoAsStereoSwitch from './MonoAsStereoSwitch.vue'
 import StatisticsCard from './StatisticsCard.vue'
 import StatisticsGoTo from './StatisticsGoTo.vue'
 
@@ -15,7 +16,7 @@ import StatisticsGoTo from './StatisticsGoTo.vue'
 defineProps({ z: { type: Number, default: 500 } })
 
 const {
-  whole, measurement, measuring,
+  whole, measurement, measuring, isMono,
   compareWith, setCompareWith, compareNote,
   headline, rows, channels, clipped, silenceNote, goTo, copyText,
 } = useStatistics()
@@ -35,6 +36,7 @@ const {
       <div class="st-head">
         <span class="m-caption">{{ whole ? 'Whole file' : 'Selection' }}</span>
         <span class="st-status" role="status">{{ measuring ? 'Measuring…' : !measurement ? 'No audio to measure' : '' }}</span>
+        <MonoAsStereoSwitch v-if="isMono" color="var(--m-second)" />
         <!-- Secondary on purpose: the window measures, whoever it is for. -->
         <label class="st-compare" data-help="compare" title="Set the figures beside a delivery target">
           <span>Compare with</span>
@@ -108,6 +110,7 @@ const {
   gap: 12px;
 }
 .st-status {
+  margin-right: auto;
   font: 600 10px/1 var(--m-font-ui);
   color: var(--m-ink-3);
 }
@@ -115,7 +118,6 @@ const {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-left: auto;
   font: 500 10.5px/1 var(--m-font-ui);
   color: var(--m-ink-4);
 }
