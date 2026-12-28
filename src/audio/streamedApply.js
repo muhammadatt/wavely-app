@@ -24,8 +24,10 @@ import { createRenderedSink } from './renderedSource.js'
 import { readWindow, regionWindows, STREAM_WINDOW_FRAMES } from './regionStream.js'
 import { planChunks, MIN_CHUNK_S, MAX_CHUNK_WORKERS } from './chunkedApply.js'
 
-/** The longest chunk of a streamed parallel apply, seconds: its input and output are in memory while it renders. */
+/** The shortest chunk length a streamed parallel apply plans with, seconds: its input and output are in memory while it renders. */
 export const STREAM_CHUNK_S = 30
+/** The chunk lengths it chooses from, longest first (`streamChunkPlan`). */
+export const STREAM_CHUNK_LENGTHS_S = [120, 60, STREAM_CHUNK_S]
 
 function waitFor(worker, types) {
   return new Promise((resolve, reject) => {
@@ -80,16 +82,28 @@ export async function streamWorkletRegion(segments, start, end, sampleRate, chan
   }
 }
 
-/** How many chunks, and how many workers, a streamed parallel apply uses. */
+/**
+ * How many chunks, and how many workers, a streamed parallel apply uses.
+ *
+ * ⚠ THE CHUNKS ARE AS LONG AS MEMORY ALLOWS, because every chunk after the
+ * first renders CHUNK_RUN_IN_S (6 s) of audio it throws away: at 30 s a chunk
+ * that is a fifth more rendering on every long apply, at two minutes a
+ * twentieth. A longer chunk is more memory in flight, so the length is the
+ * longest of STREAM_CHUNK_LENGTHS_S that still lets every worker the cores
+ * give run at once; on a small budget it falls back to the shortest. A region
+ * too short to give every worker a chunk of that length is cut into one chunk
+ * a worker instead (never under MIN_CHUNK_S).
+ */
 export function streamChunkPlan(numSamples, sampleRate, channels, { cores = 1, budgetBytes = Infinity } = {}) {
-  const count = Math.max(1, Math.ceil(numSamples / (STREAM_CHUNK_S * sampleRate)))
+  const byCores = Math.max(1, Math.min(MAX_CHUNK_WORKERS, Math.floor(cores) - 1))
   // A chunk in flight is its input (with run-in) and its output; a finished
   // one waiting its turn is its output. A quarter of the budget for all of it.
-  const chunkBytes = STREAM_CHUNK_S * sampleRate * channels * 4
-  const byMemory = Math.floor((budgetBytes / 4) / (3 * chunkBytes))
-  const byCores = Math.min(MAX_CHUNK_WORKERS, Math.floor(cores) - 1)
-  const workers = Math.max(1, Math.min(count, byCores, byMemory))
-  return { count, workers }
+  const byMemoryAt = chunkS => Math.floor((budgetBytes / 4) / (3 * chunkS * sampleRate * channels * 4))
+  const chunkS = STREAM_CHUNK_LENGTHS_S.find(s => byMemoryAt(s) >= byCores) ?? STREAM_CHUNK_S
+  const most = Math.max(1, Math.floor(numSamples / (MIN_CHUNK_S * sampleRate)))
+  const workers = Math.max(1, Math.min(byCores, byMemoryAt(chunkS), most))
+  const count = Math.max(1, Math.ceil(numSamples / (chunkS * sampleRate)), Math.min(workers, most))
+  return { count, workers: Math.min(workers, count) }
 }
 
 /**

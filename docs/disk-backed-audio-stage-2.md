@@ -627,7 +627,7 @@ do not block it.
        The store never held more than one chunk (4 MB) and nothing afterwards.
        ⚠ **Resampling is the cost:** about a second per minute of stereo, five
        times the browser's. **It is split across two threads** (December 2026,
-       `audio/import/resampleHelper.js`, `workers/resampleWorker.js`): the
+       `audio/import/resamplePool.js (was resampleHelper.js; a pool of workers since December 2026)`, `workers/resampleWorker.js`): the
        import worker keeps half the channels and a worker of its own takes
        the rest, block by block, so both run at once; the samples are the
        ones one thread makes (tested). No helper for a mono file or at the
@@ -835,7 +835,7 @@ do not block it.
        on the page's thread, a window at a time (the in-memory path uses a
        worker). To do if it feels sluggish on a long clip at another rate:
        move it to a worker, as the streamed import does
-       (`import/resampleHelper.js`); noted at the top of the file.
+       (`import/resamplePool.js`); noted at the top of the file.
      - ⚠ *A bug this found:* `applyToRegion`'s `smoothEdges` held the audio
        round the region's edges but not the two ends of a STREAMED result,
        which are on disk, so the crossfade was skipped (logged, the edit

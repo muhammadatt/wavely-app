@@ -130,7 +130,7 @@ import { streamWorkletRegion, streamChunkedRegion, streamChunkPlan, worthChunkin
 import { isRenderedSource, discardRendered } from './renderedSource.js'
 import { runStreamOp, cancelledError } from './streamSession.js'
 import { streamLoudnessNormalize, streamTransients } from './streamedLoudness.js'
-import { streamVoxPressorExact } from './voxPressorExactStream.js'
+import { streamVoxPressorExact, chunkedVoxPressorExact } from './voxPressorExactStream.js'
 import { audioSegment } from './operations.js'
 import {
   streamVolume, streamPeakNormalize, streamFade, streamInvert, streamMono, streamChannelMix, streamReverse, streamGain,
@@ -144,7 +144,7 @@ export { renderRegionToBuffer }
 
 /** `regionPeakDb` over audio that may be on disk. */
 const regionPeak = (segments, start, end, sampleRate, channels) =>
-  withRegionSteps(segments, start, end, () => regionPeakSteps(segments, start, end, sampleRate, channels))
+  withRegionSteps(segments, start, end, () => regionPeakSteps(segments, start, end, sampleRate, channels), { cache: ['peak', sampleRate, channels] })
 
 /** Each of `spans` (`{ start, end }`) rendered, loading only those spans: a promise of the renders, in order. */
 async function renderSpans(segments, spans, sampleRate, channels) {
@@ -831,6 +831,22 @@ export function computeVoxPressorGuides(segments, start, end, kernelParams, samp
  */
 export async function computeVoxPressorExact(segments, start, end, solved, sampleRate, channels) {
   const sourcePeakDb = await regionPeak(segments, start, end, sampleRate, channels)
+  // ⚠ ON EVERY CORE: these passes were one thread over the whole region,
+  // twice, before the render even began — most of a long VoxPressor apply.
+  const numSamples = Math.ceil((end - start) * sampleRate)
+  const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1
+  const plan = streamChunkPlan(numSamples, sampleRate, channels, { cores, budgetBytes: streamBudgetBytes() })
+  if (plan.workers > 1 && worthChunking(numSamples, sampleRate)) {
+    try {
+      return await chunkedVoxPressorExact(segments, start, end, sampleRate, channels, solved, sourcePeakDb, {
+        count: plan.count,
+        workers: plan.workers,
+        createWorker: () => new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' }),
+      })
+    } catch (err) {
+      console.error('VoxPressor: parallel measurement failed, measuring on one thread:', err)
+    }
+  }
   if (await regionIsStreamed(start, end, sampleRate, channels)) {
     return streamVoxPressorExact(segments, start, end, sampleRate, channels, solved, sourcePeakDb, { createWorker: streamOpWorker })
   }
@@ -1259,11 +1275,16 @@ export async function applyFET1176Region(segments, start, end, params, sampleRat
  */
 export function applySoftClipperRegion(segments, start, end, params, sampleRate, channels) {
   const kernelParams = toSoftClipperKernelParams({ ...SOFT_CLIPPER_DEFAULTS, ...params })
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureSoftClipperWorklet,
     processorName: 'soft-clipper-processor',
     kernelParams,
     latencySamples: softClipperLatencySamples(kernelParams, sampleRate),
+    // ⚠ ONLY AT A FIXED CEILING, which is all the panel sets. The adaptive
+    // threshold follows the programme over a long window and no run-in
+    // settles it: its chunks read −8 to −32 dBFS off the continuous render.
+    // Fixed, clip and limit both stitch exactly (chunkStitch.js).
+    chunk: kernelParams.thresholdMode === 'fixed' ? { renderer: 'softClipper' } : null,
   })
 }
 
@@ -1481,10 +1502,11 @@ export function findRegionTransients(segments, start, end, settings, sampleRate,
 
 /** Apply Air Band to a region. */
 export function applyAirBandRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureAirBandWorklet,
     processorName: 'air-band-processor',
     kernelParams: toAirBandKernelParams({ ...AIR_BAND_DEFAULTS, ...params }),
+    chunk: { renderer: 'airBand' },
   })
 }
 
@@ -1568,12 +1590,14 @@ export function applyDeEsserPluginRegion(segments, start, end, params, sampleRat
  * pre-roll so the release starts where a playing preview's would be.
  */
 export function applyHFLimiterRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureHFLimiterWorklet,
     processorName: 'hf-limiter-processor',
     kernelParams: toHFLimiterKernelParams({ ...HF_LIMITER_DEFAULTS, ...params }),
     latencySamples: hfLimiterLatencySamples(sampleRate),
     preRollSamples: Math.round(HF_LIMITER_PREROLL_S * sampleRate),
+    // Its followers (release, Tail, Transient) all decay inside the run-in.
+    chunk: { renderer: 'hfLimiter' },
   })
 }
 
@@ -1583,12 +1607,14 @@ export function applyHFLimiterRegion(segments, start, end, params, sampleRate, c
  * playing preview's would be.
  */
 export function applyPlosiveRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensurePlosiveWorklet,
     processorName: 'plosive-processor',
     kernelParams: toPlosiveKernelParams({ ...PLOSIVE_DEFAULTS, ...params }),
     latencySamples: plosiveLatencySamples(sampleRate),
     preRollSamples: Math.round(PLOSIVE_PREROLL_S * sampleRate),
+    // The longest memory is the held voice level (500 ms) and a pop's 250 ms.
+    chunk: { renderer: 'plosive' },
   })
 }
 
@@ -1623,8 +1649,16 @@ export function applySchepsRegion(segments, start, end, params, sampleRate, chan
 }
 
 /**
- * Apply VoxPressor to a region. One-thread render for now: the plugin is not
- * opted into chunked apply until its seams are measured (chunkedApply.js).
+ * Apply VoxPressor to a region, in parallel chunks when it is long enough.
+ *
+ * ⚠ IT WAS ONE THREAD, AND THE MOST EXPENSIVE KERNEL IN THE APP ON IT: three
+ * compressors, a de-esser and four limiters cost ~8 s of one core per minute
+ * of stereo, so a two-hour file took a quarter of an hour per pass. Every
+ * measured value is a constant by the time this renders, and what is left is
+ * the kernels the other chunked plugins already use, so a chunk's state is a
+ * function of its run-in: measured on the three materials, defaults and the
+ * 1176 parallel with Density, the seams are exact or −144.5 dBFS
+ * (test/dsp/chunkStitch.js).
  */
 export function applyVoxPressorRegion(segments, start, end, params, sampleRate, channels) {
   const kernelParams = toVoxKernelParams({ ...VOX_DEFAULTS, ...params, listen: 'off' })
@@ -1636,6 +1670,7 @@ export function applyVoxPressorRegion(segments, start, end, params, sampleRate, 
     // Both kernels converge by 2 s (LA2A_PREROLL_S, FET1176_PREROLL_S); the
     // 1176's makeup tracker latches but VoxPressor never reads it.
     preRollSamples: Math.round(Math.max(LA2A_PREROLL_S, FET1176_PREROLL_S) * sampleRate),
+    chunk: { renderer: 'voxPressor' },
   })
 }
 
@@ -1657,11 +1692,13 @@ export function applyVocalSatRegion(segments, start, end, params, sampleRate, ch
 
 /** Apply the Inflator to a region. */
 export function applyInflatorRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureInflatorWorklet,
     processorName: 'inflator-processor',
     kernelParams: toInflatorKernelParams({ ...INFLATOR_DEFAULTS, ...params }),
     latencySamples: INFLATOR_LATENCY_SAMPLES,
+    // A curve with no memory between its filters: chunks stitch exactly.
+    chunk: { renderer: 'inflator' },
   })
 }
 
@@ -1673,22 +1710,26 @@ export function applyInflatorRegion(segments, start, end, params, sampleRate, ch
  * user meant by "Apply".
  */
 export function applyManualEqRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureManualEqWorklet,
     processorName: 'manual-eq-processor',
     kernelParams: toManualEqKernelParams({
       ...MANUAL_EQ_DEFAULTS, ...params, soloIndex: null,
     }),
     latencySamples: EQ_LATENCY_SAMPLES,
+    // Filters ring down: with a Q 12 bell at 60 Hz the seams read ≤ −150 dBFS.
+    chunk: { renderer: 'manualEq' },
   })
 }
 
 /** Apply Hum Remover notches to a region. */
 export function applyHumNotchRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureHumNotchWorklet,
     processorName: 'hum-notch-processor',
     kernelParams: toHumNotchKernelParams({ ...HUM_NOTCH_DEFAULTS, ...params }),
+    // Q 30 notches ring for well under the run-in: seams ≤ −150 dBFS.
+    chunk: { renderer: 'humNotch' },
   })
 }
 

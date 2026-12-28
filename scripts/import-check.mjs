@@ -9,7 +9,9 @@
  *   2. TIME AND MEMORY for a long file per format, both ways: the streamed
  *      import writes its chunks to a real store on OPFS as the editor does.
  *
- *   npm run import:check            (IMPORT_CHECK_MINUTES=60 for a longer file)
+ *   npm run import:check            (IMPORT_CHECK_MINUTES=60 for a longer file;
+ *                                    IMPORT_CHECK_ONLY=timing skips part 1,
+ *                                    IMPORT_CHECK_FORMATS=m4a,mp3 times only those)
  *
  * Needs ffmpeg on the PATH to make the files. Starts `vite` on PORT unless a
  * server already answers there. The page is only where the modules load.
@@ -23,6 +25,8 @@ import { join } from 'node:path'
 const PORT = Number(process.env.PORT ?? 5246)
 const URL_ = `http://localhost:${PORT}/`
 const MINUTES = Number(process.env.IMPORT_CHECK_MINUTES ?? 20)
+const TIMING_ONLY = process.env.IMPORT_CHECK_ONLY === 'timing'
+const FORMATS = process.env.IMPORT_CHECK_FORMATS?.split(',').map(f => f.trim()) ?? ['wav 16-bit', 'wav 24-bit', 'aiff 24-bit', 'flac 16-bit', 'mp3', 'm4a']
 
 if (spawnSync('ffmpeg', ['-version']).status !== 0) {
   console.error('import:check needs ffmpeg on the PATH to make its test files')
@@ -85,7 +89,7 @@ function encode(src, label) {
 }
 
 const short = []
-for (const [rate, channels] of [[44100, 2], [48000, 2], [44100, 1], [96000, 2], [22050, 1]]) {
+for (const [rate, channels] of TIMING_ONLY ? [] : [[44100, 2], [48000, 2], [44100, 1], [96000, 2], [22050, 1]]) {
   const src = source(`s-${rate}-${channels}.wav`, 6, rate, channels)
   for (const label of Object.keys(ENCODINGS)) {
     // LAME takes 96 kHz down itself; that is then a different file.
@@ -94,7 +98,7 @@ for (const [rate, channels] of [[44100, 2], [48000, 2], [44100, 1], [96000, 2], 
   }
 }
 const longSrc = source('long.wav', MINUTES * 60, 44100, 2)
-const long = ['wav 16-bit', 'wav 24-bit', 'aiff 24-bit', 'flac 16-bit', 'mp3', 'm4a'].map(label => ({ label, path: encode(longSrc, label) }))
+const long = FORMATS.map(label => ({ label, path: encode(longSrc, label) }))
 
 // ── The browser ─────────────────────────────────────────────────────────────
 const executablePath = existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined
@@ -298,8 +302,8 @@ try {
       await new Promise(r => setTimeout(r, 500))
       return result.ok && result.resampleThreads === 1 ? ms : null
     }, input)
-    check(streamed.result.threads === 2 && oneThreadMs !== null,
-      `${file.label}: resampled on two threads (${(streamed.result.ms / 1000).toFixed(1)} s; ${oneThreadMs === null ? '?' : (oneThreadMs / 1000).toFixed(1)} s on one)`)
+    check(streamed.result.threads >= 2 && oneThreadMs !== null,
+      `${file.label}: resampled on ${streamed.result.threads} workers (${(streamed.result.ms / 1000).toFixed(1)} s; ${oneThreadMs === null ? '?' : (oneThreadMs / 1000).toFixed(1)} s on the import worker alone)`)
     const o = old.result
     const s = streamed.result
     const mb = b => `${(b / 2 ** 20).toFixed(0)} MB`

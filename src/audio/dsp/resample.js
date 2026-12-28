@@ -123,25 +123,21 @@ function filterBank(fromRate, toRate, table) {
 }
 
 /**
- * The conversion fed a block at a time, for audio that does not fit in memory
- * at once (a streamed import; later a streamed save). Its output, block after
- * block, is `resample()` of the whole input, sample for sample, whatever the
- * block sizes: `resample` is this, fed one block.
+ * The conversion's arithmetic with no state of its own: any stretch of the
+ * output worked out from the input it reads. `createResampler` is this fed in
+ * order on one thread; a streamed import hands stretches to several threads
+ * (import/resamplePool.js), and since each output sample is the same sum over
+ * the same input whoever makes it, the samples are the same.
  *
- *   const r = createResampler(44100, 48000)
- *   out.push(r.process(block))
- *   out.push(r.flush())          // the last kernel half-width, once the input has ended
- *
- * It holds a kernel's width of input (about 64 samples going up, more going
- * down) and nothing else. One per channel.
- *
- * @returns {{ process(input: Float32Array): Float32Array, flush(): Float32Array, readonly latency: number }}
+ *   const k = resampleKernel(44100, 48000)
+ *   k.run(x, base, j0, j1, last)   // output samples [j0, j1); x[0] is input index `base`;
+ *                                  // input indices are clamped to [0, last]
+ *   k.first(j) / k.end(j)          // the input indices output sample j reads: [first, end)
+ *   k.finalUntil(seen, made)       // how far the output is final once `seen` input samples are in
+ *   k.keepFrom(made)               // the first input index a later output still reads
  */
-export function createResampler(fromRate, toRate) {
+export function resampleKernel(fromRate, toRate) {
   if (!(fromRate > 0) || !(toRate > 0)) throw new Error('sample rates must be positive')
-  if (fromRate === toRate) {
-    return { process: input => input, flush: () => new Float32Array(0), latency: 0 }
-  }
   const table = sharedTable ?? (sharedTable = buildTable())
   const bank = filterBank(fromRate, toRate, table)
   const ratio = toRate / fromRate
@@ -153,28 +149,20 @@ export function createResampler(fromRate, toRate) {
   const reach = bank ? bank.lo + bank.taps - 1 : Math.ceil(halfWidth)
   const back = bank ? -bank.lo : Math.ceil(halfWidth)
 
-  /** Input not yet out of reach of a later output sample; `base` is the index of held[0]. */
-  let held = new Float32Array(0)
-  let base = 0
-  /** Input samples seen so far, and output samples made. */
-  let seen = 0
-  let made = 0
-
   /** Input index output sample j is centred on (rounded down). */
   const centre = bank
     ? j => Math.floor(j * bank.M / bank.L)
     : j => Math.floor(j / ratio)
 
-  /** Output samples j in [made, until), reading input indices clamped to [0, last]. */
-  function run(until, last) {
-    const out = new Float32Array(Math.max(0, until - made))
+  /** Output samples j in [j0, j1), reading input indices clamped to [0, last]. */
+  function run(x, base, j0, j1, last) {
+    const out = new Float32Array(Math.max(0, j1 - j0))
     if (bank) {
       const { L, M, lo, taps, weights } = bank
       // Locals, and four running sums: this loop is the cost of an import.
-      const x = held
       const shift = lo - base
       // j·M stays exact in a double far past any file length.
-      for (let j = made, n = 0; j < until; j++, n++) {
+      for (let j = j0, n = 0; j < j1; j++, n++) {
         const jm = j * M
         const at = Math.floor(jm / L)
         const w = (jm - at * L) * taps
@@ -196,7 +184,7 @@ export function createResampler(fromRate, toRate) {
         out[n] = (a0 + a1) + (a2 + a3)
       }
     } else {
-      for (let j = made, n = 0; j < until; j++, n++) {
+      for (let j = j0, n = 0; j < j1; j++, n++) {
         const t = j / ratio
         const kStart = Math.max(0, Math.ceil(t - halfWidth))
         const kEnd = Math.min(last, Math.floor(t + halfWidth))
@@ -206,14 +194,65 @@ export function createResampler(fromRate, toRate) {
           if (pos >= tableMax) continue
           const i = pos | 0
           const frac = pos - i
-          acc += held[k - base] * (table[i] + (table[i + 1] - table[i]) * frac)
+          acc += x[k - base] * (table[i] + (table[i + 1] - table[i]) * frac)
         }
         out[n] = acc * fc
       }
     }
+    return out
+  }
+
+  return {
+    ratio,
+    reach,
+    run,
+    first: j => Math.max(0, centre(j) - back - 1),
+    end: j => centre(j) + reach + 2,
+    /** Output j is final once the input reaches centre(j) + reach. */
+    finalUntil(seen, made) {
+      let until = Math.max(made, Math.floor((seen - 1 - reach) * ratio))
+      while (until > made && centre(until - 1) + reach + 1 > seen - 1) until--
+      while (centre(until) + reach + 1 <= seen - 1) until++
+      return until
+    },
+    keepFrom: made => Math.max(0, centre(made) - back - 1),
+  }
+}
+
+/**
+ * The conversion fed a block at a time, for audio that does not fit in memory
+ * at once (a streamed import; later a streamed save). Its output, block after
+ * block, is `resample()` of the whole input, sample for sample, whatever the
+ * block sizes: `resample` is this, fed one block.
+ *
+ *   const r = createResampler(44100, 48000)
+ *   out.push(r.process(block))
+ *   out.push(r.flush())          // the last kernel half-width, once the input has ended
+ *
+ * It holds a kernel's width of input (about 64 samples going up, more going
+ * down) and nothing else. One per channel.
+ *
+ * @returns {{ process(input: Float32Array): Float32Array, flush(): Float32Array, readonly latency: number }}
+ */
+export function createResampler(fromRate, toRate) {
+  if (!(fromRate > 0) || !(toRate > 0)) throw new Error('sample rates must be positive')
+  if (fromRate === toRate) {
+    return { process: input => input, flush: () => new Float32Array(0), latency: 0 }
+  }
+  const kernel = resampleKernel(fromRate, toRate)
+
+  /** Input not yet out of reach of a later output sample; `base` is the index of held[0]. */
+  let held = new Float32Array(0)
+  let base = 0
+  /** Input samples seen so far, and output samples made. */
+  let seen = 0
+  let made = 0
+
+  function run(until) {
+    const out = kernel.run(held, base, made, until, seen - 1)
     made = Math.max(made, until)
     // Drop what no later output reads.
-    const keepFrom = Math.max(base, Math.min(seen, Math.max(0, centre(made) - back - 1)))
+    const keepFrom = Math.max(base, Math.min(seen, kernel.keepFrom(made)))
     if (keepFrom > base) {
       held = held.slice(keepFrom - base)
       base = keepFrom
@@ -223,7 +262,7 @@ export function createResampler(fromRate, toRate) {
 
   return {
     /** Input samples that must follow a sample before its output is final. */
-    latency: reach,
+    latency: kernel.reach,
     process(input) {
       if (!input.length) return new Float32Array(0)
       const joined = new Float32Array(held.length + input.length)
@@ -231,14 +270,10 @@ export function createResampler(fromRate, toRate) {
       joined.set(input, held.length)
       held = joined
       seen += input.length
-      // Output j is final once the input reaches centre(j) + reach.
-      let until = Math.max(made, Math.floor((seen - 1 - reach) * ratio))
-      while (until > made && centre(until - 1) + reach + 1 > seen - 1) until--
-      while (centre(until) + reach + 1 <= seen - 1) until++
-      return run(until, seen - 1)
+      return run(kernel.finalUntil(seen, made))
     },
     flush() {
-      const out = run(resampledLength(seen, fromRate, toRate), seen - 1)
+      const out = run(resampledLength(seen, fromRate, toRate))
       held = new Float32Array(0)
       return out
     },

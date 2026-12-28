@@ -6,7 +6,7 @@
  *   importStreamed(file, { store, id, targetRate, createWorker: inlineImportWorker() })
  */
 import { serveImport } from '../../src/audio/import/importServer.js'
-import { serveResample } from '../../src/audio/import/resampleHelper.js'
+import { serveResample } from '../../src/audio/import/resamplePool.js'
 
 /** @param {object} [env]  stand-ins for the WebCodecs decoder: { Decoder, Chunk } */
 export function inlineImportWorker(env = undefined) {
@@ -29,9 +29,9 @@ export function inlineImportWorker(env = undefined) {
 }
 
 /**
- * The resampling helper (src/audio/import/resampleHelper.js) in-process.
- * `stats` counts what it was given; `fault` makes it misbehave:
- * 'create' (cannot be made), 'silent' (never answers), 'process' (fails on its first block).
+ * A resampling pool worker (src/audio/import/resamplePool.js) in-process.
+ * `stats` counts what the workers were given; `fault` makes them misbehave:
+ * 'create' (cannot be made), 'silent' (never answers), 'process' (fails on its first stretch).
  */
 export function inlineResampleWorker(stats = {}, fault = null) {
   return () => {
@@ -44,9 +44,9 @@ export function inlineResampleWorker(stats = {}, fault = null) {
       onerror: null,
       postMessage: (msg) => {
         if (fault === 'silent') return
-        if (msg.type === 'process') {
-          stats.blocks = (stats.blocks ?? 0) + 1
-          stats.channels = msg.blocks.length
+        if (msg.type === 'span') {
+          stats.spans = (stats.spans ?? 0) + 1
+          stats.frames = (stats.frames ?? 0) + (msg.j1 - msg.j0)
           if (fault === 'process') return later(() => worker.onmessage?.({ data: { type: 'error', message: 'boom' } }))
         }
         later(() => inside.onmessage?.({ data: msg }))

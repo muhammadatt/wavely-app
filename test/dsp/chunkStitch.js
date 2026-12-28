@@ -34,6 +34,17 @@ import { eventLatencySamples } from '../../src/audio/dsp/eventDeEsser.js'
 import { HF_RESO_FRAME_SIZE, HF_RESO_LATENCY_SAMPLES } from '../../src/audio/deEsserResoStage.js'
 import { softenLatencySamples } from '../../src/audio/deEsserSoftenStage.js'
 import { DE_ESSER_PREROLL_S } from '../../src/audio/deEsserProcessor.js'
+import { HF_LIMITER_DEFAULTS, HF_LIMITER_PREROLL_S, hfLimiterLatencySamples, toKernelParams as toHFLimiterKernelParams } from '../../src/audio/hfLimiterParams.js'
+import { PLOSIVE_DEFAULTS, PLOSIVE_PREROLL_S, plosiveLatencySamples, toKernelParams as toPlosiveKernelParams } from '../../src/audio/plosiveParams.js'
+import { VOX_DEFAULTS, VOX_MEASURED_KEYS, voxLatencySamples, toKernelParams as toVoxKernelParams } from '../../src/audio/effects/voxPressorParams.js'
+import { SOFT_CLIPPER_DEFAULTS, toKernelParams as toSoftClipperKernelParams } from '../../src/audio/effects/softClipperParams.js'
+import { softClipperLatencySamples } from '../../src/audio/softClipperProcessor.js'
+import { INFLATOR_LATENCY_SAMPLES } from '../../src/audio/inflatorProcessor.js'
+import { EQ_LATENCY_SAMPLES } from '../../src/audio/eqProcessor.js'
+import { inputAlignDbFor } from '../../src/audio/dsp/inputAlign.js'
+import { measureVoxPressor } from '../../src/audio/voxPressorSolve.js'
+import { measureVoiceProfile } from '../../src/audio/voiceProfile.js'
+import { voiceProfileExcerpt } from '../../src/audio/analysisWindow.js'
 
 export const SR = 44100
 
@@ -176,6 +187,34 @@ function phatass(p) {
 }
 
 /**
+ * VoxPressor as its Apply runs it: aligned, the voice profile measured, every
+ * stage's makeup and ceiling solved (on the first 30 s, the panel's window),
+ * so all its stages are in.
+ */
+function voxPressor(settings) {
+  return (xs) => {
+    const alignDb = inputAlignDbFor(xs, SR)
+    const profile = measureVoiceProfile(voiceProfileExcerpt(xs, SR), SR)
+    const panel = {
+      ...VOX_DEFAULTS, ...settings, alignDb, listen: 'off',
+      cornerHz: profile?.cornerHz ?? null, voiceF0Hz: profile?.medianF0Hz ?? null,
+    }
+    const measured = measureVoxPressor(xs.map(x => x.subarray(0, 30 * SR)), SR, toVoxKernelParams(panel))
+    const solved = { ...panel }
+    for (const k of VOX_MEASURED_KEYS) solved[k] = measured[k] ?? null
+    const kernelParams = toVoxKernelParams(solved)
+    return { stages: [{ renderer: 'voxPressor', kernelParams }], latency: voxLatencySamples(kernelParams, SR), preRollS: 2 }
+  }
+}
+
+function softClipper(extra) {
+  return (xs) => {
+    const kernelParams = toSoftClipperKernelParams({ ...SOFT_CLIPPER_DEFAULTS, thresholdMode: 'fixed', fixedThresholdDb: peakDb(xs) - 6, ...extra })
+    return { stages: [{ renderer: 'softClipper', kernelParams }], latency: softClipperLatencySamples(kernelParams, SR), preRollS: 0 }
+  }
+}
+
+/**
  * Every chunked plugin, as applyRegion wires it: [name, build(xs) → { stages,
  * latency, preRollS, grid }].
  */
@@ -209,6 +248,52 @@ export const PLUGINS = [
   ['LA Classic 76 at Input 70', () => ({
     stages: [{ renderer: 'fet1176', kernelParams: toFETKernelParams({ ...FET1176_DEFAULTS, input: 70 }) }],
     latency: FET1176_LATENCY_SAMPLES, preRollS: FET1176_PREROLL_S,
+  })],
+  // Rendered on one thread until December 2026; measured then at exact or
+  // −144.5 dBFS (VoxPressor, phrased) and ≤ −150 dBFS (the EQ and Hum Remover).
+  ['VoxPressor, defaults', voxPressor({})],
+  ['VoxPressor, 1176 parallel and Density', voxPressor({ parallelComp: 'fet', density: 30, peaks: 6, body: 7 })],
+  ['Cambridge Inflator', () => ({
+    stages: [{ renderer: 'inflator', kernelParams: { inputDb: 0, effect: 100, curve: 0, outputDb: 0, clip: true, bandSplit: false } }],
+    latency: INFLATOR_LATENCY_SAMPLES, preRollS: 0,
+  })],
+  ['Cambridge Inflator, band split', () => ({
+    stages: [{ renderer: 'inflator', kernelParams: { inputDb: 6, effect: 100, curve: 25, outputDb: 0, clip: true, bandSplit: true } }],
+    latency: INFLATOR_LATENCY_SAMPLES, preRollS: 0,
+  })],
+  ['Soft Clipper, fixed ceiling, clip', softClipper({ limiter: 0 })],
+  ['Soft Clipper, fixed ceiling, limit', softClipper({ limiter: 100 })],
+  ['Parametric EQ, with a narrow low bell', () => ({
+    stages: [{
+      renderer: 'manualEq',
+      kernelParams: {
+        bands: [
+          { type: 'highpass', frequencyHz: 80, gainDb: 0, q: 0.707, enabled: true },
+          { type: 'peaking', frequencyHz: 60, gainDb: -12, q: 12, enabled: true },
+          { type: 'peaking', frequencyHz: 3000, gainDb: 4, q: 1, enabled: true },
+          { type: 'highshelf', frequencyHz: 9000, gainDb: 3, q: 0.7, enabled: true },
+        ],
+        inputGainDb: 0, outputGainDb: 0, soloIndex: null, soloProbe: null,
+      },
+    }],
+    latency: EQ_LATENCY_SAMPLES, preRollS: 0,
+  })],
+  ['Air Boost', () => ({ stages: [{ renderer: 'airBand', kernelParams: { gainDb: 4, outputGainDb: 0 } }], latency: 0, preRollS: 0 })],
+  ['Hi-Freq Limiter, cutting', () => ({
+    stages: [{ renderer: 'hfLimiter', kernelParams: toHFLimiterKernelParams({ ...HF_LIMITER_DEFAULTS, freq: 5000, threshold: -20 }) }],
+    latency: hfLimiterLatencySamples(SR), preRollS: Math.min(2, HF_LIMITER_PREROLL_S),
+  })],
+  ['Hi-Freq Limiter, TIGHT with Tail and Transient', () => ({
+    stages: [{ renderer: 'hfLimiter', kernelParams: toHFLimiterKernelParams({ ...HF_LIMITER_DEFAULTS, shape: 'tight', freq: 5000, threshold: -20, transient: 12, tail: 50 }) }],
+    latency: hfLimiterLatencySamples(SR), preRollS: Math.min(2, HF_LIMITER_PREROLL_S),
+  })],
+  ['Plosive Tamer at full sensitivity', () => ({
+    stages: [{ renderer: 'plosive', kernelParams: toPlosiveKernelParams({ ...PLOSIVE_DEFAULTS, popSensitivity: 100, burstSensitivity: 100 }) }],
+    latency: plosiveLatencySamples(SR), preRollS: Math.min(2, PLOSIVE_PREROLL_S),
+  })],
+  ['Hum Remover, three notches', () => ({
+    stages: [{ renderer: 'humNotch', kernelParams: { frequencies: [60, 120, 180], q: 30, depthDb: 18 } }],
+    latency: 0, preRollS: 0,
   })],
 ]
 

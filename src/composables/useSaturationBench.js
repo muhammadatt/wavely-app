@@ -101,6 +101,7 @@ const copies = pluginCopies((copy, life) => {
         sbSpectrum.value = spectrum
         pushAll()
       }, {
+        cache: ['bands', sampleRate, channels],
         current: () => !own || state.segments === segments,
         failed: () => { if (measuredFor === key) measuredFor = null },
       })

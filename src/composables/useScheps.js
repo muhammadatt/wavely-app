@@ -278,6 +278,7 @@ const copies = pluginCopies((copy, life) => {
         schepsInputAlignDb.value = db
         pushParam('inputAlignDb', db)
       }, {
+        cache: ['align', sampleRate, channels],
         current: () => !own || state.segments === segments,
         failed: () => { if (alignedFor === key) alignedFor = before },
       })

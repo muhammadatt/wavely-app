@@ -347,6 +347,7 @@ const copies = pluginCopies((copy, life) => {
         fetInputAlignDb.value = db
         pushParam('inputAlignDb', db)
       }, {
+        cache: ['align', sampleRate, channels],
         current: () => !own || state.segments === segments,
         failed: () => { if (fetAlignedFor === key) fetAlignedFor = before },
       })

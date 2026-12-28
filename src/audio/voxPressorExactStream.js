@@ -15,6 +15,8 @@ import { float32AtOrBelow } from './dsp/makeupReference.js'
 import { voxExactSteps } from './voxPressorSolve.js'
 import { runStreamOp } from './streamSession.js'
 import { blockStage, gainStage, aligned, emptyChannels as empty } from './streamStages.js'
+import { planChunks, RENDER_BLOCK } from './chunkedApply.js'
+import { readWindow } from './regionStream.js'
 
 /** `limitChannels`' limiter, in place on a copy of each window. */
 function limiterStage(ceilingDb, sampleRate, chans) {
@@ -43,7 +45,7 @@ function kernelStage(sampleRate, chans, params) {
  * it — to the peak the pass ends on, dBFS.
  */
 export function voxExactPassOp(params, sampleRate, channels) {
-  const { solved, sourcePeakDb, upTo, peaksGainDb = 0, bodyAlignDb = 0 } = params
+  const { solved, sourcePeakDb, upTo, peaksGainDb = 0, bodyAlignDb = 0, skip = 0, length = Infinity } = params
   const base = {
     ...solved, oversample: false, listen: 'off', outputDb: 0, makeupDb: 0,
     deEssOn: false, parallelOn: false, density: 0, sourcePeakDb: null,
@@ -69,9 +71,16 @@ export function voxExactPassOp(params, sampleRate, channels) {
     )
   }
   let peak = 0
+  // Output frame i answers input frame i (every stage is latency-aligned), so
+  // a chunk of a parallel pass reads its own part and skips its run-in.
+  let seen = 0
   const read = (data) => {
+    const n = data[0]?.length ?? 0
+    const a = Math.max(0, skip - seen)
+    const b = Math.min(n, skip + length - seen)
+    seen += n
     for (const ch of data) {
-      for (let i = 0; i < ch.length; i++) {
+      for (let i = a; i < b; i++) {
         const a = ch[i] < 0 ? -ch[i] : ch[i]
         if (a > peak) peak = a
       }
@@ -116,4 +125,75 @@ export async function streamVoxPressorExact(segments, start, end, sampleRate, ch
     step = steps.next(result.peakDb)
   }
   return step.value
+}
+
+/**
+ * Audio a chunk of a parallel pass is given past its own end, seconds: the
+ * limiters and the LA-2A look ahead (4 ms and up to 20), and a chunk that
+ * stopped at its last sample would see zeros there.
+ */
+export const VOX_EXACT_TAIL_S = 0.1
+
+/** One chunk of a parallel pass, whole, in the worker: the peak of its own part, dBFS. */
+export function voxExactChunkPeakDb(channelData, sampleRate, params) {
+  const op = voxExactPassOp(params, sampleRate, channelData.length)
+  // The kernels count their 128-sample blocks from the first sample whatever
+  // the window, so the chunk goes in at once.
+  op.push(channelData)
+  return op.finish().result.peakDb
+}
+
+/** The chunks of a parallel pass over `numSamples` (chunkedApply.js's, with the tail). */
+export function voxExactChunks(numSamples, sampleRate, count) {
+  const tail = Math.round(VOX_EXACT_TAIL_S * sampleRate)
+  return planChunks(numSamples, 0, tail, sampleRate, count).map(c => ({
+    ...c, to: Math.min(numSamples, Math.ceil(c.to / RENDER_BLOCK) * RENDER_BLOCK),
+  }))
+}
+
+/**
+ * `streamVoxPressorExact` with each pass cut into chunks that render on
+ * `workers` process workers at once (they answer `voxExactChunk`). A pass ends
+ * on a PEAK, and the region's is the largest of its chunks'; a chunk's stages
+ * settle on the shared run-in as VoxPressor's own chunks do (chunkStitch.js),
+ * so the restores come out the one-pass ones (pinned to 0.001 dB by
+ * test/ui/streamedMeasure.test.js).
+ */
+export async function chunkedVoxPressorExact(segments, start, end, sampleRate, channels, solved, sourcePeakDb, {
+  createWorker, count, workers,
+}) {
+  const numSamples = Math.ceil((end - start) * sampleRate)
+  const plan = voxExactChunks(numSamples, sampleRate, count)
+  const pool = Array.from({ length: Math.max(1, Math.min(workers, plan.length)) }, () => createWorker())
+  const ask = (worker, c, pass) => readWindow(segments, start, end, sampleRate, channels, c.from, c.to - c.from, 'VoxPressor measurement')
+    .then(data => new Promise((resolve, reject) => {
+      worker.onmessage = (e) => {
+        if (e.data?.type === 'done') resolve(e.data.peakDb)
+        else reject(new Error(e.data?.message ?? 'the VoxPressor measurement failed'))
+      }
+      worker.onerror = err => reject(err instanceof Error ? err : new Error(err?.message ?? 'the measurement worker failed'))
+      worker.postMessage({
+        __id: 0, type: 'voxExactChunk', channelData: data, sampleRate,
+        params: { solved, sourcePeakDb, ...pass, skip: c.skip, length: c.length },
+      }, data.map(d => d.buffer))
+    }))
+  try {
+    const steps = voxExactSteps(solved, sourcePeakDb)
+    let step = steps.next()
+    while (!step.done) {
+      const pass = step.value
+      let next = 0
+      let peakDb = -Infinity
+      await Promise.all(pool.map(async (worker) => {
+        while (next < plan.length) {
+          const db = await ask(worker, plan[next++], pass)
+          if (db > peakDb) peakDb = db
+        }
+      }))
+      step = steps.next(peakDb)
+    }
+    return step.value
+  } finally {
+    for (const w of pool) w.terminate()
+  }
 }

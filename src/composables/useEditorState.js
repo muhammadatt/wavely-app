@@ -47,6 +47,7 @@ import { createSourceStore } from '../platform/sourceStore.js'
 import { hotWindows } from '../audio/hotWindows.js'
 import { holdRegionAudio, setAfterLongRead } from '../audio/regionAudio.js'
 import { setSourceStore, sourceInfo, holdChunks, setLostAudioHandler } from '../audio/sources.js'
+import { setSourcePeakLookup } from '../audio/analysisWindow.js'
 import { createResidency } from '../platform/residency.js'
 import { importStreamed, rewriteLostChunks } from '../audio/import/importFile.js'
 import { decodeAudioFile } from '../audio/loader.js'
@@ -163,6 +164,8 @@ const chunkFramesOverride = globalThis.__wavelyTestChunkFrames ?? devChunkFrames
 const bufferStore = createSourceStore({ hotOnPut: true, ...(chunkFramesOverride > 0 ? { chunkFrames: chunkFramesOverride } : {}) })
 // Segments name their audio by id; every reader resolves it here (audio/sources.js).
 setSourceStore(bufferStore)
+// A region's peak is read from these where a source has one (analysisWindow.js).
+setSourcePeakLookup(id => peakCaches.get(id) ?? null)
 
 // Bumped whenever a buffer moves in or out of memory. Nothing in a segment
 // changes then, so a computed that depends on residency reads this.

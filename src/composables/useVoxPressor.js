@@ -311,6 +311,7 @@ const copies = pluginCopies((copy, life) => {
         voxAlignDb.value = db
         pushParam('alignDb', db)
       }, {
+        cache: ['align', sampleRate, channels],
         current: () => !own || state.segments === segments,
         failed: () => { if (alignedFor === key) alignedFor = before },
       })

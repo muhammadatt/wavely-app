@@ -32,7 +32,13 @@ const {
 const ops = await import('../../src/audio/streamedOps.js')
 const { streamWorkletRegion, streamChunkedRegion, streamChunkPlan, STREAM_CHUNK_S } = await import('../../src/audio/streamedApply.js')
 const { planChunks } = await import('../../src/audio/chunkedApply.js')
-const { renderChunk } = await import('../../src/audio/chunkRender.js')
+const { renderChunk, CHUNK_RENDERERS } = await import('../../src/audio/chunkRender.js')
+const { VOX_DEFAULTS, voxLatencySamples, toKernelParams: voxParams } = await import('../../src/audio/effects/voxPressorParams.js')
+const hfLimiter = await import('../../src/audio/hfLimiterParams.js')
+const plosive = await import('../../src/audio/plosiveParams.js')
+const { softClipperLatencySamples } = await import('../../src/audio/softClipperProcessor.js')
+const { INFLATOR_LATENCY_SAMPLES } = await import('../../src/audio/inflatorProcessor.js')
+const { EQ_LATENCY_SAMPLES } = await import('../../src/audio/eqProcessor.js')
 const { fadeRegionChannels, playedSampleCount } = await import('../../src/audio/dsp/fade.js')
 const { toMono } = await import('../../src/audio/dsp/mono.js')
 const { mixChannels } = await import('../../src/audio/dsp/channelMix.js')
@@ -185,6 +191,15 @@ test('the policy: past a quarter of the budget, and only with one installed', as
   assert.equal(stereo(2 ** 28, 8).workers, 1)
   assert.equal(stereo(2 ** 32, 2).workers, 1)
   assert.equal(stereo(2 ** 32, 64).workers, 8)
+  // With memory to spare the chunks are longer, so less of each is run-in.
+  assert.equal(stereo(2 ** 32, 8).count, 3600 / 120)
+  assert.equal(stereo(2 ** 32, 8).workers, 7)
+  assert.equal(stereo(2 ** 31, 8).count, 3600 / 60)
+  // A short region still gives every worker a chunk, none under 15 s.
+  const short = seconds => streamChunkPlan(seconds * 48000, 48000, 2, { cores: 8, budgetBytes: 2 ** 32 })
+  assert.deepEqual(short(300), { count: 7, workers: 7 })
+  assert.deepEqual(short(40), { count: 2, workers: 2 })
+  assert.deepEqual(short(10), { count: 1, workers: 1 })
 })
 
 // ── The sink ────────────────────────────────────────────────────────────────
@@ -380,6 +395,53 @@ test('every kind of plugin streamed through its worklet processors is the contin
         stages: [{ processorName: 'nope-processor', kernelParams: {} }], numSamples, createWorker: inlineRenderWorker,
       }), /No worklet processor named/)
       assert.equal(store.stats.count, before)
+    } finally {
+      globalThis.AudioBuffer = prevBuffer
+    }
+  })
+})
+
+test('each chunk renderer of a plugin that used to render on one thread is its worklet processor, exactly', slow, async () => {
+  // A parallel apply runs CHUNK_RENDERERS in a worker where the one-thread
+  // apply (and the preview) run the worklet processor: the two must be the
+  // same arithmetic, or chunking a plugin would change what Apply writes.
+  await withTimeline(async ({ store, segments }) => {
+    const prevBuffer = globalThis.AudioBuffer
+    globalThis.AudioBuffer = class { constructor(options) { return createFakeBuffer(options) } }
+    try {
+      const [start, end] = [2.0, 8.4]
+      // VoxPressor with every stage in: aligned, and its measured values set as a measurement would.
+      const vox = voxParams({
+        ...VOX_DEFAULTS, density: 30, alignDb: 8, cornerHz: 90, voiceF0Hz: 120, sourcePeakDb: -3,
+        peaksCeilingDb: -3, bodyCeilingDb: -3, peaksMakeupDb: 2, bodyMakeupDb: 3, makeupDb: 1,
+        deEssLevelOffsetDb: 4, parallelAlignDb: 6, parallelMakeupDb: 5, parallelRestoreDb: 0.5, parallelCeilingKneeDb: 2,
+      })
+      assert.ok(vox.peaksOn && vox.bodyOn, 'VoxPressor\'s stages are in')
+      const softClip = { headroomDb: 8, outputTrimDb: 0, thresholdMode: 'fixed', fixedThresholdDb: -12, shape: 'tanh3', limiter: 60 }
+      const cases = [
+        ['voxPressor', 'vox-pressor-processor', vox, 2 * SR, voxLatencySamples(vox, SR)],
+        ['inflator', 'inflator-processor', { inputDb: 6, effect: 100, curve: 25, outputDb: 0, clip: true, bandSplit: true }, 0, INFLATOR_LATENCY_SAMPLES],
+        ['softClipper', 'soft-clipper-processor', softClip, 0, softClipperLatencySamples(softClip, SR)],
+        ['manualEq', 'manual-eq-processor', {
+          bands: [{ type: 'peaking', frequencyHz: 200, gainDb: -6, q: 4, enabled: true }, { type: 'highshelf', frequencyHz: 8000, gainDb: 3, q: 0.7, enabled: true }],
+          inputGainDb: 0, outputGainDb: 0, soloIndex: null, soloProbe: null,
+        }, 0, EQ_LATENCY_SAMPLES],
+        ['airBand', 'air-band-processor', { gainDb: 4, outputGainDb: 0 }, 0, 0],
+        ['hfLimiter', 'hf-limiter-processor', hfLimiter.toKernelParams({ ...hfLimiter.HF_LIMITER_DEFAULTS, freq: 3000, threshold: -30, transient: 6 }), SR, hfLimiter.hfLimiterLatencySamples(SR)],
+        ['plosive', 'plosive-processor', plosive.toKernelParams({ ...plosive.PLOSIVE_DEFAULTS, popSensitivity: 100, burstSensitivity: 100, output: -1 }), SR, plosive.plosiveLatencySamples(SR)],
+        ['humNotch', 'hum-notch-processor', { frequencies: [60, 120], q: 30, depthDb: 18 }, 0, 0],
+      ]
+      for (const [renderer, processorName, kernelParams, preRoll, latency] of cases) {
+        const { numSamples, input } = renderInput(segments, start, end, { preRoll, latency }, 2)
+        const whole = CHUNK_RENDERERS[renderer](input, SR, kernelParams).channelData
+        const want = whole.map(d => d.slice(preRoll + latency, preRoll + latency + numSamples))
+        assert.ok(maxDiff(want, input.map(d => d.subarray(preRoll, preRoll + numSamples))) > 1e-4, `${renderer} changes the audio in this test`)
+        const rendered = await streamWorkletRegion(segments, start, end, SR, 2, {
+          stages: [{ processorName, kernelParams }], numSamples, preRoll, latency, windowFrames: 4096, createWorker: inlineRenderWorker,
+        })
+        assertSame(await samplesOf(store, rendered), want, renderer)
+        discardRendered(rendered)
+      }
     } finally {
       globalThis.AudioBuffer = prevBuffer
     }

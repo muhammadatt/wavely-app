@@ -28,7 +28,7 @@ const { readRegion } = await import('../../src/audio/regionAudio.js')
 const { setRenderedSourceHost, discardRendered, isRenderedSource } = await import('../../src/audio/renderedSource.js')
 const { runStreamOp } = await import('../../src/audio/streamSession.js')
 const { streamLoudnessNormalize, streamTransients } = await import('../../src/audio/streamedLoudness.js')
-const { streamVoxPressorExact } = await import('../../src/audio/voxPressorExactStream.js')
+const { streamVoxPressorExact, chunkedVoxPressorExact, voxExactChunkPeakDb, voxExactChunks } = await import('../../src/audio/voxPressorExactStream.js')
 const { measureLoudness } = await import('../../src/audio/dsp/loudness.js')
 const { measureStatistics } = await import('../../src/audio/dsp/statistics.js')
 const { averageSpectrum } = await import('../../src/audio/dsp/averageSpectrum.js')
@@ -266,5 +266,77 @@ test('VoxPressor: the exact restores of a streamed region are the in-memory ones
         assertClose(got[key], want[key], `${key} ${JSON.stringify(variant)}`, 1e-6)
       }
     }
+  }, { channels: 1 })
+})
+
+/** A process worker that answers `voxExactChunk` as the real one does, inline. */
+function inlineExactWorker(stats) {
+  return () => {
+    const worker = {
+      onmessage: null,
+      onerror: null,
+      terminate() { stats.closed++ },
+      postMessage(msg) {
+        stats.chunks++
+        queueMicrotask(() => {
+          try {
+            worker.onmessage({ data: { type: 'done', peakDb: voxExactChunkPeakDb(msg.channelData, msg.sampleRate, msg.params) } })
+          } catch (err) {
+            worker.onmessage({ data: { type: 'error', message: err.message } })
+          }
+        })
+      },
+    }
+    stats.opened++
+    return worker
+  }
+}
+
+test('VoxPressor: the exact restores measured in parallel chunks are the one-pass ones', slow, async () => {
+  await withTimeline(async ({ store }) => {
+    const base = signal()
+    // The level wanders, so the region's peak is one place and not every chunk's.
+    store.put('long', fakeAudioBuffer(40 * SR, 1, SR, (c, i) => (0.55 + 0.4 * Math.sin(i / SR / 5.3)) * base(c, i)))
+    const segments = [{ id: 'l1', sourceBufferId: 'long', sourceStart: 1, sourceEnd: 39, outputStart: 0 }]
+    const region = [0.25, 37.5]
+    const whole = await readRegion(segments, region[0], region[1], SR, 1)
+    const peakDb = 20 * Math.log10(whole[0].reduce((m, v) => Math.max(m, Math.abs(v)), 0))
+    const state = { ...VOX_DEFAULTS, alignDb: inputAlignDbFor(whole, SR), cornerHz: 70 }
+    const r = measureVoxPressor(whole.map(d => d.slice()), SR, voxParams(state))
+    const measured = {}
+    for (const k of VOX_MEASURED_KEYS) if (k in r) measured[k] = r[k]
+    const solved = { ...voxParams({ ...state, ...measured }), ...r }
+    const n = Math.ceil((region[1] - region[0]) * SR)
+    const plan = voxExactChunks(n, SR, 3)
+    assert.equal(plan.length, 3)
+    assert.equal(plan.at(-1).to, n, 'the last chunk ends where the region does')
+    assert.ok(plan[1].skip >= 6 * SR - 128, 'a later chunk has its run-in')
+    for (const variant of [{}, { bodyOn: false }, { peaksOn: false }]) {
+      const params = { ...solved, ...variant }
+      const want = measureVoxPressorExact(whole.map(d => d.slice()), SR, params, peakDb)
+      const stats = { opened: 0, closed: 0, chunks: 0 }
+      const got = await chunkedVoxPressorExact(segments, region[0], region[1], SR, 1, params, peakDb, {
+        count: 3, workers: 2, createWorker: inlineExactWorker(stats),
+      })
+      assert.equal(stats.opened, 2)
+      assert.equal(stats.closed, 2, 'the workers are closed')
+      assert.equal(stats.chunks, 3 * ((params.peaksOn ? 1 : 0) + (params.bodyOn ? 1 : 0)))
+      for (const key of ['peaksMakeupDb', 'peaksCeilingDb', 'peaksRestoreDb', 'bodyCeilingDb', 'makeupDb', 'sourcePeakDb']) {
+        assertClose(got[key], want[key], `${key} ${JSON.stringify(variant)}`, 1e-3)
+      }
+    }
+  }, { channels: 1 })
+})
+
+test('VoxPressor: a parallel exact pass that fails closes its workers and rejects', async () => {
+  await withTimeline(async ({ segments }) => {
+    let closed = 0
+    const createWorker = () => {
+      const w = { terminate() { closed++ }, postMessage() { queueMicrotask(() => w.onmessage({ data: { type: 'error', message: 'boom' } })) } }
+      return w
+    }
+    const solved = { ...voxParams({ ...VOX_DEFAULTS, alignDb: 0, cornerHz: 70 }), peaksOn: true, bodyOn: true, peaksMakeupDb: 0, peaksRestoreDb: 0, bodyMakeupDb: 0 }
+    await assert.rejects(chunkedVoxPressorExact(segments, 0, 12.5, SR, 1, solved, -3, { count: 2, workers: 2, createWorker }), /boom/)
+    assert.equal(closed, 2)
   }, { channels: 1 })
 })
