@@ -15,9 +15,9 @@ function wholeClip(channels) {
   const dur = channels[0].length / SR
   const sourceBuffer = { numberOfChannels: channels.length, length: channels[0].length, getChannelData: ch => channels[ch] }
   // Segments name their audio by id (src/audio/sources.js).
-  const sourceBufferId = `marketing-${++sourceSeq}`
-  holdScratchSource(sourceBufferId, sourceBuffer)
-  return { segments: [{ sourceBufferId, sourceStart: 0, sourceEnd: dur, outputStart: 0 }], dur }
+  const sourceBufferId = `marketing-phatass-${++sourceSeq}`
+  const release = holdScratchSource(sourceBufferId, sourceBuffer)
+  return { segments: [{ sourceBufferId, sourceStart: 0, sourceEnd: dur, outputStart: 0 }], dur, release }
 }
 
 /**
@@ -28,16 +28,21 @@ function wholeClip(channels) {
  * pre-roll reads nothing before the clip's start, so it is silence, as here.
  */
 export default function render(channels, settings) {
-  const { segments, dur } = wholeClip(channels)
+  const { segments, dur, release } = wholeClip(channels)
   const nCh = channels.length
   const p = { ...PHATASS_DEFAULTS, ...settings }
-  // refreshLevel
-  p.voiceLevelDb = ALIGN_TARGET_DBFS - regionAlignDb(segments, 0, dur, SR, nCh)
-  const spectrum = measureBandSpectrum(segments, 0, dur, SR, nCh)
-  p.warmthRefPeaksDb = WARMTH_LAYERS.map(l => bandRefPeakDb(spectrum, l.loHz, l.hiHz))
-  // refreshCeiling
-  const ceil = regionPeakDb(segments, 0, dur, SR, nCh)
-  p.warmthCeilingDb = Number.isFinite(ceil) ? ceil : null
+  // The source-based measurements; the clip's scratch source is let go after them.
+  try {
+    // refreshLevel
+    p.voiceLevelDb = ALIGN_TARGET_DBFS - regionAlignDb(segments, 0, dur, SR, nCh)
+    const spectrum = measureBandSpectrum(segments, 0, dur, SR, nCh)
+    p.warmthRefPeaksDb = WARMTH_LAYERS.map(l => bandRefPeakDb(spectrum, l.loHz, l.hiHz))
+    // refreshCeiling
+    const ceil = regionPeakDb(segments, 0, dur, SR, nCh)
+    p.warmthCeilingDb = Number.isFinite(ceil) ? ceil : null
+  } finally {
+    release()
+  }
   // TAPE's exact makeup (the worker's measureTapeMakeup, exact path)
   p.tapeMakeupDb = Number(p.tape) > 0 ? measureTapeMakeup(channels, SR, p, { exact: true }).makeupDb : 0
   // The bench's output trim, rendered with TAPE's makeup in place
