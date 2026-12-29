@@ -36,8 +36,12 @@
 export const RENDER_BLOCK = 128
 /** Below this a chunk is not worth a worker of its own, seconds. */
 export const MIN_CHUNK_S = 15
-/** Most workers one apply uses. */
-export const MAX_CHUNK_WORKERS = 8
+/**
+ * Most workers one apply uses. It was 8, which left three cores of a 12-core
+ * laptop idle through a two-hour apply; the streamed plan still holds the
+ * count to what memory allows (streamChunkPlan).
+ */
+export const MAX_CHUNK_WORKERS = 12
 
 /**
  * Run-in before each chunk after the first, seconds of the real audio before

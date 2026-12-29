@@ -191,7 +191,7 @@ test('the policy: past a quarter of the budget, and only with one installed', as
   assert.equal(stereo(2 ** 30, 8).workers, 7)
   assert.equal(stereo(2 ** 28, 8).workers, 1)
   assert.equal(stereo(2 ** 32, 2).workers, 1)
-  assert.equal(stereo(2 ** 32, 64).workers, 8)
+  assert.equal(stereo(2 ** 32, 64).workers, 12)
   // With memory to spare the chunks are longer, so less of each is run-in.
   assert.equal(stereo(2 ** 32, 8).count, 3600 / 120)
   assert.equal(stereo(2 ** 32, 8).workers, 7)
