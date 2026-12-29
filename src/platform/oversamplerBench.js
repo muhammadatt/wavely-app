@@ -5,7 +5,7 @@
  * profile. They give the same samples; which is faster depends on the
  * processor and the browser.
  */
-import { Oversampler, COMPRESSOR_OVERSAMPLE, oversamplerUsesWasm } from '../audio/dsp/oversample.js'
+import { Oversampler, COMPRESSOR_OVERSAMPLE, oversamplerHasWasm, oversamplerUsesWasm } from '../audio/dsp/oversample.js'
 
 export function installOversamplerBench() {
   window.__wavelyOversamplerBench = async (seconds = 60) => {
@@ -24,10 +24,10 @@ export function installOversamplerBench() {
     // Alternated, so a processor that changes speed part way does not favour one.
     for (let round = 0; round < 3; round++) {
       result.js.push(Math.round(time(new Oversampler(COMPRESSOR_OVERSAMPLE, { wasm: false }))))
-      if (oversamplerUsesWasm()) result.wasm.push(Math.round(time(new Oversampler(COMPRESSOR_OVERSAMPLE))))
+      if (oversamplerHasWasm()) result.wasm.push(Math.round(time(new Oversampler(COMPRESSOR_OVERSAMPLE, { wasm: true }))))
       await new Promise(r => setTimeout(r, 0))
     }
-    console.info(`[oversampler] ${seconds} s of mono at 48 kHz, 4x up and down, ms per run — JavaScript ${result.js.join(' / ')} · WebAssembly ${result.wasm.join(' / ') || 'not available'}`)
+    console.info(`[oversampler] ${seconds} s of mono at 48 kHz, 4x up and down, ms per run — JavaScript ${result.js.join(' / ')} · WebAssembly ${result.wasm.join(' / ') || 'not available'} · this page chose ${oversamplerUsesWasm() ? 'WebAssembly' : 'JavaScript'}`)
     return result
   }
 }

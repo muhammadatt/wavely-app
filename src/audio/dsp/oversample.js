@@ -529,10 +529,51 @@ function halfbandModule() {
   return wasmModule
 }
 
-/** True when oversamplers built in this scope run their filters in WebAssembly. */
-export function oversamplerUsesWasm() {
+/** True when this scope can run the stage loops in WebAssembly at all. */
+export function oversamplerHasWasm() {
   return halfbandModule() !== null
 }
+
+/**
+ * Which loops this scope's oversamplers run by default: the faster of the two
+ * HERE, timed once (they give the same samples, so only speed is at stake).
+ * The WebAssembly loops measured 2.8× the JS ones on an x86 laptop and 0.6× on
+ * a Snapdragon one (December 2026), so neither can be assumed.
+ *
+ * A real audio worklet does not time anything — that would be tens of ms on
+ * the audio thread — and runs the JS loops.
+ */
+let preferWasm
+export function oversamplerUsesWasm() {
+  if (preferWasm !== undefined) return preferWasm
+  preferWasm = false
+  const mod = halfbandModule()
+  if (!mod || typeof AudioWorkletGlobalScope !== 'undefined' || typeof performance === 'undefined') return preferWasm
+  try {
+    const block = 128
+    const x = new Float32Array(block)
+    for (let i = 0; i < block; i++) x[i] = Math.sin(i * 0.37) * 0.5
+    const out = new Float32Array(block)
+    const pair = [new JsOversampler(COMPRESSOR_OVERSAMPLE), new WasmOversampler(COMPRESSOR_OVERSAMPLE, mod)]
+    const run = (os, blocks) => {
+      const t = performance.now()
+      for (let k = 0; k < blocks; k++) { os.up(x, block); os.down(out, block) }
+      return performance.now() - t
+    }
+    // Long enough for both to be compiled in full, then the best of three each, in turn.
+    for (const os of pair) run(os, CALIBRATE_WARM_BLOCKS)
+    const best = [Infinity, Infinity]
+    for (let round = 0; round < 3; round++) {
+      for (let i = 0; i < 2; i++) best[i] = Math.min(best[i], run(pair[i], CALIBRATE_BLOCKS))
+    }
+    preferWasm = best[1] < best[0]
+  } catch {
+    preferWasm = false
+  }
+  return preferWasm
+}
+const CALIBRATE_WARM_BLOCKS = 400
+const CALIBRATE_BLOCKS = 150
 
 const STAGE_RECORD_BYTES = 64
 
@@ -670,12 +711,13 @@ class WasmOversampler {
 }
 
 /**
- * A per-channel oversampler (see JsOversampler): in WebAssembly where the
- * scope has it, else the JS loops — the same samples either way.
- * `{ wasm: false }` forces the JS loops (the tests compare the two).
+ * A per-channel oversampler (see JsOversampler): the WebAssembly loops or the
+ * JS ones, whichever is faster in this scope (oversamplerUsesWasm) — the same
+ * samples either way. `{ wasm: true | false }` forces one (the tests compare
+ * the two).
  */
-export function Oversampler(profile = COMPRESSOR_OVERSAMPLE, { wasm = true } = {}) {
-  const mod = wasm ? halfbandModule() : null
+export function Oversampler(profile = COMPRESSOR_OVERSAMPLE, { wasm = 'auto' } = {}) {
+  const mod = (wasm === 'auto' ? oversamplerUsesWasm() : wasm) ? halfbandModule() : null
   if (mod) {
     // A refused memory or a failed instantiation falls back to the JS loops.
     try {

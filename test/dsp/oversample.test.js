@@ -304,13 +304,13 @@ test('the folded convolution: every profile\'s odd-phase taps are symmetric, and
  */
 test('the WebAssembly stages give the JS stages\' bits', async () => {
   const os = await import('../../src/audio/dsp/oversample.js')
-  assert.ok(os.oversamplerUsesWasm(), 'no WebAssembly SIMD here: the wasm path is untested')
+  assert.ok(os.oversamplerHasWasm(), 'no WebAssembly SIMD here: the wasm path is untested')
   let seed = 7
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32) * 2 - 1
   for (const name of ['COMPRESSOR_OVERSAMPLE', 'COMPRESSOR_OVERSAMPLE_2X', 'COMPRESSOR_OVERSAMPLE_8X', 'EQ_OVERSAMPLE']) {
     const profile = os[name]
     const js = new Oversampler(profile, { wasm: false })
-    const wasm = new Oversampler(profile)
+    const wasm = new Oversampler(profile, { wasm: true })
     assert.notEqual(js.constructor, wasm.constructor, 'both ran the same loops')
     for (let pass = 0; pass < 2; pass++) {
       // 1000 makes both grow their buffers mid-stream; the histories must survive it.
@@ -340,4 +340,13 @@ test('halfbandWasm.js is halfband.wat, assembled', async () => {
   const { assembleHalfband } = await import('../../scripts/build-halfband-wasm.mjs')
   const { HALFBAND_WASM } = await import('../../src/audio/dsp/halfbandWasm.js')
   assert.deepEqual(Array.from(await assembleHalfband()), Array.from(HALFBAND_WASM), 'run npm run wasm:halfband')
+})
+
+test('an oversampler built with no choice runs the loops this scope timed as faster', async () => {
+  const os = await import('../../src/audio/dsp/oversample.js')
+  const chosen = os.oversamplerUsesWasm()
+  assert.equal(typeof chosen, 'boolean')
+  assert.equal(os.oversamplerUsesWasm(), chosen, 'timed once, then remembered')
+  const forced = new Oversampler(os.COMPRESSOR_OVERSAMPLE, { wasm: chosen })
+  assert.equal(new Oversampler().constructor, forced.constructor)
 })
