@@ -181,6 +181,7 @@ const trialEnd = computed(() => (trial.value ? trial.value.endsAt.toLocaleDateSt
 const billingPeriod = ref('yearly')
 const chosenOption = computed(() => offer.value?.[billingPeriod.value] ?? offer.value?.options[0] ?? null)
 const optionRows = computed(() => (offer.value?.options ?? []).map(o => ({ interval: o.interval, ...offerOptionText(o, formatPrice) })))
+const chosenRow = computed(() => optionRows.value.find(o => o.interval === chosenOption.value?.interval) ?? null)
 const perItem = computed(() => (chosenOption.value ? perItemLine(answers, chosenOption.value.firstPerMonth, chosenOption.value.currency, formatPrice) : ''))
 
 const checkoutState = ref('idle') // idle | busy | open | error
@@ -431,7 +432,9 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
         <p class="fn-offer-fine">
           {{ perItem ? `Cancel any time. ${perItem}` : 'Cancel any time.' }}
         </p>
-        <button type="button" class="iv-btn iv-btn--ghost iv-btn--wide fn-offer-btn" :disabled="checkoutState === 'busy'" @click="buyOffer">
+        <!-- The real deadline and the real price after it, never a made-up one. -->
+        <p v-if="chosenRow" class="fn-offer-ends">{{ offer.percentOff }}% off ends {{ offerDeadline }}. After that, Pro is {{ chosenRow.was }}/mo.</p>
+        <button type="button" class="iv-btn iv-btn--wide fn-offer-btn" :disabled="checkoutState === 'busy'" @click="buyOffer">
           {{ checkoutState === 'busy' ? 'Opening secure checkout…' : `Get Pro for ${offer.percentOff}% off` }}
         </button>
         <p class="fn-guarantee">{{ guaranteeLine(offer) }}. If Pro isn’t for you, ask within {{ guaranteeDays(offer) }} days for a full refund.</p>
@@ -586,6 +589,8 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-period-price strong { font-size: 24px; font-weight: 800; letter-spacing: -.03em; color: var(--iv-ink); }
 .fn-guarantee { margin: 0; text-align: center; font-size: 14px; line-height: 1.45; color: var(--iv-soft); }
 .fn-offer-fine { margin: 0; font-size: 14px; line-height: 1.5; color: var(--iv-soft); }
+/* Sits right on the button, closer than the card's own gap. */
+.fn-offer-ends { margin: 4px 0 -4px; text-align: center; text-wrap: balance; font-size: 15px; line-height: 1.4; font-weight: 700; color: var(--iv-highlight); }
 .fn-offer-btn { min-height: 50px; font-size: 16px; }
 .fn-offer-note { margin: 0; font-size: 14px; color: var(--iv-soft); }
 
