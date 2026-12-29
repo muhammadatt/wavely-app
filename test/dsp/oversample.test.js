@@ -275,7 +275,7 @@ test('the folded convolution: every profile\'s odd-phase taps are symmetric, and
   const profiles = Object.entries(mod).filter(([k, v]) => /OVERSAMPLE/.test(k) && v && typeof v === 'object' && v.stage1H)
   assert.ok(profiles.length >= 3)
   for (const [name, prof] of profiles) {
-    const os = new mod.Oversampler(prof)
+    const os = new mod.Oversampler(prof, { wasm: false })
     for (const st of [os.stage1, os.stage2, os.stage3].filter(Boolean)) {
       // The fold's precondition: p1[j] = p1[M−1−j].
       for (let j = 0; j < st.M; j++) assert.ok(Math.abs(st.p1[j] - st.p1[st.M - 1 - j]) < 1e-15, `${name}: tap ${j}`)
@@ -295,4 +295,49 @@ test('the folded convolution: every profile\'s odd-phase taps are symmetric, and
       assert.equal(up[2 * i], i - st.halfM >= 0 ? x[i - st.halfM] : 0)
     }
   }
+})
+
+/**
+ * The stage loops also run in WebAssembly SIMD (halfband.wat, December 2026).
+ * A worklet may run one and a render worker the other, so they must agree to
+ * the bit, whatever the profile, block size or input type.
+ */
+test('the WebAssembly stages give the JS stages\' bits', async () => {
+  const os = await import('../../src/audio/dsp/oversample.js')
+  assert.ok(os.oversamplerUsesWasm(), 'no WebAssembly SIMD here: the wasm path is untested')
+  let seed = 7
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32) * 2 - 1
+  for (const name of ['COMPRESSOR_OVERSAMPLE', 'COMPRESSOR_OVERSAMPLE_2X', 'COMPRESSOR_OVERSAMPLE_8X', 'EQ_OVERSAMPLE']) {
+    const profile = os[name]
+    const js = new Oversampler(profile, { wasm: false })
+    const wasm = new Oversampler(profile)
+    assert.notEqual(js.constructor, wasm.constructor, 'both ran the same loops')
+    for (let pass = 0; pass < 2; pass++) {
+      // 1000 makes both grow their buffers mid-stream; the histories must survive it.
+      for (const n of [128, 1, 7, 128, 1000, 64]) {
+        const x = (n === 7 ? new Float64Array(n) : new Float32Array(n)).map(rnd)
+        const a = js.up(x, n)
+        const b = wasm.up(x, n)
+        for (let i = 0; i < n * profile.factor; i++) {
+          assert.ok(Object.is(a[i], b[i]), `${name}: up differs at ${i} of a ${n}-sample block`)
+          a[i] = Math.tanh(2 * a[i])
+          b[i] = Math.tanh(2 * b[i])
+        }
+        const outA = new Float32Array(n)
+        const outB = new Float32Array(n)
+        js.down(outA, n)
+        wasm.down(outB, n)
+        assert.deepEqual(outB, outA, `${name}: down differs on a ${n}-sample block`)
+      }
+      // The second pass starts from a reset: it must leave no state behind.
+      js.reset()
+      wasm.reset()
+    }
+  }
+})
+
+test('halfbandWasm.js is halfband.wat, assembled', async () => {
+  const { assembleHalfband } = await import('../../scripts/build-halfband-wasm.mjs')
+  const { HALFBAND_WASM } = await import('../../src/audio/dsp/halfbandWasm.js')
+  assert.deepEqual(Array.from(await assembleHalfband()), Array.from(HALFBAND_WASM), 'run npm run wasm:halfband')
 })

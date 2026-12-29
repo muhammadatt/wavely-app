@@ -39,6 +39,7 @@
  * Widening the transition would cost taps and latency to protect content that
  * narration does not have and that a 128-192 kbps MP3 export discards anyway.
  */
+import { HALFBAND_WASM } from './halfbandWasm.js'
 
 /** Zeroth-order modified Bessel function of the first kind, for the Kaiser window. */
 function besselI0(x) {
@@ -142,6 +143,26 @@ class RingHistory {
 }
 
 /**
+ * The folded tap sum, Σ q[j] · (buf[a + j] + buf[b − j]) over j < H.
+ *
+ * ⚠ TWO RUNNING SUMS, taps 0, 2, 4 … and taps 1, 3, 5 …, added at the end (an
+ * odd H's last tap joins the first): the order a two-lane vector sums in, so
+ * halfband.wat and this loop round identically. Change one, change the other
+ * (test/dsp/oversample.test.js compares their bits).
+ */
+function foldedSum(q, H, buf, a, b) {
+  const pairs = H & ~1
+  let s0 = 0
+  let s1 = 0
+  for (let j = 0; j < pairs; j += 2) {
+    s0 += q[j] * (buf[a + j] + buf[b - j])
+    s1 += q[j + 1] * (buf[a + j + 1] + buf[b - j - 1])
+  }
+  if (pairs < H) s0 += q[pairs] * (buf[a + pairs] + buf[b - pairs])
+  return s0 + s1
+}
+
+/**
  * One 2x halfband stage for a single channel, holding its own filter state.
  *
  * Both directions share the odd-phase taps. Writing them out:
@@ -207,9 +228,9 @@ class HalfbandStage {
       // nothing to compute here.
       output[2 * i] = buf[base + halfM]
 
-      let acc = mid === 0 ? 0 : mid * buf[base + H]
-      for (let j = 0; j < H; j++) acc += q[j] * (buf[base + j] + buf[base + last - j])
-      output[2 * i + 1] = 2 * acc
+      let sum = foldedSum(q, H, buf, base, base + last)
+      if (mid !== 0) sum += mid * buf[base + H]
+      output[2 * i + 1] = 2 * sum
     }
   }
 
@@ -233,8 +254,7 @@ class HalfbandStage {
 
       let acc = 0.5 * evenBuf[evenBase + halfM]
       if (mid !== 0) acc += mid * oddBuf[oddBase + H]
-      for (let j = 0; j < H; j++) acc += q[j] * (oddBuf[oddBase + j] + oddBuf[oddBase + last - j])
-      output[i] = acc
+      output[i] = acc + foldedSum(q, H, oddBuf, oddBase, oddBase + last)
     }
   }
 }
@@ -408,7 +428,7 @@ export const OVERSAMPLE_LATENCY_SAMPLES = COMPRESSOR_OVERSAMPLE.latencySamples
  * Scratch buffers are owned per instance and grown on demand, so `process` does
  * no allocation once the block size settles.
  */
-export class Oversampler {
+class JsOversampler {
   /** @param {object} profile one of the *_OVERSAMPLE profiles above */
   constructor(profile = COMPRESSOR_OVERSAMPLE) {
     this.profile = profile
@@ -488,6 +508,181 @@ export class Oversampler {
       this.stage1.down(this.mid, output, n)
     }
   }
+}
+
+/**
+ * The assembled stage loops, compiled once per global scope (a worklet, a
+ * worker and the page each have their own). Null where WebAssembly or its SIMD
+ * is missing: the JS loops run instead, the same samples.
+ */
+let wasmModule
+function halfbandModule() {
+  if (wasmModule !== undefined) return wasmModule
+  wasmModule = null
+  try {
+    if (typeof WebAssembly === 'object' && WebAssembly.validate(HALFBAND_WASM)) {
+      wasmModule = new WebAssembly.Module(HALFBAND_WASM)
+    }
+  } catch {
+    wasmModule = null
+  }
+  return wasmModule
+}
+
+/** True when oversamplers built in this scope run their filters in WebAssembly. */
+export function oversamplerUsesWasm() {
+  return halfbandModule() !== null
+}
+
+const STAGE_RECORD_BYTES = 64
+
+/**
+ * The same oversampler with its stages' loops in WebAssembly (halfband.wat).
+ * Everything lives in the instance's own memory: each stage's record, taps and
+ * histories first, then the block buffers, which move when a larger block
+ * arrives (the histories stay where they are).
+ */
+class WasmOversampler {
+  constructor(profile, mod) {
+    this.profile = profile
+    this.factor = profile.factor
+    const { exports } = new WebAssembly.Instance(mod)
+    this._mem = exports.mem
+    this._up = exports.up
+    this._down = exports.down
+    const stages = [profile.stage1H, profile.stage2H, profile.stage3H].filter(Boolean)
+      .map(taps => new HalfbandStage(taps))
+    // Lay the fixed part out: a record, its taps and its three histories per stage.
+    let at = 0
+    const plan = stages.map((st) => {
+      const rec = at
+      at += STAGE_RECORD_BYTES
+      const q = at
+      at += st.H * 8
+      const up = at
+      at += 2 * st.upHist.length * 8
+      const even = at
+      at += 2 * st.downEvenHist.length * 8
+      const odd = at
+      at += 2 * st.downOddHist.length * 8
+      return { st, rec, q, up, even, odd }
+    })
+    this._fixedBytes = at
+    this._recs = plan.map(p => p.rec)
+    this._grow(at)
+    const i32 = new Int32Array(this._mem.buffer)
+    const f64 = new Float64Array(this._mem.buffer)
+    for (const { st, rec, q, up, even, odd } of plan) {
+      i32.set([
+        st.H, st.halfM, st.M, st.upHist.length, 0, st.downEvenHist.length, 0, st.downOddHist.length, 0, q, up, even, odd,
+      ], rec >> 2)
+      f64[(rec + 56) >> 3] = st.midTap
+      f64.set(st.q, q >> 3)
+    }
+    this._cap = 0
+    this._ensure(128)
+  }
+
+  _grow(bytes) {
+    const have = this._mem.buffer.byteLength
+    if (bytes > have) this._mem.grow(Math.ceil((bytes - have) / 65536))
+  }
+
+  /** The block buffers, for `n` base-rate samples: in, mid, mid2 (8x), high, out. */
+  _ensure(n) {
+    if (n <= this._cap) return
+    const cap = Math.max(n, 2 * this._cap)
+    const eight = this.factor === 8
+    const doubles = cap * (1 + 2 + (eight ? 4 : 0) + this.factor + 1)
+    this._grow(this._fixedBytes + doubles * 8)
+    const buffer = this._mem.buffer
+    let at = this._fixedBytes
+    const take = (count) => {
+      const view = new Float64Array(buffer, at, count)
+      at += count * 8
+      return view
+    }
+    this._in = take(cap)
+    this._mid = take(2 * cap)
+    this._mid2 = take(eight ? 4 * cap : 0)
+    this.high = take(cap * this.factor)
+    this._out = take(cap)
+    this._cap = cap
+  }
+
+  reset() {
+    const buffer = this._mem.buffer
+    new Float64Array(buffer, 0, (buffer.byteLength >> 3)).fill(0, this._fixedBytes >> 3)
+    const i32 = new Int32Array(buffer)
+    const f64 = new Float64Array(buffer)
+    for (const rec of this._recs) {
+      // The positions, and each history (twice its length, back to back).
+      for (const [lenAt, posAt, bufAt] of [[12, 16, 40], [20, 24, 44], [28, 32, 48]]) {
+        i32[(rec + posAt) >> 2] = 0
+        const start = i32[(rec + bufAt) >> 2] >> 3
+        f64.fill(0, start, start + 2 * i32[(rec + lenAt) >> 2])
+      }
+    }
+  }
+
+  up(input, n) {
+    this._ensure(n)
+    const src = this._in
+    for (let i = 0; i < n; i++) src[i] = input[i]
+    const [r1, r2, r3] = this._recs
+    const inAt = src.byteOffset
+    const highAt = this.high.byteOffset
+    if (this.factor === 2) {
+      this._up(r1, inAt, highAt, n)
+    } else if (this.factor === 4) {
+      this._up(r1, inAt, this._mid.byteOffset, n)
+      this._up(r2, this._mid.byteOffset, highAt, 2 * n)
+    } else {
+      this._up(r1, inAt, this._mid.byteOffset, n)
+      this._up(r2, this._mid.byteOffset, this._mid2.byteOffset, 2 * n)
+      this._up(r3, this._mid2.byteOffset, highAt, 4 * n)
+    }
+    return this.high
+  }
+
+  scratch(n) {
+    this._ensure(n)
+    return this.high
+  }
+
+  down(output, n) {
+    const [r1, r2, r3] = this._recs
+    const highAt = this.high.byteOffset
+    const outAt = this._out.byteOffset
+    if (this.factor === 2) {
+      this._down(r1, highAt, outAt, n)
+    } else if (this.factor === 4) {
+      this._down(r2, highAt, this._mid.byteOffset, 2 * n)
+      this._down(r1, this._mid.byteOffset, outAt, n)
+    } else {
+      this._down(r3, highAt, this._mid2.byteOffset, 4 * n)
+      this._down(r2, this._mid2.byteOffset, this._mid.byteOffset, 2 * n)
+      this._down(r1, this._mid.byteOffset, outAt, n)
+    }
+    const out = this._out
+    for (let i = 0; i < n; i++) output[i] = out[i]
+  }
+}
+
+/**
+ * A per-channel oversampler (see JsOversampler): in WebAssembly where the
+ * scope has it, else the JS loops — the same samples either way.
+ * `{ wasm: false }` forces the JS loops (the tests compare the two).
+ */
+export function Oversampler(profile = COMPRESSOR_OVERSAMPLE, { wasm = true } = {}) {
+  const mod = wasm ? halfbandModule() : null
+  if (mod) {
+    // A refused memory or a failed instantiation falls back to the JS loops.
+    try {
+      return new WasmOversampler(profile, mod)
+    } catch { /* fall through */ }
+  }
+  return new JsOversampler(profile)
 }
 
 /**

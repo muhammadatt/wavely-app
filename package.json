@@ -78,7 +78,8 @@
     "la2a:curve": "node scripts/la2a-curve-bench.mjs",
     "la2a:curve:selftest": "node scripts/la2a-curve-bench.mjs --selftest",
     "jobs:check": "node scripts/server-jobs-check.mjs",
-    "wasm:wpe": "node scripts/build-wpe-wasm.mjs"
+    "wasm:wpe": "node scripts/build-wpe-wasm.mjs",
+    "wasm:halfband": "node scripts/build-halfband-wasm.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",
