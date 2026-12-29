@@ -425,7 +425,7 @@ test('pooledResampler: any ratio, any batch sizes, any number of workers, it is 
 
 test('resampleThreadsFor: leaves the import worker and the page a core each', () => {
   assert.equal(resampleThreadsFor(1), 1)
-  assert.equal(resampleThreadsFor(2), 1)
+  assert.equal(resampleThreadsFor(2), 2)
   assert.equal(resampleThreadsFor(4), 2)
   assert.equal(resampleThreadsFor(8), 6)
   assert.equal(resampleThreadsFor(32), 8)

@@ -129,13 +129,18 @@ export class OnlineWpe {
     let at = 0
     this.wasmUpdate = null
     if (mod) {
-      at = 16
-      const mem = new WebAssembly.Memory({ initial: Math.ceil((at + doubles * 8) / 65536) })
-      this.wasmUpdate = new WebAssembly.Instance(mod, { env: { mem } }).exports.update
-      buffer = mem.buffer
-    } else {
-      buffer = new ArrayBuffer(doubles * 8)
+      // A refused memory or a failed instantiation falls back to the JS loop.
+      try {
+        const mem = new WebAssembly.Memory({ initial: Math.ceil((16 + doubles * 8) / 65536) })
+        this.wasmUpdate = new WebAssembly.Instance(mod, { env: { mem } }).exports.update
+        buffer = mem.buffer
+        at = 16
+      } catch {
+        this.wasmUpdate = null
+        buffer = undefined
+      }
     }
+    if (!buffer) buffer = new ArrayBuffer(doubles * 8)
     const take = (n) => {
       const a = new Float64Array(buffer, at, n)
       at += n * 8

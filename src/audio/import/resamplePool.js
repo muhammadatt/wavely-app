@@ -28,7 +28,10 @@ export const MAX_RESAMPLE_THREADS = 8
  * a core each.
  */
 export function resampleThreadsFor(cores) {
-  return Math.max(1, Math.min(MAX_RESAMPLE_THREADS, Math.floor(cores || 0) - 2))
+  // Two or three cores still get two workers, as the import had before the
+  // pool: 1 means no worker at all, and everything on the import worker.
+  const n = Math.floor(cores || 0)
+  return Math.max(n >= 2 ? 2 : 1, Math.min(MAX_RESAMPLE_THREADS, n - 2))
 }
 
 /** A pool worker's end. */
