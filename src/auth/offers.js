@@ -172,14 +172,14 @@ export function offerOptionText(option, format) {
       label: 'Yearly',
       price: f(option.firstPerMonth),
       was: f(option.regularPerMonth),
-      note: `${f(option.first)} for your first year, then ${f(option.regular)} a year`,
+      note: `${f(option.first)} first year, then ${f(option.regular)}/year`,
     }
   }
   return {
     label: 'Monthly',
     price: f(option.first),
     was: f(option.regular),
-    note: `For your first ${option.discountMonths} months, then ${f(option.regular)} a month`,
+    note: `${option.discountMonths} months, then ${f(option.regular)}/month`,
   }
 }
 

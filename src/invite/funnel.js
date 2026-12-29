@@ -389,22 +389,24 @@ export function planTag(info) {
  *
  *   effect  the window id, for the rows that are one effect: a plan that uses
  *           it puts the row near the top with an "In your plan" tag
+ *   text    one line in the table on desktop, two at most on a phone (owner,
+ *           December 2026: the longer lines took most of the table's height)
  *   free    what a free account gets of it: 'preview' (hear it live, no
  *           Apply) or 'none'
  */
 export const PRO_ROWS = Object.freeze([
-  { feature: 'pluginChainApply', title: 'Effect Chain', text: 'Apply several effects at once, with one undo, then run the same chain on your next file.', free: 'preview' },
-  { feature: 'noiseReduction', effect: 'noise-reduction', text: 'Takes out hiss, fans and room noise and keeps your voice natural.', free: 'none' },
-  { feature: 'voxPressor', effect: 'vox-pressor', text: 'A full, polished voice from one window: loud moments come down, quiet ones come up.', free: 'preview' },
-  { feature: 'dereverb', effect: 'dereverb', text: 'Makes an echoey recording sound closer to the mic.', free: 'preview' },
-  { feature: 'autoLevel', effect: 'auto-leveler', text: 'Brings quiet sentences up and loud ones down, with nothing squashed.', free: 'none' },
-  { feature: 'shareListen', title: 'Before / after links', text: 'Send anyone a page that plays your recording before and after.', free: 'none' },
+  { feature: 'pluginChainApply', title: 'Effect Chain', text: 'Apply several effects at once, with one undo.', free: 'preview' },
+  { feature: 'noiseReduction', effect: 'noise-reduction', text: 'Takes out hiss, fans and room noise.', free: 'none' },
+  { feature: 'voxPressor', effect: 'vox-pressor', text: 'A full, polished voice from one window.', free: 'preview' },
+  { feature: 'dereverb', effect: 'dereverb', text: 'Turns down room echo and reverb.', free: 'preview' },
+  { feature: 'autoLevel', effect: 'auto-leveler', text: 'Evens out loud and quiet sentences.', free: 'none' },
+  { feature: 'shareListen', title: 'Before / after links', text: 'Let anyone hear the before and after.', free: 'none' },
 ])
 
 /** What every account keeps, paid or not. */
 export const FREE_ROWS = Object.freeze([
-  { id: 'editor', title: 'The full editor', text: 'Cut, trim and fade, then save as WAV, FLAC or MP3.' },
-  { id: 'effects', title: 'All the other effects', text: 'LA Vintage 2A, Satin De-Esser, SoftRoom Denoiser, EQ and more, applied one at a time.' },
+  { id: 'editor', title: 'The full editor', text: 'Edit, then save as WAV, FLAC or MP3.' },
+  { id: 'effects', title: 'All the other effects', text: 'De-esser, EQ and more, one at a time.' },
   { id: 'presets', feature: 'savePresets', title: 'Saved presets and chains', text: 'Your settings, kept in your account.' },
 ])
 
@@ -425,7 +427,7 @@ export function offerTable(cards = []) {
       id: r.feature,
       title: r.title ?? FEATURES[r.feature].label,
       text: isChain && chain > 1
-        ? `Apply all ${chain} steps of your chain at once, with one undo, then run it on your next file.`
+        ? `Apply all ${chain} steps at once, with one undo.`
         : r.text,
       free: r.free,
       inPlan: isChain ? chain > 1 : used.has(r.effect),

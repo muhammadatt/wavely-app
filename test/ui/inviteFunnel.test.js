@@ -194,9 +194,11 @@ test('the offer lists every Pro feature that ships, with the true Free side', as
   // Their plan's rows come first, tagged; the chain names its steps.
   const t = offerTable([{ effect: 'dereverb', stage: 'chain' }, { effect: 'de-esser', stage: 'chain' }])
   assert.deepEqual(t.pro.slice(0, 2).map(r => r.id), ['pluginChainApply', 'dereverb'])
-  assert.match(t.pro[0].text, /all 2 steps of your chain/)
+  assert.match(t.pro[0].text, /all 2 steps at once/)
   assert.deepEqual(t.pro.filter(r => r.inPlan).map(r => r.id), ['pluginChainApply', 'dereverb'])
   assert.equal(t.pro.length, PRO_ROWS.length)
+  // One line each on desktop, two at most on a phone.
+  for (const r of [...t.pro, ...t.free]) assert.ok(r.text.length <= 45, `${r.id}: ${r.text.length} characters`)
   // One step is no chain.
   const one = offerTable([{ effect: 'de-esser', stage: 'chain' }])
   assert.equal(one.pro.some(r => r.inPlan), false)
