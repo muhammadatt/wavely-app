@@ -129,6 +129,7 @@ import { regionStreams, streamBudgetBytes } from './regionStream.js'
 import { streamWorkletRegion, streamChunkedRegion, streamChunkPlan, worthChunking } from './streamedApply.js'
 import { isRenderedSource, discardRendered } from './renderedSource.js'
 import { runStreamOp, cancelledError } from './streamSession.js'
+import { reportApplyProgress } from './applyProgress.js'
 import { streamLoudnessNormalize, streamTransients } from './streamedLoudness.js'
 import { streamVoxPressorExact, chunkedVoxPressorExact } from './voxPressorExactStream.js'
 import { audioSegment } from './operations.js'
@@ -829,7 +830,7 @@ export function computeVoxPressorGuides(segments, start, end, kernelParams, samp
  * params with the restores, ceilings and Body offset corrected. See
  * `measureVoxPressorExact`.
  */
-export async function computeVoxPressorExact(segments, start, end, solved, sampleRate, channels) {
+export async function computeVoxPressorExact(segments, start, end, solved, sampleRate, channels, { onProgress = null } = {}) {
   const sourcePeakDb = await regionPeak(segments, start, end, sampleRate, channels)
   // ⚠ ON EVERY CORE: these passes were one thread over the whole region,
   // twice, before the render even began — most of a long VoxPressor apply.
@@ -841,6 +842,7 @@ export async function computeVoxPressorExact(segments, start, end, solved, sampl
       return await chunkedVoxPressorExact(segments, start, end, sampleRate, channels, solved, sourcePeakDb, {
         count: plan.count,
         workers: plan.workers,
+        onProgress,
         createWorker: () => new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' }),
       })
     } catch (err) {
@@ -1002,7 +1004,7 @@ async function applyWorkletRegion(segments, start, end, sampleRate, channels, op
     return streamWorkletRegion(segments, start, end, sampleRate, channels, {
       stages: [...preStages, { processorName, kernelParams, processorOptions: opts.processorOptions }, ...postStages]
         .map(st => ({ processorName: st.processorName, kernelParams: st.kernelParams, processorOptions: st.processorOptions })),
-      numSamples, preRoll, latency,
+      numSamples, preRoll, latency, onProgress: reportApplyProgress,
       createWorker: () => new Worker(new URL('../workers/renderWorker.js', import.meta.url), { type: 'module' }),
     })
   }
@@ -1116,6 +1118,7 @@ async function applyRegion(segments, start, end, sampleRate, channels, opts) {
             grid: chunk.grid,
             count: plan.count,
             workers: plan.workers,
+            onProgress: reportApplyProgress,
             createWorker: () => new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' }),
           })
         } catch (err) {
@@ -1156,6 +1159,7 @@ async function applyChunkedRegion(segments, start, end, sampleRate, channels, op
   const input = await readRegion(segments, start - preRoll / sampleRate, end + latency / sampleRate, sampleRate, channels)
   const plan = planChunks(numSamples, preRoll, latency, sampleRate, count, { grid: chunk.grid })
   const workers = []
+  let done = 0
   try {
     const parts = await Promise.all(plan.map((c) => {
       const data = input.map((src) => {
@@ -1167,8 +1171,10 @@ async function applyChunkedRegion(segments, start, end, sampleRate, channels, op
         const worker = new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' })
         workers.push(worker)
         worker.onmessage = (e) => {
-          if (e.data?.type === 'done') resolve(e.data.channelData)
-          else reject(new Error(e.data?.message ?? 'chunk render failed'))
+          if (e.data?.type === 'done') {
+            reportApplyProgress(++done / plan.length)
+            resolve(e.data.channelData)
+          } else reject(new Error(e.data?.message ?? 'chunk render failed'))
         }
         worker.onerror = reject
         worker.postMessage(
@@ -2006,7 +2012,7 @@ async function applyChannelsRegion(segments, start, end, sampleRate, channels, o
     try {
       return await streamWorkletRegion(segments, start, end, sampleRate, channels, {
         stages: [{ processorName: opts.processorName, kernelParams, processorOptions: opts.processorOptions }],
-        numSamples, preRoll, latency, perChannel: true,
+        numSamples, preRoll, latency, perChannel: true, onProgress: reportApplyProgress,
         createWorker: () => new Worker(new URL('../workers/renderWorker.js', import.meta.url), { type: 'module' }),
       })
     } catch (err) {

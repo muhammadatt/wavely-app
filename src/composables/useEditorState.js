@@ -48,6 +48,7 @@ import { hotWindows } from '../audio/hotWindows.js'
 import { holdRegionAudio, setAfterLongRead } from '../audio/regionAudio.js'
 import { setSourceStore, sourceInfo, holdChunks, setLostAudioHandler } from '../audio/sources.js'
 import { setSourcePeakLookup } from '../audio/analysisWindow.js'
+import { setApplyProgressListener } from '../audio/applyProgress.js'
 import { createResidency } from '../platform/residency.js'
 import { importStreamed, rewriteLostChunks } from '../audio/import/importFile.js'
 import { decodeAudioFile } from '../audio/loader.js'
@@ -166,6 +167,13 @@ const bufferStore = createSourceStore({ hotOnPut: true, ...(chunkFramesOverride 
 setSourceStore(bufferStore)
 // A region's peak is read from these where a source has one (analysisWindow.js).
 setSourcePeakLookup(id => peakCaches.get(id) ?? null)
+// A long render says how far it has got (audio/applyProgress.js). One file
+// renders at a time in practice; the bar never runs backwards.
+setApplyProgressListener((fraction) => {
+  for (const doc of appState.documents) {
+    if (doc.isProcessing && fraction > (doc.processingProgress || 0)) doc.processingProgress = fraction
+  }
+})
 
 // Bumped whenever a buffer moves in or out of memory. Nothing in a segment
 // changes then, so a computed that depends on residency reads this.

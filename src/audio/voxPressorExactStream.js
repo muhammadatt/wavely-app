@@ -160,7 +160,7 @@ export function voxExactChunks(numSamples, sampleRate, count) {
  * test/ui/streamedMeasure.test.js).
  */
 export async function chunkedVoxPressorExact(segments, start, end, sampleRate, channels, solved, sourcePeakDb, {
-  createWorker, count, workers,
+  createWorker, count, workers, onProgress = null,
 }) {
   const numSamples = Math.ceil((end - start) * sampleRate)
   const plan = voxExactChunks(numSamples, sampleRate, count)
@@ -182,6 +182,9 @@ export async function chunkedVoxPressorExact(segments, start, end, sampleRate, c
     for (let k = Math.max(1, Math.min(workers, plan.length)); k > 0; k--) pool.push(createWorker())
     const steps = voxExactSteps(solved, sourcePeakDb)
     let step = steps.next()
+    // A pass per stage that is in (voxExactSteps): Peaks, then Body.
+    const passes = (solved.peaksOn ? 1 : 0) + (solved.bodyOn ? 1 : 0) || 1
+    let done = 0
     while (!step.done) {
       const pass = step.value
       let next = 0
@@ -190,6 +193,7 @@ export async function chunkedVoxPressorExact(segments, start, end, sampleRate, c
         while (next < plan.length) {
           const db = await ask(worker, plan[next++], pass)
           if (db > peakDb) peakDb = db
+          onProgress?.(Math.min(1, ++done / (passes * plan.length)))
         }
       }))
       step = steps.next(peakDb)

@@ -1,3 +1,4 @@
+import { reportApplyProgress, setApplyProgressSpan } from '../audio/applyProgress.js'
 import { whenRegionSteps } from '../audio/regionAudio.js'
 import { computed, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
@@ -37,6 +38,13 @@ const BODY_PASS_KEYS = [
 
 /** Superseded measurements an Apply retries before it gives up. */
 const APPLY_SOLVE_ATTEMPTS = 3
+
+/**
+ * The share of the apply's progress bar the whole-region measurement takes
+ * (its two passes run the Peaks and Body stages over the file; the render runs
+ * everything). Reasoned from the stages each runs, not timed.
+ */
+const EXACT_PASS_SHARE = 0.35
 
 const copies = pluginCopies((copy, life) => {
   const effect = effectForCopy(soloEffect, copy)
@@ -681,6 +689,8 @@ const copies = pluginCopies((copy, life) => {
         const exact = await computeVoxPressorExact(
           segments, start, end, toKernelParams(params()),
           state.currentFile.sampleRate, state.currentFile.channels,
+          // The whole-region passes are the first part of the bar (apply()).
+          { onProgress: reportApplyProgress },
         )
         for (const k of MEASURED) if (k in exact) measured[k] = exact[k]
         if (segments === state.segments) {
@@ -704,11 +714,19 @@ const copies = pluginCopies((copy, life) => {
       const { start, end } = state.selection
       const pin = pinActiveDocument('VoxPressor')
       const wasPreviewing = voxPreview.value
+      const segments = state.segments
       startProcessing('Applying VoxPressor...', pin.docId)
       try {
-        const params = await prepareApply(state.segments, start, end)
+        // The bar: the whole-region measurement first, then the render.
+        setApplyProgressSpan(0, EXACT_PASS_SHARE)
+        const params = await prepareApply(segments, start, end)
+        setApplyProgressSpan(EXACT_PASS_SHARE, 1 - EXACT_PASS_SHARE)
+        // ⚠ BEFORE THE RENDER, NOT ONLY AFTER IT: `state` follows the active
+        // tab, so after a switch during the measurement the render would read
+        // the OTHER file — and a long one ran for minutes before it was refused.
+        pin.check()
         if (wasPreviewing) togglePreview()
-        const buffer = await renderRegion(state.segments, start, end, params)
+        const buffer = await renderRegion(segments, start, end, params)
         pin.check()
         const bufferId = replaceRegion(start, end, buffer, 'VoxPressor', pin.docId, pin.selection)
         setPeakCache(bufferId, await computePeakCache(buffer, 256))
@@ -721,6 +739,7 @@ const copies = pluginCopies((copy, life) => {
         if (wasPreviewing && !voxPreview.value) togglePreview()
         return false
       } finally {
+        setApplyProgressSpan()
         endProcessing(pin.docId)
       }
     }
