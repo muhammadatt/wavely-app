@@ -892,6 +892,21 @@ export async function computeVoxPressorGuide(kind, segments, start, end, kernelP
 }
 
 /**
+ * The cores a long apply may count on. Dev builds take a worker count from
+ * `localStorage['wavely:apply-workers']`, to time one machine at several.
+ */
+function applyCores() {
+  const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1
+  if (import.meta.env?.DEV) {
+    try {
+      const forced = Number(globalThis.localStorage?.getItem('wavely:apply-workers'))
+      if (forced >= 1) return Math.floor(forced) + 1
+    } catch { /* no storage here */ }
+  }
+  return cores
+}
+
+/**
  * VoxPressor's per-stage peak restores, measured EXACTLY over the whole region
  * — for a region longer than the solve's analysis window. Resolves the solved
  * params with the restores, ceilings and Body offset corrected. See
@@ -902,7 +917,7 @@ export async function computeVoxPressorExact(segments, start, end, solved, sampl
   // ⚠ ON EVERY CORE: these passes were one thread over the whole region,
   // twice, before the render even began — most of a long VoxPressor apply.
   const numSamples = Math.ceil((end - start) * sampleRate)
-  const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1
+  const cores = applyCores()
   const plan = streamChunkPlan(numSamples, sampleRate, channels, { cores, budgetBytes: streamBudgetBytes() })
   if (plan.workers > 1 && worthChunking(numSamples, sampleRate)) {
     try {
@@ -1165,7 +1180,7 @@ async function applyRegion(segments, start, end, sampleRate, channels, opts) {
   const chunkable = chunk && preStages.length === 0 && postStages.every(st => st.renderer)
   if (chunkable) {
     const numSamples = Math.ceil((end - start) * sampleRate)
-    const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1
+    const cores = applyCores()
     // Too long to hold: the same chunks, more and shorter, a few in flight at
     // a time and written to disk in order. With one worker to spare the
     // one-thread streamed render is as fast and exact, so that runs instead.

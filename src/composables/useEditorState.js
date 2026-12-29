@@ -624,6 +624,7 @@ if (import.meta.env?.DEV && typeof window !== 'undefined') {
     store: bufferStore, residency, allSegmentLists, activeSegments: () => activeDocument.value?.segments ?? [],
     isStreamed: id => streamedSources.has(id),
   }))
+  import('../platform/oversamplerBench.js').then(m => m.installOversamplerBench())
 }
 
 /**
