@@ -172,8 +172,9 @@ test('the offer lists every Pro feature that ships, with the true Free side', as
   const { PRO_ROWS, FREE_ROWS, offerTable } = await import('../../src/invite/funnel.js')
   const { FEATURES, isOffline, requiredPlan } = await import('../../src/auth/plans.js')
   // Pro in plans.js but not offered: the Sibilance Editor is dev-only, and the
-  // server spot effects have no window of their own.
-  const notOffered = new Set(['sibilanceEditor', 'spotEffects'])
+  // server spot effects have no window of their own. Before / after links are
+  // left off by choice (owner, December 2026).
+  const notOffered = new Set(['sibilanceEditor', 'spotEffects', 'shareListen'])
   const pro = Object.keys(FEATURES).filter(id => requiredPlan(id) === 'pro' && !notOffered.has(id))
   assert.deepEqual(PRO_ROWS.map(r => r.feature).sort(), pro.sort())
   const published = publishedMarketingIds(false)
@@ -191,10 +192,10 @@ test('the offer lists every Pro feature that ships, with the true Free side', as
     if (f && requiredPlan(f) === 'pro') assert.ok(PRO_ROWS.some(r => r.effect === id), id)
   }
 
-  // Their plan's rows come first, tagged; the chain names its steps.
+  // Their plan's rows come first, tagged.
   const t = offerTable([{ effect: 'dereverb', stage: 'chain' }, { effect: 'de-esser', stage: 'chain' }])
   assert.deepEqual(t.pro.slice(0, 2).map(r => r.id), ['pluginChainApply', 'dereverb'])
-  assert.match(t.pro[0].text, /all 2 steps at once/)
+  assert.equal(t.pro[0].text, 'Apply multiple effects at once.')
   assert.deepEqual(t.pro.filter(r => r.inPlan).map(r => r.id), ['pluginChainApply', 'dereverb'])
   assert.equal(t.pro.length, PRO_ROWS.length)
   // One line each on desktop, two at most on a phone.
@@ -202,5 +203,4 @@ test('the offer lists every Pro feature that ships, with the true Free side', as
   // One step is no chain.
   const one = offerTable([{ effect: 'de-esser', stage: 'chain' }])
   assert.equal(one.pro.some(r => r.inPlan), false)
-  assert.match(one.pro[0].text, /several effects/)
 })

@@ -383,7 +383,8 @@ export function planTag(info) {
 }
 
 /**
- * What Pro adds, one row each — every Pro feature a visitor can use today
+ * What Pro adds, one row each — every Pro feature a visitor can use today but
+ * before / after links, left off by choice (owner, December 2026)
  * (test/ui/inviteFunnel.test.js checks the list against plans.js, so a new
  * Pro feature that ships has to appear here).
  *
@@ -395,12 +396,11 @@ export function planTag(info) {
  *           Apply) or 'none'
  */
 export const PRO_ROWS = Object.freeze([
-  { feature: 'pluginChainApply', title: 'Effect Chain', text: 'Apply several effects at once, with one undo.', free: 'preview' },
+  { feature: 'pluginChainApply', title: 'Effect Chain', text: 'Apply multiple effects at once.', free: 'preview' },
   { feature: 'noiseReduction', effect: 'noise-reduction', text: 'Takes out hiss, fans and room noise.', free: 'none' },
   { feature: 'voxPressor', effect: 'vox-pressor', text: 'A full, polished voice from one window.', free: 'preview' },
   { feature: 'dereverb', effect: 'dereverb', text: 'Turns down room echo and reverb.', free: 'preview' },
   { feature: 'autoLevel', effect: 'auto-leveler', text: 'Evens out loud and quiet sentences.', free: 'none' },
-  { feature: 'shareListen', title: 'Before / after links', text: 'Let anyone hear the before and after.', free: 'none' },
 ])
 
 /** What every account keeps, paid or not. */
@@ -411,9 +411,8 @@ export const FREE_ROWS = Object.freeze([
 ])
 
 /**
- * The offer's Free / Pro table for THIS plan: the chain first (it names their
- * steps when they have a chain), then the Pro effects their plan uses, then
- * the rest of Pro.
+ * The offer's Free / Pro table for THIS plan: the chain first, then the Pro effects
+ * their plan uses, then the rest of Pro.
  *
  * @param {Array<{ effect: string, stage: string }>} cards
  * @returns {{ pro: Array<{ id, title, text, free, inPlan }>, free: Array<{ id, title, text }> }}
@@ -426,9 +425,7 @@ export function offerTable(cards = []) {
     return {
       id: r.feature,
       title: r.title ?? FEATURES[r.feature].label,
-      text: isChain && chain > 1
-        ? `Apply all ${chain} steps at once, with one undo.`
-        : r.text,
+      text: r.text,
       free: r.free,
       inPlan: isChain ? chain > 1 : used.has(r.effect),
     }
