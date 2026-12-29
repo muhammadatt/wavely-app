@@ -24,7 +24,7 @@ import { activeTrial, deadlineLabel, pricedOffer, offerOptionText, guaranteeLine
 import { describeEffect, giftEditorHref } from './gift.js'
 import {
   screen, screensFor, nextScreen, previousScreen, questionCount, replyFor, recommend, chainPayload,
-  planTitle, planLead, toolLine, buildSteps, perItemLine, storedAnswers, planTag, proPitch, PAINS,
+  planTitle, planLead, toolLine, buildSteps, perItemLine, storedAnswers, planTag, offerTable, PAINS,
 } from './funnel.js'
 import { encodeShare, SHARE_PARAM } from '../audio/shareLink.js'
 import GiftPlayer from './GiftPlayer.vue'
@@ -205,8 +205,9 @@ const planCards = computed(() => planSteps.value.map(c => ({
   info: describeEffect(c.effect, { ...props.effectOpts, preferSamples: c.sampleIds ?? [] }),
 })).filter(c => c.info))
 const chainCount = computed(() => planCards.value.filter(c => c.stage === 'chain').length)
-// The offer's case for THIS plan: Free after the trial against Pro.
-const pitch = computed(() => proPitch(planCards.value))
+// Everything in Pro against what a free account keeps, their plan's rows first.
+const table = computed(() => offerTable(planCards.value))
+const FREE_CELL = { preview: 'Preview', none: 'No' }
 // The plan in three groups; the chain's steps are numbered 1…n on its rail.
 const GROUP_TITLES = { before: 'First, on the whole recording', chain: 'Your chain', after: 'Then, on the finished file' }
 // Faceplate and text alternate sides down the whole plan (`flip`), as one run.
@@ -375,23 +376,41 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
       <div v-if="offer && !subscribed" class="fn-offer">
         <div class="fn-offer-head">
           <span class="fn-offer-tag">Until {{ offerDeadline }}</span>
-          <h2 class="fn-h2">{{ pitch.chain > 1 ? 'Keep your chain' : 'Keep Pro' }} for {{ offer.percentOff }}% off your first year</h2>
+          <h2 class="fn-h2">Get Pro for {{ offer.percentOff }}% off your first year</h2>
           <p class="fn-offer-lead">
-            {{ pitch.chain > 1 ? 'Applying your chain in one go is part of Pro.' : 'Chains and the Pro effects are part of Pro.' }}
-            {{ trial ? 'After your trial, Free still works, one effect at a time.' : 'Free still works, one effect at a time.' }}
+            {{ trial ? 'Here’s what Pro adds, and what stays free after your trial.' : 'Here’s what Pro adds, and what’s free.' }}
           </p>
         </div>
-        <!-- Free against Pro, for the steps in THIS plan. -->
-        <div class="fn-compare">
-          <div class="fn-compare-col">
-            <p class="fn-compare-head"><span class="fn-tag fn-tag--free">Free</span> One at a time</p>
-            <ul><li v-for="line in pitch.free" :key="line">{{ line }}</li></ul>
-          </div>
-          <div class="fn-compare-col fn-compare-col--pro">
-            <p class="fn-compare-head"><span class="fn-tag fn-tag--pro">Pro</span> {{ pitch.chain > 1 ? 'Your chain' : 'Chains' }}</p>
-            <ul><li v-for="line in pitch.pro" :key="line">{{ line }}</li></ul>
-          </div>
-        </div>
+        <!-- All of Pro against Free, the rows their plan uses first. -->
+        <table class="fn-table">
+          <thead>
+            <tr>
+              <th scope="col"><span class="fn-sr">What you get</span></th>
+              <th scope="col"><span class="fn-tag fn-tag--free">Free</span></th>
+              <th scope="col" class="fn-td-pro"><span class="fn-tag fn-tag--pro">Pro</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="r in table.pro" :key="r.id">
+              <th scope="row">
+                <span class="fn-row-title">{{ r.title }} <span v-if="r.inPlan" class="fn-tag fn-tag--gift">In your plan</span></span>
+                <span class="fn-row-text">{{ r.text }}</span>
+              </th>
+              <td><span v-if="r.free === 'none'" class="fn-no" role="img" :aria-label="FREE_CELL.none"></span><template v-else>{{ FREE_CELL[r.free] }}</template></td>
+              <td class="fn-td-pro"><span class="fn-yes" role="img" aria-label="Yes"></span></td>
+            </tr>
+          </tbody>
+          <tbody class="fn-table-free">
+            <tr v-for="r in table.free" :key="r.id">
+              <th scope="row">
+                <span class="fn-row-title">{{ r.title }}</span>
+                <span class="fn-row-text">{{ r.text }}</span>
+              </th>
+              <td><span class="fn-yes" role="img" aria-label="Yes"></span></td>
+              <td class="fn-td-pro"><span class="fn-yes" role="img" aria-label="Yes"></span></td>
+            </tr>
+          </tbody>
+        </table>
         <!-- Both billing periods at the offer's price; the per-month figure
              first, what is charged and what it renews at under it. -->
         <div class="fn-periods" role="radiogroup" aria-label="Billing period">
@@ -413,7 +432,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
           {{ perItem ? `Cancel any time. ${perItem}` : 'Cancel any time.' }}
         </p>
         <button type="button" class="iv-btn iv-btn--ghost iv-btn--wide fn-offer-btn" :disabled="checkoutState === 'busy'" @click="buyOffer">
-          {{ checkoutState === 'busy' ? 'Opening secure checkout…' : pitch.chain > 1 ? `Keep my chain for ${offer.percentOff}% off` : `Get ${offer.percentOff}% off` }}
+          {{ checkoutState === 'busy' ? 'Opening secure checkout…' : `Get Pro for ${offer.percentOff}% off` }}
         </button>
         <p class="fn-guarantee">{{ guaranteeLine(offer) }}. If Pro isn’t for you, ask within {{ guaranteeDays(offer) }} days for a full refund.</p>
         <p v-if="checkoutState === 'open'" class="fn-offer-note" role="status">Checkout is open in a new tab. Pro stays on here the moment payment goes through.</p>
@@ -521,13 +540,28 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 .fn-group-title .fn-tag { margin-left: 8px; vertical-align: 1px; }
 .fn-flow-tag { margin-left: 7px; font-size: 9.5px; padding: 2px 5px; }
 .fn-offer-lead { margin: 0; font-size: 15px; line-height: 1.5; color: var(--iv-soft); }
-.fn-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.fn-compare-col { padding: 14px 16px; border-radius: 10px; background: var(--iv-ground); }
-.fn-compare-col--pro { background: rgba(224,184,74,.12); box-shadow: inset 0 0 0 1px rgba(224,184,74,.55); }
-.fn-compare-head { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: var(--iv-ink); }
-.fn-compare ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.45; color: var(--iv-soft); }
-.fn-compare-col .fn-tag { cursor: default; }
-@media (max-width: 560px) { .fn-compare { grid-template-columns: 1fr; } }
+.fn-table { width: 100%; border-collapse: collapse; }
+.fn-table th, .fn-table td { padding: 11px 0; border-top: 1px solid var(--iv-line); vertical-align: middle; }
+.fn-table thead th { padding: 8px 0; border-top: 0; }
+.fn-table th[scope="row"] { padding-right: 14px; text-align: left; font-weight: 400; }
+.fn-table td, .fn-table thead th:not(:first-child) { width: 68px; text-align: center; font-size: 13px; color: var(--iv-muted); }
+.fn-table .fn-td-pro { background: rgba(224,184,74,.12); }
+.fn-table thead .fn-td-pro { border-radius: 10px 10px 0 0; }
+.fn-table-free tr:last-child .fn-td-pro { border-radius: 0 0 10px 10px; }
+.fn-table-free tr:first-child > * { border-top: 2px solid rgba(20,23,27,.22); }
+.fn-table .fn-tag { cursor: default; }
+.fn-row-title { display: block; font-size: 15px; line-height: 1.35; font-weight: 700; color: var(--iv-ink); }
+.fn-row-title { margin-right: -4px; }
+.fn-row-title .fn-tag { margin-right: 4px; white-space: nowrap; vertical-align: 1px; }
+.fn-row-text { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.45; color: var(--iv-soft); }
+.fn-yes { display: inline-block; width: 18px; height: 18px; vertical-align: middle; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%2314171b' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+.fn-no { display: inline-block; width: 12px; height: 2px; vertical-align: middle; border-radius: 1px; background: #a3abb4; }
+.fn-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 560px) {
+  .fn-table th[scope="row"] { padding-right: 8px; }
+  .fn-table td, .fn-table thead th:not(:first-child) { width: 50px; font-size: 12px; }
+  .fn-table td.fn-td-pro, .fn-table thead th.fn-td-pro { width: 44px; }
+}
 /* After the steps: back to the questions' width, centred. */
 .fn-plan-end { width: 100%; max-width: 600px; align-self: center; display: flex; flex-direction: column; gap: 18px; padding-top: 12px; }
 .fn-tool { margin: 0; font-size: 14px; line-height: 1.5; color: var(--iv-muted); }
@@ -572,6 +606,7 @@ const painShort = id => PAINS.find(p => p.id === id)?.short ?? ''
 
 @media (max-width: 560px) {
   .fn-cta { padding: 24px; }
+  .fn-offer { padding: 18px 14px; }
   .fn-cta-title { font-size: 23px; }
   .fn-cta-btn { width: 100%; }
   /* The strip runs down on a phone: each step under the last, an arrow

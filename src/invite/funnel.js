@@ -15,6 +15,8 @@
  * Pure (no Vue, no DOM), so the test drives every path.
  */
 
+import { FEATURES } from '../auth/plans.js'
+
 // ── The questions ──────────────────────────────────────────────────────────
 
 /** What the visitor makes: sets the nouns every later screen uses. */
@@ -381,29 +383,57 @@ export function planTag(info) {
 }
 
 /**
- * The offer's case: what Free leaves them with after the trial against what
- * Pro keeps, for THEIR plan. The chain's one Apply is Pro (plans.js
- * `pluginChainApply`), so the pitch is the chain against one effect at a time.
+ * What Pro adds, one row each — every Pro feature a visitor can use today
+ * (test/ui/inviteFunnel.test.js checks the list against plans.js, so a new
+ * Pro feature that ships has to appear here).
  *
- * @param {Array<{ stage: string, info: { name: string, plan: string } }>} cards
- * @returns {{ chain: number, free: string[], pro: string[] }}
+ *   effect  the window id, for the rows that are one effect: a plan that uses
+ *           it puts the row near the top with an "In your plan" tag
+ *   free    what a free account gets of it: 'preview' (hear it live, no
+ *           Apply) or 'none'
  */
-export function proPitch(cards = []) {
+export const PRO_ROWS = Object.freeze([
+  { feature: 'pluginChainApply', title: 'Effect Chain', text: 'Apply several effects at once, with one undo, then run the same chain on your next file.', free: 'preview' },
+  { feature: 'noiseReduction', effect: 'noise-reduction', text: 'Takes out hiss, fans and room noise and keeps your voice natural.', free: 'none' },
+  { feature: 'voxPressor', effect: 'vox-pressor', text: 'A full, polished voice from one window: loud moments come down, quiet ones come up.', free: 'preview' },
+  { feature: 'dereverb', effect: 'dereverb', text: 'Makes an echoey recording sound closer to the mic.', free: 'preview' },
+  { feature: 'autoLevel', effect: 'auto-leveler', text: 'Brings quiet sentences up and loud ones down, with nothing squashed.', free: 'none' },
+  { feature: 'shareListen', title: 'Before / after links', text: 'Send anyone a page that plays your recording before and after.', free: 'none' },
+])
+
+/** What every account keeps, paid or not. */
+export const FREE_ROWS = Object.freeze([
+  { id: 'editor', title: 'The full editor', text: 'Cut, trim and fade, then save as WAV, FLAC or MP3.' },
+  { id: 'effects', title: 'All the other effects', text: 'LA Vintage 2A, Satin De-Esser, SoftRoom Denoiser, EQ and more, applied one at a time.' },
+  { id: 'presets', feature: 'savePresets', title: 'Saved presets and chains', text: 'Your settings, kept in your account.' },
+])
+
+/**
+ * The offer's Free / Pro table for THIS plan: the chain first (it names their
+ * steps when they have a chain), then the Pro effects their plan uses, then
+ * the rest of Pro.
+ *
+ * @param {Array<{ effect: string, stage: string }>} cards
+ * @returns {{ pro: Array<{ id, title, text, free, inPlan }>, free: Array<{ id, title, text }> }}
+ */
+export function offerTable(cards = []) {
   const chain = cards.filter(c => c.stage === 'chain').length
-  const names = listNames(cards.filter(c => c.info?.plan === 'pro').map(c => c.info.name))
-  const free = []
-  const pro = []
-  if (chain > 1) {
-    free.push('Hear your whole chain, then apply it one effect at a time, each from its own window')
-    pro.push(`Apply all ${chain} steps in one go, with one undo`)
-    pro.push('The same chain on every file, one Apply each')
-  } else {
-    free.push('Apply effects one at a time, each from its own window')
-    pro.push('Stack effects into a chain and apply them in one go')
+  const used = new Set(cards.map(c => c.effect))
+  const rows = PRO_ROWS.map(r => {
+    const isChain = r.feature === 'pluginChainApply'
+    return {
+      id: r.feature,
+      title: r.title ?? FEATURES[r.feature].label,
+      text: isChain && chain > 1
+        ? `Apply all ${chain} steps of your chain at once, with one undo, then run it on your next file.`
+        : r.text,
+      free: r.free,
+      inPlan: isChain ? chain > 1 : used.has(r.effect),
+    }
+  })
+  const [chainRow, ...effects] = rows
+  return {
+    pro: [chainRow, ...effects.filter(r => r.inPlan), ...effects.filter(r => !r.inPlan)],
+    free: FREE_ROWS.map(({ id, title, text }) => ({ id, title, text })),
   }
-  if (names) {
-    free.push(`${names} need${names.includes(' and ') ? '' : 's'} Pro`)
-    pro.push(`${names} included`)
-  }
-  return { chain, free, pro }
 }
