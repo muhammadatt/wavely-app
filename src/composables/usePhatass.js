@@ -594,7 +594,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = phPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Applying PHATaSS...', pin.docId)
+      startProcessing('Applying PHATaSS...', pin.docId, pin)
       try {
         await prepareApply(start, end)
         const buffer = await renderRegion(state.segments, start, end)

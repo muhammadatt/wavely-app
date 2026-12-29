@@ -158,7 +158,7 @@ export function useAutoLevel() {
     const settings = { ...params.value }
 
     processing.value = true
-    startProcessing('Detecting speech...', pin.docId)
+    startProcessing('Detecting speech...', pin.docId, pin)
     try {
       const vad = await analyzeVoiceActivity({
         segments: state.segments, start, end, sampleRate, channels,

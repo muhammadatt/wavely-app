@@ -216,7 +216,7 @@ const copies = pluginCopies((copy, life) => {
       if (wasPreviewing) togglePreview()
       await prepareApply()
 
-      startProcessing('Applying Hi-Freq Limiter...', pin.docId)
+      startProcessing('Applying Hi-Freq Limiter...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

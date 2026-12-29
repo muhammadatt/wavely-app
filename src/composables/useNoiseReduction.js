@@ -205,7 +205,7 @@ export function useNoiseReduction() {
     const r = { seq: ++processSeq, docId: pin.docId, startedAt: Date.now(), stage: 'upload', serverText: null, timer: null }
     run = r
     processing.value = true
-    startProcessing(`Reducing noise (${engineLabel})`, pin.docId)
+    startProcessing(`Reducing noise (${engineLabel})`, pin.docId, pin)
     r.timer = setInterval(() => renderStage(r), 1000)
     const cancelled = () => run !== r
     // Recorded once the server accepts it, so a reload or a closed tab can pick

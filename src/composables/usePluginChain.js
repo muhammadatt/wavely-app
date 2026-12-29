@@ -537,7 +537,7 @@ export function usePluginChain() {
     const sameDocument = () => pin.check()
 
     applying.value = true
-    startProcessing(`Applying chain (${defs.length} plugin${defs.length === 1 ? '' : 's'})...`, docId)
+    startProcessing(`Applying chain (${defs.length} plugin${defs.length === 1 ? '' : 's'})...`, docId, pin)
     try {
       const buffer = await renderLive(start, end, {
         check: sameDocument,

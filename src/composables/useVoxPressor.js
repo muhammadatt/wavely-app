@@ -7,7 +7,7 @@ import { registerChainPlugin } from './usePluginChain.js'
 import { useEntitlements } from './useEntitlements.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import {
-  applyVoxPressorRegion, computeVoxPressorMeasure, computeVoxPressorGuides, computeVoxPressorExact, computePeakCache,
+  applyVoxPressorRegion, computeVoxPressorMeasure, computeVoxPressorGuide, computeVoxPressorExact, computePeakCache,
   computeVoiceProfileSampled,
 } from '../audio/processing.js'
 import { analysedWholeRegion, regionAlignSteps } from '../audio/analysisWindow.js'
@@ -17,6 +17,7 @@ import { createMeasureThrottle } from './measureThrottle.js'
 import {
   toKernelParams, VOX_MEASURED_KEYS, peaksGuideRangeDb, peaksGuideKnobs, bodyGuidePrRange, bodyGuideKnobs,
 } from '../audio/effects/voxPressorParams.js'
+import { peaksGuideParamsKey, bodyGuideParamsKey } from '../audio/voxPressorSolve.js'
 import { getEffectChain } from '../audio/effectChain.js'
 import { voxPressorEffect as soloEffect, VOX_DEFAULTS } from '../audio/effects/voxPressor.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
@@ -164,6 +165,8 @@ const copies = pluginCopies((copy, life) => {
    * because a measurement started since, which during a drag was always.
    */
   let guideSeq = 0
+  // What each ring was last asked for (region + the params it depends on).
+  const guideAsked = { peaks: null, body: null }
   /** The region the last full measurement was of (the two-pass rule in `solve`). */
   let measuredRegion = null
   /** The Parallel compressor the last measured `parallelMakeupDb` belongs to (its warm start). */
@@ -402,6 +405,9 @@ const copies = pluginCopies((copy, life) => {
           kp.peaksGuideRangeDb = peaksGuideRangeDb()
           kp.bodyGuidePrRange = bodyGuidePrRange()
         }
+        // The rings beside the readouts, not after them: each on a worker of
+        // its own (computeVoxPressorGuide), started with the measurement.
+        if (guide) solveGuides(segments, start, end, kp)
         /**
          * TWO PASSES after a Peaks / Body / Speed / De-ess move on a region
          * already measured: Peaks and Body first (~0.9 s on 30 s of
@@ -446,9 +452,6 @@ const copies = pluginCopies((copy, life) => {
           upKey, upKnobs, peaksKey, peaksKnobs: pKnobs,
         }
         solvedFor = key
-        // The rings after the readouts: their own worker call, so a new
-        // region's figures are not held back by the guides' searches.
-        if (guide) solveGuides(segments, start, end, kp)
         return next
       } finally {
         if (seq === solveSeq) voxBusy.value = false
@@ -456,34 +459,40 @@ const copies = pluginCopies((copy, life) => {
     }
 
     /**
-     * The Peaks and Body rings (`measureVoxPressorGuides`), asked right after
-     * a measurement with the same params, so the worker reuses its Peaks →
-     * Body render. Not awaited by `solve`, so it never holds `voxBusy` (the
-     * readouts' "measuring…").
+     * The Peaks and Body rings (`measureVoxPressorGuides`), each asked on a
+     * worker of its own as the measurement starts. Not awaited by `solve`, so
+     * they never hold `voxBusy` (the readouts' "measuring…").
      *
-     * ⚠ KEPT UNLESS A NEWER GUIDE REQUEST EXISTS OR THE REGION MOVED. It was
-     * dropped whenever a measurement had started since — and `solve` returns
-     * before its guides land, so the throttle's next measurement always had:
-     * during a drag the rings never moved and every guide solve was thrown
-     * away. A guide for the knobs of a moment ago is still the latest answer
-     * there is (the Peaks guide does not depend on the Peaks knob at all).
+     * ⚠ ASKED ONLY WHEN WHAT A GUIDE DEPENDS ON HAS CHANGED (its params key and
+     * the region): the Peaks guide is the same at every Peaks knob position,
+     * the Body guide at every Body one, so most knob moves ask for one guide or
+     * none. A guide for the knobs of a moment ago is still shown until the new
+     * one lands.
      */
-    async function solveGuides(segments, start, end, kp) {
-      const gs = ++guideSeq
+    function solveGuides(segments, start, end, kp) {
       const region = `${timelineKey(segments)}|${start}|${end}`
-      let g
-      try {
-        g = await computeVoxPressorGuides(
-          segments, start, end, kp, state.currentFile.sampleRate, state.currentFile.channels,
-        )
-      } catch {
-        return // a guide is advice: the rings keep their last colours
+      const { sampleRate, channels } = state.currentFile
+      const ask = (kind, key, land) => {
+        if (guideAsked[kind] === key) return
+        guideAsked[kind] = key
+        const gs = guideSeq
+        computeVoxPressorGuide(kind, segments, start, end, kp, sampleRate, channels).then((g) => {
+          const now = previewRegion()
+          if (gs !== guideSeq || guideAsked[kind] !== key) return
+          if (!now || `${timelineKey(state.segments)}|${now.start}|${now.end}` !== region) { guideAsked[kind] = null; return }
+          land(g)
+        }).catch(() => {
+          // A guide is advice: the ring keeps its last colours. Asked again at the next measurement.
+          if (guideAsked[kind] === key) guideAsked[kind] = null
+        })
       }
-      const now = previewRegion()
-      if (gs !== guideSeq || !now || `${timelineKey(state.segments)}|${now.start}|${now.end}` !== region) return
-      voxPeaksGuide.value = peaksGuideKnobs(g.peaksGuide)
-      voxBodyGuide.value = bodyGuideKnobs(g.bodyGuide)
-      followGuide()
+      ask('peaks', `${region}|${peaksGuideParamsKey(kp)}`, (g) => {
+        voxPeaksGuide.value = peaksGuideKnobs(g.peaksGuide)
+        followGuide()
+      })
+      ask('body', `${region}|${bodyGuideParamsKey(kp)}`, (g) => {
+        voxBodyGuide.value = bodyGuideKnobs(g.bodyGuide)
+      })
     }
 
     /**
@@ -715,7 +724,7 @@ const copies = pluginCopies((copy, life) => {
       const pin = pinActiveDocument('VoxPressor')
       const wasPreviewing = voxPreview.value
       const segments = state.segments
-      startProcessing('Applying VoxPressor...', pin.docId)
+      startProcessing('Applying VoxPressor...', pin.docId, pin)
       try {
         // The bar: the whole-region measurement first, then the render.
         setApplyProgressSpan(0, EXACT_PASS_SHARE)

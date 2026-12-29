@@ -359,7 +359,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = preview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('De-essing...', pin.docId)
+      startProcessing('De-essing...', pin.docId, pin)
       try {
         const buffer = renderEnvelope(state.segments, start, end, envelope)
         pin.check()

@@ -698,7 +698,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = la2aPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Applying LA-2A...', pin.docId)
+      startProcessing('Applying LA-2A...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

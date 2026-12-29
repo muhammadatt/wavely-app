@@ -702,7 +702,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = fetPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Applying LA Classic 76...', pin.docId)
+      startProcessing('Applying LA Classic 76...', pin.docId, pin)
       try {
         /**
          * ⚠ THE PEAK RESTORE HAPPENS INSIDE apply AND IS REPORTED, NOT SILENT.

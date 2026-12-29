@@ -463,7 +463,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = schepsPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Applying Scheps Parallel...', pin.docId)
+      startProcessing('Applying Scheps Parallel...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

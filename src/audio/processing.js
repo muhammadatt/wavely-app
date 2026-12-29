@@ -813,15 +813,82 @@ export function computeVoxPressorMeasure(segments, start, end, kernelParams, sam
 }
 
 /**
- * VoxPressor's knob guides (`measureVoxPressorGuides`) on the same capped
- * window as `computeVoxPressorMeasure`. Ask it right after a measurement with
- * the same kernel params: the worker then reuses that measurement's Peaks →
- * Body render, and the guides cost only their own searches.
+ * One of VoxPressor's knob guides (`measureVoxPressorGuides`) on the same
+ * capped window as `computeVoxPressorMeasure`: `kind` 'peaks' or 'body'.
+ *
+ * ⚠ EACH KIND ON A WORKER OF ITS OWN, BESIDE THE MEASUREMENT (owner, December
+ * 2026). They were one call on the shared measurement worker, asked after the
+ * measurement had landed, so the rings coloured in 1–2 s after the figures
+ * (longer behind another plugin's measurement). Neither search needs the
+ * measurement: the Peaks guide reads only the region, the Body guide the Peaks
+ * stage's output, which it renders itself (~0.15 s). Timed on three 22–27 s
+ * narration clips in Node, cold: Peaks 0.6–1.0 s, Body 0.8–1.5 s, against
+ * 2.2–3.1 s for the measurement — so started together they land first.
+ *
+ * One request per kind at a time; a newer one from the same owner replaces an
+ * older one still waiting (which rejects with `err.cancelled`).
  */
-export function computeVoxPressorGuides(segments, start, end, kernelParams, sampleRate, channels) {
-  return measureInWorker(
-    'voxPressorGuides', segments, start, end, kernelParams, sampleRate, channels,
-  ).then(({ type, ...d }) => d)
+const guideLanes = new Map() // kind → { worker, busy, waiting: Map<owner, job> }
+
+function guideLane(kind) {
+  let lane = guideLanes.get(kind)
+  if (!lane) {
+    lane = { worker: null, busy: null, waiting: new Map() }
+    guideLanes.set(kind, lane)
+  }
+  return lane
+}
+
+function pumpGuideLane(lane) {
+  if (lane.busy || lane.waiting.size === 0) return
+  const [owner, job] = lane.waiting.entries().next().value
+  lane.waiting.delete(owner)
+  lane.busy = job
+  const done = (settle, value) => {
+    if (lane.busy !== job) return
+    lane.busy = null
+    settle(value)
+    pumpGuideLane(lane)
+  }
+  try {
+    lane.worker ??= new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' })
+    lane.worker.onmessage = (e) => {
+      const { __id, type, ...d } = e.data ?? {}
+      if (type === 'done') done(job.resolve, d)
+      else done(job.reject, new Error(d.message ?? 'guide failed'))
+    }
+    lane.worker.onerror = (err) => {
+      lane.worker?.terminate()
+      lane.worker = null
+      done(job.reject, err)
+    }
+    lane.worker.postMessage(
+      { __id: 0, type: 'voxPressorGuides', channelData: job.channelData, sampleRate: job.sampleRate, params: job.params },
+      job.channelData.map(c => c.buffer),
+    )
+  } catch (err) {
+    done(job.reject, err)
+  }
+}
+
+export async function computeVoxPressorGuide(kind, segments, start, end, kernelParams, sampleRate, channels) {
+  const lane = guideLane(kind)
+  const owner = kernelParams.owner ?? 'default'
+  const { start: aStart, end: aEnd } = analysisWindow(start, end)
+  const token = {}
+  lane.asked ??= new Map()
+  lane.asked.set(owner, token)
+  const channelData = await readRegion(segments, aStart, aEnd, sampleRate, channels)
+  if (lane.asked.get(owner) !== token) throw cancelledError()
+  // Only this kind's range: the solver searches the guides it is given a range for.
+  const params = { ...kernelParams }
+  if (kind === 'peaks') delete params.bodyGuidePrRange
+  else delete params.peaksGuideRangeDb
+  return new Promise((resolve, reject) => {
+    lane.waiting.get(owner)?.reject(cancelledError())
+    lane.waiting.set(owner, { channelData, sampleRate, params, resolve, reject })
+    pumpGuideLane(lane)
+  })
 }
 
 /**

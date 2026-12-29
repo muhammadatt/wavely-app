@@ -8056,3 +8056,12 @@ Apply from being sample-identical — and the reverb removed is the same within
 would join two renders that differ at −22 to −27 dB re the signal: not a level
 step, but not a null either, so a seam wants a short crossfade and a listen.
 At a 10 s run-in and 2-minute chunks the extra rendering is ~8 %.
+
+## VoxPressor on a 2 h 20 min file: rings, progress, file switch (December 2026)
+
+Owner's report on the large-file branch: the knob rings landed long after "measuring…", a VoxPressor Apply on a 2 h 20 min podcast ran ~5 minutes and failed, and the progress bar never filled.
+
+- **Rings.** The two guide searches ran as one call on the shared measurement worker, after the measurement. Timed in Node on three 22–27 s narration clips: measurement 2.2–3.1 s, then Peaks guide 0.3–0.8 s (3–6 renders) and Body guide 0.7–1.1 s (3–4 renders). Each now runs on a worker of its own, started with the measurement, and renders the Peaks stage itself when it has no measurement to borrow from (cold: Peaks 0.6–1.0 s / 4–6 renders, Body 0.8–1.5 s / 3–5). In the sandbox browser the rings land at 2.7 s and 3.8 s after the window opens, the figures at 4.8 s. The render counts were left alone: two edges from three renders is close to the floor for a bracketed search, and a cold request costs one more render than a seeded one. A cold search and a seeded one agree within the search tolerance, not to the bit (test: within 1 PR and 0.5 dB of drive).
+- **Progress.** Single-plugin applies never reported any. `audio/applyProgress.js` now carries a fraction from the streamed and chunked renders to the processing file's bar.
+- **File switch.** The apply failed because the owner opened another file while it ran: `pin.check()` refuses any commit after a switch, by design, but only at the end. A pinned apply now holds its file active (`startProcessing`'s third argument). The owner preferred letting the user leave; that needs each of ~27 apply paths to stop reading `state` and its plugin's live refs after its first await (per-file settings swap them on a tab switch), so it was not attempted in this pass.
+- **Not reproduced:** the retry's `Cannot read properties of null (reading 'sampleRate')` in `regionChunks` — a source the timeline names was gone from the store. Switch-and-retry, eviction to disk and an apply on the second file in between all worked in the sandbox.

@@ -582,7 +582,7 @@ const copies = pluginCopies((copy, life) => {
       if (wasPreviewing) togglePreview()
       await prepareApply()
 
-      startProcessing('Applying Satin De-Esser...', pin.docId)
+      startProcessing('Applying Satin De-Esser...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()
