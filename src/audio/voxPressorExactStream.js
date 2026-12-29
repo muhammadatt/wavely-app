@@ -9,6 +9,7 @@
  * window size, and its latency is dropped from the head and flushed with
  * zeros at the end, so the stages line up as the in-memory copies do.
  */
+import { applyTimer } from './applyTiming.js'
 import { VoxPressorKernel } from './voxPressorProcessor.js'
 import { LinkedPeakLimiter } from './dsp/peakLimiter.js'
 import { float32AtOrBelow } from './dsp/makeupReference.js'
@@ -166,8 +167,9 @@ export async function chunkedVoxPressorExact(segments, start, end, sampleRate, c
   const plan = voxExactChunks(numSamples, sampleRate, count)
   // Filled inside the try below: a worker that cannot start must not leave the ones before it running.
   const pool = []
-  const ask = (worker, c, pass) => readWindow(segments, start, end, sampleRate, channels, c.from, c.to - c.from, 'VoxPressor measurement')
-    .then(data => new Promise((resolve, reject) => {
+  let timer = null
+  const ask = (worker, c, pass) => timer.read(readWindow(segments, start, end, sampleRate, channels, c.from, c.to - c.from, 'VoxPressor measurement'))
+    .then(data => timer.busy(new Promise((resolve, reject) => {
       worker.onmessage = (e) => {
         if (e.data?.type === 'done') resolve(e.data.peakDb)
         else reject(new Error(e.data?.message ?? 'the VoxPressor measurement failed'))
@@ -177,7 +179,7 @@ export async function chunkedVoxPressorExact(segments, start, end, sampleRate, c
         __id: 0, type: 'voxExactChunk', channelData: data, sampleRate,
         params: { solved, sourcePeakDb, ...pass, skip: c.skip, length: c.length },
       }, data.map(d => d.buffer))
-    }))
+    })))
   try {
     for (let k = Math.max(1, Math.min(workers, plan.length)); k > 0; k--) pool.push(createWorker())
     const steps = voxExactSteps(solved, sourcePeakDb)
@@ -187,6 +189,7 @@ export async function chunkedVoxPressorExact(segments, start, end, sampleRate, c
     let done = 0
     while (!step.done) {
       const pass = step.value
+      timer = applyTimer(`voxPressor measurement, ${pass.upTo} pass`, { seconds: numSamples / sampleRate, workers: pool.length, chunks: plan.length })
       let next = 0
       let peakDb = -Infinity
       await Promise.all(pool.map(async (worker) => {
@@ -196,6 +199,7 @@ export async function chunkedVoxPressorExact(segments, start, end, sampleRate, c
           onProgress?.(Math.min(1, ++done / (passes * plan.length)))
         }
       }))
+      timer.done()
       step = steps.next(peakDb)
     }
     return step.value

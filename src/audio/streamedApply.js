@@ -21,6 +21,7 @@
  * Worker construction is injected so the suite runs both in-process.
  */
 import { createRenderedSink } from './renderedSource.js'
+import { applyTimer } from './applyTiming.js'
 import { readWindow, regionWindows, STREAM_WINDOW_FRAMES } from './regionStream.js'
 import { planChunks, MIN_CHUNK_S, MAX_CHUNK_WORKERS } from './chunkedApply.js'
 
@@ -135,10 +136,11 @@ export async function streamChunkedRegion(segments, start, end, sampleRate, chan
   const plan = planChunks(numSamples, preRoll, latency, sampleRate, count, grid ? { grid } : {})
   const pool = Array.from({ length: Math.max(1, Math.min(workers, plan.length)) }, () => createWorker())
   const sink = createRenderedSink({ sampleRate, channels, expectedFrames: numSamples })
+  const timer = applyTimer(`${stages[0]?.renderer ?? 'render'} render`, { seconds: numSamples / sampleRate, workers: pool.length, chunks: plan.length })
   let failed = null
 
   async function render(worker, c) {
-    const data = await readWindow(segments, from, to, sampleRate, channels, c.from, c.to - c.from, 'streamed apply')
+    const data = await timer.read(readWindow(segments, from, to, sampleRate, channels, c.from, c.to - c.from, 'streamed apply'))
     const reply = new Promise((resolve, reject) => {
       worker.onmessage = (e) => {
         if (e.data?.type === 'done') resolve(e.data.channelData)
@@ -150,7 +152,7 @@ export async function streamChunkedRegion(segments, start, end, sampleRate, chan
       { __id: 0, type: 'renderChunk', channelData: data, sampleRate, params: { stages, latency, skip: c.skip, length: c.length } },
       data.map(d => d.buffer),
     )
-    return reply
+    return timer.busy(reply)
   }
 
   try {
@@ -183,13 +185,15 @@ export async function streamChunkedRegion(segments, start, end, sampleRate, chan
     })
     for (let k = 0; k < plan.length; k++) {
       const part = await results[k].promise
-      await sink.write(part)
+      await timer.write(sink.write(part))
       written[k].resolve()
       onProgress?.((k + 1) / plan.length)
     }
     await Promise.all(lanes)
     if (failed) throw failed
-    return await sink.finish()
+    const rendered = await sink.finish()
+    timer.done()
+    return rendered
   } catch (err) {
     failed = failed ?? err
     sink.abort()
