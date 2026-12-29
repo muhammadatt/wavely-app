@@ -164,7 +164,8 @@ export async function chunkedVoxPressorExact(segments, start, end, sampleRate, c
 }) {
   const numSamples = Math.ceil((end - start) * sampleRate)
   const plan = voxExactChunks(numSamples, sampleRate, count)
-  const pool = Array.from({ length: Math.max(1, Math.min(workers, plan.length)) }, () => createWorker())
+  // Filled inside the try below: a worker that cannot start must not leave the ones before it running.
+  const pool = []
   const ask = (worker, c, pass) => readWindow(segments, start, end, sampleRate, channels, c.from, c.to - c.from, 'VoxPressor measurement')
     .then(data => new Promise((resolve, reject) => {
       worker.onmessage = (e) => {
@@ -178,6 +179,7 @@ export async function chunkedVoxPressorExact(segments, start, end, sampleRate, c
       }, data.map(d => d.buffer))
     }))
   try {
+    for (let k = Math.max(1, Math.min(workers, plan.length)); k > 0; k--) pool.push(createWorker())
     const steps = voxExactSteps(solved, sourcePeakDb)
     let step = steps.next()
     while (!step.done) {

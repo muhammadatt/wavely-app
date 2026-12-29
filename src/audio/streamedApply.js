@@ -63,9 +63,11 @@ export async function streamWorkletRegion(segments, start, end, sampleRate, chan
   const from = start - preRoll / sampleRate
   const to = end + latency / sampleRate
   const split = perChannel && channels > 1
-  const pool = Array.from({ length: split ? channels : 1 }, () => createWorker())
+  // Filled inside the try: a worker that cannot start must not leave the ones before it running.
+  const pool = []
   const sink = createRenderedSink({ sampleRate, channels, expectedFrames: numSamples })
   try {
+    for (let c = 0; c < (split ? channels : 1); c++) pool.push(createWorker())
     await Promise.all(pool.map((worker) => {
       const ready = waitFor(worker, ['ready'])
       worker.postMessage({ type: 'open', stages, sampleRate, channels: split ? 1 : channels })
