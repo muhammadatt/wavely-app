@@ -316,7 +316,7 @@ test('VoxPressor: the exact restores measured in parallel chunks are the one-pas
       const want = measureVoxPressorExact(whole.map(d => d.slice()), SR, params, peakDb)
       const stats = { opened: 0, closed: 0, chunks: 0 }
       const got = await chunkedVoxPressorExact(segments, region[0], region[1], SR, 1, params, peakDb, {
-        count: 3, workers: 2, createWorker: inlineExactWorker(stats),
+        count: 3, workers: 2, createWorker: inlineExactWorker(stats), search: false,
       })
       assert.equal(stats.opened, 2)
       assert.equal(stats.closed, 2, 'the workers are closed')
@@ -324,6 +324,64 @@ test('VoxPressor: the exact restores measured in parallel chunks are the one-pas
       for (const key of ['peaksMakeupDb', 'peaksCeilingDb', 'peaksRestoreDb', 'bodyCeilingDb', 'makeupDb', 'sourcePeakDb']) {
         assertClose(got[key], want[key], `${key} ${JSON.stringify(variant)}`, 1e-3)
       }
+    }
+  }, { channels: 1 })
+})
+
+test('VoxPressor: the loudest-first search gives the every-chunk restores and renders fewer chunks', slow, async () => {
+  const { setSourcePeakLookup, regionPeakBoundDb, regionPeakDb } = await import('../../src/audio/analysisWindow.js')
+  const { peaksOf, PEAK_SAMPLES } = await import('../../src/audio/monoClip.js')
+  await withTimeline(async ({ store }) => {
+    const base = signal()
+    const SECONDS = 60
+    // Mostly quiet, with two loud stretches: the peak is in few of the chunks.
+    const level = t => 0.12 + ((t > 21 && t < 24) || (t > 47 && t < 49) ? 0.8 : 0)
+    const data = new Float32Array(SECONDS * SR)
+    for (let i = 0; i < data.length; i++) data[i] = level(i / SR) * base(0, i)
+    store.put('long', fakeAudioBuffer(SECONDS * SR, 1, SR, (c, i) => data[i]))
+    const segments = [{ id: 'l1', sourceBufferId: 'long', sourceStart: 1, sourceEnd: 59, outputStart: 0 }]
+    const region = [0.25, 57.5]
+    const cache = { samplesPerPx: PEAK_SAMPLES, channels: [peaksOf(data)] }
+    const prev = setSourcePeakLookup(id => (id === 'long' ? cache : null))
+    try {
+      const whole = await readRegion(segments, region[0], region[1], SR, 1)
+      const peakDb = 20 * Math.log10(whole[0].reduce((m, v) => Math.max(m, Math.abs(v)), 0))
+      // The bound is never under the true peak of any stretch, and close to it.
+      for (const [a, b] of [[0.25, 57.5], [3.001, 9.3], [20.9, 21.2], [30, 30.01]]) {
+        const truth = regionPeakDb(segments, a, b, SR, 1)
+        const bound = regionPeakBoundDb(segments, a, b, SR, 1)
+        assert.ok(bound >= truth - 1e-9, `bound ${bound} under the peak ${truth} of ${a}–${b}`)
+        assert.ok(bound <= peakDb + 1e-9)
+      }
+      const state = { ...VOX_DEFAULTS, alignDb: inputAlignDbFor(whole, SR), cornerHz: 70 }
+      const r = measureVoxPressor(whole.map(d => d.slice()), SR, voxParams(state))
+      const measured = {}
+      for (const k of VOX_MEASURED_KEYS) if (k in r) measured[k] = r[k]
+      const solved = { ...voxParams({ ...state, ...measured }), ...r }
+      const count = 12
+      for (const variant of [
+        {},
+        // No makeup: nothing reaches a limiter, so only the bounds can end the search.
+        { peaksMakeupDb: 0, peaksRestoreDb: 0, bodyMakeupDb: 0 },
+        { peaksMakeupDb: 0, peaksRestoreDb: 0, bodyMakeupDb: 0, bodyOn: false },
+        { bodyMakeupDb: 0, peaksOn: false },
+      ]) {
+        const params = { ...solved, ...variant }
+        const all = { opened: 0, closed: 0, chunks: 0 }
+        const want = await chunkedVoxPressorExact(segments, region[0], region[1], SR, 1, params, peakDb, {
+          count, workers: 2, createWorker: inlineExactWorker(all), search: false,
+        })
+        const some = { opened: 0, closed: 0, chunks: 0 }
+        const got = await chunkedVoxPressorExact(segments, region[0], region[1], SR, 1, params, peakDb, {
+          count, workers: 2, createWorker: inlineExactWorker(some),
+        })
+        for (const key of ['peaksMakeupDb', 'peaksCeilingDb', 'peaksRestoreDb', 'bodyCeilingDb', 'makeupDb', 'sourcePeakDb']) {
+          assertClose(got[key], want[key], `${key} ${JSON.stringify(variant)}`, 1e-3)
+        }
+        assert.ok(some.chunks <= all.chunks / 2, `${JSON.stringify(variant)}: the search rendered ${some.chunks} of ${all.chunks} chunks`)
+      }
+    } finally {
+      setSourcePeakLookup(prev)
     }
   }, { channels: 1 })
 })

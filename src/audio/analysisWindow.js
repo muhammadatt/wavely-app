@@ -208,6 +208,47 @@ export function setSourcePeakLookup(fn) {
 }
 
 /**
+ * An UPPER BOUND on a region's peak, dBFS, from the sources' peak caches
+ * alone: no sample is read, so it costs nothing on a file that is on disk.
+ * Every cache cell the region touches counts whole, so the bound can be the
+ * peak of a sample up to a cell (256 samples) outside the region; a segment
+ * whose source has no cache makes it +Infinity ("could be anything").
+ * −Infinity for a region of silence.
+ *
+ * For a search that renders the loudest stretches first and needs to know
+ * what a stretch it has not rendered could at most hold.
+ */
+export function regionPeakBoundDb(segments, start, end, sampleRate, channels) {
+  let peak = 0
+  for (const seg of segments) {
+    const segEnd = seg.outputStart + getSegmentDuration(seg)
+    if (segEnd <= start || seg.outputStart >= end) continue
+    if (isSilence(seg)) continue
+    const overlapStart = Math.max(start, seg.outputStart)
+    const overlapEnd = Math.min(end, segEnd)
+    const first = Math.floor((seg.sourceStart + (overlapStart - seg.outputStart)) * sampleRate)
+    const last = first + Math.ceil((overlapEnd - overlapStart) * sampleRate)
+    const cache = sourcePeaks(seg.sourceBufferId)
+    const spp = cache?.samplesPerPx
+    if (!(spp > 0) || !cache.channels?.length) return Infinity
+    const c0 = Math.max(0, Math.floor(first / spp))
+    const used = Math.min(channels, cache.channels.length)
+    for (let ch = 0; ch < used; ch++) {
+      const cells = cache.channels[ch]
+      const c1 = Math.ceil(last / spp)
+      // The cache stops short of the audio asked for: no bound to give.
+      if ((cells.length >> 1) < c1) return Infinity
+      for (let i = c0 * 2, to = c1 * 2; i < to; i++) {
+        const v = cells[i]
+        const a = v < 0 ? -v : v
+        if (a > peak) peak = a
+      }
+    }
+  }
+  return peak > 0 ? 20 * Math.log10(peak) : -Infinity
+}
+
+/**
  * `regionPeakDb` as a step reader: the same walk, each segment's samples
  * taken a stretch at a time, the stretch's span yielded before it is read.
  *

@@ -40,7 +40,8 @@ export function applyTimer(label, { seconds, workers, chunks }) {
     read: timed((ms) => { readMs += ms }),
     busy: timed((ms) => { busyMs += ms }),
     write: timed((ms) => { writeMs += ms }),
-    done() {
+    /** `rendered`: the chunks a search actually rendered, when it stopped short of all of them. */
+    done({ rendered = null } = {}) {
       const end = performance.now()
       const wall = end - t0
       doc?.removeEventListener?.('visibilitychange', onVisibility)
@@ -48,7 +49,7 @@ export function applyTimer(label, { seconds, workers, chunks }) {
       const s = ms => `${(ms / 1000).toFixed(1)} s`
       console.info(
         `[apply] ${label}: ${(seconds / 60).toFixed(1)} min of audio in ${s(wall)} (${(seconds * 1000 / wall).toFixed(0)}× realtime) · `
-        + `${workers} workers of ${globalThis.navigator?.hardwareConcurrency ?? '?'} cores, ${chunks} chunks · `
+        + `${workers} workers of ${globalThis.navigator?.hardwareConcurrency ?? '?'} cores, ${rendered === null ? chunks : `${rendered} of ${chunks}`} chunks · `
         + `workers busy ${(100 * busyMs / (wall * workers)).toFixed(0)} % · reading ${s(readMs)} · writing ${s(writeMs)} (summed) · `
         + `tab in background ${s(hiddenMs)} · oversampler ${oversamplerUsesWasm() ? 'WebAssembly' : 'JavaScript'}`,
       )

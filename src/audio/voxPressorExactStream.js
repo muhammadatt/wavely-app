@@ -18,6 +18,7 @@ import { runStreamOp } from './streamSession.js'
 import { blockStage, gainStage, aligned, emptyChannels as empty } from './streamStages.js'
 import { planChunks, RENDER_BLOCK } from './chunkedApply.js'
 import { readWindow } from './regionStream.js'
+import { regionPeakBoundDb } from './analysisWindow.js'
 
 /** `limitChannels`' limiter, in place on a copy of each window. */
 function limiterStage(ceilingDb, sampleRate, chans) {
@@ -153,18 +154,70 @@ export function voxExactChunks(numSamples, sampleRate, count) {
 }
 
 /**
+ * A parallel pass's chunk, seconds. SHORT, because the pass is a search (see
+ * `chunkedVoxPressorExact`) and a short chunk is a small thing to render to
+ * rule a stretch in or out; not shorter, because every chunk renders the
+ * shared 6 s run-in on top of itself. Reasoned, not tuned on real files.
+ */
+export const VOX_EXACT_CHUNK_S = 15
+
+/**
+ * How far over (its input's peak + its makeup) a stage's output peak can
+ * stand, dB. The Peaks stage is a gain never above 1 on each sample, so its
+ * margin is rounding. The Body stage's valve and filters move a peak a
+ * little: measured on four voice clips at three settings and two levels, a
+ * block's output peak stood at most 0.41 dB over (0.25 / 1 / 5 s blocks), so
+ * 1.5 dB. Too small a margin would skip a chunk that held the peak; too large
+ * only renders chunks that could not.
+ */
+export const VOX_PEAKS_BOUND_MARGIN_DB = 0.1
+export const VOX_BODY_BOUND_MARGIN_DB = 1.5
+
+/** A search stops once nothing left could beat the peak found by more than this, dB. */
+export const VOX_EXACT_SEARCH_TOLERANCE_DB = 0.0005
+
+/**
+ * The most a pass's peak could be over a stretch whose input peaks at
+ * `inputPeakDb`, dBFS: each stage in the pass adds at most its gain and its
+ * margin, and each stage's limiter holds the source peak.
+ */
+export function voxExactBoundDb(inputPeakDb, solved, sourcePeakDb, pass) {
+  const ceiling = Number.isFinite(sourcePeakDb) ? sourcePeakDb : Infinity
+  let db = inputPeakDb
+  if (solved.peaksOn) db = Math.min(ceiling, db + (pass.peaksGainDb ?? 0) + VOX_PEAKS_BOUND_MARGIN_DB)
+  if (pass.upTo === 'body') db = Math.min(ceiling, db + (solved.bodyMakeupDb ?? 0) + VOX_BODY_BOUND_MARGIN_DB)
+  return db
+}
+
+/**
  * `streamVoxPressorExact` with each pass cut into chunks that render on
  * `workers` process workers at once (they answer `voxExactChunk`). A pass ends
  * on a PEAK, and the region's is the largest of its chunks'; a chunk's stages
  * settle on the shared run-in as VoxPressor's own chunks do (chunkStitch.js),
  * so the restores come out the one-pass ones (pinned to 0.001 dB by
  * test/ui/streamedMeasure.test.js).
+ *
+ * ⚠ A PASS IS A SEARCH, LOUDEST FIRST, AND MOSTLY RENDERS A FEW CHUNKS. A
+ * stage only turns its input down and then adds its makeup, so a chunk's
+ * peak cannot pass its input's peak plus the makeups (`voxExactBoundDb`), and
+ * the input's peak is in the peak cache, unread (`regionPeakBoundDb`). The
+ * chunks are taken in order of that bound, and the pass stops when the next
+ * one could not beat the peak already found — at once when the loudest chunk
+ * reaches the limiter, which is the usual case since the makeups lift the
+ * peaks over the source's. It was every chunk of the file, twice: a minute of
+ * a two-hour apply. `search: false` renders them all (the tests compare).
  */
 export async function chunkedVoxPressorExact(segments, start, end, sampleRate, channels, solved, sourcePeakDb, {
-  createWorker, count, workers, onProgress = null,
+  createWorker, count = null, workers, onProgress = null, search = true,
 }) {
   const numSamples = Math.ceil((end - start) * sampleRate)
-  const plan = voxExactChunks(numSamples, sampleRate, count)
+  const plan = voxExactChunks(numSamples, sampleRate, count ?? Math.max(1, Math.ceil(numSamples / (VOX_EXACT_CHUNK_S * sampleRate))))
+  // Each chunk's own part of the region, and the most its input could peak at.
+  const inputBoundDb = plan.map((c) => {
+    if (!search) return Infinity
+    const a = start + (c.from + c.skip) / sampleRate
+    return regionPeakBoundDb(segments, a, Math.min(end, a + c.length / sampleRate), sampleRate, channels)
+  })
   // Filled inside the try below: a worker that cannot start must not leave the ones before it running.
   const pool = []
   let timer = null
@@ -186,20 +239,29 @@ export async function chunkedVoxPressorExact(segments, start, end, sampleRate, c
     let step = steps.next()
     // A pass per stage that is in (voxExactSteps): Peaks, then Body.
     const passes = (solved.peaksOn ? 1 : 0) + (solved.bodyOn ? 1 : 0) || 1
-    let done = 0
+    let passesDone = 0
     while (!step.done) {
       const pass = step.value
       timer = applyTimer(`voxPressor measurement, ${pass.upTo} pass`, { seconds: numSamples / sampleRate, workers: pool.length, chunks: plan.length })
+      // Loudest first; a chunk of silence can hold no peak at all.
+      const queue = plan
+        .map((c, i) => ({ c, boundDb: search ? voxExactBoundDb(inputBoundDb[i], solved, sourcePeakDb, pass) : Infinity }))
+        .filter(q => q.boundDb > -Infinity)
+        .sort((x, y) => y.boundDb - x.boundDb)
       let next = 0
+      let rendered = 0
       let peakDb = -Infinity
       await Promise.all(pool.map(async (worker) => {
-        while (next < plan.length) {
-          const db = await ask(worker, plan[next++], pass)
+        // The queue is in order, so the first chunk that cannot win ends it for every worker.
+        while (next < queue.length && queue[next].boundDb > peakDb + VOX_EXACT_SEARCH_TOLERANCE_DB) {
+          const db = await ask(worker, queue[next++].c, pass)
+          rendered++
           if (db > peakDb) peakDb = db
-          onProgress?.(Math.min(1, ++done / (passes * plan.length)))
+          onProgress?.(Math.min(1, (passesDone + rendered / plan.length) / passes))
         }
       }))
-      timer.done()
+      timer.done({ rendered })
+      onProgress?.(Math.min(1, ++passesDone / passes))
       step = steps.next(peakDb)
     }
     return step.value

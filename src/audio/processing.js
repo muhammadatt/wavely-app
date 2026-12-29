@@ -922,7 +922,6 @@ export async function computeVoxPressorExact(segments, start, end, solved, sampl
   if (plan.workers > 1 && worthChunking(numSamples, sampleRate)) {
     try {
       return await chunkedVoxPressorExact(segments, start, end, sampleRate, channels, solved, sourcePeakDb, {
-        count: plan.count,
         workers: plan.workers,
         onProgress,
         createWorker: () => new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' }),
