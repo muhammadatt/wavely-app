@@ -415,3 +415,22 @@ test('hasEmailIdentity reads the providers Supabase lists', () => {
   assert.equal(hasEmailIdentity({ app_metadata: { provider: 'github' } }), false)
   assert.equal(hasEmailIdentity({}), true, 'unknown: ask for the current password')
 })
+
+test('a failed email link says why, only when nobody is signed in', () => {
+  const at = (pageUrl, s = null) => {
+    const client = fakeClient()
+    const order = []
+    const store = makeStore(client, undefined, { pageUrl: () => { order.push('read'); return pageUrl }, cleanUrl: () => order.push('clean') })
+    store.start()
+    client.emit('INITIAL_SESSION', s)
+    if (!s) assert.deepEqual(order, ['read', 'clean'], 'read before the URL is stripped')
+    return store.state.linkProblem
+  }
+  assert.match(at('https://a.b/?error=access_denied&error_code=otp_expired'), /expired or was already used/)
+  assert.match(at('https://a.b/#error=access_denied&error_code=otp_expired'), /expired or was already used/)
+  assert.match(at('https://a.b/?error=access_denied'), /didn’t go through/)
+  assert.match(at('https://a.b/?code=abc'), /different browser/)
+  assert.equal(at('https://a.b/'), null)
+  assert.equal(at('https://a.b/#share=abc'), null)
+  assert.equal(at('https://a.b/?code=abc', session()), null)
+})

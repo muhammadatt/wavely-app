@@ -132,6 +132,12 @@ test('offer moments: after the first chain Apply, then in the last two days, eac
   const t = offerMomentText('ending', { percentOff: 50, cheapest: '$3', deadline: 'Friday' })
   assert.equal(t.title, 'Your Pro trial ends Friday')
   assert.match(t.body, /50% off your first year, from \$3\/mo/)
+  // Both cards sell Pro as a whole, not only the chain, with the onboarding offer's button.
+  for (const moment of ['chain', 'ending']) {
+    const words = offerMomentText(moment, { percentOff: 50, cheapest: '$3', deadline: 'Friday' })
+    assert.equal(words.action, 'Get Pro for 50% off')
+    assert.match(words.body, /Effect Chain.*VoxPressor, DeReverb and more/)
+  }
 })
 
 test('money-back guarantee: every first payment, offer or not', async () => {

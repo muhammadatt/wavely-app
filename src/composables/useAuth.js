@@ -1,8 +1,9 @@
 import { watch } from 'vue'
 import { AUTH_ENABLED, SUPABASE_URL, SUPABASE_KEY, API_BASE } from '../auth/config.js'
-import { createAuthStore, createAccountFetcher } from '../auth/authStore.js'
+import { createAuthStore, createAccountFetcher, defaultRedirectUrl } from '../auth/authStore.js'
 import { getSupabase } from '../auth/supabaseClient.js'
 import { createAccountPresetBackend } from '../auth/presetBackend.js'
+import { forgetInvite } from '../invite/pendingInvite.js'
 import { setPresetBackend } from '../audio/pluginPresets/store.js'
 
 /**
@@ -17,7 +18,16 @@ let store = null
 export function useAuth() {
   if (!store) {
     const client = AUTH_ENABLED ? getSupabase(SUPABASE_URL, SUPABASE_KEY) : null
-    store = createAuthStore({ client, fetchAccount: createAccountFetcher(API_BASE) })
+    store = createAuthStore({
+      client,
+      fetchAccount: createAccountFetcher(API_BASE),
+      // A link asked for HERE returns here: an invite left unfinished in this
+      // browser must not claim it (src/invite/pendingInvite.js).
+      redirectUrl: () => {
+        forgetInvite()
+        return defaultRedirectUrl()
+      },
+    })
     store.start()
     if (client) bindPresetBackend(store, client)
   }

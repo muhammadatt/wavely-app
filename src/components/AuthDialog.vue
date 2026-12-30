@@ -114,6 +114,12 @@ watch(mode, async (m, prev) => {
   focusFirst()
 }, { immediate: true })
 
+// Opened by a failed email link (App.vue): say what was wrong with it, once.
+if (state.linkProblem) {
+  error.value = state.linkProblem
+  state.linkProblem = null
+}
+
 function focusFirst() {
   if (view.value === 'link') return linkInput.value?.focus()
   ;(needsEmail.value && !email.value ? emailInput.value : passwordInput.value ?? emailInput.value)?.focus()

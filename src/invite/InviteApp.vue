@@ -9,7 +9,8 @@
  * ONE REUSABLE PAGE: personalised by the handle alone, so replying to a
  * comment needs no setup — nothing is looked up. A link may add an effect's
  * slug (`/hi/@x/room-denoise`) for a post about one plugin; the bare link
- * shows a generic gift.
+ * shows a generic gift, whose copy must fit ANY post — a plugin, a chain, a
+ * technique — so it never says what the post was about.
  *
  *   LANDING (signed out)   the greeting with their handle, the gift (the
  *                          effect's faceplate and before / after, or a few
@@ -23,16 +24,18 @@
  *                          on every screen. No question about the gift.
  *
  * An email confirmation link returns here (the auth store's redirect is this
- * page's path), so onboarding picks up where the sign-up left off. Imports
+ * page's path; a return Supabase sends to the editor instead is forwarded
+ * here, pendingInvite.js), so onboarding picks up where the sign-up left off. Imports
  * nothing from the editor.
  */
 import { computed, ref, shallowRef, watch } from 'vue'
 import { AUTH_ENABLED, SUPABASE_URL, SUPABASE_KEY, API_BASE } from '../auth/config.js'
 import { getSupabase } from '../auth/supabaseClient.js'
-import { createAuthStore, createAccountFetcher } from '../auth/authStore.js'
+import { createAuthStore, createAccountFetcher, defaultRedirectUrl } from '../auth/authStore.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
 import { INVITE_TRIAL_DAYS } from '../auth/offers.js'
 import { inviteFromPath } from './route.js'
+import { rememberInvite, forgetInvite } from './pendingInvite.js'
 import { effectChoices, effectForSlug, giftEditorHref, showcaseFaces } from './gift.js'
 import GiftPlayer from './GiftPlayer.vue'
 import InviteSignup from './InviteSignup.vue'
@@ -46,7 +49,15 @@ const OPTS = { audio: AUDIO, devBuild: DEV_TUNING_PANELS }
 
 const route = inviteFromPath(window.location.pathname)
 const client = AUTH_ENABLED ? getSupabase(SUPABASE_URL, SUPABASE_KEY) : null
-const auth = createAuthStore({ client, fetchAccount: createAccountFetcher(API_BASE) })
+const auth = createAuthStore({
+  client,
+  fetchAccount: createAccountFetcher(API_BASE),
+  // Asked for by every email link and provider: the moment to note the way back.
+  redirectUrl: () => {
+    rememberInvite(window.location.pathname)
+    return defaultRedirectUrl()
+  },
+})
 auth.start()
 
 // ── The gift ──────────────────────────────────────────────────────────────
@@ -61,7 +72,7 @@ const getLabel = linked ? `Get ${linked.name}` : 'Get my gift'
 const headlineTail = linked ? `here’s ${linked.name}.` : 'your gift is ready.'
 const lead = linked
   ? `You asked for it in the comments. ${linked.headline}`
-  : 'You asked for it in the comments. Make a free account and it opens right in your browser.'
+  : 'Create a free account and try what you saw on your own recordings, right in your browser.'
 
 // ── Sign-up ───────────────────────────────────────────────────────────────
 
@@ -96,7 +107,7 @@ function claimTrial() {
     .catch(() => {})
   return claiming.value
 }
-watch(signedIn, (now) => { if (now) claimTrial() }, { immediate: true })
+watch(signedIn, (now) => { if (now) { forgetInvite(); claimTrial() } }, { immediate: true })
 </script>
 
 <template>
@@ -134,7 +145,7 @@ watch(signedIn, (now) => { if (now) claimTrial() }, { immediate: true })
     <!-- ── Landing (signed out) ────────────────────────────────────────── -->
     <main v-else class="iv-landing">
       <section class="iv-pitch">
-        <p class="iv-crumb">A gift for <span class="iv-hi">{{ handle }}</span></p>
+        <p class="iv-crumb">Your crisp.fm invite</p>
         <h1 class="iv-h1"><span class="iv-hi">{{ handle }}</span>, {{ headlineTail }}</h1>
         <p class="iv-lead">{{ lead }}</p>
 
@@ -150,9 +161,9 @@ watch(signedIn, (now) => { if (now) claimTrial() }, { immediate: true })
         </article>
         <article v-else class="iv-gift">
           <div class="iv-gift-head">
-            <span class="iv-tag">Your gift</span>
-            <h2 class="iv-gift-title">The plugin from the post, ready to open</h2>
-            <p class="iv-gift-sub">It’s one of {{ CHOICES.length }} studio effects in crisp.fm. Sign up, answer a few quick questions, and we’ll suggest the ones that fit your recordings.</p>
+            <span class="iv-tag">What you get</span>
+            <h2 class="iv-gift-title">A full audio editor with {{ CHOICES.length }} studio effects</h2>
+            <p class="iv-gift-sub">Use them one at a time or chain them together. Answer a few quick questions and we’ll suggest a setup for your recordings.</p>
           </div>
           <div class="iv-faces">
             <figure v-for="f in SHOWCASE" :key="f.id">
@@ -165,7 +176,7 @@ watch(signedIn, (now) => { if (now) claimTrial() }, { immediate: true })
         <ul class="iv-points">
           <li><span class="iv-n">01</span><span><strong>Runs in your browser.</strong> Nothing to download or install.</span></li>
           <li><span class="iv-n">02</span><span><strong>{{ INVITE_TRIAL_DAYS }} days of Pro, free.</strong> No card, nothing to cancel.</span></li>
-          <li><span class="iv-n">03</span><span><strong>Hear it on your own audio.</strong> Before and after, one click apart.</span></li>
+          <li><span class="iv-n">03</span><span><strong>Hear the difference on your own audio.</strong> Before and after, one click apart.</span></li>
         </ul>
       </section>
 
@@ -179,7 +190,7 @@ watch(signedIn, (now) => { if (now) claimTrial() }, { immediate: true })
 
         <InviteSignup
           v-else ref="signupForm" :auth="auth" :get-label="getLabel"
-          :subtitle="`${linked ? `${linked.name} opens` : 'Your gift opens'} right after. No card needed.`"
+          :subtitle="linked ? `${linked.name} opens right after. No card needed.` : 'No card needed.'"
         />
       </aside>
     </main>

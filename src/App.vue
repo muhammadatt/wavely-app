@@ -65,7 +65,12 @@ watch(anyProcessing, on => wakeLock.set(on))
 
 // Started here rather than on first use so an auth redirect (email link,
 // password reset) is handled on load even before the top bar renders.
-const { state: authState } = useAuth()
+const { state: authState, openDialog: openAuthDialog } = useAuth()
+
+// An email link that failed: the login form, which says why and offers a new one.
+watch(() => authState.linkProblem, (problem) => {
+  if (problem && !authState.dialog) openAuthDialog('signIn')
+}, { immediate: true })
 
 // A plan that turns Pro while this tab is open (Checkout finished in its own
 // tab) is welcomed here — unless the upgrade dialog is open, which shows its

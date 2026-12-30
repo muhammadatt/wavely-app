@@ -1,9 +1,9 @@
 /**
  * When the editor puts the invite offer in front of someone a second time
  * (owner, December 2026). The plan screen shows the offer before the visitor
- * has used anything, and "keep your chain" only means something once they
- * have heard their own recording through it, so the editor shows it again at
- * two moments, each ONCE per account:
+ * has used anything, and the offer only means something once they have heard
+ * their own recording through a chain, so the editor shows it again at two
+ * moments, each ONCE per account:
  *
  *   chain    right after their first chain Apply during the trial
  *   ending   the trial (and so the offer) ends within ENDING_WINDOW_MS
@@ -60,23 +60,26 @@ export function notifyChainApplied() {
 }
 
 /**
- * The card's words for a moment. `cheapest` is the lowest first-year price
- * per month already formatted ("$4.50"), `deadline` a deadlineLabel().
+ * The card's words for a moment: Pro as a whole, like the onboarding offer
+ * (owner, December 2026: "Keep my chain" was unclear). `cheapest` is the lowest
+ * first-year price per month already formatted ("$4.50"), `deadline` a
+ * deadlineLabel().
  */
 export function offerMomentText(moment, { percentOff, cheapest, deadline }) {
   const price = `${percentOff}% off your first year, from ${cheapest}/mo`
+  const action = `Get Pro for ${percentOff}% off`
   if (moment === 'chain') {
     return {
       eyebrow: 'Pro trial',
-      title: 'That was your whole chain in one Apply',
-      body: `One Apply for the whole chain is part of Pro. Keep it after your trial for ${price}.`,
-      action: 'Keep my chain',
+      title: 'You just applied a whole chain at once',
+      body: `The Effect Chain is part of Pro, with VoxPressor, DeReverb and more. ${price}.`,
+      action,
     }
   }
   return {
     eyebrow: 'Pro trial',
     title: `Your Pro trial ends ${deadline}`,
-    body: `After that, Free still works, one effect at a time. Keep your chains for ${price}, until ${deadline}.`,
-    action: `Keep Pro for ${percentOff}% off`,
+    body: `Keep the Effect Chain, VoxPressor, DeReverb and more. ${price}.`,
+    action,
   }
 }

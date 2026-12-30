@@ -161,21 +161,46 @@ test('the funnel makes up nothing: no invented numbers on any screen', () => {
   assert.doesNotMatch(src, /\b\d+[,.]?\d*\s*(competitors|users like you|narrators use|% of (people|users))/i)
 })
 
-test('the plan tags each step Free or Pro, and the offer argues the chain against one at a time', async () => {
-  const { planTag, proPitch } = await import('../../src/invite/funnel.js')
+test('the plan tags each step Free or Pro', async () => {
+  const { planTag } = await import('../../src/invite/funnel.js')
   assert.equal(planTag({ plan: 'free' }).label, 'Free')
   assert.deepEqual(planTag({ plan: 'pro', offline: false }), { label: 'Pro', title: 'Free to hear, Pro to apply' })
   assert.equal(planTag({ plan: 'pro', offline: true }).title, 'Pro, included in your trial')
-  const card = (name, plan, stage = 'chain') => ({ stage, info: { name, plan } })
-  const three = proPitch([card('Room Denoise', 'free'), card('De-Esser', 'free'), card('VoxPressor', 'pro')])
-  assert.equal(three.chain, 3)
-  assert.match(three.pro[0], /all 3 steps in one go/)
-  assert.ok(three.free.includes('VoxPressor needs Pro'))
-  assert.ok(three.pro.includes('VoxPressor included'))
-  const two = proPitch([card('Noise Reduction', 'pro', 'before'), card('VoxPressor', 'pro'), card('DeReverb', 'pro')])
-  assert.ok(two.free.includes('Noise Reduction, VoxPressor and DeReverb need Pro'))
-  // One step: no chain to keep, so the pitch is chains in general.
-  const one = proPitch([card('De-Esser', 'free')])
-  assert.equal(one.chain, 1)
-  assert.deepEqual(one.free, ['Apply effects one at a time, each from its own window'])
+})
+
+test('the offer lists every Pro feature that ships, with the true Free side', async () => {
+  const { PRO_ROWS, FREE_ROWS, offerTable } = await import('../../src/invite/funnel.js')
+  const { FEATURES, isOffline, requiredPlan } = await import('../../src/auth/plans.js')
+  // Pro in plans.js but not offered: the Sibilance Editor is dev-only, and the
+  // server spot effects have no window of their own. Before / after links are
+  // left off by choice (owner, December 2026).
+  const notOffered = new Set(['sibilanceEditor', 'spotEffects', 'shareListen'])
+  const pro = Object.keys(FEATURES).filter(id => requiredPlan(id) === 'pro' && !notOffered.has(id))
+  assert.deepEqual(PRO_ROWS.map(r => r.feature).sort(), pro.sort())
+  const published = publishedMarketingIds(false)
+  for (const r of PRO_ROWS) {
+    if (isOffline(r.feature)) assert.equal(r.free, 'none', r.feature)
+    if (r.effect) {
+      assert.ok(published.includes(r.effect), r.effect)
+      assert.equal(MARKETING[r.effect].feature, r.feature)
+    }
+  }
+  for (const r of FREE_ROWS) if (r.feature) assert.equal(requiredPlan(r.feature), 'free')
+  // "All the other effects" are free: no published effect is Pro without a row.
+  for (const id of published) {
+    const f = MARKETING[id].feature
+    if (f && requiredPlan(f) === 'pro') assert.ok(PRO_ROWS.some(r => r.effect === id), id)
+  }
+
+  // Their plan's rows come first, tagged.
+  const t = offerTable([{ effect: 'dereverb', stage: 'chain' }, { effect: 'de-esser', stage: 'chain' }])
+  assert.deepEqual(t.pro.slice(0, 2).map(r => r.id), ['pluginChainApply', 'dereverb'])
+  assert.equal(t.pro[0].text, 'Apply multiple effects at once.')
+  assert.deepEqual(t.pro.filter(r => r.inPlan).map(r => r.id), ['pluginChainApply', 'dereverb'])
+  assert.equal(t.pro.length, PRO_ROWS.length)
+  // One line each on desktop, two at most on a phone.
+  for (const r of [...t.pro, ...t.free]) assert.ok(r.text.length <= 45, `${r.id}: ${r.text.length} characters`)
+  // One step is no chain.
+  const one = offerTable([{ effect: 'de-esser', stage: 'chain' }])
+  assert.equal(one.pro.some(r => r.inPlan), false)
 })

@@ -77,6 +77,7 @@
     "fet:ballistics:selftest": "node scripts/fet-ballistics.mjs --fit --selftest",
     "la2a:curve": "node scripts/la2a-curve-bench.mjs",
     "la2a:curve:selftest": "node scripts/la2a-curve-bench.mjs --selftest",
+    "invite:check": "node scripts/invite-link-check.mjs",
     "jobs:check": "node scripts/server-jobs-check.mjs",
     "wasm:wpe": "node scripts/build-wpe-wasm.mjs",
     "wasm:halfband": "node scripts/build-halfband-wasm.mjs"

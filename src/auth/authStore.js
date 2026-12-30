@@ -24,6 +24,8 @@ import { reactive, computed } from 'vue'
 import { hasFeature, planRank } from './plans.js'
 import { attributionPayload, browserAttribution } from '../platform/attribution.js'
 import { trackEvent, ANALYTICS_EVENTS } from '../platform/analytics.js'
+import { AUTH_POPUP_NAME } from './popupName.js'
+import { linkProblem, isAuthErrorHash } from './linkProblem.js'
 
 /** Query parameters an auth redirect leaves on the URL. */
 const AUTH_REDIRECT_PARAMS = ['code', 'error', 'error_code', 'error_description']
@@ -58,6 +60,7 @@ export function createAccountFetcher(apiBase, fetchImpl = globalThis.fetch) {
  * @param {Function}    deps.fetchAccount  (accessToken) => Promise<account|null>
  * @param {Function}    [deps.redirectUrl] () => URL auth emails and OAuth return to
  * @param {Function}    [deps.cleanUrl]    () => void, strips auth params from the address bar
+ * @param {Function}    [deps.pageUrl]     () => the page's address, read for a failed email link
  * @param {object}      [deps.popup]       { open, isPopup, close } — the OAuth popup window
  * @param {object}      [deps.attribution] { read, clear } — the visit's signup source
  *                                         (src/platform/attribution.js)
@@ -66,6 +69,7 @@ export function createAccountFetcher(apiBase, fetchImpl = globalThis.fetch) {
  */
 export function createAuthStore({
   client, fetchAccount, redirectUrl = defaultRedirectUrl, cleanUrl = defaultCleanUrl, popup = browserPopup,
+  pageUrl = () => globalThis.location?.href,
   attribution = browserAttribution, track = trackEvent,
 }) {
   const state = reactive({
@@ -77,6 +81,9 @@ export function createAuthStore({
     dialog: null,
     // The feature id that sent the user to the dialog (its copy names it), or null.
     dialogReason: null,
+    // Why the email link this page was opened by did not log anyone in
+    // (linkProblem.js), until a login form has shown it. null = nothing to say.
+    linkProblem: null,
     // A feature id ('plan' for the plan itself) whose upgrade prompt should
     // open once the user has an account — the signed-out "Upgrade" path is
     // create account FIRST, and without this the intent died at the sign-up.
@@ -146,7 +153,11 @@ export function createAuthStore({
       setTimeout(() => recordSignIn(session), 0)
     }
 
-    if (event === 'INITIAL_SESSION') cleanUrl()
+    if (event === 'INITIAL_SESSION') {
+      // Before the clean-up, which takes the reason away.
+      if (!session) state.linkProblem = linkProblem(pageUrl())
+      cleanUrl()
+    }
 
     // This window is the OAuth popup and has just finished: the session is in
     // shared storage now and the editor tab has picked it up.
@@ -451,7 +462,7 @@ export function hasEmailIdentity(user) {
   return user?.app_metadata?.provider ? user.app_metadata.provider === 'email' : true
 }
 
-export const AUTH_POPUP_NAME = 'wavely-auth'
+export { AUTH_POPUP_NAME }
 
 const browserPopup = {
   open() {
@@ -474,7 +485,8 @@ const browserPopup = {
   },
 }
 
-function defaultRedirectUrl() {
+/** This page, without its query: where auth emails and OAuth return to. */
+export function defaultRedirectUrl() {
   if (typeof window === 'undefined') return undefined
   return `${window.location.origin}${window.location.pathname}`
 }
@@ -492,6 +504,10 @@ function defaultCleanUrl() {
       url.searchParams.delete(key)
       changed = true
     }
+  }
+  if (isAuthErrorHash(url.hash)) {
+    url.hash = ''
+    changed = true
   }
   if (changed) window.history.replaceState(window.history.state, '', url.toString())
 }
