@@ -508,6 +508,10 @@ Stripe ──webhook──▶ POST /api/billing/webhook ──▶ same sync (ren
    - `customer.subscription.paused`
    - `customer.subscription.resumed`
 
+   Either payload style works, snapshot or thin (thin events are named
+   `v1.customer.subscription.updated` and so on). Use one endpoint with one
+   style, not both.
+
    Copy its signing secret.
 4. **Server env** (`server/.env`):
 

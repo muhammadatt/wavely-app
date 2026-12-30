@@ -198,16 +198,28 @@ export function createBilling({ stripe, admin, prices, coupons = {}, onPlanChang
     return row
   }
 
-  /** A verified webhook event → sync whatever subscription it is about. */
+  /**
+   * A verified webhook event → sync whatever subscription it is about.
+   *
+   * An event destination sends one of two payload styles, chosen in Stripe:
+   * SNAPSHOT (`customer.subscription.updated`, the object in `data.object`) or
+   * THIN (`object: 'v2.core.event'`, `v1.customer.subscription.updated`, only
+   * the object's id in `related_object`). A subscription's id is all we need;
+   * a thin checkout session is fetched, for its mode and subscription.
+   */
   async function handleEvent(event) {
-    const obj = event.data?.object ?? {}
-    if (SUBSCRIPTION_EVENTS.has(event.type)) {
+    const thin = event.object === 'v2.core.event'
+    const type = thin ? event.type.replace(/^v1\./, '') : event.type
+    let obj = (thin ? event.related_object : event.data?.object) ?? {}
+    if (SUBSCRIPTION_EVENTS.has(type)) {
       return syncSubscription(obj.id)
     }
-    if (event.type === 'checkout.session.completed' && obj.mode === 'subscription' && obj.subscription) {
+    if (type !== 'checkout.session.completed') return null // acknowledged, so Stripe stops retrying
+    if (thin) obj = await stripe.checkout.sessions.retrieve(obj.id)
+    if (obj.mode === 'subscription' && obj.subscription) {
       return syncSubscription(typeof obj.subscription === 'string' ? obj.subscription : obj.subscription.id)
     }
-    return null // not ours to act on; acknowledged so Stripe stops retrying
+    return null
   }
 
   /** Does this user already have a subscription that grants a plan? */
