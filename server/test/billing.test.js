@@ -162,6 +162,16 @@ test('handleEvent syncs subscription events and completed checkouts, ignores the
   assert.equal(db.tables.subscriptions.length, 1)
 })
 
+test('handleEvent reads thin events: a checkout session is fetched, others ignored', async () => {
+  const stripe = fakeStripe({ subs: { sub_1: stripeSub() }, sessions: { cs_1: { mode: 'subscription', subscription: 'sub_1' } } })
+  const { db, billing } = setup({ stripe })
+  const thin = (type, id) => ({ object: 'v2.core.event', type, related_object: id ? { id } : null })
+  assert.equal(await billing.handleEvent(thin('v2.core.event_destination.ping')), null)
+  assert.equal(db.tables.subscriptions.length, 0)
+  await billing.handleEvent(thin('v1.checkout.session.completed', 'cs_1'))
+  assert.equal(db.tables.subscriptions.length, 1)
+})
+
 // ── Customer, checkout, portal ────────────────────────────────────────────────
 
 test('ensureCustomer creates once, idempotently, and reuses the stored id', async () => {
@@ -385,6 +395,20 @@ test('webhook: verifies Stripe’s signature over the raw body, then syncs', asy
 
     // A body that differs by one byte from what was signed is refused.
     assert.equal((await send(payload + ' ', header)).status, 400)
+
+    // A thin payload (the other style a Stripe event destination can send) syncs too.
+    stripe.subs.sub_1 = stripeSub({ status: 'canceled' })
+    const thin = JSON.stringify({
+      id: 'evt_3', object: 'v2.core.event', type: 'v1.customer.subscription.updated',
+      related_object: { id: 'sub_1', type: 'subscription', url: '/v1/subscriptions/sub_1' },
+    })
+    assert.equal((await send(thin, 't=1,v1=forged')).status, 400)
+    assert.equal((await send(thin, realStripe.webhooks.generateTestHeaderString({ payload: thin, secret }))).status, 200)
+    assert.equal(db.tables.subscriptions[0].status, 'canceled')
+
+    // A correctly signed but old delivery is a replay: refused.
+    const old = realStripe.webhooks.generateTestHeaderString({ payload, secret, timestamp: Math.floor(Date.now() / 1000) - 3600 })
+    assert.equal((await send(payload, old)).status, 400)
 
     // A handler failure answers 500 so Stripe retries.
     const bad = JSON.stringify({ id: 'evt_2', type: 'customer.subscription.updated', data: { object: { id: 'sub_missing' } } })

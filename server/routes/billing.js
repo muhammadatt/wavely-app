@@ -116,6 +116,8 @@ export function createBillingRoutes({ verify, billing, isAllowedOrigin }) {
  * Answers 400 to a bad signature (not Stripe, or the wrong secret), 500 when
  * handling fails (Stripe retries with backoff for three days), 200 otherwise —
  * including events we do not act on, so they are not retried forever.
+ * Takes both payload styles a Stripe event destination can send, snapshot and
+ * thin (see handleEvent).
  *
  * @param {object}      deps
  * @param {object|null} deps.stripe
@@ -130,7 +132,11 @@ export function createBillingWebhook({ stripe, billing, webhookSecret }) {
     }
     let event
     try {
-      event = stripe.webhooks.constructEvent(req.body, req.get('stripe-signature') ?? '', webhookSecret)
+      // Not constructEvent: it verifies the same way, then refuses thin payloads,
+      // which handleEvent reads as well as snapshot ones.
+      const { signature, DEFAULT_TOLERANCE } = stripe.webhooks
+      signature.verifyHeader(req.body, req.get('stripe-signature') ?? '', webhookSecret, DEFAULT_TOLERANCE)
+      event = JSON.parse(req.body.toString('utf8'))
     } catch (err) {
       return res.status(400).json({ error: `Webhook signature verification failed: ${err.message}` })
     }
