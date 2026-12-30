@@ -196,8 +196,73 @@ export function regionPeakDb(segments, start, end, sampleRate, channels) {
 export const MEASURE_STEP_S = 10
 
 /**
+ * A source's peak cache by id (`{ samplesPerPx, channels: [min0, max0, …] }`),
+ * or null. The editor installs its own; with none, every peak is read from
+ * the samples.
+ */
+let sourcePeaks = () => null
+export function setSourcePeakLookup(fn) {
+  const prev = sourcePeaks
+  sourcePeaks = fn ?? (() => null)
+  return prev
+}
+
+/**
+ * An UPPER BOUND on a region's peak, dBFS, from the sources' peak caches
+ * alone: no sample is read, so it costs nothing on a file that is on disk.
+ * Every cache cell the region touches counts whole, so the bound can be the
+ * peak of a sample up to a cell (256 samples) outside the region; a segment
+ * whose source has no cache makes it +Infinity ("could be anything").
+ * −Infinity for a region of silence.
+ *
+ * For a search that renders the loudest stretches first and needs to know
+ * what a stretch it has not rendered could at most hold.
+ */
+export function regionPeakBoundDb(segments, start, end, sampleRate, channels) {
+  let peak = 0
+  for (const seg of segments) {
+    const segEnd = seg.outputStart + getSegmentDuration(seg)
+    if (segEnd <= start || seg.outputStart >= end) continue
+    if (isSilence(seg)) continue
+    const overlapStart = Math.max(start, seg.outputStart)
+    const overlapEnd = Math.min(end, segEnd)
+    const first = Math.floor((seg.sourceStart + (overlapStart - seg.outputStart)) * sampleRate)
+    const last = first + Math.ceil((overlapEnd - overlapStart) * sampleRate)
+    const cache = sourcePeaks(seg.sourceBufferId)
+    const spp = cache?.samplesPerPx
+    if (!(spp > 0) || !cache.channels?.length) return Infinity
+    const c0 = Math.max(0, Math.floor(first / spp))
+    const used = Math.min(channels, cache.channels.length)
+    for (let ch = 0; ch < used; ch++) {
+      const cells = cache.channels[ch]
+      const c1 = Math.ceil(last / spp)
+      // The cache stops short of the audio asked for: no bound to give.
+      if ((cells.length >> 1) < c1) return Infinity
+      for (let i = c0 * 2, to = c1 * 2; i < to; i++) {
+        const v = cells[i]
+        const a = v < 0 ? -v : v
+        if (a > peak) peak = a
+      }
+    }
+  }
+  return peak > 0 ? 20 * Math.log10(peak) : -Infinity
+}
+
+/**
  * `regionPeakDb` as a step reader: the same walk, each segment's samples
  * taken a stretch at a time, the stretch's span yielded before it is read.
+ *
+ * ⚠ WHERE THE SOURCE HAS A PEAK CACHE THE SAMPLES ARE NOT READ. The cache
+ * holds the least and greatest sample of every `samplesPerPx` (256) samples
+ * of the source, exactly, so the largest magnitude over a run of whole cells
+ * is in it, and only the part cells at a segment's two ends (under 256
+ * samples each) are read. Two hours of stereo is then a scan of 2.7 million
+ * numbers already in memory rather than a read of 2.7 GB of samples, mostly
+ * from disk, and every makeup measurement asks for it (the ceiling).
+ * A cell's min starts at 1 and its max at −1 (peakBuilder.js), so one of the
+ * two can be short of the truth only when every sample in the cell is past
+ * full scale on one side, and then the other holds the larger magnitude: the
+ * greater of |min| and |max| is the cell's peak in every case.
  */
 export function* regionPeakSteps(segments, start, end, sampleRate, channels) {
   let peak = 0
@@ -214,17 +279,41 @@ export function* regionPeakSteps(segments, start, end, sampleRate, channels) {
     const sourceSampleStart = Math.floor(sourceOffset * sampleRate)
     const copySamples = Math.floor((overlapEnd - overlapStart) * sampleRate)
 
-    for (let at = 0; at < copySamples; at += stretch) {
-      const n = Math.min(stretch, copySamples - at)
-      yield [[overlapStart + at / sampleRate, overlapStart + (at + n) / sampleRate]]
-      for (let ch = 0; ch < channels; ch++) {
-        forEachRun(seg.sourceBufferId, ch, sourceSampleStart + at, sourceSampleStart + at + n, (data, from, to) => {
-          for (let i = from; i < to; i++) {
-            const v = data[i]
+    // Sample ranges still to be read, relative to sourceSampleStart: all of it, or the two ends round the cached cells.
+    let ranges = [[0, copySamples]]
+    const cache = sourcePeaks(seg.sourceBufferId)
+    const spp = cache?.samplesPerPx
+    if (spp > 0 && cache.channels?.length > 0 && sourceSampleStart >= 0) {
+      const c0 = Math.ceil(sourceSampleStart / spp)
+      const c1 = Math.floor((sourceSampleStart + copySamples) / spp)
+      if (c1 > c0 && cache.channels.every(d => d.length >= c1 * 2)) {
+        // A source's last channel stands in for one it lacks, as a read does (sources.js).
+        const used = Math.min(channels, cache.channels.length)
+        for (let ch = 0; ch < used; ch++) {
+          const cells = cache.channels[ch]
+          for (let i = c0 * 2, to = c1 * 2; i < to; i++) {
+            const v = cells[i]
             const a = v < 0 ? -v : v
             if (a > peak) peak = a
           }
-        })
+        }
+        ranges = [[0, c0 * spp - sourceSampleStart], [c1 * spp - sourceSampleStart, copySamples]]
+      }
+    }
+
+    for (const [from, to] of ranges) {
+      for (let at = from; at < to; at += stretch) {
+        const n = Math.min(stretch, to - at)
+        yield [[overlapStart + at / sampleRate, overlapStart + (at + n) / sampleRate]]
+        for (let ch = 0; ch < channels; ch++) {
+          forEachRun(seg.sourceBufferId, ch, sourceSampleStart + at, sourceSampleStart + at + n, (data, a0, a1) => {
+            for (let i = a0; i < a1; i++) {
+              const v = data[i]
+              const a = v < 0 ? -v : v
+              if (a > peak) peak = a
+            }
+          })
+        }
       }
     }
   }

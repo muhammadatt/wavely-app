@@ -10,7 +10,7 @@
  *
  * TODO: if a long clip at another sample rate makes the page sluggish while
  * this runs, move the rate conversion to a worker. The streamed import does
- * it that way already (import/resampleHelper.js, workers/resampleWorker.js);
+ * it that way already (import/resamplePool.js, workers/resampleWorker.js);
  * a clip at the file's own rate needs no conversion and is not affected.
  */
 import { regionFrameCount } from './regionRender.js'

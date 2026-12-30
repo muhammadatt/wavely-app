@@ -51,7 +51,8 @@ const note = label => console.log(`       ${label}`)
  * 'sequence' = one worker, in order: the same arithmetic as the offline
  * context. 'chunks' = parallel chunks with a run-in; today's render of a
  * region this long is chunked too, at other seams, so the two differ by what
- * a seam leaves (test/dsp/chunkedApply*.test.js: ≤ −144.5 dBFS).
+ * a seam leaves (test/dsp/chunkedApply*.test.js: ≤ −144.5 dBFS). DeReverb is
+ * 'sequence' in time, a channel per worker both ways (the same samples).
  */
 const PLUGINS = [
   ['LA Vintage 2A', 'applyLA2ARegion', { peakReduction: 70, inputAlignDb: 6 }, 'chunks', -120],
@@ -62,15 +63,15 @@ const PLUGINS = [
   ['Reso Tame', 'applyResonanceRegion', {}, 'chunks', -120],
   ['PHATaSS', 'applyPhatassRegion', { tape: 4 }, 'chunks', -100],
   ['Saturation Workbench', 'applySaturationBenchRegion', {}, 'chunks', -120],
-  ['VoxPressor', 'applyVoxPressorRegion', {}, 'sequence', -140],
+  ['VoxPressor', 'applyVoxPressorRegion', {}, 'chunks', -140],
   ['Soft Clipper', 'applySoftClipperRegion', {}, 'sequence', -140],
-  ['Cambridge Inflator', 'applyInflatorRegion', {}, 'sequence', -140],
-  ['Air Boost', 'applyAirBandRegion', {}, 'sequence', -140],
-  ['Parametric EQ', 'applyManualEqRegion', {}, 'sequence', -140],
-  ['Hi-Freq Limiter', 'applyHFLimiterRegion', { freq: 5000, threshold: -20 }, 'sequence', -140],
-  ['Plosive Tamer', 'applyPlosiveRegion', {}, 'sequence', -140],
+  ['Cambridge Inflator', 'applyInflatorRegion', {}, 'chunks', -140],
+  ['Air Boost', 'applyAirBandRegion', {}, 'chunks', -140],
+  ['Parametric EQ', 'applyManualEqRegion', {}, 'chunks', -140],
+  ['Hi-Freq Limiter', 'applyHFLimiterRegion', { freq: 5000, threshold: -20 }, 'chunks', -140],
+  ['Plosive Tamer', 'applyPlosiveRegion', {}, 'chunks', -140],
   ['Tube Saturation', 'applyVocalSatRegion', {}, 'sequence', -140],
-  ['Hum Remover', 'applyHumNotchRegion', { frequencies: [60, 120, 180] }, 'sequence', -140],
+  ['Hum Remover', 'applyHumNotchRegion', { frequencies: [60, 120, 180] }, 'chunks', -140],
   ['Room Denoise (Adaptive)', 'applyDenoiserRegion', { mode: 'adaptive' }, 'sequence', -140],
   ['DeReverb', 'applyDereverbRegion', {}, 'sequence', -140],
 ]

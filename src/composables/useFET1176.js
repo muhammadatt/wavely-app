@@ -347,6 +347,7 @@ const copies = pluginCopies((copy, life) => {
         fetInputAlignDb.value = db
         pushParam('inputAlignDb', db)
       }, {
+        cache: ['align', sampleRate, channels],
         current: () => !own || state.segments === segments,
         failed: () => { if (fetAlignedFor === key) fetAlignedFor = before },
       })
@@ -701,7 +702,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = fetPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Applying LA Classic 76...', pin.docId)
+      startProcessing('Applying LA Classic 76...', pin.docId, pin)
       try {
         /**
          * ⚠ THE PEAK RESTORE HAPPENS INSIDE apply AND IS REPORTED, NOT SILENT.

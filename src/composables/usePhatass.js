@@ -186,6 +186,7 @@ const copies = pluginCopies((copy, life) => {
         phParams.warmthRefPeaksDb = refs
         pushParam('warmthRefPeaksDb', refs)
       }, {
+        cache: ['align+bands', sampleRate, channels],
         current: () => !own || state.segments === segments,
         failed: () => { if (levelMeasuredFor === key) levelMeasuredFor = null },
       })
@@ -459,6 +460,7 @@ const copies = pluginCopies((copy, life) => {
         phParams.warmthCeilingDb = v
         pushParam('warmthCeilingDb', v)
       }, {
+        cache: ['peak', sampleRate, channels],
         current: () => !own || (state.segments === segments && ceilingMeasuredFor === key),
         failed: () => { if (ceilingMeasuredFor === key) ceilingMeasuredFor = null },
       })
@@ -592,7 +594,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = phPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Applying PHATaSS...', pin.docId)
+      startProcessing('Applying PHATaSS...', pin.docId, pin)
       try {
         await prepareApply(start, end)
         const buffer = await renderRegion(state.segments, start, end)

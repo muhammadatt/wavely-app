@@ -9,6 +9,7 @@ import { replaceRegionWithBuffer } from '../audio/operations.js'
 import { holdScratchSource } from '../audio/sources.js'
 import { isRenderedSource, discardRendered, holdRendered } from '../audio/renderedSource.js'
 import { computePeakCache } from '../audio/processing.js'
+import { setApplyProgressSpan } from '../audio/applyProgress.js'
 import { useEntitlements } from './useEntitlements.js'
 
 /**
@@ -536,13 +537,15 @@ export function usePluginChain() {
     const sameDocument = () => pin.check()
 
     applying.value = true
-    startProcessing(`Applying chain (${defs.length} plugin${defs.length === 1 ? '' : 's'})...`, docId)
+    startProcessing(`Applying chain (${defs.length} plugin${defs.length === 1 ? '' : 's'})...`, docId, pin)
     try {
       const buffer = await renderLive(start, end, {
         check: sameDocument,
         onStage: (i, label) => {
           updateProcessingStage(`${i + 1}/${defs.length} · ${label}`, docId)
           updateProcessingProgress(i / defs.length, docId)
+          // A long slot's own render fills its share of the bar.
+          setApplyProgressSpan(i / defs.length, 1 / defs.length)
         },
       })
       const bufferId = replaceRegion(start, end, buffer, `Chain: ${names}`, docId, pin.selection)
@@ -557,6 +560,7 @@ export function usePluginChain() {
       showToast(err instanceof DocumentSwitchedError ? err.message : `Chain failed${err?.message ? `: ${err.message}` : ''}`)
       return false
     } finally {
+      setApplyProgressSpan()
       applying.value = false
       endProcessing(docId)
     }

@@ -1068,10 +1068,23 @@ test('Measurement caches are kept per owner: another copy measuring in between e
   assert.equal(gA2.peaksGuide, gA.peaksGuide)
   assert.equal(gA2.bodyGuide, gA.bodyGuide)
   // The owner never changes an answer: the same request without one is identical.
+  // (Both asked COLD — with no measurement to borrow from, as the panel's
+  // guide workers ask: the guides then render the Peaks stage themselves and
+  // search unseeded, so the edges match a seeded search within its tolerance,
+  // not to the bit.)
+  S.clearVoxPressorMeasureCache()
+  const cold = S.measureVoxPressorGuides([a], SR, kpFor(a, 'A'))
   S.clearVoxPressorMeasureCache()
   const plain = S.measureVoxPressorGuides([a], SR, { ...kpFor(a, 'A'), owner: undefined })
-  assert.deepEqual(plain.peaksGuide, gA.peaksGuide)
-  assert.deepEqual(plain.bodyGuide, gA.bodyGuide)
+  assert.deepEqual(plain.peaksGuide, cold.peaksGuide)
+  assert.deepEqual(plain.bodyGuide, cold.bodyGuide)
+  // Cold or after a measurement, the rings land in the same place: within
+  // 1 PR (a quarter of a Body step) and 0.5 dB of Peaks drive.
+  assert.ok(Math.abs(cold.bodyGuide.edgePr - gA.bodyGuide.edgePr) < 1, `edge ${cold.bodyGuide.edgePr} vs ${gA.bodyGuide.edgePr}`)
+  assert.ok(Math.abs(cold.bodyGuide.warnPr - gA.bodyGuide.warnPr) < 1, `warn ${cold.bodyGuide.warnPr} vs ${gA.bodyGuide.warnPr}`)
+  for (const k of ['targetDriveDb', 'touchDriveDb', 'warnDriveDb']) {
+    assert.ok(Math.abs(cold.peaksGuide[k] - gA.peaksGuide[k]) < 0.5, `${k} ${cold.peaksGuide[k]} vs ${gA.peaksGuide[k]}`)
+  }
 })
 
 test('the De-ess stage keeps the CLASSIC (DYNAMIC) de-esser whatever the De-Esser plugin defaults to', async () => {

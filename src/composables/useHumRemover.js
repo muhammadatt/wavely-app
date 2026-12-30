@@ -271,7 +271,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = humPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Removing hum...', pin.docId)
+      startProcessing('Removing hum...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

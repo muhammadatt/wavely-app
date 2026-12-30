@@ -18,6 +18,13 @@
  * disk copy was lost; a decode is deterministic, so they come back identical.
  */
 import { streamKind } from './streamImport.js'
+import { resampleThreadsFor } from './resamplePool.js'
+
+/** Resampling workers for this machine (resamplePool.js); 2 where the core count is not known. */
+function defaultResampleThreads() {
+  const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : 0
+  return cores ? resampleThreadsFor(cores) : 2
+}
 
 function defaultCreateBuffer({ length, numberOfChannels, sampleRate }) {
   return new AudioBuffer({ length, numberOfChannels, sampleRate })
@@ -39,7 +46,7 @@ export async function streamKindOf(file) {
  * @returns {Promise<{ ok: boolean, reason?: string, message?: string, length?: number, peaks?: object }>}
  */
 async function decodeToChunks(file, {
-  kind, targetRate, chunkFrames, onChunk, onInfo = null, onProgress = null, signal = null, resampleThreads = 2,
+  kind, targetRate, chunkFrames, onChunk, onInfo = null, onProgress = null, signal = null, resampleThreads = defaultResampleThreads(),
   createBuffer = defaultCreateBuffer, createWorker = defaultCreateWorker,
 }) {
   const worker = createWorker()
@@ -88,7 +95,7 @@ async function decodeToChunks(file, {
  * @param {number} options.targetRate   the editor's sample rate
  * @param {(fraction: number) => void} [options.onProgress]
  * @param {AbortSignal} [options.signal]
- * @param {1|2} [options.resampleThreads]  1 keeps the resampling on the one worker (resampleHelper.js)
+ * @param {number} [options.resampleThreads]  resampling workers (resamplePool.js); 1 keeps it on the import worker
  */
 export async function importStreamed(file, { store, id, targetRate, kind = null, ...rest }) {
   kind ??= await streamKindOf(file)

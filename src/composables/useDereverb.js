@@ -146,7 +146,7 @@ const copies = pluginCopies((copy, life) => {
       if (!useEntitlements().request('dereverb')) return false
       const { start, end } = state.selection
       const pin = pinActiveDocument('DeReverb')
-      startProcessing('Applying Dereverb...', pin.docId)
+      startProcessing('Applying Dereverb...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

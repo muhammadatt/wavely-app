@@ -129,8 +129,9 @@ import { regionStreams, streamBudgetBytes } from './regionStream.js'
 import { streamWorkletRegion, streamChunkedRegion, streamChunkPlan, worthChunking } from './streamedApply.js'
 import { isRenderedSource, discardRendered } from './renderedSource.js'
 import { runStreamOp, cancelledError } from './streamSession.js'
+import { reportApplyProgress } from './applyProgress.js'
 import { streamLoudnessNormalize, streamTransients } from './streamedLoudness.js'
-import { streamVoxPressorExact } from './voxPressorExactStream.js'
+import { streamVoxPressorExact, chunkedVoxPressorExact } from './voxPressorExactStream.js'
 import { audioSegment } from './operations.js'
 import {
   streamVolume, streamPeakNormalize, streamFade, streamInvert, streamMono, streamChannelMix, streamReverse, streamGain,
@@ -144,7 +145,7 @@ export { renderRegionToBuffer }
 
 /** `regionPeakDb` over audio that may be on disk. */
 const regionPeak = (segments, start, end, sampleRate, channels) =>
-  withRegionSteps(segments, start, end, () => regionPeakSteps(segments, start, end, sampleRate, channels))
+  withRegionSteps(segments, start, end, () => regionPeakSteps(segments, start, end, sampleRate, channels), { cache: ['peak', sampleRate, channels] })
 
 /** Each of `spans` (`{ start, end }`) rendered, loading only those spans: a promise of the renders, in order. */
 async function renderSpans(segments, spans, sampleRate, channels) {
@@ -812,15 +813,97 @@ export function computeVoxPressorMeasure(segments, start, end, kernelParams, sam
 }
 
 /**
- * VoxPressor's knob guides (`measureVoxPressorGuides`) on the same capped
- * window as `computeVoxPressorMeasure`. Ask it right after a measurement with
- * the same kernel params: the worker then reuses that measurement's Peaks →
- * Body render, and the guides cost only their own searches.
+ * One of VoxPressor's knob guides (`measureVoxPressorGuides`) on the same
+ * capped window as `computeVoxPressorMeasure`: `kind` 'peaks' or 'body'.
+ *
+ * ⚠ EACH KIND ON A WORKER OF ITS OWN, BESIDE THE MEASUREMENT (owner, December
+ * 2026). They were one call on the shared measurement worker, asked after the
+ * measurement had landed, so the rings coloured in 1–2 s after the figures
+ * (longer behind another plugin's measurement). Neither search needs the
+ * measurement: the Peaks guide reads only the region, the Body guide the Peaks
+ * stage's output, which it renders itself (~0.15 s). Timed on three 22–27 s
+ * narration clips in Node, cold: Peaks 0.6–1.0 s, Body 0.8–1.5 s, against
+ * 2.2–3.1 s for the measurement — so started together they land first.
+ *
+ * One request per kind at a time; a newer one from the same owner replaces an
+ * older one still waiting (which rejects with `err.cancelled`).
  */
-export function computeVoxPressorGuides(segments, start, end, kernelParams, sampleRate, channels) {
-  return measureInWorker(
-    'voxPressorGuides', segments, start, end, kernelParams, sampleRate, channels,
-  ).then(({ type, ...d }) => d)
+const guideLanes = new Map() // kind → { worker, busy, waiting: Map<owner, job> }
+
+function guideLane(kind) {
+  let lane = guideLanes.get(kind)
+  if (!lane) {
+    lane = { worker: null, busy: null, waiting: new Map() }
+    guideLanes.set(kind, lane)
+  }
+  return lane
+}
+
+function pumpGuideLane(lane) {
+  if (lane.busy || lane.waiting.size === 0) return
+  const [owner, job] = lane.waiting.entries().next().value
+  lane.waiting.delete(owner)
+  lane.busy = job
+  const done = (settle, value) => {
+    if (lane.busy !== job) return
+    lane.busy = null
+    settle(value)
+    pumpGuideLane(lane)
+  }
+  try {
+    lane.worker ??= new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' })
+    lane.worker.onmessage = (e) => {
+      const { __id, type, ...d } = e.data ?? {}
+      if (type === 'done') done(job.resolve, d)
+      else done(job.reject, new Error(d.message ?? 'guide failed'))
+    }
+    lane.worker.onerror = (err) => {
+      lane.worker?.terminate()
+      lane.worker = null
+      done(job.reject, err)
+    }
+    lane.worker.postMessage(
+      { __id: 0, type: 'voxPressorGuides', channelData: job.channelData, sampleRate: job.sampleRate, params: job.params },
+      job.channelData.map(c => c.buffer),
+    )
+  } catch (err) {
+    done(job.reject, err)
+  }
+}
+
+export async function computeVoxPressorGuide(kind, segments, start, end, kernelParams, sampleRate, channels) {
+  const lane = guideLane(kind)
+  const owner = kernelParams.owner ?? 'default'
+  const { start: aStart, end: aEnd } = analysisWindow(start, end)
+  const token = {}
+  lane.asked ??= new Map()
+  lane.asked.set(owner, token)
+  const channelData = await readRegion(segments, aStart, aEnd, sampleRate, channels)
+  if (lane.asked.get(owner) !== token) throw cancelledError()
+  // Only this kind's range: the solver searches the guides it is given a range for.
+  const params = { ...kernelParams }
+  if (kind === 'peaks') delete params.bodyGuidePrRange
+  else delete params.peaksGuideRangeDb
+  return new Promise((resolve, reject) => {
+    lane.waiting.get(owner)?.reject(cancelledError())
+    lane.waiting.set(owner, { channelData, sampleRate, params, resolve, reject })
+    pumpGuideLane(lane)
+  })
+}
+
+/**
+ * The cores a long apply may count on. Dev builds take a worker count from
+ * `localStorage['wavely:apply-workers']`, to time one machine at several.
+ */
+function applyCores() {
+  const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1
+  if (import.meta.env?.DEV) {
+    try {
+      const forced = Number(globalThis.localStorage?.getItem('wavely:apply-workers'))
+      if (forced >= 1) return Math.floor(forced) + 1
+    } catch { /* no storage here */ }
+  }
+  return cores
 }
 
 /**
@@ -829,8 +912,24 @@ export function computeVoxPressorGuides(segments, start, end, kernelParams, samp
  * params with the restores, ceilings and Body offset corrected. See
  * `measureVoxPressorExact`.
  */
-export async function computeVoxPressorExact(segments, start, end, solved, sampleRate, channels) {
+export async function computeVoxPressorExact(segments, start, end, solved, sampleRate, channels, { onProgress = null } = {}) {
   const sourcePeakDb = await regionPeak(segments, start, end, sampleRate, channels)
+  // ⚠ ON EVERY CORE: these passes were one thread over the whole region,
+  // twice, before the render even began — most of a long VoxPressor apply.
+  const numSamples = Math.ceil((end - start) * sampleRate)
+  const cores = applyCores()
+  const plan = streamChunkPlan(numSamples, sampleRate, channels, { cores, budgetBytes: streamBudgetBytes() })
+  if (plan.workers > 1 && worthChunking(numSamples, sampleRate)) {
+    try {
+      return await chunkedVoxPressorExact(segments, start, end, sampleRate, channels, solved, sourcePeakDb, {
+        workers: plan.workers,
+        onProgress,
+        createWorker: () => new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' }),
+      })
+    } catch (err) {
+      console.error('VoxPressor: parallel measurement failed, measuring on one thread:', err)
+    }
+  }
   if (await regionIsStreamed(start, end, sampleRate, channels)) {
     return streamVoxPressorExact(segments, start, end, sampleRate, channels, solved, sourcePeakDb, { createWorker: streamOpWorker })
   }
@@ -986,7 +1085,7 @@ async function applyWorkletRegion(segments, start, end, sampleRate, channels, op
     return streamWorkletRegion(segments, start, end, sampleRate, channels, {
       stages: [...preStages, { processorName, kernelParams, processorOptions: opts.processorOptions }, ...postStages]
         .map(st => ({ processorName: st.processorName, kernelParams: st.kernelParams, processorOptions: st.processorOptions })),
-      numSamples, preRoll, latency,
+      numSamples, preRoll, latency, onProgress: reportApplyProgress,
       createWorker: () => new Worker(new URL('../workers/renderWorker.js', import.meta.url), { type: 'module' }),
     })
   }
@@ -1080,7 +1179,7 @@ async function applyRegion(segments, start, end, sampleRate, channels, opts) {
   const chunkable = chunk && preStages.length === 0 && postStages.every(st => st.renderer)
   if (chunkable) {
     const numSamples = Math.ceil((end - start) * sampleRate)
-    const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1
+    const cores = applyCores()
     // Too long to hold: the same chunks, more and shorter, a few in flight at
     // a time and written to disk in order. With one worker to spare the
     // one-thread streamed render is as fast and exact, so that runs instead.
@@ -1100,6 +1199,7 @@ async function applyRegion(segments, start, end, sampleRate, channels, opts) {
             grid: chunk.grid,
             count: plan.count,
             workers: plan.workers,
+            onProgress: reportApplyProgress,
             createWorker: () => new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' }),
           })
         } catch (err) {
@@ -1140,6 +1240,7 @@ async function applyChunkedRegion(segments, start, end, sampleRate, channels, op
   const input = await readRegion(segments, start - preRoll / sampleRate, end + latency / sampleRate, sampleRate, channels)
   const plan = planChunks(numSamples, preRoll, latency, sampleRate, count, { grid: chunk.grid })
   const workers = []
+  let done = 0
   try {
     const parts = await Promise.all(plan.map((c) => {
       const data = input.map((src) => {
@@ -1151,8 +1252,10 @@ async function applyChunkedRegion(segments, start, end, sampleRate, channels, op
         const worker = new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' })
         workers.push(worker)
         worker.onmessage = (e) => {
-          if (e.data?.type === 'done') resolve(e.data.channelData)
-          else reject(new Error(e.data?.message ?? 'chunk render failed'))
+          if (e.data?.type === 'done') {
+            reportApplyProgress(++done / plan.length)
+            resolve(e.data.channelData)
+          } else reject(new Error(e.data?.message ?? 'chunk render failed'))
         }
         worker.onerror = reject
         worker.postMessage(
@@ -1259,11 +1362,16 @@ export async function applyFET1176Region(segments, start, end, params, sampleRat
  */
 export function applySoftClipperRegion(segments, start, end, params, sampleRate, channels) {
   const kernelParams = toSoftClipperKernelParams({ ...SOFT_CLIPPER_DEFAULTS, ...params })
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureSoftClipperWorklet,
     processorName: 'soft-clipper-processor',
     kernelParams,
     latencySamples: softClipperLatencySamples(kernelParams, sampleRate),
+    // ⚠ ONLY AT A FIXED CEILING, which is all the panel sets. The adaptive
+    // threshold follows the programme over a long window and no run-in
+    // settles it: its chunks read −8 to −32 dBFS off the continuous render.
+    // Fixed, clip and limit both stitch exactly (chunkStitch.js).
+    chunk: kernelParams.thresholdMode === 'fixed' ? { renderer: 'softClipper' } : null,
   })
 }
 
@@ -1481,10 +1589,11 @@ export function findRegionTransients(segments, start, end, settings, sampleRate,
 
 /** Apply Air Band to a region. */
 export function applyAirBandRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureAirBandWorklet,
     processorName: 'air-band-processor',
     kernelParams: toAirBandKernelParams({ ...AIR_BAND_DEFAULTS, ...params }),
+    chunk: { renderer: 'airBand' },
   })
 }
 
@@ -1568,12 +1677,14 @@ export function applyDeEsserPluginRegion(segments, start, end, params, sampleRat
  * pre-roll so the release starts where a playing preview's would be.
  */
 export function applyHFLimiterRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureHFLimiterWorklet,
     processorName: 'hf-limiter-processor',
     kernelParams: toHFLimiterKernelParams({ ...HF_LIMITER_DEFAULTS, ...params }),
     latencySamples: hfLimiterLatencySamples(sampleRate),
     preRollSamples: Math.round(HF_LIMITER_PREROLL_S * sampleRate),
+    // Its followers (release, Tail, Transient) all decay inside the run-in.
+    chunk: { renderer: 'hfLimiter' },
   })
 }
 
@@ -1583,12 +1694,14 @@ export function applyHFLimiterRegion(segments, start, end, params, sampleRate, c
  * playing preview's would be.
  */
 export function applyPlosiveRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensurePlosiveWorklet,
     processorName: 'plosive-processor',
     kernelParams: toPlosiveKernelParams({ ...PLOSIVE_DEFAULTS, ...params }),
     latencySamples: plosiveLatencySamples(sampleRate),
     preRollSamples: Math.round(PLOSIVE_PREROLL_S * sampleRate),
+    // The longest memory is the held voice level (500 ms) and a pop's 250 ms.
+    chunk: { renderer: 'plosive' },
   })
 }
 
@@ -1623,8 +1736,16 @@ export function applySchepsRegion(segments, start, end, params, sampleRate, chan
 }
 
 /**
- * Apply VoxPressor to a region. One-thread render for now: the plugin is not
- * opted into chunked apply until its seams are measured (chunkedApply.js).
+ * Apply VoxPressor to a region, in parallel chunks when it is long enough.
+ *
+ * ⚠ IT WAS ONE THREAD, AND THE MOST EXPENSIVE KERNEL IN THE APP ON IT: three
+ * compressors, a de-esser and four limiters cost ~8 s of one core per minute
+ * of stereo, so a two-hour file took a quarter of an hour per pass. Every
+ * measured value is a constant by the time this renders, and what is left is
+ * the kernels the other chunked plugins already use, so a chunk's state is a
+ * function of its run-in: measured on the three materials, defaults and the
+ * 1176 parallel with Density, the seams are exact or −144.5 dBFS
+ * (test/dsp/chunkStitch.js).
  */
 export function applyVoxPressorRegion(segments, start, end, params, sampleRate, channels) {
   const kernelParams = toVoxKernelParams({ ...VOX_DEFAULTS, ...params, listen: 'off' })
@@ -1636,6 +1757,7 @@ export function applyVoxPressorRegion(segments, start, end, params, sampleRate, 
     // Both kernels converge by 2 s (LA2A_PREROLL_S, FET1176_PREROLL_S); the
     // 1176's makeup tracker latches but VoxPressor never reads it.
     preRollSamples: Math.round(Math.max(LA2A_PREROLL_S, FET1176_PREROLL_S) * sampleRate),
+    chunk: { renderer: 'voxPressor' },
   })
 }
 
@@ -1657,11 +1779,13 @@ export function applyVocalSatRegion(segments, start, end, params, sampleRate, ch
 
 /** Apply the Inflator to a region. */
 export function applyInflatorRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureInflatorWorklet,
     processorName: 'inflator-processor',
     kernelParams: toInflatorKernelParams({ ...INFLATOR_DEFAULTS, ...params }),
     latencySamples: INFLATOR_LATENCY_SAMPLES,
+    // A curve with no memory between its filters: chunks stitch exactly.
+    chunk: { renderer: 'inflator' },
   })
 }
 
@@ -1673,22 +1797,26 @@ export function applyInflatorRegion(segments, start, end, params, sampleRate, ch
  * user meant by "Apply".
  */
 export function applyManualEqRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureManualEqWorklet,
     processorName: 'manual-eq-processor',
     kernelParams: toManualEqKernelParams({
       ...MANUAL_EQ_DEFAULTS, ...params, soloIndex: null,
     }),
     latencySamples: EQ_LATENCY_SAMPLES,
+    // Filters ring down: with a Q 12 bell at 60 Hz the seams read ≤ −150 dBFS.
+    chunk: { renderer: 'manualEq' },
   })
 }
 
 /** Apply Hum Remover notches to a region. */
 export function applyHumNotchRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureHumNotchWorklet,
     processorName: 'hum-notch-processor',
     kernelParams: toHumNotchKernelParams({ ...HUM_NOTCH_DEFAULTS, ...params }),
+    // Q 30 notches ring for well under the run-in: seams ≤ −150 dBFS.
+    chunk: { renderer: 'humNotch' },
   })
 }
 
@@ -1949,21 +2077,82 @@ export function applyDenoiserRegion(segments, start, end, params, sampleRate, ch
 }
 
 /**
+ * A region through a plugin whose CHANNELS SHARE NOTHING, each channel on a
+ * worker of its own: the one-thread render's samples, on as many threads as
+ * the file has channels. `opts` is applyWorkletRegion's plus `renderer`, the
+ * kernel's name in chunkRender.js. A mono file, a machine with one core and
+ * any error render through applyWorkletRegion.
+ */
+async function applyChannelsRegion(segments, start, end, sampleRate, channels, opts) {
+  const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1
+  if (channels < 2 || cores < 2) return applyWorkletRegion(segments, start, end, sampleRate, channels, opts)
+  const { kernelParams, latencySamples: latency = 0, preRollSamples = 0, renderer } = opts
+  const numSamples = Math.ceil((end - start) * sampleRate)
+  const preRoll = regionPreRoll(preRollSamples, start, sampleRate)
+  if (await regionStreams(preRoll + numSamples + latency, channels)) {
+    try {
+      return await streamWorkletRegion(segments, start, end, sampleRate, channels, {
+        stages: [{ processorName: opts.processorName, kernelParams, processorOptions: opts.processorOptions }],
+        numSamples, preRoll, latency, perChannel: true, onProgress: reportApplyProgress,
+        createWorker: () => new Worker(new URL('../workers/renderWorker.js', import.meta.url), { type: 'module' }),
+      })
+    } catch (err) {
+      console.error(`${opts.processorName}: per-channel streamed apply failed, rendering on one thread:`, err)
+      return applyWorkletRegion(segments, start, end, sampleRate, channels, opts)
+    }
+  }
+  const workers = []
+  try {
+    const input = await readRegion(segments, start - preRoll / sampleRate, end + latency / sampleRate, sampleRate, channels)
+    const total = preRoll + numSamples + latency
+    const parts = await Promise.all(input.map((src) => {
+      // readRegion sizes to ceil() of the extended duration, which can differ
+      // from `total` by a sample.
+      const x = new Float32Array(total)
+      x.set(src.length > total ? src.subarray(0, total) : src)
+      return new Promise((resolve, reject) => {
+        const worker = new Worker(new URL('../workers/processWorker.js', import.meta.url), { type: 'module' })
+        workers.push(worker)
+        worker.onmessage = (e) => {
+          if (e.data?.type === 'done') resolve(e.data.channelData[0])
+          else reject(new Error(e.data?.message ?? 'channel render failed'))
+        }
+        worker.onerror = reject
+        worker.postMessage(
+          { __id: 0, type: 'renderChunk', channelData: [x], sampleRate, params: { stages: [{ renderer, kernelParams, options: opts.processorOptions }], latency, skip: preRoll, length: numSamples } },
+          [x.buffer],
+        )
+      })
+    }))
+    const out = new AudioBuffer({ length: numSamples, numberOfChannels: channels, sampleRate })
+    parts.forEach((y, ch) => out.copyToChannel(y, ch))
+    return out
+  } catch (err) {
+    console.error(`${opts.processorName}: per-channel apply failed, rendering on one thread:`, err)
+    return applyWorkletRegion(segments, start, end, sampleRate, channels, opts)
+  } finally {
+    for (const w of workers) w.terminate()
+  }
+}
+
+/**
  * Apply Dereverb (online WPE) to a region. The STFT and the deferred solve
  * delay the output by DEREVERB_LATENCY_SAMPLES, rendered long and trimmed. The
  * filter starts from nothing, so DEREVERB_PREROLL_S of the audio before the
  * region lets it learn the room first. ⚠ Not sample-identical to the preview,
  * whose filter has learned from wherever playback started — both are the same
  * room's filter, converging on the same answer (see DEREVERB_PREROLL_S). Not
- * chunked: the filter's memory is long.
+ * chunked in time: the filter's memory is long. Each channel has a filter of
+ * its own, so a stereo file renders a channel per worker (the same samples).
  */
 export function applyDereverbRegion(segments, start, end, params, sampleRate, channels) {
-  return applyWorkletRegion(segments, start, end, sampleRate, channels, {
+  return applyChannelsRegion(segments, start, end, sampleRate, channels, {
     ensureWorklet: ensureDereverbWorklet,
     processorName: 'dereverb-processor',
     kernelParams: toDereverbKernelParams({ ...DEREVERB_DEFAULTS, ...params }),
     latencySamples: DEREVERB_LATENCY_SAMPLES,
     preRollSamples: Math.round(DEREVERB_PREROLL_S * sampleRate),
+    renderer: 'dereverb',
   })
 }
 

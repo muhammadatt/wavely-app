@@ -164,7 +164,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = inPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Inflating...', pin.docId)
+      startProcessing('Inflating...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

@@ -424,6 +424,7 @@ const copies = pluginCopies((copy, life) => {
         la2aInputDb.value = db
         pushParam('inputAlignDb', db)
       }, {
+        cache: ['align', sampleRate, channels],
         current: () => !own || state.segments === segments,
         failed: () => { if (alignedFor === key) alignedFor = before },
       })
@@ -697,7 +698,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = la2aPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Applying LA-2A...', pin.docId)
+      startProcessing('Applying LA-2A...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

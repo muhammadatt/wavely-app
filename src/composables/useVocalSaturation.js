@@ -175,7 +175,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = vsPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Saturating...', pin.docId)
+      startProcessing('Saturating...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

@@ -259,7 +259,7 @@ class DenoiseChannel {
     this.olaWin = new Float64Array(size)
     this.outCap = size + 2 * hop
     this.outRing = new Float64Array(this.outCap)
-    this.wpe = null // allocated on first use (~3.7 MB of P per channel)
+    this.wpe = null // allocated on first use (~2 MB of P per channel)
     this.wpeFresh = true // the filter starts over at the next frame
     this.order = null
     this.reset()

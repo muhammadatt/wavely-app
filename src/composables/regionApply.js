@@ -14,8 +14,8 @@ const EDGE_S = 0.05
  * In order:
  *   1. refuse while this file is already processing (one apply at a time: a
  *      second would render from the uncommitted timeline);
- *   2. PIN the document (`pinActiveDocument`) — tabs stay usable while a
- *      render runs, and the editor's defaults follow the active tab;
+ *   2. PIN the document (`pinActiveDocument`) and hand the pin to
+ *      `startProcessing`, which holds the file active until the apply ends;
  *   3. render, from the timeline as it is NOW (read before the first await);
  *   4. compute the new buffer's peak cache;
  *   5. `pin.check()` — refuse, with a toast, if the user switched files or the
@@ -53,7 +53,7 @@ export async function applyToRegion(
   if (editor.editBlockedByProcessing()) return null
 
   const pin = editor.pinActiveDocument(what)
-  editor.startProcessing(busy, pin.docId)
+  editor.startProcessing(busy, pin.docId, pin)
   // The crossfade at each edge reads a few milliseconds just outside the
   // region, which the render itself does not: held from here to the commit.
   const edges = smoothEdges

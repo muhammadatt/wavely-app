@@ -16,6 +16,14 @@ import { processDeEsserBuffer } from './deEsserProcessor.js'
 import { processHFLimiterBuffer } from './hfLimiterProcessor.js'
 import { processPhatassBuffer } from './phatassProcessor.js'
 import { processEventDeEsserBuffer } from './dsp/eventDeEsser.js'
+import { processVoxPressorBuffer } from './voxPressorProcessor.js'
+import { processInflatorBuffer } from './inflatorProcessor.js'
+import { processSoftClipperBuffer } from './softClipperProcessor.js'
+import { processManualEqBuffer } from './eqProcessor.js'
+import { processAirBandBuffer } from './airBandProcessor.js'
+import { processPlosiveBuffer } from './plosiveProcessor.js'
+import { processHumNotchBuffer } from './humNotchProcessor.js'
+import { processDereverbStream } from './dereverbProcessor.js'
 
 /**
  * The kernels a chunk may render, by name. Each takes the same kernel params
@@ -39,6 +47,21 @@ export const CHUNK_RENDERERS = {
   // The De-Esser's EVENT stage: per-sample, no block grid; its memory (the
   // context follower, an event in progress) is well inside the 6 s run-in.
   eventDeEsser: (ch, sr, p) => processEventDeEsserBuffer(ch, sr, p),
+  // The plugins below rendered on one thread until their seams were measured
+  // (exact, or ≤ −144.5 dBFS, on the three materials of chunkStitch.js).
+  voxPressor: (ch, sr, p) => processVoxPressorBuffer(ch, sr, p),
+  inflator: (ch, sr, p) => processInflatorBuffer(ch, sr, p),
+  // ⚠ Only at a fixed ceiling: the adaptive threshold does not settle (applySoftClipperRegion).
+  softClipper: (ch, sr, p) => processSoftClipperBuffer(ch, sr, p),
+  manualEq: (ch, sr, p) => processManualEqBuffer(ch, sr, p),
+  airBand: (ch, sr, p) => processAirBandBuffer(ch, sr, p),
+  plosive: (ch, sr, p) => processPlosiveBuffer(ch, sr, p),
+  humNotch: (ch, sr, p) => processHumNotchBuffer(ch, sr, p),
+  // ⚠ NOT FOR CHUNKS IN TIME: the filter never settles to the continuous
+  // render's samples (dereverbProcessor.js). Here for a CHANNEL of the whole
+  // region on a worker of its own (applyChannelsRegion): each channel has its
+  // own filter, so that is the one-thread render exactly.
+  dereverb: (ch, sr, p) => processDereverbStream(ch, sr, p),
 }
 
 /**

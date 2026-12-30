@@ -79,6 +79,40 @@ function sources(dir) {
   })
 }
 
+test('a pinned apply holds its file active until it ends; an unpinned job does not', () => {
+  const editor = useEditorState()
+  const { docId: a } = editor.createDocument('hold-a.wav', fakeBuffer())
+  const { docId: b } = editor.createDocument('hold-b.wav', fakeBuffer())
+  editor.setActiveDocument(a)
+  const pin = editor.pinActiveDocument('VoxPressor')
+  editor.startProcessing('Applying...', pin.docId, pin)
+  // A switch is refused, and so is a new file taking over as the active one:
+  // either would make the apply refuse to commit when it finishes.
+  assert.equal(editor.setActiveDocument(b), false)
+  const { docId: c } = editor.createDocument('hold-c.wav', fakeBuffer())
+  assert.equal(editor.appState.activeDocumentId, a)
+  assert.ok(editor.getDocument(c), 'the new file is open, behind the held one')
+  pin.check()
+  editor.endProcessing(pin.docId)
+  assert.equal(editor.setActiveDocument(b), true)
+
+  // A job that names its document throughout (server mastering) holds nothing.
+  editor.startProcessing('Mastering...', b)
+  assert.equal(editor.setActiveDocument(a), true)
+  editor.endProcessing(b)
+})
+
+test('every pinned apply hands its pin to startProcessing', () => {
+  for (const file of sources('src/composables')) {
+    const text = readFileSync(join(ROOT, file), 'utf8')
+    text.split('\n').forEach((line, i) => {
+      if (!/\bstartProcessing\(/.test(line) || /^\s*(\*|\/\/)/.test(line) || /function startProcessing\b/.test(line)) return
+      if (/pin\.docId\)/.test(line)) assert.fail(`${file}:${i + 1} starts a pinned apply without holding its file (pass the pin)`)
+    })
+  }
+})
+
+
 test('no apply commits or clears status through the active-document default', () => {
   const offenders = []
   for (const f of sources('src')) {

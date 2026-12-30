@@ -23,6 +23,7 @@ import { renderLoudnessNormalize } from '../audio/dsp/loudnessNormalize.js'
 import { measureTopLossDb, autoAirDb } from '../audio/deEsserAutoAir.js'
 import { measureWarmthReadout, measureWarmthBandsSampled } from '../audio/phatassWarmthReadout.js'
 import { renderChunk } from '../audio/chunkRender.js'
+import { voxExactChunkPeakDb } from '../audio/voxPressorExactStream.js'
 import { measureTapeMakeup } from '../audio/phatassTapeMakeup.js'
 import { measureOutputMakeup } from '../audio/phatassOutputMakeup.js'
 import { fadeRegionChannels } from '../audio/dsp/fade.js'
@@ -146,6 +147,14 @@ self.onmessage = function (e) {
     case 'voxPressorExact':
       try {
         postDone({ solved: measureVoxPressorExact(channelData, sampleRate, params.solved, params.sourcePeakDb) })
+      } catch (err) {
+        postReply({ type: 'error', message: err.message })
+      }
+      break
+    case 'voxExactChunk':
+      // One chunk of a parallel exact pass (voxPressorExactStream.js).
+      try {
+        postDone({ peakDb: voxExactChunkPeakDb(channelData, sampleRate, params) })
       } catch (err) {
         postReply({ type: 'error', message: err.message })
       }

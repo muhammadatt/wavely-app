@@ -47,6 +47,8 @@ import { createSourceStore } from '../platform/sourceStore.js'
 import { hotWindows } from '../audio/hotWindows.js'
 import { holdRegionAudio, setAfterLongRead } from '../audio/regionAudio.js'
 import { setSourceStore, sourceInfo, holdChunks, setLostAudioHandler } from '../audio/sources.js'
+import { setSourcePeakLookup } from '../audio/analysisWindow.js'
+import { setApplyProgressListener } from '../audio/applyProgress.js'
 import { createResidency } from '../platform/residency.js'
 import { importStreamed, rewriteLostChunks } from '../audio/import/importFile.js'
 import { decodeAudioFile } from '../audio/loader.js'
@@ -76,7 +78,7 @@ const UNDO_STACK_CAP = 50
 const DOC_FIELDS = new Set([
   'segments', 'selection', 'playhead', 'isPlaying', 'isLooping',
   'currentFile', 'selectedPreset', 'selectedOutputProfile', 'processingReport',
-  'isProcessing', 'processingMessage', 'processingStage', 'processingProgress',
+  'isProcessing', 'heldBy', 'processingMessage', 'processingStage', 'processingProgress',
   'undoCount', 'redoCount', 'status', 'name',
   'revision', 'savedRevision', 'markers',
 ])
@@ -98,6 +100,7 @@ const DOC_FIELD_FALLBACKS = {
   selectedOutputProfile: 'podcast',
   processingReport: null,
   isProcessing: false,
+  heldBy: null,
   processingMessage: '',
   processingStage: '',
   processingProgress: 0,
@@ -163,6 +166,15 @@ const chunkFramesOverride = globalThis.__wavelyTestChunkFrames ?? devChunkFrames
 const bufferStore = createSourceStore({ hotOnPut: true, ...(chunkFramesOverride > 0 ? { chunkFrames: chunkFramesOverride } : {}) })
 // Segments name their audio by id; every reader resolves it here (audio/sources.js).
 setSourceStore(bufferStore)
+// A region's peak is read from these where a source has one (analysisWindow.js).
+setSourcePeakLookup(id => peakCaches.get(id) ?? null)
+// A long render says how far it has got (audio/applyProgress.js). One file
+// renders at a time in practice; the bar never runs backwards.
+setApplyProgressListener((fraction) => {
+  for (const doc of appState.documents) {
+    if (doc.isProcessing && fraction > (doc.processingProgress || 0)) doc.processingProgress = fraction
+  }
+})
 
 // Bumped whenever a buffer moves in or out of memory. Nothing in a segment
 // changes then, so a computed that depends on residency reads this.
@@ -612,6 +624,7 @@ if (import.meta.env?.DEV && typeof window !== 'undefined') {
     store: bufferStore, residency, allSegmentLists, activeSegments: () => activeDocument.value?.segments ?? [],
     isStreamed: id => streamedSources.has(id),
   }))
+  import('../platform/oversamplerBench.js').then(m => m.installOversamplerBench())
 }
 
 /**
@@ -1004,6 +1017,7 @@ export function useEditorState() {
       selectedOutputProfile: lastOutputProfile,
       processingReport: null,
       isProcessing: false,
+      heldBy: null,
       processingMessage: '',
       processingStage: '',
       processingProgress: 0,
@@ -1187,6 +1201,14 @@ export function useEditorState() {
   function setActiveDocument(docId) {
     if (appState.activeDocumentId === docId) return true
     if (!appState.documents.some(d => d.id === docId)) return false
+    // An apply that reads the active file as it renders holds it active until
+    // it ends (startProcessing's `pin`). It used to run to the end — minutes on
+    // a long file — and then refuse to commit because the file had changed.
+    const held = appState.documents.find(d => d.isProcessing && d.heldBy)
+    if (held) {
+      showToast(`${held.heldBy} is still working on ${held.name}. You can switch files when it finishes.`, 5000, { tone: 'warn' })
+      return false
+    }
     activateDocument(docId)
     return true
   }
@@ -2080,8 +2102,9 @@ export function useEditorState() {
 
   // ── Processing (per document) ──────────────────────────────────────────────
   /**
-   * Pin an apply to the document that is active now. File tabs stay usable
-   * while it renders, and `state` follows the active tab, so a job that read
+   * Pin an apply to the document that is active now. Handed to
+   * `startProcessing`, the pin holds that file active until the apply ends.
+   * Without that, `state` follows the active tab, so a job that read
    * `state` after an await would read the OTHER file and the default docId
    * would commit into it. Pass `docId` to the processing and commit calls, and
    * call `check()` after the last await before committing: it throws a
@@ -2106,6 +2129,7 @@ export function useEditorState() {
     const revision = activeDocument.value?.revision
     return {
       docId,
+      what,
       // Taken now, before the render: replaceRegion records it so Undo puts
       // back the selection the apply ran on, not whatever is selected when it
       // commits.
@@ -2117,10 +2141,19 @@ export function useEditorState() {
     }
   }
 
-  function startProcessing(message, docId = appState.activeDocumentId) {
+  /**
+   * @param {object} [pin]  the apply's `pinActiveDocument` result. Passing it
+   *   HOLDS THE FILE ACTIVE until `endProcessing`: such an apply refuses to
+   *   commit after any file switch (`pin.check()`), so the switch is refused
+   *   up front instead (`setActiveDocument`). A job that names its document
+   *   throughout and never checks (server mastering) passes none, and the
+   *   user may switch away from it.
+   */
+  function startProcessing(message, docId = appState.activeDocumentId, pin = null) {
     const doc = getDocument(docId)
     if (!doc) return
     doc.isProcessing = true
+    doc.heldBy = pin?.what ?? null
     residency.syncHot()
     doc.status = 'processing'
     doc.processingMessage = message
@@ -2142,6 +2175,7 @@ export function useEditorState() {
     const doc = getDocument(docId)
     if (!doc) return
     doc.isProcessing = false
+    doc.heldBy = null
     residency.refresh()
     doc.status = 'ready'
     doc.processingMessage = ''

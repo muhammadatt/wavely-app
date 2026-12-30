@@ -2,6 +2,6 @@
 import { serveImport } from '../audio/import/importServer.js'
 
 serveImport(self, {
-  // A worker of this worker's: half the channels are resampled there.
+  // Workers of this worker's: the resampling is shared out among them.
   createResampleWorker: () => new Worker(new URL('./resampleWorker.js', import.meta.url), { type: 'module' }),
 })
