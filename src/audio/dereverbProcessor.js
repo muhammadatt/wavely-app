@@ -281,25 +281,34 @@ export class DereverbKernel {
 }
 
 /**
- * One-shot offline convenience: a whole buffer through a fresh kernel, the
- * latency trimmed. For tests and scripts; the app renders through the worklet.
+ * A whole buffer through a fresh kernel: the raw stream, DEREVERB_LATENCY_SAMPLES
+ * late and as long as the input (what the worklet node gives; chunkRender.js).
  */
-export function processDereverbBuffer(channelData, sampleRate, params = {}, block = 128) {
+export function processDereverbStream(channelData, sampleRate, params = {}, block = 128) {
   const kernel = new DereverbKernel(sampleRate, channelData.length)
   kernel.setParams(params)
-  const L = DEREVERB_LATENCY_SAMPLES
-  const n = channelData[0].length
-  const total = n + L
-  const inp = channelData.map((c) => { const x = new Float32Array(total); x.set(c); return x })
+  const total = channelData[0].length
   const out = channelData.map(() => new Float32Array(total))
   for (let off = 0; off < total; off += block) {
     const len = Math.min(block, total - off)
     kernel.process(
-      inp.map(c => c.subarray(off, off + len)),
+      channelData.map(c => c.subarray(off, off + len)),
       out.map(c => c.subarray(off, off + len)),
       len,
     )
   }
+  return { channelData: out }
+}
+
+/**
+ * One-shot offline convenience: a whole buffer through a fresh kernel, the
+ * latency trimmed. For tests and scripts; the app renders through the worklet.
+ */
+export function processDereverbBuffer(channelData, sampleRate, params = {}, block = 128) {
+  const L = DEREVERB_LATENCY_SAMPLES
+  const n = channelData[0].length
+  const inp = channelData.map((c) => { const x = new Float32Array(n + L); x.set(c); return x })
+  const out = processDereverbStream(inp, sampleRate, params, block).channelData
   return { channelData: out.map(c => c.slice(L, L + n)) }
 }
 

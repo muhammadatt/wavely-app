@@ -18,6 +18,8 @@ import { RESONANCE_DEFAULTS, RESONANCE_FRAME_SIZE, resonanceHopSamples, toKernel
 import { ResonanceKernel } from '../../src/audio/resonanceProcessor.js'
 import { HF_RESO_FRAME_SIZE } from '../../src/audio/deEsserResoStage.js'
 import { MATERIALS, PLUGINS, SEAM_FLOOR_DBFS, seamDbfs } from './chunkStitch.js'
+import { SOFT_CLIPPER_DEFAULTS, toKernelParams as toSoftClipperKernelParams } from '../../src/audio/effects/softClipperParams.js'
+import { softClipperLatencySamples } from '../../src/audio/softClipperProcessor.js'
 
 const SR = 44100
 
@@ -80,6 +82,15 @@ test('⚠ Reso Soothe cut on the render-block grid alone does NOT stitch — the
   }
   const got = seamDbfs(mat, reso, { runInS: CHUNK_RUN_IN_S + 0.01 })
   assert.ok(got > -60, `off the hop grid the chunks should disagree audibly; got ${got.toFixed(1)} dBFS`)
+})
+
+test('⚠ Soft Clipper on its adaptive threshold does NOT stitch — it is chunked only at a fixed ceiling', slow, () => {
+  const mat = MATERIALS.bursts()
+  const kernelParams = toSoftClipperKernelParams({ ...SOFT_CLIPPER_DEFAULTS, thresholdMode: 'adaptive' })
+  const got = seamDbfs(mat, {
+    stages: [{ renderer: 'softClipper', kernelParams }], latency: softClipperLatencySamples(kernelParams, SR), preRollS: 0,
+  })
+  assert.ok(got > -60, `adaptive chunks should disagree audibly; got ${got.toFixed(1)} dBFS`)
 })
 
 // RETIRED: "Reso Soothe's memory needs the long run-in even on this material"

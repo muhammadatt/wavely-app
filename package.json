@@ -78,7 +78,9 @@
     "la2a:curve": "node scripts/la2a-curve-bench.mjs",
     "la2a:curve:selftest": "node scripts/la2a-curve-bench.mjs --selftest",
     "invite:check": "node scripts/invite-link-check.mjs",
-    "jobs:check": "node scripts/server-jobs-check.mjs"
+    "jobs:check": "node scripts/server-jobs-check.mjs",
+    "wasm:wpe": "node scripts/build-wpe-wasm.mjs",
+    "wasm:halfband": "node scripts/build-halfband-wasm.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",
@@ -92,6 +94,7 @@
     "fake-indexeddb": "^6.2.8",
     "playwright": "^1.62.1",
     "tailwindcss": "^4.2.2",
-    "vite": "^8.0.1"
+    "vite": "^8.0.1",
+    "wabt": "^1.0.39"
   }
 }

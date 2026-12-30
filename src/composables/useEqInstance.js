@@ -288,7 +288,7 @@ export function createEqInstance({
       if (wasPreviewing) togglePreview()
       clearSolo()
 
-      startProcessing(`Applying ${label}...`, pin.docId)
+      startProcessing(`Applying ${label}...`, pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

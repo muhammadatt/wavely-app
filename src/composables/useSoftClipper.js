@@ -675,7 +675,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = clipperPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Applying Soft Clipper...', pin.docId)
+      startProcessing('Applying Soft Clipper...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

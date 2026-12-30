@@ -123,6 +123,7 @@ const copies = pluginCopies((copy, life) => {
         plParams.voiceLevelDb = gated
         pushParam('voiceLevelDb', gated)
       }, {
+        cache: ['align', sampleRate, channels],
         current: () => !own || state.segments === segments,
         failed: () => { if (levelMeasuredFor === key) levelMeasuredFor = null },
       })

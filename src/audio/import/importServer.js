@@ -2,7 +2,7 @@
  * The decoding end of a streamed import, as a message protocol. In the app it
  * runs in workers/importWorker.js; tests run it in-process.
  *
- *   → { type: 'start', file, kind, targetRate, chunkFrames, resampleThreads? }   1 = no second resampling thread
+ *   → { type: 'start', file, kind, targetRate, chunkFrames, resampleThreads? }   resampling workers; 1 = none
  *   ← { type: 'info', sampleRate, channels, frames }       the file's own, once opened
  *   ← { type: 'chunk', index, channels }  (transferred)    one store chunk; then waits for
  *   → { type: 'ack' }                                      before decoding on
@@ -18,7 +18,7 @@
  *
  * @param {{ postMessage(msg: object, transfer?: Transferable[]): void, onmessage: Function|null }} scope
  * @param {object} [env]  passed to the decoders (tests: a stand-in AudioDecoder);
- *   `env.createResampleWorker` starts the second resampling thread (resampleHelper.js)
+ *   `env.createResampleWorker` starts a resampling worker (resamplePool.js)
  */
 import { fileReader } from './byteReader.js'
 import { importChunks, openStream } from './streamImport.js'
@@ -41,6 +41,7 @@ export function serveImport(scope, env = undefined) {
         chunkFrames: msg.chunkFrames,
         signal,
         createResampleWorker: msg.resampleThreads === 1 ? null : env?.createResampleWorker ?? null,
+        resampleThreads: msg.resampleThreads ?? 2,
         onProgress: fraction => scope.postMessage({ type: 'progress', fraction }),
         onChunk: ({ index, channels }) => new Promise((resolve) => {
           acked = resolve

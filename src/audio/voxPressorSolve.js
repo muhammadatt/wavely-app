@@ -569,9 +569,16 @@ export function measureVoxPressorGuides(channels, sampleRate, p = {}) {
   if (!up) {
     const bKey = bodyKey(channels, sampleRate, p, hash)
     up = C.body?.key === bKey ? C.body.value : null
+  }
+  if (!up) {
+    // No measurement to borrow from: the guides run on workers of their own,
+    // beside the measurement (processing.js), so they render the Peaks stage
+    // themselves — and nothing after it, which neither search reads.
+    const lKey = upstreamKey(channels, sampleRate, p, hash, BODY_GUIDE_SKIP)
+    up = C.lean?.key === lKey ? C.lean.value : null
     if (!up) {
-      up = measureThroughBody(channels, sampleRate, p)
-      C.body = { key: bKey, value: up }
+      up = measureThroughBody(channels, sampleRate, p, { until: 'peaks' })
+      C.lean = { key: lKey, value: up }
     }
   }
   if (up.silent) return res
@@ -641,7 +648,7 @@ function cachesFor(owner) {
   const id = owner ?? ''
   let C = cacheSets.get(id)
   if (C) cacheSets.delete(id)
-  else C = { upstream: null, parallel: null, body: null, guide: null, bodyGuide: null, profile: null }
+  else C = { upstream: null, parallel: null, body: null, lean: null, guide: null, bodyGuide: null, profile: null }
   cacheSets.set(id, C)
   while (cacheSets.size > MAX_CACHE_OWNERS) cacheSets.delete(cacheSets.keys().next().value)
   return C
@@ -666,9 +673,28 @@ export function clearVoxPressorMeasureCache() {
  */
 const GUIDE_SKIP = new Set(['peaksAlignDb', 'peaksOn', 'peaksMakeupDb', 'peaksCeilingDb', 'peaksRestoreDb'])
 function guideKey(channels, sampleRate, p, up, hash) {
-  const params = { align: p.bodyAlignDb, range: p.peaksGuideRangeDb, corner: up.out.cornerHz, f0: up.out.voiceF0Hz }
+  return `${sampleRate}|${channels.length}|${channels[0]?.length ?? 0}|${hash}|${peaksGuideParamsKey(p, up.out.cornerHz, up.out.voiceF0Hz)}`
+}
+
+/**
+ * The params a Peaks guide depends on, as a string — the panel keys its own
+ * request on it (with the region), so a knob move that cannot change the guide
+ * asks for nothing.
+ */
+export function peaksGuideParamsKey(p, cornerHz = p.cornerHz ?? null, voiceF0Hz = p.voiceF0Hz ?? null) {
+  const params = { align: p.bodyAlignDb, range: p.peaksGuideRangeDb, corner: cornerHz, f0: voiceF0Hz }
   for (const k of Object.keys(p).sort()) if (k.startsWith('peaks') && !GUIDE_SKIP.has(k) && k !== 'peaksGuideRangeDb') params[k] = p[k]
-  return `${sampleRate}|${channels.length}|${channels[0]?.length ?? 0}|${hash}|${JSON.stringify(params)}`
+  return JSON.stringify(params)
+}
+
+/** The same for the Body guide: everything Body hears but its own knob. */
+export function bodyGuideParamsKey(p) {
+  const params = {}
+  for (const k of Object.keys(p).sort()) {
+    if (k.startsWith('parallel') || NOT_UPSTREAM.has(k) || BODY_GUIDE_SKIP.has(k)) continue
+    params[k] = p[k]
+  }
+  return `${JSON.stringify(params)}|${JSON.stringify(p.bodyGuidePrRange)}`
 }
 
 /**
@@ -743,7 +769,7 @@ function measureUpstream(channels, sampleRate, p, hash, C) {
 }
 
 /** Peaks → Body: their readouts, makeups, restores and Body's output. Never mutated by the caller. */
-function measureThroughBody(channels, sampleRate, p) {
+function measureThroughBody(channels, sampleRate, p, { until = 'body' } = {}) {
   // The corner and median F0 arrive RESOLVED (`withVoiceProfile`, which every
   // entry point runs first): passed in by the caller, or measured once there.
   const cornerHz = p.cornerHz ?? null
@@ -793,7 +819,7 @@ function measureThroughBody(channels, sampleRate, p) {
     if (Number.isFinite(p.peaksAlignDb) && Number.isFinite(p.bodyAlignDb)) {
       peaksSample = { driveDb: p.peaksAlignDb - p.bodyAlignDb, peaksDb: r.peaksDb, bodyDb: r.bodyDb }
     }
-    out.peaksRippleDb = peaksRippleDb(channels, sampleRate, base)
+    if (until !== 'peaks') out.peaksRippleDb = peaksRippleDb(channels, sampleRate, base)
     const gainDb = percentileMakeupDb(channels, raw)
     const st = peaksStage(raw, gainDb, ceilingDb, sampleRate)
     out.peaksRestoreDb = st.restoreDb
@@ -808,7 +834,7 @@ function measureThroughBody(channels, sampleRate, p) {
   // rendered alone (Peaks bypassed) it has to be passed that way.
   const bodyAlignDb = bodyAlignFor(p, out.peaksMakeupDb)
   let bodySample = null
-  if (p.bodyOn) {
+  if (p.bodyOn && until !== 'peaks') {
     const midRef = referenceBlocks(afterPeaks, sampleRate)
     /**
      * The LA-2A stage's own makeup (its Gain, before the valve — so the plan

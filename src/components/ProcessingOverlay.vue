@@ -43,7 +43,7 @@ const { state } = useEditorState()
       </div>
 
       <div class="mt-4 text-[11px] font-semibold text-[rgba(255,255,255,.3)]">
-        You can switch to another file while this runs
+        {{ state.heldBy ? 'Other files open again when this finishes' : 'You can switch to another file while this runs' }}
       </div>
     </div>
   </div>

@@ -278,6 +278,7 @@ const copies = pluginCopies((copy, life) => {
         schepsInputAlignDb.value = db
         pushParam('inputAlignDb', db)
       }, {
+        cache: ['align', sampleRate, channels],
         current: () => !own || state.segments === segments,
         failed: () => { if (alignedFor === key) alignedFor = before },
       })
@@ -462,7 +463,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = schepsPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Applying Scheps Parallel...', pin.docId)
+      startProcessing('Applying Scheps Parallel...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

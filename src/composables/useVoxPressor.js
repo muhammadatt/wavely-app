@@ -1,3 +1,4 @@
+import { reportApplyProgress, setApplyProgressSpan } from '../audio/applyProgress.js'
 import { whenRegionSteps } from '../audio/regionAudio.js'
 import { computed, ref, watch } from 'vue'
 import { useEditorState, DocumentSwitchedError } from './useEditorState.js'
@@ -6,7 +7,7 @@ import { registerChainPlugin } from './usePluginChain.js'
 import { useEntitlements } from './useEntitlements.js'
 import { pluginCopies, effectForCopy, idForCopy } from './pluginCopies.js'
 import {
-  applyVoxPressorRegion, computeVoxPressorMeasure, computeVoxPressorGuides, computeVoxPressorExact, computePeakCache,
+  applyVoxPressorRegion, computeVoxPressorMeasure, computeVoxPressorGuide, computeVoxPressorExact, computePeakCache,
   computeVoiceProfileSampled,
 } from '../audio/processing.js'
 import { analysedWholeRegion, regionAlignSteps } from '../audio/analysisWindow.js'
@@ -16,6 +17,7 @@ import { createMeasureThrottle } from './measureThrottle.js'
 import {
   toKernelParams, VOX_MEASURED_KEYS, peaksGuideRangeDb, peaksGuideKnobs, bodyGuidePrRange, bodyGuideKnobs,
 } from '../audio/effects/voxPressorParams.js'
+import { peaksGuideParamsKey, bodyGuideParamsKey } from '../audio/voxPressorSolve.js'
 import { getEffectChain } from '../audio/effectChain.js'
 import { voxPressorEffect as soloEffect, VOX_DEFAULTS } from '../audio/effects/voxPressor.js'
 import { snapshotLevels } from '../audio/effects/levelTap.js'
@@ -37,6 +39,13 @@ const BODY_PASS_KEYS = [
 
 /** Superseded measurements an Apply retries before it gives up. */
 const APPLY_SOLVE_ATTEMPTS = 3
+
+/**
+ * The share of the apply's progress bar the whole-region measurement takes
+ * (its two passes run the Peaks and Body stages over the file; the render runs
+ * everything). Reasoned from the stages each runs, not timed.
+ */
+const EXACT_PASS_SHARE = 0.35
 
 const copies = pluginCopies((copy, life) => {
   const effect = effectForCopy(soloEffect, copy)
@@ -87,6 +96,8 @@ const copies = pluginCopies((copy, life) => {
   /** The file's alignment (whole file, gated RMS), and which timeline it is for. */
   const voxAlignDb = ref(VOX_DEFAULTS.alignDb)
   let alignedFor = null
+  /** The alignment being read from disk, `{ key, promise }`, while it is in flight. */
+  let aligning = null
 
   /**
    * Everything `measureVoxPressor` measured. The kernel values ride in
@@ -156,6 +167,8 @@ const copies = pluginCopies((copy, life) => {
    * because a measurement started since, which during a drag was always.
    */
   let guideSeq = 0
+  // What each ring was last asked for (region + the params it depends on).
+  const guideAsked = { peaks: null, body: null }
   /** The region the last full measurement was of (the two-pass rule in `solve`). */
   let measuredRegion = null
   /** The Parallel compressor the last measured `parallelMakeupDb` belongs to (its warm start). */
@@ -297,7 +310,11 @@ const copies = pluginCopies((copy, life) => {
      */
     function ensureAlignment(segments) {
       const key = timelineKey(segments)
-      if (alignedFor === key && segments === state.segments) return
+      // ⚠ WHILE IT IS STILL BEING READ, THE SAME PROMISE: a caller that awaits
+      // (the measurement, an apply) must wait for it. Returning nothing here
+      // let the first measurement of a file on disk run unaligned — stages
+      // bypassed, no guide rings — and nothing measured again when it landed.
+      if (alignedFor === key && segments === state.segments) return aligning?.key === key ? aligning.promise : undefined
       const end = timelineEnd(segments)
       if (!(end > 0)) return
       const { sampleRate, channels } = state.currentFile
@@ -307,13 +324,20 @@ const copies = pluginCopies((copy, life) => {
       alignedFor = key
       // Done at once when the file's audio is in memory; otherwise a promise,
       // which an apply awaits and a preview lets land when it lands.
-      return whenRegionSteps(segments, 0, end, () => regionAlignSteps(segments, 0, end, sampleRate, channels), (db) => {
+      const pending = whenRegionSteps(segments, 0, end, () => regionAlignSteps(segments, 0, end, sampleRate, channels), (db) => {
         voxAlignDb.value = db
         pushParam('alignDb', db)
       }, {
+        cache: ['align', sampleRate, channels],
         current: () => !own || state.segments === segments,
         failed: () => { if (alignedFor === key) alignedFor = before },
       })
+      if (pending && own) {
+        const mine = { key, promise: pending }
+        aligning = mine
+        pending.finally(() => { if (aligning === mine) aligning = null })
+      }
+      return pending
     }
 
     /**
@@ -393,6 +417,9 @@ const copies = pluginCopies((copy, life) => {
           kp.peaksGuideRangeDb = peaksGuideRangeDb()
           kp.bodyGuidePrRange = bodyGuidePrRange()
         }
+        // The rings beside the readouts, not after them: each on a worker of
+        // its own (computeVoxPressorGuide), started with the measurement.
+        if (guide) solveGuides(segments, start, end, kp)
         /**
          * TWO PASSES after a Peaks / Body / Speed / De-ess move on a region
          * already measured: Peaks and Body first (~0.9 s on 30 s of
@@ -437,9 +464,6 @@ const copies = pluginCopies((copy, life) => {
           upKey, upKnobs, peaksKey, peaksKnobs: pKnobs,
         }
         solvedFor = key
-        // The rings after the readouts: their own worker call, so a new
-        // region's figures are not held back by the guides' searches.
-        if (guide) solveGuides(segments, start, end, kp)
         return next
       } finally {
         if (seq === solveSeq) voxBusy.value = false
@@ -447,34 +471,40 @@ const copies = pluginCopies((copy, life) => {
     }
 
     /**
-     * The Peaks and Body rings (`measureVoxPressorGuides`), asked right after
-     * a measurement with the same params, so the worker reuses its Peaks →
-     * Body render. Not awaited by `solve`, so it never holds `voxBusy` (the
-     * readouts' "measuring…").
+     * The Peaks and Body rings (`measureVoxPressorGuides`), each asked on a
+     * worker of its own as the measurement starts. Not awaited by `solve`, so
+     * they never hold `voxBusy` (the readouts' "measuring…").
      *
-     * ⚠ KEPT UNLESS A NEWER GUIDE REQUEST EXISTS OR THE REGION MOVED. It was
-     * dropped whenever a measurement had started since — and `solve` returns
-     * before its guides land, so the throttle's next measurement always had:
-     * during a drag the rings never moved and every guide solve was thrown
-     * away. A guide for the knobs of a moment ago is still the latest answer
-     * there is (the Peaks guide does not depend on the Peaks knob at all).
+     * ⚠ ASKED ONLY WHEN WHAT A GUIDE DEPENDS ON HAS CHANGED (its params key and
+     * the region): the Peaks guide is the same at every Peaks knob position,
+     * the Body guide at every Body one, so most knob moves ask for one guide or
+     * none. A guide for the knobs of a moment ago is still shown until the new
+     * one lands.
      */
-    async function solveGuides(segments, start, end, kp) {
-      const gs = ++guideSeq
+    function solveGuides(segments, start, end, kp) {
       const region = `${timelineKey(segments)}|${start}|${end}`
-      let g
-      try {
-        g = await computeVoxPressorGuides(
-          segments, start, end, kp, state.currentFile.sampleRate, state.currentFile.channels,
-        )
-      } catch {
-        return // a guide is advice: the rings keep their last colours
+      const { sampleRate, channels } = state.currentFile
+      const ask = (kind, key, land) => {
+        if (guideAsked[kind] === key) return
+        guideAsked[kind] = key
+        const gs = guideSeq
+        computeVoxPressorGuide(kind, segments, start, end, kp, sampleRate, channels).then((g) => {
+          const now = previewRegion()
+          if (gs !== guideSeq || guideAsked[kind] !== key) return
+          if (!now || `${timelineKey(state.segments)}|${now.start}|${now.end}` !== region) { guideAsked[kind] = null; return }
+          land(g)
+        }).catch(() => {
+          // A guide is advice: the ring keeps its last colours. Asked again at the next measurement.
+          if (guideAsked[kind] === key) guideAsked[kind] = null
+        })
       }
-      const now = previewRegion()
-      if (gs !== guideSeq || !now || `${timelineKey(state.segments)}|${now.start}|${now.end}` !== region) return
-      voxPeaksGuide.value = peaksGuideKnobs(g.peaksGuide)
-      voxBodyGuide.value = bodyGuideKnobs(g.bodyGuide)
-      followGuide()
+      ask('peaks', `${region}|${peaksGuideParamsKey(kp)}`, (g) => {
+        voxPeaksGuide.value = peaksGuideKnobs(g.peaksGuide)
+        followGuide()
+      })
+      ask('body', `${region}|${bodyGuideParamsKey(kp)}`, (g) => {
+        voxBodyGuide.value = bodyGuideKnobs(g.bodyGuide)
+      })
     }
 
     /**
@@ -680,6 +710,8 @@ const copies = pluginCopies((copy, life) => {
         const exact = await computeVoxPressorExact(
           segments, start, end, toKernelParams(params()),
           state.currentFile.sampleRate, state.currentFile.channels,
+          // The whole-region passes are the first part of the bar (apply()).
+          { onProgress: reportApplyProgress },
         )
         for (const k of MEASURED) if (k in exact) measured[k] = exact[k]
         if (segments === state.segments) {
@@ -703,11 +735,19 @@ const copies = pluginCopies((copy, life) => {
       const { start, end } = state.selection
       const pin = pinActiveDocument('VoxPressor')
       const wasPreviewing = voxPreview.value
-      startProcessing('Applying VoxPressor...', pin.docId)
+      const segments = state.segments
+      startProcessing('Applying VoxPressor...', pin.docId, pin)
       try {
-        const params = await prepareApply(state.segments, start, end)
+        // The bar: the whole-region measurement first, then the render.
+        setApplyProgressSpan(0, EXACT_PASS_SHARE)
+        const params = await prepareApply(segments, start, end)
+        setApplyProgressSpan(EXACT_PASS_SHARE, 1 - EXACT_PASS_SHARE)
+        // ⚠ BEFORE THE RENDER, NOT ONLY AFTER IT: `state` follows the active
+        // tab, so after a switch during the measurement the render would read
+        // the OTHER file — and a long one ran for minutes before it was refused.
+        pin.check()
         if (wasPreviewing) togglePreview()
-        const buffer = await renderRegion(state.segments, start, end, params)
+        const buffer = await renderRegion(segments, start, end, params)
         pin.check()
         const bufferId = replaceRegion(start, end, buffer, 'VoxPressor', pin.docId, pin.selection)
         setPeakCache(bufferId, await computePeakCache(buffer, 256))
@@ -720,6 +760,7 @@ const copies = pluginCopies((copy, life) => {
         if (wasPreviewing && !voxPreview.value) togglePreview()
         return false
       } finally {
+        setApplyProgressSpan()
         endProcessing(pin.docId)
       }
     }

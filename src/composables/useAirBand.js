@@ -137,7 +137,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = airBandPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Applying AirBoost...', pin.docId)
+      startProcessing('Applying AirBoost...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

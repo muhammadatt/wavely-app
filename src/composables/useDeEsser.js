@@ -280,6 +280,7 @@ const copies = pluginCopies((copy, life) => {
         pushParam('levelOffset', hfLevelOffset.value)
         scheduleAutoAir()
       }, {
+        cache: ['align', sampleRate, channels],
         current: () => !own || state.segments === segments,
         failed: () => { if (levelMeasuredFor === key) levelMeasuredFor = null },
       })
@@ -581,7 +582,7 @@ const copies = pluginCopies((copy, life) => {
       if (wasPreviewing) togglePreview()
       await prepareApply()
 
-      startProcessing('Applying Satin De-Esser...', pin.docId)
+      startProcessing('Applying Satin De-Esser...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

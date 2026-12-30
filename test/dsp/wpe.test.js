@@ -4,6 +4,9 @@ import { slow } from '../slow.js'
 import { readFileSync } from 'node:fs'
 import { istftBins, stftBins, wpeBin, wpeBins, wpeChannel, WPE_STRENGTHS } from '../../src/audio/dsp/wpe.js'
 import { rfftBinCount } from '../../src/audio/dsp/fft.js'
+import { OnlineWpe, wpeUsesWasm } from '../../src/audio/dsp/wpeOnline.js'
+import { WPE_UPDATE_WASM } from '../../src/audio/dsp/wpeUpdateWasm.js'
+import { OnlineWpeReference } from '../helpers/wpeOnlineReference.js'
 import {
   DereverbKernel, DEREVERB_LATENCY_SAMPLES, DEREVERB_PREROLL_S, processDereverbBuffer,
 } from '../../src/audio/dereverbProcessor.js'
@@ -236,32 +239,77 @@ test('with the apply pre-roll, a mid-file render removes as much tail as continu
  * ⚠ The RLS update keeps P Hermitian only in exact arithmetic. Rounding left
  * an anti-Hermitian part that the 1/α multiplied every frame (×5.6 per 2 s),
  * and ~35 s into the owner's echo clip P lost its positive definiteness and
- * the output blew up (+450 dB by 95 s). P is now updated on its upper
- * triangle and mirrored, so it is Hermitian EXACTLY — checked here directly,
- * since the blow-up itself takes a minute of audio to show.
+ * the output blew up (+450 dB by 95 s). Only P's upper triangle is stored
+ * (the lower is read as its conjugate), so it is Hermitian by construction;
+ * what is left to check is that its diagonal stays real and positive.
  */
-test('P stays exactly Hermitian, so the filter cannot wind itself up', () => {
+test('P stays Hermitian with a positive diagonal, so the filter cannot wind itself up', () => {
   const { wet } = roomScene(2)
   const k = new DereverbKernel(SR, 1)
   const y = new Float32Array(128)
   for (let o = 0; o + 128 <= wet.length; o += 128) k.process([wet.subarray(o, o + 128)], [y], 128)
   const w = k.channels[0].wpe
   const K = w.K
-  let asym = 0
+  assert.equal(w.p.length, w.F * K * (K + 1), 'P holds more than its upper triangle')
+  let imag = 0
   let minDiag = Infinity
   for (let f = 0; f < w.F; f++) {
-    const b = f * K * K
+    let o = f * w.T * 2
     for (let i = 0; i < K; i++) {
-      minDiag = Math.min(minDiag, w.pRe[b + i * K + i])
-      asym = Math.max(asym, Math.abs(w.pIm[b + i * K + i]))
-      for (let j = i + 1; j < K; j++) {
-        asym = Math.max(asym, Math.abs(w.pRe[b + i * K + j] - w.pRe[b + j * K + i]))
-        asym = Math.max(asym, Math.abs(w.pIm[b + i * K + j] + w.pIm[b + j * K + i]))
-      }
+      minDiag = Math.min(minDiag, w.p[o])
+      imag = Math.max(imag, Math.abs(w.p[o + 1]))
+      o += (K - i) * 2
     }
   }
-  assert.equal(asym, 0)
+  assert.equal(imag, 0)
   assert.ok(minDiag > 0, `a diagonal of P went to ${minDiag}`)
+})
+
+/**
+ * The filter was rewritten for speed in December 2026 (packed P, interleaved
+ * complex values, the update in WebAssembly SIMD). Neither step may change a
+ * bit: the reference is the loop as it shipped before (test/helpers).
+ */
+test('the packed filter, in JS and in WebAssembly, gives the reference filter\'s bits', () => {
+  assert.ok(wpeUsesWasm(), 'no WebAssembly SIMD here: the wasm path is untested')
+  const F = 257
+  const r = rng(11)
+  const make = () => [
+    new OnlineWpeReference(F),
+    new OnlineWpe(F, { wasm: false }),
+    new OnlineWpe(F),
+  ]
+  const filters = make()
+  assert.equal(filters[1].wasmUpdate, null)
+  assert.ok(filters[2].wasmUpdate)
+  const order = Int32Array.from({ length: F }, (_, i) => (i * 7) % F)
+  for (let t = 0; t < 160; t++) {
+    // Speech-like: a level that comes and goes, a few silent frames (not
+    // learned from), a loud burst (the wind-up and quiet-bin branches).
+    const level = t % 40 < 3 ? 0 : t === 90 ? 30 : 0.2 + Math.abs(Math.sin(t / 7))
+    const re = Float64Array.from({ length: F }, (_, f) => level * r() / (1 + f / 20))
+    const im = Float64Array.from({ length: F }, (_, f) => level * r() / (1 + f / 20))
+    const outs = filters.map((w) => {
+      const a = re.slice()
+      const b = im.slice()
+      w.beginFrame(a, b, t % 17 !== 5)
+      w.processBins(a, b, 0, 100, order)
+      w.processBins(a, b, 100, F, order)
+      w.endFrame()
+      return [a, b]
+    })
+    for (let v = 1; v < outs.length; v++) {
+      assert.deepEqual(outs[v][0], outs[0][0], `frame ${t}, filter ${v}: real parts differ`)
+      assert.deepEqual(outs[v][1], outs[0][1], `frame ${t}, filter ${v}: imaginary parts differ`)
+    }
+  }
+  assert.deepEqual(filters[2].g, filters[1].g)
+  assert.deepEqual(filters[2].p, filters[1].p)
+})
+
+test('wpeUpdateWasm.js is wpeUpdate.wat, assembled', async () => {
+  const { assembleWpeUpdate } = await import('../../scripts/build-wpe-wasm.mjs')
+  assert.deepEqual(Array.from(await assembleWpeUpdate()), Array.from(WPE_UPDATE_WASM), 'run npm run wasm:wpe')
 })
 
 /**

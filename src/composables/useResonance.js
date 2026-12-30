@@ -509,7 +509,7 @@ const copies = pluginCopies((copy, life) => {
       const wasPreviewing = resPreview.value
       if (wasPreviewing) togglePreview()
 
-      startProcessing('Suppressing resonances...', pin.docId)
+      startProcessing('Suppressing resonances...', pin.docId, pin)
       try {
         const buffer = await renderRegion(state.segments, start, end)
         pin.check()

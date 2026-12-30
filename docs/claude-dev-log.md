@@ -7971,3 +7971,150 @@ Four findings, all real, all fixed:
 **What shipped.** A VOICE lamp under Release: `releaseFloorS = 16 / F0` (VoxPressor's `PEAKS_AUTO_RELEASE_CYCLES`; 179 ms here, between dials 3 and 4, −28 to −32 dB median), clamped to the dial's travel, dial 4 when no pitch is measured. The kernel runs `max(dial time, floor)` on the base constant, so the depth schedule and tail scale from it as from a slower dial. A floor, not an AUTO release: an AUTO that lets go when the knob is touched would let go exactly when a user reaches for dial 7 — the moment the protection is needed. Presets carry it (absent = off); Parallel Thickener and All Buttons In store it off. The 16 cycles are VoxPressor's, NOT auditioned on this plugin.
 
 **Then made an AUTO release (owner, same month).** On review the owner pointed out that the floor is an AUTO release as far as the DSP goes, and asked for an AUTO button that behaves the way AUTO normally does. Now: an AUTO lamp under Release (`releaseAuto`, on for a new instance). AUTO sets the dial to 16 periods of the measured F0 (`autoReleaseDial`, fractional, resolved in `toKernelParams` — the kernel's `releaseFloorS` is gone and the kernel is back to its pre-floor code). The dial shows AUTO's position, turning it takes over from there, and clicking the lamp hands it back, as with the Input trim and Auto Makeup. The trade named above is accepted: reaching for a fast dial now drops the protection. Presets store `releaseAuto` with the dial canonicalised to 4 under AUTO; absent = off. Only Consonant Control stores it on, because AUTO would speed up Vocal Punch's dial 3 and Gentle Ride's dial 1. The dial marker on `HardwareKnob` went with the floor.
+
+
+## Long files: import, measurement and Apply speed (December 2026)
+
+**Report (owner).** Three places hurt on long files: (1) importing a long .m4a is at least 4x slower than AudioMass; (2) the measurements behind auto gain (VoxPressor's measure stage, LA Vintage 2A, LA Classic 76) lag on ~2 hour podcasts; (3) an effect's Apply and the Effect Chain's Apply are slow.
+
+All figures below are from the 4-core sandbox (headless Chromium), so a desktop with more cores gains more from everything that is now spread over workers.
+
+**1. Import.** `npm run import:check`, 20 min stereo 44.1 → 48 kHz: streamed M4A 26.2 s against `decodeAudioData`'s 5.8 s, and 6.1 s streamed with no rate change — so the whole gap was our sinc resampler (Node: ~360 ms per channel-minute), not WebCodecs or the disk. The kernel is one dot product per output sample with no state, so it is now `resampleKernel` and the import hands batches of 2^17 frames to a pool of workers (`import/resamplePool.js`, cores − 2, at most 8), each channel's batch cut into stretches; decoding runs two batches ahead. Same samples bit for bit (tested against `resample()`). After: M4A 14.2 s, WAV 12.4 s with the 2 workers this box allows (31.6 / 24.4 s on the import worker alone under the same load). Still ~2.5x the browser's own resampler here; the remaining lever is the kernel itself (WASM SIMD), not built.
+
+**2. Measurement.** Two whole-region reads sat behind every auto-makeup measurement: the ceiling (the selection's PEAK, scanned from samples on every re-measure, i.e. every knob move) and the alignment (the whole file's gated RMS, re-read by each plugin for each revision, and by each chain slot). On a two-hour stereo file each is gigabytes of samples, mostly from disk. Now (a) the peak comes from the source's peak cache — min / max per 256 samples, so exact — reading samples only for the part cells at segment ends, and (b) every such measurement is remembered under the timeline's identity over its span (`audio/measureCache.js`), shared across plugins, slots and revisions. The capped 30 s solve windows were already bounded and are unchanged.
+
+**3. Apply.** Eight more plugins render in parallel chunks: VoxPressor, Cambridge Inflator, Parametric EQ, Air Boost, Hi-Freq Limiter, Plosive Tamer, Hum Remover, and the Soft Clipper at a fixed ceiling. Seams on the three stitch materials: Inflator, Soft Clipper (clip and limit), Air Boost exact; EQ and Hum ≤ −150.5 dBFS; Hi-Freq Limiter exact / −168.6; Plosive exact / −216.7; VoxPressor exact / −144.5. ⚠ The Soft Clipper's ADAPTIVE threshold does not settle on any run-in (−7.9 / −17.9 / −31.9 dBFS) and stays on one thread. Each new chunk renderer is checked equal to its worklet processor (`test/ui/streamedApply.test.js`). VoxPressor costs ~8 s of CPU per stereo minute on one thread, and its Apply ran three such passes in a row (two exact-restore passes, then the render); the two exact passes now run in parallel chunks as well (a pass ends on a peak, so the answer is the largest chunk peak; within 0.001 dB of the one-pass result). Streamed applies cut 120 / 60 / 30 s chunks by memory instead of always 30 s, which re-rendered 6 s of run-in per 30 s (a fifth more work).
+
+**Left alone.** LA Classic 76's streamed apply still makes a second pass for its peak restore; the Effect Chain still renders its slots one after another (each slot is itself parallel now); Tube Saturation, Room Denoise, DeReverb and the adaptive Soft Clipper stay on one thread for the reasons in CLAUDE.md.
+
+## DeReverb speed: WebAssembly update, a worker per channel, and the run-in question (December 2026)
+
+Owner: DeReverb's Apply was the slowest thing left on long files (10 min stereo:
+201 s streamed, 271 s in memory, on 4 cores), and Room Denoise's REVERB fader runs
+the same filter. (ECHO does not: it is the Lebart power estimate.)
+
+**Where the time went.** Profiled in Node on the echo clip: 77 % in
+`OnlineWpe.processBins` — per frame, per bin, a 15 × 15 complex matrix update in
+double precision — 10 % in synthesis, 5 % in the FFT.
+
+**Step 2, the inner loop (shipped, output bit-identical).**
+- P stored as its packed upper triangle, complex values interleaved, a bin's
+  state contiguous: 1.33× in JS. P is now Hermitian by construction (the lower
+  triangle is never stored), which is the property the old mirror-write kept.
+- The update in WebAssembly SIMD, hand-written (`src/audio/dsp/wpeUpdate.wat`,
+  one complex number per 128-bit lane pair, the JS loop's operations in the
+  JS loop's order): 2.1× on the filter, 1.85× on the whole kernel (76 → 41 ms
+  per channel-second in Node). The module is 951 bytes, assembled by
+  `npm run wasm:wpe` (wabt, a dev dependency) into `wpeUpdateWasm.js` as a number
+  list — a worklet has no atob and cannot fetch. Compiled once per global scope;
+  each filter has its own memory. Without WebAssembly SIMD (Safari before 16.4)
+  the JS loop runs. Checked in Chromium that an AudioWorklet takes the wasm path.
+- Tests: the old loop is kept as `test/helpers/wpeOnlineReference.js`; the new
+  filter in JS and in wasm must give its bits over 160 frames that cross the
+  silent-frame, quiet-bin and reset branches; the committed bytes must be the
+  .wat assembled.
+- Not done: single precision (the filter has blown up from rounding before),
+  skipping bins above the source's bandwidth (the −50 dB quiet-bin rule already
+  skips their update), moving the regressor gather and the prediction into wasm
+  (they are now ~24 % of the kernel).
+
+**Step 1, a worker per channel (shipped, output identical).** Each channel has
+its own filter, so a stereo Apply renders each channel alone: in memory on two
+process workers through a `dereverb` chunk renderer (`applyChannelsRegion`),
+streamed on two render workers each holding a mono instance of the processor
+(`streamWorkletRegion`'s `perChannel`). Mono, one core or any error: the
+one-thread render. Room Denoise is NOT split this way: its noise gain is decided
+on the channel mean.
+
+**Measured** (`npm run apply:check`, Chromium, 4 cores, stereo): 75 s 22 s → 4.8 s
+in memory / 5.1 s streamed; 10 min 271 s → 39.1 s in memory, 201 s → 42.7 s
+streamed, both equal to each other exactly. Room Denoise with REVERB 100 in
+Node, 29 s stereo: 5.7 → 3.6 s, same output.
+
+**Step 3, chunks in time: MEASURED, NOT BUILT (the owner decides).** A chunk
+started from a run-in of R seconds against the continuous render, three seams
+each, mono. Difference in dB re the output's level over the first 50 ms /
+50 ms–0.5 s / 0.5–2 s / 2–10 s after the seam, then the quiet windows (the
+tails) re the continuous render over the first 2 s:
+
+| run-in | echo clip ×7 | tails | synthetic 0.5 s room | tails |
+|---|---|---|---|---|
+| 0 s | −10.7 / −12.6 / −16.9 / −25.1 | +0.82 dB | −7.5 / −8.5 / −11.4 / −17.2 | +1.95 dB |
+| 2 s | −18.8 / −20.0 / −22.3 / −26.5 | +0.26 | −14.9 / −13.6 / −16.8 / −19.6 | +0.81 |
+| 4 s | −22.8 / −22.5 / −24.3 / −27.0 | +0.09 | −15.7 / −16.3 / −18.1 / −20.3 | +0.37 |
+| 6 s | −25.5 / −26.1 / −27.7 / −30.4 | +0.13 | −17.9 / −18.6 / −19.7 / −21.2 | +0.30 |
+| 10 s | −26.5 / −26.1 / −27.4 / −27.7 | +0.02 | −22.3 / −21.6 / −23.0 / −23.6 | +0.15 |
+| 15 s | −31.9 / −32.7 / −33.5 / −33.8 | +0.03 | −22.7 / −22.5 / −23.6 / −22.8 | +0.08 |
+| 20 s | −29.1 / −28.5 / −29.3 / −29.4 | −0.02 | −24.7 / −23.4 / −24.1 / −24.2 | +0.11 |
+| 30 s | −32.9 / −33.6 / −34.1 / −34.9 | −0.00 | −23.5 / −23.3 / −24.0 / −23.7 | −0.04 |
+
+(The continuous render takes 2.25 / 3.58 dB off those quiet windows.) Reading:
+from about 10 s the difference stops falling — that level is two runs of the
+same filter wandering round each other, the same thing that keeps preview and
+Apply from being sample-identical — and the reverb removed is the same within
+~0.15 dB. So a chunked DeReverb would remove the same reverb, and each seam
+would join two renders that differ at −22 to −27 dB re the signal: not a level
+step, but not a null either, so a seam wants a short crossfade and a listen.
+At a 10 s run-in and 2-minute chunks the extra rendering is ~8 %.
+
+## VoxPressor on a 2 h 20 min file: rings, progress, file switch (December 2026)
+
+Owner's report on the large-file branch: the knob rings landed long after "measuring…", a VoxPressor Apply on a 2 h 20 min podcast ran ~5 minutes and failed, and the progress bar never filled.
+
+- **Rings.** The two guide searches ran as one call on the shared measurement worker, after the measurement. Timed in Node on three 22–27 s narration clips: measurement 2.2–3.1 s, then Peaks guide 0.3–0.8 s (3–6 renders) and Body guide 0.7–1.1 s (3–4 renders). Each now runs on a worker of its own, started with the measurement, and renders the Peaks stage itself when it has no measurement to borrow from (cold: Peaks 0.6–1.0 s / 4–6 renders, Body 0.8–1.5 s / 3–5). In the sandbox browser the rings land at 2.7 s and 3.8 s after the window opens, the figures at 4.8 s. The render counts were left alone: two edges from three renders is close to the floor for a bracketed search, and a cold request costs one more render than a seeded one. A cold search and a seeded one agree within the search tolerance, not to the bit (test: within 1 PR and 0.5 dB of drive).
+- **Progress.** Single-plugin applies never reported any. `audio/applyProgress.js` now carries a fraction from the streamed and chunked renders to the processing file's bar.
+- **File switch.** The apply failed because the owner opened another file while it ran: `pin.check()` refuses any commit after a switch, by design, but only at the end. A pinned apply now holds its file active (`startProcessing`'s third argument). The owner preferred letting the user leave; that needs each of ~27 apply paths to stop reading `state` and its plugin's live refs after its first await (per-file settings swap them on a tab switch), so it was not attempted in this pass.
+- **Not reproduced:** the retry's `Cannot read properties of null (reading 'sampleRate')` in `regionChunks` — a source the timeline names was gone from the store. Switch-and-retry, eviction to disk and an apply on the second file in between all worked in the sandbox.
+
+## Oversampler in WebAssembly SIMD (December 2026)
+
+The owner's 141 min stereo podcast through VoxPressor on a 12-core laptop, 8 workers: Peaks measurement 33.7 s, Body measurement 62.1 s, render 174.6 s (workers 78 / 92 / 84 % busy). The parallelism works; the render is the cost, and the halfband filters were about a quarter of it.
+
+- **What was ported.** `HalfbandStage.up` / `.down` (`dsp/halfband.wat`, 847 bytes, `npm run wasm:halfband`). Each `Oversampler` instance has its own memory: stage records, taps and histories, then the block buffers. `Oversampler` is now a factory returning the WebAssembly or the JS implementation; `{ wasm: false }` forces JS.
+- **Same bits.** The folded tap sum was one running sum; a two-lane vector cannot round that way. Both now keep two running sums (even taps, odd taps), so the JS loops changed by rounding (≤ 1e-15) against earlier builds and match the WebAssembly bit for bit on all four profiles, odd block sizes, a mid-stream buffer growth and a reset.
+- **Measured (Node, 4 cores, best of 4, 30 s stereo 48 kHz).** Filter round trip alone: 4x 132 → 47 ms per 20 s mono, 2x 81 → 26, 8x 231 → 89. VoxPressor render 1,799–1,858 → 1,495–1,508 ms (18 %); its Peaks stage alone 537 → 374 (30 %), Body 907 → 753 (17 %), Density 527 → 389 (26 %).
+- **Not done.** Caching the Peaks stage's output between the measurement passes was costed and dropped: the measurement passes already run at the base rate, so the render cannot reuse it, and it is a third of the Body pass (about 20 s of that run) against 5 GB of temporary disk.
+
+- **Arm.** On the owner's 12-core Snapdragon laptop (Chrome 155, arm64) the console benchmark (`__wavelyOversamplerBench()`, dev builds) read JavaScript 316–336 ms against WebAssembly 506–516 per 60 s of mono: the port is 1.6× SLOWER there, and their 141 min VoxPressor render went 174.6 s (8 workers, JS) → 204.7 s (11 workers, WebAssembly). So the default is now timed: the first oversampler built in a thread runs both for ~30 ms and keeps the faster (`oversamplerUsesWasm`); a real audio worklet skips the timing and runs JS. A four-sum variant of both loops (to shorten the addition chain a fast core waits on) was tried and dropped: it slowed the JS loops here (4x 132 → 160 ms per 20 s) with no way to measure it on Arm.
+- **Background tab.** The same apply with the tab hidden took 74 / 161 / 810 s against 31.5 / 57 / 205 s in front: a hidden tab's threads get less of the processor. The `[apply]` line now prints the time spent hidden and the oversampler's path. Dev builds take a worker count from `localStorage['wavely:apply-workers']`.
+
+## VoxPressor's whole-file passes as a loudest-first search (December 2026)
+
+On the owner's 141 min stereo podcast (11 workers, JS oversampler, tab in front) the two exact passes took 20.3 + 39.7 s ahead of a 117.2 s render. Owner: the measurement should not cost a minute.
+
+- What the passes are for: each stage's limiter holds the source peak, so the guarantee needs no pass; the passes find each stage's output peak over the whole region so its restore lands the peak on the ceiling rather than pushing a passage the 30 s window never saw into the limiter.
+- The search (`chunkedVoxPressorExact`): a stage turns its input down and adds its makeup, so a chunk's output peak is at most its input peak + the gains (+ a margin), capped at the limiter's ceiling. The input peak of any stretch is in the peak cache without reading audio (`regionPeakBoundDb`, an upper bound: whole cells). Chunks (15 s, `VOX_EXACT_CHUNK_S`, with the shared 6 s run-in) are rendered in order of that bound and the pass stops when the next could not beat the peak found by more than 0.0005 dB.
+- Margins: the Peaks stage (1176, shaper off, base rate) never exceeded its input peak on any block (0.000 dB); the Body stage's output stood at most 0.41 dB over input + makeup (four voice clips × three settings × two levels, 0.25 / 1 / 5 s blocks). Installed 0.1 and 1.5 dB.
+- Measured in Node on a 20 min mono file built from the four VoxPressor sample clips at a level of its own per pass (±5 dB), 3 inline workers, search vs every chunk — the restores IDENTICAL in all four: defaults 30 + 4 of 80 chunks, 4.6 s vs 32.9 s; Peaks 1 / Body 1 (light: little reaches the limiter) 19 + 63, 21.1 vs 32.5 s; Peaks 10 / Body 10 61 + 4, 8.2 vs 34.1 s; Peaks 0.5 17 + 15, 6.3 vs 32.7 s. That file repeats four clips, so many chunks sit near the top; not measured on a real long recording. The `[apply]` line prints `N of M chunks`.
+- Not done: merging the two passes into one (the Body restore would be measured at the window's Peaks gain), and measuring in the background before Apply.
+
+## VoxPressor Apply on a two-hour file: where it stands, and what was set aside (December 2026)
+
+The owner's file: 141 min stereo, 48 kHz, 12-core Snapdragon laptop, Chrome 155 arm64, dev build, tab in front, JavaScript oversampler.
+
+| | 8 workers | 11 workers |
+|---|---|---|
+| Measurement before this work (two every-chunk passes) | 33.7 + 62.1 s | 20.3 + 39.7 s |
+| Measurement now (loudest-first search) | 16.6 + 1.2 s | not timed |
+| Render | 167–175 s | 117 s |
+
+The owner's target is 1–2 minutes for the whole apply (their estimate for a desktop plugin). At 11 workers it is now a little over 2 minutes, nine tenths of it the render.
+
+SET ASIDE FOR A LATER SESSION (owner, December 2026):
+
+1. **The Peaks pass still renders about a third of the file** (207 of 565 chunks, 16.6 s, workers 64 % busy — the rest waiting on chunk reads through the one disk worker). Its makeup is small, so nothing reaches the limiter and the bound (input peak + gain, no reduction assumed) rules out only the quiet chunks. Two levers: a tighter bound that counts the reduction the stage is CERTAIN to apply to loud input (it must stay an upper bound: the attack lets the first samples of an onset through, so the static curve alone is not one), and reading chunks in parallel. About 10 s to gain.
+2. **The render is the compressors' own per-sample work** (workers ~90 % busy). Not profiled per stage on the owner's machine; in Node on x86, per 30 s stereo: Peaks ~0.5 s, Body ~0.9, Density ~0.5 of ~1.8 s. Start by profiling which of the five stages costs most there.
+3. **WebAssembly for the oversampler is slower on that laptop** (JS 316–336 ms, WebAssembly 506–516 per 60 s mono), the reverse of x86. Each thread now times both and keeps the faster. Why Arm loses was not investigated (a four-sum variant slowed JS on x86 and was dropped unmeasured on Arm).
+4. **Measuring in the background before Apply** (as PHATaSS's TAPE makeup does), so Apply only renders: not built; with the search the measurement may be small enough not to need it.
+5. **Merging the two passes into one**: not built (the Body restore would be measured at the window's Peaks gain).
+6. **A hidden tab is 3–7× slower** (74 / 161 / 810 s against 31.5 / 57 / 205 s): the browser's doing. A note by the progress bar was offered, not built.
+7. **Switching files during an apply** is refused (the pin holds the file). The owner would rather be able to leave; that needs every apply to stop reading the active file and its plugin's live settings after its first await.
+8. An unexplained failure on an earlier retry: `sourceInfo(...)` null (`reading 'sampleRate'` in `regionChunks`). Not reproduced.
+
+Dev aids left in: `localStorage['wavely:apply-workers']` (worker count), `__wavelyOversamplerBench()` in the console, and the `[apply]` line's "N of M chunks", "tab in background" and oversampler fields.
+
+### VoxPressor rings missing on a file on disk (December 2026)
+
+Owner: on the two-hour file the guide rings took over a minute after "measuring…". Reproduced on a 20 min stereo file imported to disk: the rings never landed until a knob moved. `refreshSolve` starts the whole-file alignment read (a promise when the audio is on disk) and `solve` then calls `ensureAlignment` again, which returned NOTHING while the read was in flight — so the first measurement ran unaligned (stages bypassed, guides empty) and nothing measured again when the alignment landed. It now returns the in-flight promise, so the measurement (and an apply started straight after opening) waits for it. 20 min file: rings 4.7 / 6.2 s after opening, 2.6 s of that the alignment read (once per file version, then remembered).
+
+⚠ LA Vintage 2A and Scheps Parallel have the same early return in their `ensureAlignment`; not changed, not checked whether their preview re-measures when the alignment lands.

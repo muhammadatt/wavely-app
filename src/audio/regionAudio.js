@@ -23,6 +23,7 @@
  * `test/ui/regionAudioGuard.test.js` lists every remaining direct call of a
  * reader outside these wrappers, each with why it is safe.
  */
+import { measured } from './measureCache.js'
 import { getSegmentDuration } from './operations.js'
 import { renderRegionFrames, renderRegionToBuffer } from './regionRender.js'
 import { chunkBuffer, chunkRuns, holdChunks, sourceInfo } from './sources.js'
@@ -219,12 +220,21 @@ export async function readInSteps(segments, steps, options = {}) {
  * promise that settles then. `makeSteps()` builds the generator.
  */
 export function whenRegionSteps(segments, start, end, makeSteps, use, options = {}) {
-  if (regionResident(segments, start, end)) return whenAudio(withRegionAudio(segments, start, end, () => runSteps(makeSteps()), options), use, options)
-  return whenAudio(readInSteps(segments, makeSteps(), options), use, options)
+  return whenAudio(withRegionSteps(segments, start, end, makeSteps, options), use, options)
 }
 
-/** A step reader's value: now when [start, end) is in memory, else a promise of it. */
+/**
+ * A step reader's value: now when [start, end) is in memory, else a promise of it.
+ *
+ * `options.cache` = [kind, ...what else the value depends on] remembers it
+ * for this audio (measureCache.js): a later call for the same measurement of
+ * the same stretch of the same sources returns the value at once.
+ */
 export function withRegionSteps(segments, start, end, makeSteps, options = {}) {
+  if (options.cache) {
+    const [kind, ...extra] = options.cache
+    return measured(kind, segments, start, end, extra, () => withRegionSteps(segments, start, end, makeSteps, { ...options, cache: null }))
+  }
   if (regionResident(segments, start, end)) return withRegionAudio(segments, start, end, () => runSteps(makeSteps()), options)
   return readInSteps(segments, makeSteps(), options)
 }
