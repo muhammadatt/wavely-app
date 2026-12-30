@@ -8112,3 +8112,9 @@ SET ASIDE FOR A LATER SESSION (owner, December 2026):
 8. An unexplained failure on an earlier retry: `sourceInfo(...)` null (`reading 'sampleRate'` in `regionChunks`). Not reproduced.
 
 Dev aids left in: `localStorage['wavely:apply-workers']` (worker count), `__wavelyOversamplerBench()` in the console, and the `[apply]` line's "N of M chunks", "tab in background" and oversampler fields.
+
+### VoxPressor rings missing on a file on disk (December 2026)
+
+Owner: on the two-hour file the guide rings took over a minute after "measuring…". Reproduced on a 20 min stereo file imported to disk: the rings never landed until a knob moved. `refreshSolve` starts the whole-file alignment read (a promise when the audio is on disk) and `solve` then calls `ensureAlignment` again, which returned NOTHING while the read was in flight — so the first measurement ran unaligned (stages bypassed, guides empty) and nothing measured again when the alignment landed. It now returns the in-flight promise, so the measurement (and an apply started straight after opening) waits for it. 20 min file: rings 4.7 / 6.2 s after opening, 2.6 s of that the alignment read (once per file version, then remembered).
+
+⚠ LA Vintage 2A and Scheps Parallel have the same early return in their `ensureAlignment`; not changed, not checked whether their preview re-measures when the alignment lands.

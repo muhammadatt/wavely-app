@@ -96,6 +96,8 @@ const copies = pluginCopies((copy, life) => {
   /** The file's alignment (whole file, gated RMS), and which timeline it is for. */
   const voxAlignDb = ref(VOX_DEFAULTS.alignDb)
   let alignedFor = null
+  /** The alignment being read from disk, `{ key, promise }`, while it is in flight. */
+  let aligning = null
 
   /**
    * Everything `measureVoxPressor` measured. The kernel values ride in
@@ -308,7 +310,11 @@ const copies = pluginCopies((copy, life) => {
      */
     function ensureAlignment(segments) {
       const key = timelineKey(segments)
-      if (alignedFor === key && segments === state.segments) return
+      // ⚠ WHILE IT IS STILL BEING READ, THE SAME PROMISE: a caller that awaits
+      // (the measurement, an apply) must wait for it. Returning nothing here
+      // let the first measurement of a file on disk run unaligned — stages
+      // bypassed, no guide rings — and nothing measured again when it landed.
+      if (alignedFor === key && segments === state.segments) return aligning?.key === key ? aligning.promise : undefined
       const end = timelineEnd(segments)
       if (!(end > 0)) return
       const { sampleRate, channels } = state.currentFile
@@ -318,7 +324,7 @@ const copies = pluginCopies((copy, life) => {
       alignedFor = key
       // Done at once when the file's audio is in memory; otherwise a promise,
       // which an apply awaits and a preview lets land when it lands.
-      return whenRegionSteps(segments, 0, end, () => regionAlignSteps(segments, 0, end, sampleRate, channels), (db) => {
+      const pending = whenRegionSteps(segments, 0, end, () => regionAlignSteps(segments, 0, end, sampleRate, channels), (db) => {
         voxAlignDb.value = db
         pushParam('alignDb', db)
       }, {
@@ -326,6 +332,12 @@ const copies = pluginCopies((copy, life) => {
         current: () => !own || state.segments === segments,
         failed: () => { if (alignedFor === key) alignedFor = before },
       })
+      if (pending && own) {
+        const mine = { key, promise: pending }
+        aligning = mine
+        pending.finally(() => { if (aligning === mine) aligning = null })
+      }
+      return pending
     }
 
     /**
