@@ -20,6 +20,8 @@ Audacity has been the default free audio editor for over twenty years, and for g
 
 This guide starts with the reasons people actually give for leaving, then looks at six free audio editors in terms of which of those problems each one solves — and which it doesn't. We make one of them (Crisp.fm), so we've tried to be straight about its limits as well as its strengths.
 
+[![Watch the video: 6 free Audacity alternatives](/blog/free-alternatives-to-audacity/video.jpg)](https://youtu.be/E3wIKn81Ui4)
+
 ## Why people leave Audacity
 
 Audacity isn't bad software, and millions of people use it happily. But the same five complaints come up again and again in reviews, on the Audacity forum and in community threads:

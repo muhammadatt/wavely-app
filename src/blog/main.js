@@ -10,6 +10,7 @@
 import {
   makePost, postSlugFromFile, publishedPosts, blogSlugFromPath, renderPostPage, renderIndexPage, postPageTitle, BLOG_URL,
 } from './posts.js'
+import { installVideoEmbeds } from './video.js'
 import { captureAttribution } from '../platform/attribution.js'
 
 // Where this visit came from, for a signup later in it (src/platform/attribution.js).
@@ -31,6 +32,7 @@ for (const [path, source] of Object.entries(sources)) {
 const posts = publishedPosts(all, devBuild)
 
 const root = document.getElementById('blog')
+installVideoEmbeds(root)
 const slug = blogSlugFromPath(location.pathname)
 const post = slug ? posts.find(p => p.slug === slug) : null
 

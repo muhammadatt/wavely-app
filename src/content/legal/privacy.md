@@ -94,7 +94,7 @@ We share personal data only with providers that process it on our behalf, under 
 - **Vercel** — hosts the website and editor.
 - **[SERVER HOSTING PROVIDER]** — hosts our processing servers, where uploaded audio is processed.
 - **Cloudflare** — network security and delivery for our API; audio you upload for processing passes through it in transit.
-- **Google** — sign-in with Google (if you choose it) and web fonts.
+- **Google** — sign-in with Google (if you choose it), web fonts, and the YouTube player on our blog, which loads only when you press play on a video.
 - **Plausible Analytics** (EU) — aggregate, cookieless website statistics, as described in section 3.
 - **[EMAIL PROVIDER]** — sends sign-in and account emails.
 

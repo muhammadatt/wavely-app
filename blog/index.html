@@ -76,6 +76,13 @@
       .bl-body figure { margin: 28px 0 32px; }
       .bl-body figure img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--bl-line); background: var(--bl-surface); box-shadow: 0 10px 28px -18px rgba(20,23,27,.35); }
       .bl-body figcaption { margin-top: 10px; font-size: 14px; line-height: 1.5; color: var(--bl-muted); text-align: center; }
+      .video-link, .video iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; }
+      .video-link { position: relative; }
+      .bl-body .video-link img { height: 100%; box-sizing: border-box; object-fit: cover; }
+      .video iframe { border: 0; background: var(--bl-ink); }
+      .video-play { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--bl-ink); color: #fff; box-shadow: 0 0 0 4px rgba(255,255,255,.85), 0 8px 24px rgba(20,23,27,.4); transition: transform 150ms ease; }
+      .video-link:hover .video-play { transform: scale(1.06); }
+      .video-link:focus-visible { outline: 3px solid var(--bl-link); outline-offset: 3px; }
       .table-wrap { overflow-x: auto; margin: 24px 0; background: var(--bl-surface); border: 1px solid var(--bl-line); border-radius: 12px; }
       .table-wrap table { border-collapse: collapse; width: 100%; font-size: 14.5px; line-height: 1.45; }
       .table-wrap th, .table-wrap td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--bl-line); color: var(--bl-soft); }
@@ -117,6 +124,7 @@
         .bl-main { padding: 36px 16px 72px; }
         .bl-lead { font-size: 18px; }
         .bl-body h2 { font-size: 25px; }
+        .video-play { width: 54px; height: 54px; margin: -27px 0 0 -27px; }
         .bl-foot-in { padding: 20px 16px 32px; }
       }
     </style>
