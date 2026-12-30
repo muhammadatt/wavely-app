@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import express from 'express'
 import Stripe from 'stripe'
+import { createClient } from '@supabase/supabase-js'
 
 import {
   createBilling, subscriptionRow, readBillingConfig, withParams, UNKNOWN_PLAN, BillingError,
@@ -35,11 +36,13 @@ function fakeDb(tables = {}) {
       eq(c, v) { filters.push(r => r[c] === v); return b },
       is(c, v) { filters.push(r => (r[c] ?? null) === v); return b },
       update(p) { op = 'update'; patch = p; return b },
-      async upsert(row, { onConflict }) {
+      abortSignal() { return b },
+      upsert(row, { onConflict }) {
         const i = rows.findIndex(r => r[onConflict] === row[onConflict])
         if (i >= 0) rows[i] = { ...rows[i], ...row }
         else rows.push({ ...row })
-        return { error: null }
+        const done = Promise.resolve({ error: null })
+        return Object.assign(done, { abortSignal: () => done })
       },
       maybeSingle: () => run().then(({ data }) => ({ data: data[0] ?? null, error: null })),
       then: (res, rej) => run().then(res, rej),
@@ -171,6 +174,43 @@ test('overlapping syncs of one subscription run in turn; a slow early read never
   await settle()
   pending[4].resolve(stripeSub({ status: 'canceled' }))
   assert.equal((await after).status, 'canceled')
+})
+
+test('a sync stalled on Stripe or the database gives up, and the next one runs', async () => {
+  // The real clients, against a server that never answers while `stall` names it.
+  let stall = 'stripe'
+  const saved = []
+  const app = express()
+  app.use(express.json())
+  app.get('/v1/subscriptions/:id', (_req, res) => { if (stall !== 'stripe') res.json(stripeSub()) })
+  app.post('/rest/v1/subscriptions', (req, res) => {
+    if (stall === 'database') return
+    saved.push(req.body)
+    res.status(201).end()
+  })
+  const server = app.listen(0, '127.0.0.1')
+  await new Promise(r => server.once('listening', r))
+  const { port } = server.address()
+  try {
+    const billing = createBilling({
+      stripe: new Stripe('sk_test_dummy', { host: '127.0.0.1', port, protocol: 'http', telemetry: false }),
+      admin: createClient(`http://127.0.0.1:${port}`, 'key', { auth: { persistSession: false, autoRefreshToken: false } }),
+      prices: PRICES,
+      syncTimeoutMs: 150,
+    })
+    for (const name of ['stripe', 'database']) {
+      stall = name
+      const stalled = billing.syncSubscription('sub_1')
+      const next = billing.syncSubscription('sub_1')
+      await assert.rejects(stalled)
+      stall = null
+      assert.equal((await next).status, 'active', name)
+    }
+    assert.equal(saved.length, 2)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
 })
 
 test('a subscription without metadata is matched by its customer; an orphan is ignored', async () => {
