@@ -24,7 +24,8 @@
  *                          on every screen. No question about the gift.
  *
  * An email confirmation link returns here (the auth store's redirect is this
- * page's path), so onboarding picks up where the sign-up left off. Imports
+ * page's path; a return Supabase sends to the editor instead is forwarded
+ * here, pendingInvite.js), so onboarding picks up where the sign-up left off. Imports
  * nothing from the editor.
  */
 import { computed, ref, shallowRef, watch } from 'vue'
@@ -34,6 +35,7 @@ import { createAuthStore, createAccountFetcher } from '../auth/authStore.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
 import { INVITE_TRIAL_DAYS } from '../auth/offers.js'
 import { inviteFromPath } from './route.js'
+import { rememberInvite, forgetInvite } from './pendingInvite.js'
 import { effectChoices, effectForSlug, giftEditorHref, showcaseFaces } from './gift.js'
 import GiftPlayer from './GiftPlayer.vue'
 import InviteSignup from './InviteSignup.vue'
@@ -47,7 +49,15 @@ const OPTS = { audio: AUDIO, devBuild: DEV_TUNING_PANELS }
 
 const route = inviteFromPath(window.location.pathname)
 const client = AUTH_ENABLED ? getSupabase(SUPABASE_URL, SUPABASE_KEY) : null
-const auth = createAuthStore({ client, fetchAccount: createAccountFetcher(API_BASE) })
+const auth = createAuthStore({
+  client,
+  fetchAccount: createAccountFetcher(API_BASE),
+  // Asked for by every email link and provider: the moment to note the way back.
+  redirectUrl: () => {
+    rememberInvite(window.location.pathname)
+    return `${window.location.origin}${window.location.pathname}`
+  },
+})
 auth.start()
 
 // ── The gift ──────────────────────────────────────────────────────────────
@@ -97,7 +107,7 @@ function claimTrial() {
     .catch(() => {})
   return claiming.value
 }
-watch(signedIn, (now) => { if (now) claimTrial() }, { immediate: true })
+watch(signedIn, (now) => { if (now) { forgetInvite(); claimTrial() } }, { immediate: true })
 </script>
 
 <template>

@@ -55,6 +55,11 @@ Every existing feature works signed out, with or without accounts configured.
      - `http://localhost:5173/**` (local dev)
      - your staging URL, e.g. `https://staging.example.com/**`
      - Vercel previews, e.g. `https://*-<team>.vercel.app/**`
+
+     The `/**` matters, production included (`https://crisp.fm/**`): a page that
+     matches nothing here is sent to the *Site URL* with no error. An invite
+     (`/hi/@name`) then lands in the editor; `src/invite/pendingInvite.js`
+     forwards it back, but only in the browser that signed up.
 4. **Authentication → Providers**: email is on by default. Decide whether to
    require email confirmation (recommended for production). For Google, add the
    OAuth client ID/secret there, then set `VITE_AUTH_PROVIDERS=google` below.

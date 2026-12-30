@@ -24,6 +24,7 @@ import { reactive, computed } from 'vue'
 import { hasFeature, planRank } from './plans.js'
 import { attributionPayload, browserAttribution } from '../platform/attribution.js'
 import { trackEvent, ANALYTICS_EVENTS } from '../platform/analytics.js'
+import { AUTH_POPUP_NAME } from './popupName.js'
 
 /** Query parameters an auth redirect leaves on the URL. */
 const AUTH_REDIRECT_PARAMS = ['code', 'error', 'error_code', 'error_description']
@@ -451,7 +452,7 @@ export function hasEmailIdentity(user) {
   return user?.app_metadata?.provider ? user.app_metadata.provider === 'email' : true
 }
 
-export const AUTH_POPUP_NAME = 'wavely-auth'
+export { AUTH_POPUP_NAME }
 
 const browserPopup = {
   open() {

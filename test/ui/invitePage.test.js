@@ -5,6 +5,7 @@ import { inviteFromPath, invitePath } from '../../src/invite/route.js'
 import { describeEffect, effectChoices, effectForSlug, giftEditorHref, showcaseFaces } from '../../src/invite/gift.js'
 import { openFromSearch, openFileUrl, tryOutUrl, openUrl, publishedMarketingIds } from '../../src/content/marketing/index.js'
 import { isInvitePath } from '../../vite.config.js'
+import { inviteForward, rememberInvite, PENDING_INVITE_KEY, PENDING_INVITE_MS } from '../../src/invite/pendingInvite.js'
 
 test('invite paths: every spelling a person might type', () => {
   const want = { handle: 'user4567', display: '@user4567', slug: null }
@@ -86,4 +87,29 @@ test('open=file: the visitor’s file with no effect', () => {
   assert.equal(openFromSearch('?open=file&handoff=../x').handoff, null)
   // Effect links are unchanged.
   assert.equal(openFromSearch('?open=room-denoise').windowId, 'spectral-denoise')
+})
+
+test('an auth return that lands on the editor goes back to the pending invite, once', () => {
+  const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) } }
+  const back = 'https://crisp.fm/?code=abc#x'
+  let storage = store()
+  assert.equal(inviteForward(back, { storage }), null, 'nothing pending')
+
+  rememberInvite('/hi/@mika/de-esser', { storage, now: 1000 })
+  for (const href of ['https://crisp.fm/', 'https://crisp.fm/?checkout=success&session_id=1']) {
+    assert.equal(inviteForward(href, { storage, now: 2000 }), null, `${href} is not an auth return`)
+  }
+  assert.equal(inviteForward(back, { storage, now: 2000 }), '/hi/@mika/de-esser?code=abc#x')
+  assert.equal(inviteForward(back, { storage, now: 2000 }), null, 'used once')
+
+  rememberInvite('/hi/@mika', { storage, now: 1000 })
+  assert.equal(inviteForward(back, { storage, now: 1001 + PENDING_INVITE_MS }), null, 'too old')
+
+  // Only ever an invite path, whatever storage holds.
+  rememberInvite('/', { storage })
+  assert.equal(inviteForward(back, { storage }), null)
+  storage.setItem(PENDING_INVITE_KEY, JSON.stringify({ path: '//evil.example/', at: 1 }))
+  assert.equal(inviteForward(back, { storage, now: 2 }), null)
+  storage.setItem(PENDING_INVITE_KEY, 'not json')
+  assert.equal(inviteForward(back, { storage }), null)
 })
