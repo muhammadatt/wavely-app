@@ -31,7 +31,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { AUTH_ENABLED, SUPABASE_URL, SUPABASE_KEY, API_BASE } from '../auth/config.js'
 import { getSupabase } from '../auth/supabaseClient.js'
-import { createAuthStore, createAccountFetcher } from '../auth/authStore.js'
+import { createAuthStore, createAccountFetcher, defaultRedirectUrl } from '../auth/authStore.js'
 import { DEV_TUNING_PANELS } from '../devFlags.js'
 import { INVITE_TRIAL_DAYS } from '../auth/offers.js'
 import { inviteFromPath } from './route.js'
@@ -55,7 +55,7 @@ const auth = createAuthStore({
   // Asked for by every email link and provider: the moment to note the way back.
   redirectUrl: () => {
     rememberInvite(window.location.pathname)
-    return `${window.location.origin}${window.location.pathname}`
+    return defaultRedirectUrl()
   },
 })
 auth.start()

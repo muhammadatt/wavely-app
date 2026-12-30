@@ -92,6 +92,15 @@ watch(mode, (m, prev) => {
   }
 })
 
+// The email link that opened this page failed: the login form, saying why.
+watch(() => props.auth.state.linkProblem, async (problem) => {
+  if (!problem) return
+  props.auth.state.linkProblem = null
+  setMode('signIn')
+  await nextTick() // the mode's own watcher clears the error
+  error.value = problem
+}, { immediate: true })
+
 function clearError() {
   error.value = null
   errorKind.value = null

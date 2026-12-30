@@ -5,7 +5,7 @@ import { inviteFromPath, invitePath } from '../../src/invite/route.js'
 import { describeEffect, effectChoices, effectForSlug, giftEditorHref, showcaseFaces } from '../../src/invite/gift.js'
 import { openFromSearch, openFileUrl, tryOutUrl, openUrl, publishedMarketingIds } from '../../src/content/marketing/index.js'
 import { isInvitePath } from '../../vite.config.js'
-import { inviteForward, rememberInvite, PENDING_INVITE_KEY, PENDING_INVITE_MS } from '../../src/invite/pendingInvite.js'
+import { inviteForward, rememberInvite, forgetInvite, PENDING_INVITE_KEY, PENDING_INVITE_MS } from '../../src/invite/pendingInvite.js'
 
 test('invite paths: every spelling a person might type', () => {
   const want = { handle: 'user4567', display: '@user4567', slug: null }
@@ -89,7 +89,7 @@ test('open=file: the visitor’s file with no effect', () => {
   assert.equal(openFromSearch('?open=room-denoise').windowId, 'spectral-denoise')
 })
 
-test('an auth return that lands on the editor goes back to the pending invite, once', () => {
+test('an auth return that lands on the editor goes back to the pending invite', () => {
   const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) } }
   const back = 'https://crisp.fm/?code=abc#x'
   let storage = store()
@@ -100,7 +100,14 @@ test('an auth return that lands on the editor goes back to the pending invite, o
     assert.equal(inviteForward(href, { storage, now: 2000 }), null, `${href} is not an auth return`)
   }
   assert.equal(inviteForward(back, { storage, now: 2000 }), '/hi/@mika/de-esser?code=abc#x')
-  assert.equal(inviteForward(back, { storage, now: 2000 }), null, 'used once')
+  // A dead link first must not use the invite up: the next one still gets there.
+  const dead = '?error=access_denied&error_code=otp_expired'
+  assert.equal(inviteForward(`https://crisp.fm/${dead}`, { storage, now: 2000 }), `/hi/@mika/de-esser${dead}`)
+  assert.equal(inviteForward('https://crisp.fm/#error=access_denied', { storage, now: 2000 }), '/hi/@mika/de-esser#error=access_denied')
+  assert.equal(inviteForward('https://crisp.fm/#share=abc', { storage, now: 2000 }), null)
+  assert.equal(inviteForward(back, { storage, now: 2000 }), '/hi/@mika/de-esser?code=abc#x')
+  forgetInvite(storage)
+  assert.equal(inviteForward(back, { storage, now: 2000 }), null, 'signed in, or a link asked for in the editor')
 
   rememberInvite('/hi/@mika', { storage, now: 1000 })
   assert.equal(inviteForward(back, { storage, now: 1001 + PENDING_INVITE_MS }), null, 'too old')
