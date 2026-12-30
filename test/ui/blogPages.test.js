@@ -6,7 +6,8 @@ import {
   makePost, parseFrontmatter, postSlugFromFile, publishedPosts, blogSlugFromPath, extractFaq,
   renderPostPage, renderIndexPage, postLd, readingMinutes, formatDate,
 } from '../../src/blog/posts.js'
-import { renderMarkdown } from '../../src/legal/markdown.js'
+import { youtubeEmbedUrl } from '../../src/blog/video.js'
+import { renderMarkdown, youtubeId } from '../../src/legal/markdown.js'
 import { publishedMarketingIds, marketingSlug } from '../../src/content/marketing/index.js'
 import { publishedToolSlugs } from '../../src/content/tools/index.js'
 import { publishedHelpIds, helpSlug } from '../../src/content/help/meta.js'
@@ -72,6 +73,23 @@ test('the markdown renders an image line as a figure, and refuses other schemes'
   assert.equal(renderMarkdown('![A shot](/a.jpg "The caption")').html,
     '<figure><img src="/a.jpg" alt="A shot" loading="lazy" decoding="async" /><figcaption>The caption</figcaption></figure>')
   assert.equal(renderMarkdown('![x](javascript:void)').html, '')
+})
+
+test('a poster image linking to YouTube becomes a click-to-load video', () => {
+  for (const url of ['https://youtu.be/E3wIKn81Ui4', 'https://youtu.be/E3wIKn81Ui4?si=x', 'https://www.youtube.com/watch?v=E3wIKn81Ui4',
+    'https://www.youtube.com/watch?t=5&v=E3wIKn81Ui4', 'https://www.youtube.com/shorts/E3wIKn81Ui4']) assert.equal(youtubeId(url), 'E3wIKn81Ui4', url)
+  for (const url of ['https://example.com/watch?v=E3wIKn81Ui4', 'https://youtu.be/short', 'javascript:alert(1)']) assert.equal(youtubeId(url), null, url)
+  const { html } = renderMarkdown('[![The video](/v.jpg)](https://youtu.be/E3wIKn81Ui4 "Cap")')
+  assert.match(html, /^<figure class="video"><a class="video-link" href="https:\/\/www\.youtube\.com\/watch\?v=E3wIKn81Ui4" data-youtube="E3wIKn81Ui4"><img src="\/v\.jpg" alt="The video"/)
+  assert.match(html, /<figcaption>Cap<\/figcaption><\/figure>$/)
+  assert.ok(!html.includes('<iframe'), 'nothing loads from YouTube before a click')
+  assert.match(youtubeEmbedUrl('E3wIKn81Ui4'), /^https:\/\/www\.youtube-nocookie\.com\/embed\/E3wIKn81Ui4\?/)
+})
+
+test('the Audacity post shows its video between the intro and the first section', () => {
+  const { html } = posts.find(p => p.slug === 'free-alternatives-to-audacity')
+  assert.ok(html.indexOf('data-youtube="E3wIKn81Ui4"') > html.indexOf('<p>'))
+  assert.ok(html.indexOf('data-youtube="E3wIKn81Ui4"') < html.indexOf('<h2'))
 })
 
 test('drafts are dev-only and posts sort newest first', () => {

@@ -12,6 +12,9 @@
  *   | a | b |       a table: a header row, a `|---|:---:|` row, then body rows
  *   ![alt](/src.jpg "caption")   an image, alone on its line: a <figure>, the
  *                   caption (optional) under it; site paths and https only
+ *   [![alt](/poster.jpg)](https://youtu.be/<id> "caption")   a YouTube video,
+ *                   alone on its line: the poster image as a link, which
+ *                   `src/blog/video.js` swaps for the player on a click
  *   **bold**, _italic_ / *italic*, `code`, [text](url), bare https:// links
  *   <!-- … -->      comments — notes for editors, never shown
  *
@@ -25,6 +28,12 @@ const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&
 export function slugify(text) {
   return text.toLowerCase().replace(/<[^>]*>/g, '').replace(/&[a-z]+;/g, '')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+}
+
+/** The video id in a YouTube link (`youtu.be/…`, `watch?v=…`, `/embed/…`, `/shorts/…`), or null. */
+export function youtubeId(url) {
+  const m = /^https:\/\/(?:youtu\.be\/|(?:www\.)?youtube\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/))([\w-]{11})(?![\w-])/.exec(url)
+  return m ? m[1] : null
 }
 
 function inline(raw) {
@@ -104,6 +113,17 @@ export function renderMarkdown(source) {
       flushTable()
     }
     if (t.startsWith('|') && !para.length && !list && !quote.length) { table = { pending: t }; continue }
+    // A poster image linking to a YouTube video. Nothing is fetched from YouTube
+    // here: without scripts it is a plain link to the video.
+    if ((m = /^\[!\[([^\]]*)\]\((\/[^)\s]+)\)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)$/.exec(t)) && youtubeId(m[3])) {
+      flushAll()
+      const id = youtubeId(m[3])
+      const cap = m[4] ? `<figcaption>${inline(m[4])}</figcaption>` : ''
+      out.push(`<figure class="video"><a class="video-link" href="https://www.youtube.com/watch?v=${id}" data-youtube="${id}">`
+        + `<img src="${esc(m[2])}" alt="${esc(m[1])}" loading="lazy" decoding="async" />`
+        + `<span class="video-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></a>${cap}</figure>`)
+      continue
+    }
     if ((m = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)$/.exec(t))) {
       flushAll()
       const src = /^(https:|\/)/i.test(m[2]) ? esc(m[2]) : ''

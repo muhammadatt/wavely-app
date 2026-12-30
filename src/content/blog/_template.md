@@ -23,7 +23,12 @@ draft: true
     added by the page template — don't write them here.
   - Supported Markdown: `##`–`####` headings, paragraphs, **bold**, _italic_,
     `code`, [links](/effects/), bullet and numbered lists, > callouts,
-    --- rules and | tables |. No images or raw HTML.
+    --- rules and | tables |. No raw HTML.
+  - An image goes alone on its line, its file in `public/blog/<slug>/`:
+    ![What the picture shows](/blog/<slug>/shot.jpg "Optional caption")
+  - A YouTube video goes alone on its line, as a 16:9 poster image (in
+    `public/blog/<slug>/`) that links to it. The player loads on a click:
+    [![Watch the video: its title](/blog/<slug>/video.jpg)](https://youtu.be/<id> "Optional caption")
   - Link to the product with site paths: /effects/<slug>/, /tools/<slug>/,
     /help/<slug>/, or / for the editor. `npm test` checks they exist.
   - VOICE: sound first. Lead with what the reader hears and the outcome;
