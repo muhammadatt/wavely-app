@@ -8,7 +8,8 @@
  * Webhooks arrive out of order and more than once; a handler that applied each
  * event's payload would let a late `customer.subscription.updated` overwrite a
  * newer `deleted`. Reading the current object makes every delivery idempotent
- * and order-free: the last write is always Stripe's present state.
+ * and order-free: the last write is always Stripe's present state. Syncs of one
+ * subscription run one at a time, or a slow early read could be written last.
  *
  * WHO OWNS A SUBSCRIPTION is fixed at Checkout: the session carries the user
  * id as `client_reference_id` and in `subscription_data.metadata.user_id`, and
@@ -183,8 +184,24 @@ export function createBilling({ stripe, admin, prices, coupons = {}, onPlanChang
    * Re-fetch a subscription from Stripe and upsert its row. Returns the row,
    * or null when the subscription belongs to no known user (logged, ignored —
    * retrying it would never succeed).
+   *
+   * ⚠ ONE AT A TIME PER SUBSCRIPTION. Stripe sends several events at once at
+   * purchase and the Checkout return syncs too; overlapping, a call that read
+   * `incomplete` could write it over another's `active`. Each call waits for
+   * the one before it, then reads. In this process only, which is enough while
+   * one server runs.
    */
-  async function syncSubscription(subscriptionId) {
+  const syncing = new Map() // subscription id → the last queued sync
+  function syncSubscription(subscriptionId) {
+    const run = (syncing.get(subscriptionId) ?? Promise.resolve())
+      .catch(() => {}) // the earlier caller reports its own failure
+      .then(() => readAndSave(subscriptionId))
+      .finally(() => { if (syncing.get(subscriptionId) === run) syncing.delete(subscriptionId) })
+    syncing.set(subscriptionId, run)
+    return run
+  }
+
+  async function readAndSave(subscriptionId) {
     const sub = await stripe.subscriptions.retrieve(subscriptionId)
     const userId = await userIdForSubscription(sub)
     if (!userId) {

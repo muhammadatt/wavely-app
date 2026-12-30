@@ -140,6 +140,39 @@ test('syncSubscription re-fetches from Stripe, upserts the row and drops the cac
   assert.equal(db.tables.subscriptions[0].status, 'canceled')
 })
 
+test('overlapping syncs of one subscription run in turn; a slow early read never lands last', async () => {
+  const stripe = fakeStripe({ subs: { sub_1: stripeSub(), sub_2: stripeSub({ id: 'sub_2' }) } })
+  const { db, billing } = setup({ stripe })
+  const pending = []
+  stripe.subscriptions.retrieve = (id) => new Promise((resolve, reject) => pending.push({ id, resolve, reject }))
+  const settle = () => new Promise(r => setImmediate(r))
+
+  const first = billing.syncSubscription('sub_1')
+  const second = billing.syncSubscription('sub_1')
+  const other = billing.syncSubscription('sub_2')
+  await settle()
+  assert.deepEqual(pending.map(p => p.id), ['sub_1', 'sub_2']) // another subscription does not wait
+
+  pending[0].resolve(stripeSub({ status: 'incomplete' }))
+  await first
+  await settle()
+  pending[2].resolve(stripeSub({ status: 'active' }))
+  await second
+  assert.equal(db.tables.subscriptions.find(s => s.id === 'sub_1').status, 'active')
+  pending[1].resolve(stripeSub({ id: 'sub_2' }))
+  await other
+
+  // A failed sync rejects for its own caller and does not stop the next one.
+  const failing = billing.syncSubscription('sub_1')
+  const after = billing.syncSubscription('sub_1')
+  await settle()
+  pending[3].reject(new Error('Stripe is down'))
+  await assert.rejects(failing, /Stripe is down/)
+  await settle()
+  pending[4].resolve(stripeSub({ status: 'canceled' }))
+  assert.equal((await after).status, 'canceled')
+})
+
 test('a subscription without metadata is matched by its customer; an orphan is ignored', async () => {
   const subs = { sub_1: stripeSub({ metadata: {}, customer: 'cus_9' }), sub_2: stripeSub({ id: 'sub_2', metadata: {}, customer: 'cus_x' }) }
   const { db, billing } = setup({ profile: { id: USER.id, stripe_customer_id: 'cus_9' }, stripe: fakeStripe({ subs }) })
