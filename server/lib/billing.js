@@ -8,7 +8,8 @@
  * Webhooks arrive out of order and more than once; a handler that applied each
  * event's payload would let a late `customer.subscription.updated` overwrite a
  * newer `deleted`. Reading the current object makes every delivery idempotent
- * and order-free: the last write is always Stripe's present state.
+ * and order-free: the last write is always Stripe's present state. Syncs of one
+ * subscription run one at a time, or a slow early read could be written last.
  *
  * WHO OWNS A SUBSCRIPTION is fixed at Checkout: the session carries the user
  * id as `client_reference_id` and in `subscription_data.metadata.user_id`, and
@@ -26,6 +27,9 @@ import { OFFERS, couponMatches } from '../../src/auth/offers.js'
 import { isMissingTable } from './supabaseAdmin.js'
 
 export const UNKNOWN_PLAN = 'unknown'
+
+/** The longest a sync waits on Stripe (per try, two tries), then on the database. */
+const SYNC_TIMEOUT_MS = 8_000
 
 /** Webhook events that mean "a subscription may have changed". */
 export const SUBSCRIPTION_EVENTS = new Set([
@@ -116,8 +120,9 @@ export class BillingError extends Error {
  * @param {object}   deps.admin           Supabase service-key client
  * @param {Array}    deps.prices          [{ id, plan, interval }]
  * @param {Function} [deps.onPlanChanged] (userId) => void — drop cached plans
+ * @param {number}   [deps.syncTimeoutMs] see SYNC_TIMEOUT_MS
  */
-export function createBilling({ stripe, admin, prices, coupons = {}, onPlanChanged = () => {}, now = Date.now }) {
+export function createBilling({ stripe, admin, prices, coupons = {}, onPlanChanged = () => {}, now = Date.now, syncTimeoutMs = SYNC_TIMEOUT_MS }) {
   const priceToPlan = new Map(prices.map(p => [p.id, p.plan]))
 
   async function customerIdFor(userId) {
@@ -165,7 +170,7 @@ export function createBilling({ stripe, admin, prices, coupons = {}, onPlanChang
     return winner
   }
 
-  async function userIdForSubscription(sub) {
+  async function userIdForSubscription(sub, signal) {
     const fromMetadata = sub.metadata?.user_id
     if (fromMetadata) return fromMetadata
     const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id
@@ -174,6 +179,7 @@ export function createBilling({ stripe, admin, prices, coupons = {}, onPlanChang
       .from('profiles')
       .select('id')
       .eq('stripe_customer_id', customerId)
+      .abortSignal(signal)
       .maybeSingle()
     if (error) throw error
     return data?.id ?? null
@@ -183,16 +189,37 @@ export function createBilling({ stripe, admin, prices, coupons = {}, onPlanChang
    * Re-fetch a subscription from Stripe and upsert its row. Returns the row,
    * or null when the subscription belongs to no known user (logged, ignored —
    * retrying it would never succeed).
+   *
+   * ⚠ ONE AT A TIME PER SUBSCRIPTION. Stripe sends several events at once at
+   * purchase and the Checkout return syncs too; overlapping, a call that read
+   * `incomplete` could write it over another's `active`. Each call waits for
+   * the one before it, then reads. In this process only, which is enough while
+   * one server runs. Every call inside has a time limit (`syncTimeoutMs`), or a
+   * stalled sync would hold up all the later ones; a webhook that fails so is
+   * sent again by Stripe.
    */
-  async function syncSubscription(subscriptionId) {
-    const sub = await stripe.subscriptions.retrieve(subscriptionId)
-    const userId = await userIdForSubscription(sub)
+  const syncing = new Map() // subscription id → the last queued sync
+  function syncSubscription(subscriptionId) {
+    const run = (syncing.get(subscriptionId) ?? Promise.resolve())
+      .catch(() => {}) // the earlier caller reports its own failure
+      .then(() => readAndSave(subscriptionId))
+      .finally(() => { if (syncing.get(subscriptionId) === run) syncing.delete(subscriptionId) })
+    syncing.set(subscriptionId, run)
+    return run
+  }
+
+  async function readAndSave(subscriptionId) {
+    const sub = await stripe.subscriptions.retrieve(subscriptionId, undefined, {
+      timeout: syncTimeoutMs, maxNetworkRetries: 1,
+    })
+    const signal = AbortSignal.timeout(syncTimeoutMs) // both database calls share it
+    const userId = await userIdForSubscription(sub, signal)
     if (!userId) {
       console.warn(`[billing] subscription ${sub.id} has no matching user; ignored`)
       return null
     }
     const row = subscriptionRow(sub, userId, priceToPlan)
-    const { error } = await admin.from('subscriptions').upsert(row, { onConflict: 'id' })
+    const { error } = await admin.from('subscriptions').upsert(row, { onConflict: 'id' }).abortSignal(signal)
     if (error) throw error
     onPlanChanged(userId)
     return row
