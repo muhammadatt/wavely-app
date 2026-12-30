@@ -8087,3 +8087,28 @@ On the owner's 141 min stereo podcast (11 workers, JS oversampler, tab in front)
 - Margins: the Peaks stage (1176, shaper off, base rate) never exceeded its input peak on any block (0.000 dB); the Body stage's output stood at most 0.41 dB over input + makeup (four voice clips × three settings × two levels, 0.25 / 1 / 5 s blocks). Installed 0.1 and 1.5 dB.
 - Measured in Node on a 20 min mono file built from the four VoxPressor sample clips at a level of its own per pass (±5 dB), 3 inline workers, search vs every chunk — the restores IDENTICAL in all four: defaults 30 + 4 of 80 chunks, 4.6 s vs 32.9 s; Peaks 1 / Body 1 (light: little reaches the limiter) 19 + 63, 21.1 vs 32.5 s; Peaks 10 / Body 10 61 + 4, 8.2 vs 34.1 s; Peaks 0.5 17 + 15, 6.3 vs 32.7 s. That file repeats four clips, so many chunks sit near the top; not measured on a real long recording. The `[apply]` line prints `N of M chunks`.
 - Not done: merging the two passes into one (the Body restore would be measured at the window's Peaks gain), and measuring in the background before Apply.
+
+## VoxPressor Apply on a two-hour file: where it stands, and what was set aside (December 2026)
+
+The owner's file: 141 min stereo, 48 kHz, 12-core Snapdragon laptop, Chrome 155 arm64, dev build, tab in front, JavaScript oversampler.
+
+| | 8 workers | 11 workers |
+|---|---|---|
+| Measurement before this work (two every-chunk passes) | 33.7 + 62.1 s | 20.3 + 39.7 s |
+| Measurement now (loudest-first search) | 16.6 + 1.2 s | not timed |
+| Render | 167–175 s | 117 s |
+
+The owner's target is 1–2 minutes for the whole apply (their estimate for a desktop plugin). At 11 workers it is now a little over 2 minutes, nine tenths of it the render.
+
+SET ASIDE FOR A LATER SESSION (owner, December 2026):
+
+1. **The Peaks pass still renders about a third of the file** (207 of 565 chunks, 16.6 s, workers 64 % busy — the rest waiting on chunk reads through the one disk worker). Its makeup is small, so nothing reaches the limiter and the bound (input peak + gain, no reduction assumed) rules out only the quiet chunks. Two levers: a tighter bound that counts the reduction the stage is CERTAIN to apply to loud input (it must stay an upper bound: the attack lets the first samples of an onset through, so the static curve alone is not one), and reading chunks in parallel. About 10 s to gain.
+2. **The render is the compressors' own per-sample work** (workers ~90 % busy). Not profiled per stage on the owner's machine; in Node on x86, per 30 s stereo: Peaks ~0.5 s, Body ~0.9, Density ~0.5 of ~1.8 s. Start by profiling which of the five stages costs most there.
+3. **WebAssembly for the oversampler is slower on that laptop** (JS 316–336 ms, WebAssembly 506–516 per 60 s mono), the reverse of x86. Each thread now times both and keeps the faster. Why Arm loses was not investigated (a four-sum variant slowed JS on x86 and was dropped unmeasured on Arm).
+4. **Measuring in the background before Apply** (as PHATaSS's TAPE makeup does), so Apply only renders: not built; with the search the measurement may be small enough not to need it.
+5. **Merging the two passes into one**: not built (the Body restore would be measured at the window's Peaks gain).
+6. **A hidden tab is 3–7× slower** (74 / 161 / 810 s against 31.5 / 57 / 205 s): the browser's doing. A note by the progress bar was offered, not built.
+7. **Switching files during an apply** is refused (the pin holds the file). The owner would rather be able to leave; that needs every apply to stop reading the active file and its plugin's live settings after its first await.
+8. An unexplained failure on an earlier retry: `sourceInfo(...)` null (`reading 'sampleRate'` in `regionChunks`). Not reproduced.
+
+Dev aids left in: `localStorage['wavely:apply-workers']` (worker count), `__wavelyOversamplerBench()` in the console, and the `[apply]` line's "N of M chunks", "tab in background" and oversampler fields.
