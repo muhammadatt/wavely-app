@@ -72,7 +72,7 @@ const getLabel = linked ? `Get ${linked.name}` : 'Get my gift'
 const headlineTail = linked ? `here’s ${linked.name}.` : 'your gift is ready.'
 const lead = linked
   ? `You asked for it in the comments. ${linked.headline}`
-  : 'Create a free account and try what you saw on your own recordings, right in your browser.'
+  : 'Create a free account and try it out on your own recordings, right in your browser.'
 
 // ── Sign-up ───────────────────────────────────────────────────────────────
 
