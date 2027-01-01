@@ -402,8 +402,8 @@ with "Use it anyway" and "Locate".
 
 - A packed copy unzips to a working session folder, so there is one format,
   not two. The editor also opens the ZIP directly.
-- **Firefox and Safari have no folder access**, so there the packed copy is the
-  only Save.
+- **Firefox and Safari cannot write to a folder**, so there the packed copy is
+  the only Save (see below).
 - Past 4 GB the ZIP needs zip64, which `zip.js` lacks. An hour of mono float is
   0.7 GB, so six treated tracks pass it. It is written a window at a time.
 - Opening reads recordings through the streaming import and made audio
@@ -416,6 +416,30 @@ with "Use it anyway" and "Locate".
 - The session file is written last, after its audio, so a Save cut short
   leaves the previous one working.
 
+**Firefox and Safari.** A page there can READ a folder the user picks
+(`<input webkitdirectory>`), but cannot write to one or update a file.
+
+- **Opening a linked session works.** "Open session folder" takes the folder,
+  finds the `.crisp` file in it (asking which, when there are several) and
+  matches recordings by relative path, then by name and size. The same checks
+  for missing and changed recordings apply. Opening a `.crisp` file alone asks
+  for its folder.
+- **Nothing about the folder is remembered.** The browser gives files, not
+  handles, so it is picked again on each visit, and a recording outside it has
+  to be located each time. The browser may word its prompt as an upload; the
+  dialog says the files stay on the computer.
+- **Saving downloads a packed copy**, in full, every time. After opening a
+  linked session, the first Save says that the folder itself is not updated.
+- **Autosave is not a saved project**, and the editor says so: browser storage
+  can be cleared, Safari may clear a site not visited for about a week, and a
+  private window may keep nothing. It suggests Chrome or Edge for long
+  sessions.
+- Files read this way are the user's own on disk, so long ones go through the
+  streaming import unchanged.
+
+None of this has been tried in either browser. Step 5a checks folder reading
+first, with multi-gigabyte files, before the dialog is built on it.
+
 ## 10. Build order
 
 Each step keeps the editor working and the suite green. Nothing shows in
@@ -427,7 +451,7 @@ production until step 6; sessions sit behind `release: 'dev'` until then.
 | 2 | **Sessions, tracks, clips, undo, autosave** (3, 4, 9.1) | Random edit sequences on 8 tracks undo back to the start exactly, and lose no audio with everything evictable. Under "this track" no edit moves another clip. Autosave restores a session whole |
 | 3 | **Mixer and Mix down** (6, 7) | An offline render of the mixer equals the mixdown. One centred track at 0 dB equals its file |
 | 4 | **Focus and effects** (3.3, 6) | With a 200 ms effect previewed, tracks stay aligned to the sample. Changing focus does not stop playback |
-| 5a | **Session file, linked** (9.2) | Round trip in the same browser and rate is exact. A second Save rewrites no audio. Moved, missing and changed recordings are reported, never silently replaced. Damaged files are refused |
+| 5a | **Session file, linked** (9.2) | Round trip in the same browser and rate is exact. A second Save rewrites no audio. Moved, missing and changed recordings are reported, never silently replaced. Damaged files are refused. A linked session opens from its folder in Firefox and Safari |
 | 5b | **Packed copy** (9.2) | Unzips to a session that opens. Past 4 GB works. Opens in Firefox and Safari |
 | 6 | **Track UI** | Its own design. 24 lanes scroll and zoom smoothly on an ordinary laptop |
 
