@@ -23,7 +23,8 @@
   (section 6).
 - **Mix down makes a new stereo file.** Save, export, loudness and mastering
   then work on it with no changes (section 7).
-- **A project file** holds the session and its audio (section 9).
+- **A small session file links to its audio**, with a choice to copy the audio
+  in or save a packed copy (section 9).
 
 ## 2. Goals and non-goals
 
@@ -337,34 +338,83 @@ Tracks are documents, so autosave stores their audio already. It needs:
 - ⚠ a session kept WHOLE. Today a document whose audio is not stored yet is
   left out of the manifest, which would restore a session with a speaker
   missing. While any track is incomplete, the previous manifest stands;
-- a session always counts as worth keeping until its project is saved.
+- a session always counts as worth keeping until its session file is saved.
 
-### 9.2 Project file
+### 9.2 Session file
 
-One file, `Name.crisp`: a ZIP without compression, holding
+The owner's correction (January 2027): the first draft put all audio inside
+one file. Multi-track editors keep the two apart (Cool Edit Pro, Audition,
+Reaper), and several let the user choose. So does this.
+
+**By default the session file LINKS to its audio:**
 
 ```
-session.json      version, sample rate, tracks, clips, mix, markers, plugin settings
-audio/<id>.<ext>  an imported file's own bytes, when we still have them
-audio/<id>.wav    rendered audio, 32-bit float
+Episode 12/
+  Episode 12.crisp          small JSON: tracks, clips, mix, markers, plugin
+                            settings, and the list of audio files
+  anna.wav, ben.wav         the user's recordings, never copied or changed
+  Episode 12 Audio/         audio the editor made: applied effects, joins
+    <id>.wav                32-bit float, written once
 ```
 
-- **Audio is inside, not linked.** A page cannot reopen a file by its path,
-  and a session that lost its audio is worthless.
-- Only sources the tracks play are written. Undo history and clipboards are
-  not kept.
-- Past 4 GB it needs zip64. `zip.js` stops at 4 GB, and rendered audio reaches
-  that quickly: an hour of mono float is 0.7 GB, so six treated tracks pass it.
-- It is written and read a window at a time. Chromium writes straight to the
-  user's file. Firefox and Safari build it on the audio disk and download it,
-  as a long Save does now.
-- Opening reads originals through the streaming import and WAVs straight into
-  chunks. If the audio device runs at another rate, sources are converted, as
-  a restored session is today.
-- `session.json` carries a version. A newer version is refused with a message,
+- **Why this is better than one file, apart from being familiar.** Audio in
+  the editor never changes once made, so a Save writes the small session file
+  and only the audio made since the last Save. One file with everything would
+  be written again in full, gigabytes, on every Save.
+- **The editor's own audio must still be written somewhere.** An applied
+  compressor exists nowhere else. That is the audio folder; recordings are not
+  copied into it.
+- Files in the audio folder that a saved session no longer uses are left
+  alone, since another copy of the session may use them. "Clean up unused
+  audio" is a separate, confirmed action.
+
+**Folder access.** A page is given no file paths, and being given one file
+does not give it the files beside it. It can be given a FOLDER
+(`showDirectoryPicker`, Chrome and Edge on a computer), as the working folder
+is today. So the first Save asks for the session's folder, and opening a
+session from another computer asks for it once. This browser remembers the
+folder (IndexedDB) and asks again only for permission.
+
+**Finding recordings.** The session file stores each one's path relative to
+the folder, its size, its date and its length.
+
+1. Inside the session folder: found by path.
+2. Elsewhere on this computer: found through the file handle this browser
+   kept. The handle does not travel, so Save says which recordings are outside
+   the folder and offers to copy them in.
+3. Not found: the session still opens. Those clips show as missing and play
+   silence, and "Locate files" takes a folder and matches by name and size.
+   Saving keeps the missing links; Mix down refuses until they are found or
+   the clips removed.
+
+⚠ **A recording can change outside the session.** The editor's own Save can
+replace an original. A file whose size or date differs is not used silently:
+the clip positions were made against the old audio. It is shown as changed,
+with "Use it anyway" and "Locate".
+
+**The choice, in the Save dialog:**
+
+| | What it writes | For |
+|---|---|---|
+| **Link to audio** (default) | the session file and newly made audio | everyday work |
+| **Copy audio into the session folder** | the same, plus every recording | keeping a project together |
+| **Save a packed copy** | one ZIP of the whole folder | sending, archiving, Firefox and Safari |
+
+- A packed copy unzips to a working session folder, so there is one format,
+  not two. The editor also opens the ZIP directly.
+- **Firefox and Safari have no folder access**, so there the packed copy is the
+  only Save.
+- Past 4 GB the ZIP needs zip64, which `zip.js` lacks. An hour of mono float is
+  0.7 GB, so six treated tracks pass it. It is written a window at a time.
+- Opening reads recordings through the streaming import and made audio
+  straight into chunks. If the audio device runs at another rate, sources are
+  converted, as a restored session is today.
+- The session file carries a version. A newer one is refused with a message,
   never half read.
-- ⚠ A project file is untrusted, like a share link. Sizes, ids and settings
-  are checked against the same whitelists before anything is loaded.
+- ⚠ A session file is untrusted, like a share link. Sizes, ids and settings
+  are checked against the same whitelists, and a path may not leave the folder.
+- The session file is written last, after its audio, so a Save cut short
+  leaves the previous one working.
 
 ## 10. Build order
 
@@ -377,7 +427,8 @@ production until step 6; sessions sit behind `release: 'dev'` until then.
 | 2 | **Sessions, tracks, clips, undo, autosave** (3, 4, 9.1) | Random edit sequences on 8 tracks undo back to the start exactly, and lose no audio with everything evictable. Under "this track" no edit moves another clip. Autosave restores a session whole |
 | 3 | **Mixer and Mix down** (6, 7) | An offline render of the mixer equals the mixdown. One centred track at 0 dB equals its file |
 | 4 | **Focus and effects** (3.3, 6) | With a 200 ms effect previewed, tracks stay aligned to the sample. Changing focus does not stop playback |
-| 5 | **Project file** (9.2) | Round trip in the same browser and rate is exact. Past 4 GB works. Damaged files are refused |
+| 5a | **Session file, linked** (9.2) | Round trip in the same browser and rate is exact. A second Save rewrites no audio. Moved, missing and changed recordings are reported, never silently replaced. Damaged files are refused |
+| 5b | **Packed copy** (9.2) | Unzips to a session that opens. Past 4 GB works. Opens in Firefox and Safari |
 | 6 | **Track UI** | Its own design. 24 lanes scroll and zoom smoothly on an ordinary laptop |
 
 Steps 1 and 2 do not depend on each other. Step 1 is small and worth shipping
@@ -397,17 +448,20 @@ measurement here is Chromium only.
 
 ## 11. Decisions for the owner
 
-1. **Cut on one track leaves a gap** (4.3). Recommended. The alternative,
+Agreed by the owner (January 2027): 1, 2 and 4. Open: 3, 5 and 6.
+
+1. **Cut on one track leaves a gap** (4.3). AGREED. The alternative,
    closing it as in a single file, breaks sync silently.
-2. **A clip dragged into another stops at its edge** (4.2). Recommended for the
+2. **A clip dragged into another stops at its edge** (4.2). AGREED for the
    first version. The alternative is to cover what is underneath, as some
    editors do.
 3. **Live preview on the focused track only** (6). Recommended; it is what
    keeps this the size it is.
 4. **Comparing takes:** one take per track with solo is enough to start.
-   Recommended. Grouped takes with "use this phrase from take 3" could follow.
-5. **The project file carries its audio** (9.2). Recommended. It makes large
-   files.
+   AGREED. Grouped takes with "use this phrase from take 3" could follow.
+5. **The session file links to its audio** (9.2), with copying the audio in and
+   a packed copy as choices. Recommended, revised after the owner's objection
+   to one file holding everything.
 6. **Plan:** which parts are Free and which are Pro is open. It changes nothing
    above; the gate would be an entry in `src/auth/plans.js`.
 
