@@ -751,8 +751,8 @@ measurement here is Chromium only.
 
 ## 11. Decisions for the owner
 
-Agreed by the owner (January 2027): 1, 2, 4 and 6. Changed at the
-owner's request: 3. Open: 5 and 7.
+Agreed by the owner (January 2027): 1, 2, 4, 6 and 7. Changed at the
+owner's request: 3. Open: 5.
 
 1. **Cut on one track leaves a gap** (4.3). AGREED. The alternative,
    closing it as in a single file, breaks sync silently.
@@ -775,8 +775,8 @@ owner's request: 3. Open: 5 and 7.
    gate is an entry in `src/auth/plans.js`, checked before rendering starts.
    Whether multi-track itself is free is still open.
 
-7. **Draft, Save, Export** (9.2). The Export boundary is the owner's (January
-   2027). Recommended with it: an export always includes the recordings;
+7. **Draft, Save, Export** (9.2). AGREED. The Export boundary is the owner's
+   (January 2027). With it: an export always includes the recordings;
    Firefox and Safari work on a dated draft in the browser and have Export
    session in place of Save; no cloud copy in the first version.
 
