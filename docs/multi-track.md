@@ -23,8 +23,9 @@
   (section 6).
 - **Mix down makes a new stereo file.** Save, export, loudness and mastering
   then work on it with no changes (section 7).
-- **A small session file links to its audio**, with a choice to copy the audio
-  in or save a packed copy (section 9).
+- **A small session file links to its audio.** Work in progress is a draft in
+  the browser, Save writes to the session's folder where the browser allows
+  it, and Export session downloads the whole session as one ZIP (section 9).
 
 ## 2. Goals and non-goals
 
@@ -327,9 +328,11 @@ Statistics, the Effect Chain, sharing. Nothing downstream learns about tracks.
 
 ## 9. Saving a session
 
-### 9.1 Autosave
+### 9.1 Autosave and drafts
 
-Tracks are documents, so autosave stores their audio already. It needs:
+Tracks are documents, so autosave stores their audio already. A session's
+autosaved copy is its DRAFT (9.2): the same store, named and listed on the
+start screen. It needs:
 
 - a `sessions` list in the manifest, and `clipId`, `clips` and `mix` per track;
 - `MANIFEST_VERSION` unchanged. A bump would discard recovery copies users
@@ -338,7 +341,14 @@ Tracks are documents, so autosave stores their audio already. It needs:
 - ⚠ a session kept WHOLE. Today a document whose audio is not stored yet is
   left out of the manifest, which would restore a session with a speaker
   missing. While any track is incomplete, the previous manifest stands;
-- a session always counts as worth keeping until its session file is saved.
+- a session always counts as worth keeping until it is saved to a folder.
+  Where the browser cannot do that (Firefox, Safari) the draft is the working
+  copy and is kept after an Export too, since the next visit reopens from it;
+- a date per draft where its storage is not protected: seven days after it
+  was last opened, shown on the draft, and the editor deletes it then. Seven
+  days is what Safari is believed to allow a site that is not visited, so the
+  date is one the browser is likely to keep. Where the browser can save to a
+  folder, drafts are kept as autosave keeps unsaved files today.
 
 ### 9.2 Session file
 
@@ -392,20 +402,57 @@ replace an original. A file whose size or date differs is not used silently:
 the clip positions were made against the old audio. It is shown as changed,
 with "Use it anyway" and "Locate".
 
-**The choice, in the Save dialog:**
+**Draft, Save, Export.** Three states, with one meaning each in every
+browser (the owner's Export boundary, January 2027):
+
+| | What it is | Where | Permanent? |
+|---|---|---|---|
+| **Draft** | kept in the browser automatically while working (9.1) | every browser | no |
+| **Save** | writes the session to its folder, only what changed | where a page can write to a folder: Chrome and Edge on a computer | yes, as a linked folder |
+| **Export session** | downloads one ZIP of the whole session | every browser, identical | yes, and it opens anywhere |
+
+- The amber unsaved dot and the close prompt clear on a Save or an Export,
+  never on a draft being kept. A draft then reads "Exported 2 January, changed
+  since" once it is edited again.
+- Which of Save and Export is the main button follows what the browser can do
+  (`showDirectoryPicker` present or not), never its name. The rest of the UI
+  is shared.
+
+**Save, where the browser can write to a folder.** The Save dialog offers:
 
 | | What it writes | For |
 |---|---|---|
 | **Link to audio** (default) | the session file and newly made audio | everyday work |
 | **Copy audio into the session folder** | the same, plus every recording | keeping a project together |
-| **Save a packed copy** | one ZIP of the whole folder | sending, archiving, Firefox and Safari |
 
-- A packed copy unzips to a working session folder, so there is one format,
-  not two. The editor also opens the ZIP directly.
-- **Firefox and Safari cannot write to a folder**, so there the packed copy is
-  the only Save (see below).
+- The session file is written last, after its audio, so a Save cut short
+  leaves the previous one working.
+- Once a session is saved to a folder its draft is dropped: the folder is the
+  session.
+
+**Export session.** The boundary: an exported session opens COMPLETE, on any
+computer, in any supported browser, with nothing else needed.
+
+- **In:** the session file, all made audio the session uses, and every
+  recording it uses, as the user's original files.
+- **Out:** undo history, clipboards, measured values, and made audio no clip
+  uses any more.
+- ⚠ **Recordings are always included.** An export without them was considered
+  and dropped: it opens with clips missing wherever the recordings were moved,
+  renamed, edited or never existed, and Export is what a Firefox or Safari
+  user relies on once a draft is gone. It saves less than it seems: a
+  recording goes in as its own file (an hour of 16-bit mono WAV is 0.3 GB),
+  while made audio is 32-bit float (0.7 GB for the same hour).
+- It unzips to a working session folder, so there is one format, not two. The
+  editor also opens the ZIP directly.
+- The file name carries the date and time, so a second export is not
+  "Episode 12 2.zip".
+- The dialog shows the size before it starts.
 - Past 4 GB the ZIP needs zip64, which `zip.js` lacks. An hour of mono float is
   0.7 GB, so six treated tracks pass it. It is written a window at a time.
+
+**Opening.**
+
 - Opening reads recordings through the streaming import and made audio
   straight into chunks. If the audio device runs at another rate, sources are
   converted, as a restored session is today.
@@ -413,32 +460,67 @@ with "Use it anyway" and "Locate".
   never half read.
 - ⚠ A session file is untrusted, like a share link. Sizes, ids and settings
   are checked against the same whitelists, and a path may not leave the folder.
-- The session file is written last, after its audio, so a Save cut short
-  leaves the previous one working.
 
-**Firefox and Safari.** A page there can READ a folder the user picks
-(`<input webkitdirectory>`), but cannot write to one or update a file.
+**Firefox and Safari.** A page there can READ a folder the user picks or drops
+(`<input webkitdirectory>`, `webkitGetAsEntry`), but cannot write to one or
+update a file. So there is no Save: the session is worked on as a draft, and
+Export session is the main button.
 
-- **Opening a linked session works.** "Open session folder" takes the folder,
-  finds the `.crisp` file in it (asking which, when there are several) and
-  matches recordings by relative path, then by name and size. The same checks
-  for missing and changed recordings apply. Opening a `.crisp` file alone asks
-  for its folder.
-- **Nothing about the folder is remembered.** The browser gives files, not
-  handles, so it is picked again on each visit, and a recording outside it has
-  to be located each time. The browser may word its prompt as an upload; the
-  dialog says the files stay on the computer.
-- **Saving downloads a packed copy**, in full, every time. After opening a
-  linked session, the first Save says that the folder itself is not updated.
-- **Autosave is not a saved project**, and the editor says so: browser storage
-  can be cleared, Safari may clear a site not visited for about a week, and a
-  private window may keep nothing. It suggests Chrome or Edge for long
-  sessions.
-- Files read this way are the user's own on disk, so long ones go through the
-  streaming import unchanged.
+- **The first draft of this section had Save download the whole ZIP every
+  time.** The owner's objection (January 2027): that is not usable. Audio
+  never changes once made, so the browser's own storage (OPFS) can be written
+  as a folder is in Chrome — the small session file and the audio made since.
+  Closing and reopening then needs no ZIP; only permanence does.
+- **A draft is not called saved.** The owner's second objection: a list of
+  sessions in browser storage reads as permanent, and a user returns after two
+  weeks to find the work gone. So nothing about a draft uses the word Save,
+  the start screen's list is headed "Drafts in this browser", each row says
+  "Not exported" or when it was, and the amber dot stays on until an Export.
+- **A draft has a date** (9.1): "Kept in this browser until 9 January", seven
+  days after it was last opened. Opening it moves the date. A draft within two
+  days of its date is marked on the start screen with Export session beside
+  it. ⚠ The app sends no email, so nothing reaches a user who stays away past
+  the date; the date makes that a choice they were told about, it does not
+  prevent it.
+- **Where the storage is protected the wording changes.** When
+  `navigator.storage.persisted()` is true or the editor runs as an installed
+  app (Dock, Home Screen), drafts carry no date and read "Kept in this app",
+  with the last export still shown: clearing website data or deleting the app
+  removes them all the same. The editor asks for persistence at the first
+  draft and offers installing.
+- **Opening a session copies it in.** The user drops the session folder or an
+  exported ZIP; the editor finds the `.crisp` file (asking which, when there
+  are several), matches recordings by relative path, then by name and size,
+  and makes a draft of it. The same checks for missing and changed recordings
+  apply. Opening a `.crisp` file alone asks for its folder. ⚠ The folder on
+  disk is not updated afterwards, and the editor says so once.
+- **Recordings are kept with the draft**, as autosave keeps an opened file's
+  own bytes today, so nothing has to be located again on the next visit. They
+  take disk space twice. A recording changed outside the editor afterwards is
+  not noticed.
+- The browser may word a folder prompt as an upload; the dialog says the files
+  stay on the computer.
+- One line explains the difference where it applies: "This browser can't save
+  to a folder, so Export session downloads a file", and suggests Chrome or
+  Edge for long sessions.
+- On an iPhone or iPad the share sheet (`navigator.share` with files) offers
+  "Save to Files" with a place to choose. Its size limit is unknown.
 
-None of this has been tried in either browser. Step 5a checks folder reading
-first, with multi-gigabyte files, before the dialog is built on it.
+**Not in the first version: a copy in the account.** Cloud storage in place of
+browser storage for drafts, kept 24 hours, was considered and dropped: the
+browser already keeps a draft longer than that, the editor needs OPFS
+regardless, every draft would have to be uploaded, and recordings would leave
+the computer by default. A time limit does cap the cost, so a 30-day safety
+copy for Pro accounts, beside the draft and uploaded in the background, is the
+version worth pricing later. It is the only thing that protects a user who
+never exports and stays away.
+
+None of this has been tried in Firefox or Safari. Unchecked, and each decides
+wording above: that Safari clears a site's storage after about seven days
+without a visit, that an installed app is exempt, whether `persist()` alone
+exempts a tab, and whether Safari on a Mac unzips the download by default.
+Step 5a checks these and folder reading, with multi-gigabyte files, before the
+dialog is built.
 
 ## 10. Build order
 
@@ -451,8 +533,8 @@ production until step 6; sessions sit behind `release: 'dev'` until then.
 | 2 | **Sessions, tracks, clips, undo, autosave** (3, 4, 9.1) | Random edit sequences on 8 tracks undo back to the start exactly, and lose no audio with everything evictable. Under "this track" no edit moves another clip. Autosave restores a session whole |
 | 3 | **Mixer and Mix down** (6, 7) | An offline render of the mixer equals the mixdown. One centred track at 0 dB equals its file |
 | 4 | **Focus and effects** (3.3, 6) | With a 200 ms effect previewed, tracks stay aligned to the sample. Changing focus does not stop playback |
-| 5a | **Session file, linked** (9.2) | Round trip in the same browser and rate is exact. A second Save rewrites no audio. Moved, missing and changed recordings are reported, never silently replaced. Damaged files are refused. A linked session opens from its folder in Firefox and Safari |
-| 5b | **Packed copy** (9.2) | Unzips to a session that opens. Past 4 GB works. Opens in Firefox and Safari |
+| 5a | **Session file, linked** (9.2) | Round trip in the same browser and rate is exact. A second Save rewrites no audio. Moved, missing and changed recordings are reported, never silently replaced. Damaged files are refused. In Firefox and Safari a session folder opens as a draft, the draft reopens after a reload with nothing located again, and the storage facts 9.2 lists as unchecked are checked |
+| 5b | **Export session** (9.2) | Unzips to a session that opens complete on a computer that never had the recordings. Past 4 GB works. Opens in Firefox and Safari. A draft's date, its warning and its deletion work |
 | 6 | **Track UI** | Its own design. 24 lanes scroll and zoom smoothly on an ordinary laptop |
 
 Steps 1 and 2 do not depend on each other. Step 1 is small and worth shipping
@@ -472,7 +554,7 @@ measurement here is Chromium only.
 
 ## 11. Decisions for the owner
 
-Agreed by the owner (January 2027): 1, 2 and 4. Open: 3, 5 and 6.
+Agreed by the owner (January 2027): 1, 2 and 4. Open: 3, 5, 6 and 7.
 
 1. **Cut on one track leaves a gap** (4.3). AGREED. The alternative,
    closing it as in a single file, breaks sync silently.
@@ -483,11 +565,15 @@ Agreed by the owner (January 2027): 1, 2 and 4. Open: 3, 5 and 6.
    keeps this the size it is.
 4. **Comparing takes:** one take per track with solo is enough to start.
    AGREED. Grouped takes with "use this phrase from take 3" could follow.
-5. **The session file links to its audio** (9.2), with copying the audio in and
-   a packed copy as choices. Recommended, revised after the owner's objection
-   to one file holding everything.
+5. **The session file links to its audio** (9.2), with copying the audio in as
+   a choice. Recommended, revised after the owner's objection to one file
+   holding everything.
 6. **Plan:** which parts are Free and which are Pro is open. It changes nothing
    above; the gate would be an entry in `src/auth/plans.js`.
+7. **Draft, Save, Export** (9.2). The Export boundary is the owner's (January
+   2027). Recommended with it: an export always includes the recordings;
+   Firefox and Safari work on a dated draft in the browser and have Export
+   session in place of Save; no cloud copy in the first version.
 
 ## 12. Risks
 
