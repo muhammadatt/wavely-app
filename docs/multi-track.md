@@ -464,6 +464,8 @@ Statistics, the Effect Chain, sharing. Nothing downstream learns about tracks.
   copy still being rendered, and then reads the very samples playback does. A
   track whose effects cannot be rendered (no noise profile learned) is named,
   and the user chooses to fix it or leave its effects out.
+- **Including track effects needs Pro** (decision 6). On Free, Mix down says so
+  and offers the mix without them.
 - Tracks add up, so the peak can pass 0 dB. The file is 32-bit float, so
   nothing is lost; a toast gives the peak and offers Loudness Normalize.
 - "Export tracks" (one file per track, all starting at 0) reuses the zip
@@ -749,8 +751,8 @@ measurement here is Chromium only.
 
 ## 11. Decisions for the owner
 
-Agreed by the owner (January 2027): 1, 2 and 4. Changed at the owner's
-request: 3. Open: 5, 6 and 7.
+Agreed by the owner (January 2027): 1, 2, 4 and 6. Changed at the
+owner's request: 3. Open: 5 and 7.
 
 1. **Cut on one track leaves a gap** (4.3). AGREED. The alternative,
    closing it as in a single file, breaks sync silently.
@@ -765,12 +767,14 @@ request: 3. Open: 5, 6 and 7.
 5. **The session file links to its audio** (9.2), with copying the audio in as
    a choice. Recommended, revised after the owner's objection to one file
    holding everything.
-6. **Plan:** which parts are Free and which are Pro is open; the gate would be
-   an entry in `src/auth/plans.js`. ⚠ Background effects raise one question.
-   Applying a chain is Pro today and previewing it is free. Mix down would hand
-   a Free user the whole chain's result without an Apply. Recommended: hearing
-   effects on every track is free, and a mixdown, a track export or a bake that
-   includes a chain needs Pro, as Apply does.
+6. **Plan** (6.2, 7). AGREED: hearing effects on every track is free; a mixdown
+   that includes track effects needs Pro, as applying a chain does today.
+   Exporting or baking in a track with its chain follows the same rule, or it
+   would be the way round it. A Free user can still mix down with the track
+   effects left out, and can apply the free effects one at a time as now. The
+   gate is an entry in `src/auth/plans.js`, checked before rendering starts.
+   Whether multi-track itself is free is still open.
+
 7. **Draft, Save, Export** (9.2). The Export boundary is the owner's (January
    2027). Recommended with it: an export always includes the recordings;
    Firefox and Safari work on a dated draft in the browser and have Export
