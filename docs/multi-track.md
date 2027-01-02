@@ -751,8 +751,8 @@ measurement here is Chromium only.
 
 ## 11. Decisions for the owner
 
-Agreed by the owner (January 2027): 1, 2, 4, 6 and 7. Changed at the
-owner's request: 3. Open: 5.
+Agreed by the owner (January 2027): 1, 2 and 4 to 7. Changed at the
+owner's request: 3. Still open: whether multi-track itself is free (6).
 
 1. **Cut on one track leaves a gap** (4.3). AGREED. The alternative,
    closing it as in a single file, breaks sync silently.
@@ -765,8 +765,8 @@ owner's request: 3. Open: 5.
 4. **Comparing takes:** one take per track with solo is enough to start.
    AGREED. Grouped takes with "use this phrase from take 3" could follow.
 5. **The session file links to its audio** (9.2), with copying the audio in as
-   a choice. Recommended, revised after the owner's objection to one file
-   holding everything.
+   a choice. AGREED, after the owner's objection to one file holding
+   everything.
 6. **Plan** (6.2, 7). AGREED: hearing effects on every track is free; a mixdown
    that includes track effects needs Pro, as applying a chain does today.
    Exporting or baking in a track with its chain follows the same rule, or it
