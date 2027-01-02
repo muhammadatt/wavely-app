@@ -344,11 +344,13 @@ start screen. It needs:
 - a session always counts as worth keeping until it is saved to a folder.
   Where the browser cannot do that (Firefox, Safari) the draft is the working
   copy and is kept after an Export too, since the next visit reopens from it;
-- a date per draft where its storage is not protected: seven days after it
-  was last opened, shown on the draft, and the editor deletes it then. Seven
-  days is what Safari is believed to allow a site that is not visited, so the
-  date is one the browser is likely to keep. Where the browser can save to a
-  folder, drafts are kept as autosave keeps unsaved files today.
+- a date per draft where the browser cannot save to a folder and the editor
+  is not an installed app: seven days after it was last opened, shown on the
+  draft, and the editor deletes it then. Safari deletes a site's storage after
+  seven days of Safari USE without a visit to the site, which is never fewer
+  than seven calendar days, so the date is one the browser should keep. Where
+  the browser can save to a folder, drafts are kept as autosave keeps unsaved
+  files today.
 
 ### 9.2 Session file
 
@@ -444,7 +446,10 @@ computer, in any supported browser, with nothing else needed.
   recording goes in as its own file (an hour of 16-bit mono WAV is 0.3 GB),
   while made audio is 32-bit float (0.7 GB for the same hour).
 - It unzips to a working session folder, so there is one format, not two. The
-  editor also opens the ZIP directly.
+  editor also opens the ZIP directly, and the instructions say to drop the ZIP
+  or the folder, whichever the download left: Safari on a Mac unzips a
+  downloaded ZIP by default ("Open safe files after downloading"), but users
+  and managed Macs turn that off, and an iPhone does not unzip.
 - The file name carries the date and time, so a second export is not
   "Episode 12 2.zip".
 - The dialog shows the size before it starts.
@@ -482,12 +487,21 @@ Export session is the main button.
   it. ⚠ The app sends no email, so nothing reaches a user who stays away past
   the date; the date makes that a choice they were told about, it does not
   prevent it.
-- **Where the storage is protected the wording changes.** When
-  `navigator.storage.persisted()` is true or the editor runs as an installed
-  app (Dock, Home Screen), drafts carry no date and read "Kept in this app",
-  with the last export still shown: clearing website data or deleting the app
-  removes them all the same. The editor asks for persistence at the first
-  draft and offers installing.
+- **In an installed app the wording changes.** When the editor runs as an
+  installed app (Home Screen, Dock; `display-mode: standalone`), drafts carry
+  no date and read "Kept in this app", with the last export still shown:
+  clearing website data or deleting the app removes them all the same.
+- ⚠ **`navigator.storage.persisted()` does NOT drop the date.** The first
+  draft of this treated a granted `persist()` like an installed app. WebKit
+  describes persistent mode as protection from eviction under storage
+  pressure, granted by its own heuristics (being a Home Screen app is one);
+  nothing found says it stops the seven-day deletion in a tab, and one
+  developer reports the deletion despite a grant. The editor still asks, since
+  it costs nothing, but a tab always shows the date.
+- ⚠ **Installing does not carry drafts over.** An installed app has its own
+  storage, apart from Safari's, so drafts made in a tab are not in it. The
+  offer to install is made BEFORE the first draft; once a tab holds drafts it
+  says to export them first and open the export in the app.
 - **Opening a session copies it in.** The user drops the session folder or an
   exported ZIP; the editor finds the `.crisp` file (asking which, when there
   are several), matches recordings by relative path, then by name and size,
@@ -515,12 +529,22 @@ copy for Pro accounts, beside the draft and uploaded in the background, is the
 version worth pricing later. It is the only thing that protects a user who
 never exports and stays away.
 
-None of this has been tried in Firefox or Safari. Unchecked, and each decides
-wording above: that Safari clears a site's storage after about seven days
-without a visit, that an installed app is exempt, whether `persist()` alone
-exempts a tab, and whether Safari on a Mac unzips the download by default.
-Step 5a checks these and folder reading, with multi-gigabyte files, before the
-dialog is built.
+None of this has been tried in Firefox or Safari. The Safari storage facts
+were looked up (January 2027) from search summaries of WebKit's posts and bug
+tracker and from secondary sources; the pages themselves were not read:
+
+| Fact | Standing |
+|---|---|
+| Storage deleted after seven days of Safari use without a visit | stated by WebKit (2020) |
+| That rule covers OPFS | probable: WebKit's list predates OPFS, secondary sources say all script-writable storage |
+| A Home Screen app is exempt | stated by WebKit: its own counter, reset by use; its own domain skipped |
+| A Dock app on a Mac is exempt | one user's claim in a bug thread |
+| `persist()` alone protects a tab | not supported (above) |
+| Safari on a Mac unzips a downloaded ZIP | default, per Apple's guide; whether that holds for a download the page generates was not found |
+
+Step 5a checks on real devices, before the dialog is built: OPFS in a Safari
+tab past day seven, a Dock app's data past day seven, whether our generated
+ZIP is unzipped, and folder reading with multi-gigabyte files.
 
 ## 10. Build order
 
@@ -533,7 +557,7 @@ production until step 6; sessions sit behind `release: 'dev'` until then.
 | 2 | **Sessions, tracks, clips, undo, autosave** (3, 4, 9.1) | Random edit sequences on 8 tracks undo back to the start exactly, and lose no audio with everything evictable. Under "this track" no edit moves another clip. Autosave restores a session whole |
 | 3 | **Mixer and Mix down** (6, 7) | An offline render of the mixer equals the mixdown. One centred track at 0 dB equals its file |
 | 4 | **Focus and effects** (3.3, 6) | With a 200 ms effect previewed, tracks stay aligned to the sample. Changing focus does not stop playback |
-| 5a | **Session file, linked** (9.2) | Round trip in the same browser and rate is exact. A second Save rewrites no audio. Moved, missing and changed recordings are reported, never silently replaced. Damaged files are refused. In Firefox and Safari a session folder opens as a draft, the draft reopens after a reload with nothing located again, and the storage facts 9.2 lists as unchecked are checked |
+| 5a | **Session file, linked** (9.2) | Round trip in the same browser and rate is exact. A second Save rewrites no audio. Moved, missing and changed recordings are reported, never silently replaced. Damaged files are refused. In Firefox and Safari a session folder opens as a draft, the draft reopens after a reload with nothing located again, and the device checks 9.2 lists are done |
 | 5b | **Export session** (9.2) | Unzips to a session that opens complete on a computer that never had the recordings. Past 4 GB works. Opens in Firefox and Safari. A draft's date, its warning and its deletion work |
 | 6 | **Track UI** | Its own design. 24 lanes scroll and zoom smoothly on an ordinary laptop |
 
